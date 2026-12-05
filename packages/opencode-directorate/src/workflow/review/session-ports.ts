@@ -21,8 +21,6 @@ export const reviewSessionRouting = (
     | "hintedSeals"
     | "info"
     | "interrupt"
-    | "moveBinding"
-    | "notify"
   >,
   hints: Pick<SessionHints["Service"], "sealHint">,
   committed: (seal: SealId) => Effect.Effect<Option.Option<Seal | undefined>>
@@ -57,8 +55,6 @@ export const reviewSessionRouting = (
     hintedSeals: base.hintedSeals,
     info: base.info,
     interrupt: base.interrupt,
-    moveBinding: base.moveBinding,
-    notify: base.notify,
   });
 };
 

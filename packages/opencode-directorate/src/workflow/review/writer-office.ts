@@ -2,33 +2,19 @@ import { createEffectActor, snapshots } from "@xstate/effect";
 import { Deferred, Effect, Option, Stream } from "effect";
 import type { Context } from "effect";
 
-import {
-  KeyedActorFamily,
-  RequestIdSchema,
-  reviewClaim,
-} from "../../platform/platform.ts";
-import type {
-  ChangeBulletin,
-  Mailroom,
-  RequestId,
-  WriterCarryover,
-} from "../../platform/platform.ts";
+import { KeyedActorFamily, reviewClaim } from "../../platform/platform.ts";
+import type { ChangeBulletin, RequestId } from "../../platform/platform.ts";
 import { currentEpochMillis } from "../../platform/stored.ts";
-import { Records, sameVersion } from "../../records/records.ts";
+import { sameVersion } from "../../records/records.ts";
+import type { Records } from "../../records/records.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import type {
   LaunchOrigins,
   ReviewDoor,
   ReviewObservation,
-  ReviewReconciliation,
   SessionMarkers,
   SessionRouting,
 } from "../../seal/seal.ts";
-import type { reviewArming } from "./effect/arming.ts";
-import {
-  foreignRecoveryProducer,
-  RecoveryProducer,
-} from "./foreign-recovery.ts";
 import { reviewMachine } from "./machine/machine.ts";
 import {
   activeStatePaths,
@@ -41,30 +27,15 @@ import {
 export type ReviewPorts =
   | ReviewDoor
   | ReviewObservation
-  | ReviewReconciliation
   | LaunchOrigins
   | SessionRouting
   | SessionMarkers;
-
-export const recoveryHolderIds = (epoch: Mailroom["Service"]["epoch"]) => {
-  let recoveryHolders = 0;
-
-  return () => {
-    recoveryHolders += 1;
-
-    return RequestIdSchema.make(`${epoch}:recovery-holder:${recoveryHolders}`);
-  };
-};
 
 export const hydrateReview =
   (
     ready: Deferred.Deferred<Context.Context<ReviewPorts>>,
     store: Records["Service"],
-    arming: Effect.Success<ReturnType<typeof reviewArming>>,
     takeCapture: (id: SealId) => RequestId | undefined,
-    takeReadMark: (id: SealId) => boolean,
-    nextRecoveryHolder: ReturnType<typeof recoveryHolderIds>,
-    carryover: WriterCarryover["Service"],
     bulletin: ChangeBulletin["Service"]
   ) =>
   (id: SealId) =>
@@ -75,34 +46,15 @@ export const hydrateReview =
 
       const stored = capture === undefined ? yield* store.open(id) : undefined;
 
-      const armed = yield* arming.armed;
-      const quiet = takeReadMark(id) || !armed;
-
-      const owed = !quiet && (yield* carryover.takeReconcile(key));
-
-      const recovery = yield* foreignRecoveryProducer.pipe(
-        Effect.provideContext(ports),
-        Effect.provideService(Records, store)
-      );
-
-      const holder = nextRecoveryHolder();
-
       const actor = yield* createEffectActor(reviewMachine, {
         input: {
           at: yield* currentEpochMillis,
           capture,
-          holder,
           id,
-          loadedAt: yield* arming.sample,
-          owed,
-          quiet,
           seal: stored?.seal,
           version: stored?.version,
         },
-      }).pipe(
-        Effect.provideContext(ports),
-        Effect.provideService(RecoveryProducer, recovery)
-      );
+      }).pipe(Effect.provideContext(ports));
 
       yield* snapshots(actor).pipe(
         Stream.map(announced),
@@ -138,7 +90,6 @@ export const registerReviewOffice = (
               Effect.orElseSucceed(() => Option.none())
             );
       },
-      yielding: () => ({ type: "YIELD" as const }),
     })
   );
 
@@ -146,12 +97,12 @@ type ReviewOffice = Effect.Success<ReturnType<typeof registerReviewOffice>>;
 
 export const reviewWriterViews = (office: ReviewOffice) => {
   const running = (id: SealId) =>
-    office.actor(id).pipe(Effect.map(Option.getOrUndefined));
-
-  const startReviewWriter = (id: SealId) =>
     office
-      .observe(id)
-      .pipe(Stream.take(1), Stream.runDrain, Effect.withSpan("Review.adopt"));
+      .actor(id)
+      .pipe(
+        Effect.map(Option.filter(writerReaders.running)),
+        Effect.map(Option.getOrUndefined)
+      );
 
   const liveStatePaths = (id: SealId) =>
     Stream.unwrap(
@@ -164,5 +115,5 @@ export const reviewWriterViews = (office: ReviewOffice) => {
       )
     );
 
-  return { hydrateReview: startReviewWriter, running, states: liveStatePaths };
+  return { running, states: liveStatePaths };
 };

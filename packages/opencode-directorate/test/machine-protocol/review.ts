@@ -32,11 +32,7 @@ import {
 } from "../../src/records/records.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import {
-  BackgroundWrite,
-  ReviewDoor,
-  ReviewReconciliation,
-} from "../../src/seal/seal.ts";
+import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
 import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { ReviewHoldingSchema } from "../../src/workflow/review/protocol.ts";
 import { SettingsLine } from "../../src/workflow/review/settings-line.ts";
@@ -179,16 +175,16 @@ for (const [index, cut] of cuts.entries()) {
           );
 
         const services = yield* bureau(bureauContext);
-        const recovery = Context.get(services, ReviewReconciliation);
         const settingsLine = Context.get(services, SettingsLine);
         const door = Context.get(services, ReviewDoor);
-        yield* raw.create(initial.id, raw.saveBoth(initial, emptyLedger));
-        yield* recovery.hydrateReview(initial.id);
-        const owner = yield* trace.until((event) => event.kind === "hydrate");
-
-        const committedDescription = () =>
-          heldSnapshot(owner.actor.getSnapshot()).context.holding.seal
-            .description;
+        yield* raw.create(
+          initial.id,
+          raw.commit(initial.id, {
+            ledger: emptyLedger,
+            out: undefined,
+            seal: initial,
+          })
+        );
 
         const write = door.mutate(initial.id, BackgroundWrite.make({}), () =>
           (cut === "stop before" || cut === "cancel before"
@@ -206,6 +202,11 @@ for (const [index, cut] of cuts.entries()) {
         yield* Effect.gen(function* writeAndCut() {
           const caller = yield* write.pipe(Effect.forkChild);
           const opened = yield* trace.until((event) => event.kind === "open");
+          const owner = yield* trace.until((event) => event.kind === "hydrate");
+
+          const committedDescription = () =>
+            heldSnapshot(owner.actor.getSnapshot()).context.holding.seal
+              .description;
 
           if (cut !== "replacement failure") {
             assert.equal(
@@ -296,15 +297,19 @@ for (const [index, cut] of cuts.entries()) {
             ? yield* Scope.close(owner.scope, Exit.void).pipe(Effect.forkChild)
             : undefined;
 
-          if (closing) {
-            expectFailure(yield* Fiber.await(caller), isStopped);
-          } else if (cut === "timeout") {
-            yield* TestClock.adjust("5 seconds");
-            expectFailure(yield* Fiber.await(caller), isTimeout);
-          } else if (cut === "caller interrupt" || cut === "cancel before") {
-            yield* Fiber.interrupt(caller);
-            expectInterrupt(yield* Fiber.await(caller));
-          }
+          yield* Effect.gen(function* settleCaller() {
+            if (cut === "stop before") {
+              expectInterrupt(yield* Fiber.await(caller));
+            } else if (closing) {
+              expectFailure(yield* Fiber.await(caller), isStopped);
+            } else if (cut === "timeout") {
+              yield* TestClock.adjust("5 seconds");
+              expectFailure(yield* Fiber.await(caller), isTimeout);
+            } else if (cut === "caller interrupt" || cut === "cancel before") {
+              yield* Fiber.interrupt(caller);
+              expectInterrupt(yield* Fiber.await(caller));
+            }
+          });
 
           if (cut !== "cancel before") {
             yield* gate.letGo;
@@ -314,6 +319,15 @@ for (const [index, cut] of cuts.entries()) {
             yield* Fiber.join(closing);
             assert.equal(owner.actor.getSnapshot().status, "stopped");
             assert.equal(committedDescription(), initial.description);
+          }
+
+          if (cut === "stop before") {
+            assert.ok(!trace.events.some((event) => event.kind === "store"));
+            const retained = yield* raw.open(initial.id);
+            assert.equal(retained.seal.description, initial.description);
+            assert.equal(retained.ledger.notes.length, 0);
+
+            return;
           }
 
           if (cut === "cancel before") {
@@ -420,7 +434,7 @@ for (const [index, cut] of cuts.entries()) {
               assert.ok(yield* native.exists(path.join(dir, "commit.json")));
 
               // The next authoritative write finishes the pending pair before the journal is removed.
-              yield* raw.save(next);
+              yield* raw.commit(next.id, { out: undefined, seal: next });
               assert.ok(!(yield* native.exists(path.join(dir, "commit.json"))));
               assert.equal(
                 decodeSeal(yield* native.readFileString(destination))
@@ -437,7 +451,7 @@ for (const [index, cut] of cuts.entries()) {
               description: "external replacement",
             });
 
-            yield* raw.save(external);
+            yield* raw.commit(external.id, { out: undefined, seal: external });
             assert.equal(committedDescription(), next.description);
 
             const seen = yield* door.mutate(

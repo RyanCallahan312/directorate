@@ -1,13 +1,26 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
+import type { Option } from "effect";
 
+import { SealIdSchema } from "../seal/seal-id.ts";
 import type { SealId } from "../seal/seal-id.ts";
 import { claimsTable } from "./claims-table.ts";
 import type { ClaimsTable } from "./claims-table.ts";
-import type { SessionId } from "./host-id.ts";
+import { SessionIdSchema } from "./host-id.ts";
+import type { CallId, SessionId } from "./host-id.ts";
 import { retainNewest } from "./retained-entries.ts";
 
+export class LaunchHint extends Schema.Class<
+  LaunchHint,
+  { readonly brand: unique symbol }
+>("directorate/LaunchHint")({
+  seal: SealIdSchema,
+  session: SessionIdSchema,
+}) {}
+
+const decodeLaunch = Schema.decodeUnknownOption(LaunchHint);
+
 export const sessionHintsOf = (
-  table: Pick<ClaimsTable, "parents" | "seals">
+  table: Pick<ClaimsTable, "launches" | "parents" | "seals">
 ) => ({
   dropParentHint: (child: SessionId) =>
     Effect.sync(() => {
@@ -23,6 +36,10 @@ export const sessionHintsOf = (
     Effect.sync(() => {
       retainNewest(table.parents, child, parent);
     }),
+  hintLaunch: (call: CallId, seal: SealId, session: SessionId) =>
+    Effect.sync(() => {
+      retainNewest(table.launches, call, { seal, session });
+    }),
   hintSeal: (session: SessionId, seal: SealId) =>
     Effect.sync(() => {
       retainNewest(table.seals, session, seal);
@@ -36,6 +53,13 @@ export const sessionHintsOf = (
     }),
   sealHint: (session: SessionId) => Effect.sync(() => table.seals.get(session)),
   sealHints: Effect.sync(() => new Map(table.seals)),
+  takeLaunchHint: (call: CallId): Effect.Effect<Option.Option<LaunchHint>> =>
+    Effect.sync(() => {
+      const hint = table.launches.get(call);
+      table.launches.delete(call);
+
+      return decodeLaunch(hint);
+    }),
 });
 
 export class SessionHints extends Context.Service<

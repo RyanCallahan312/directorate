@@ -5,24 +5,17 @@ import { createEffectActor, createEffectLogic } from "@xstate/effect";
 import { Arbitrary, DateTime, Effect, Queue, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Actor } from "../../src/feature/agents/agent.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { StoreVersion } from "../../src/records/records.ts";
-import { ToolCall } from "../../src/seal/door.ts";
-import { RecoveryProducer } from "../../src/workflow/review/foreign-recovery.ts";
 import { reviewMachine } from "../../src/workflow/review/machine/machine.ts";
 import { writerReaders } from "../../src/workflow/review/machine/selectors.ts";
 import {
-  EpilogueOutputSchema,
+  ClosingInputSchema,
   FilingInputSchema,
-  FreshInputSchema,
-  FreshOutputSchema,
   IdInputSchema,
   LineAnswerSchema,
-  ProbeOutputSchema,
-  RefreshInputSchema,
   RequestInputSchema,
   SealInputSchema,
   SettingsOutputSchema,
@@ -42,7 +35,7 @@ const Step = Schema.Literals([
   "settings",
   "origin",
   "store",
-  "refresh",
+  "abandon",
   "transact",
 ]);
 
@@ -67,11 +60,6 @@ test("routing: generated Review schedules interleave settings, origins and offer
       const choices = new Set<typeof Step.Type>();
       const parent = SessionIdSchema.make("ses_generated_review");
 
-      const actor = Actor.make({
-        agent: "directorate_liaison",
-        session: parent,
-      });
-
       const at = EpochMillis.make(1_800_000_000_000);
 
       const seal = bareSeal({
@@ -83,26 +71,15 @@ test("routing: generated Review schedules interleave settings, origins and offer
       const input = {
         at,
         capture: undefined,
-        holder: RequestIdSchema.make("generated-review:recovery-holder:1"),
         id: seal.id,
-        loadedAt: at,
-        owed: false,
-        quiet: true,
         seal,
         version: StoreVersion.make({ commit: null, ledger: null, seal: null }),
       };
 
       const unchanged = TransactedSchema.make({
         at,
-        outcome: "unchanged",
         seal: undefined,
         version: undefined,
-      });
-
-      const call = ToolCall.make({
-        actor,
-        callers: "owner",
-        tool: "directorate_refresh",
       });
 
       const run = Effect.fnUntraced(function* run(
@@ -134,40 +111,17 @@ test("routing: generated Review schedules interleave settings, origins and offer
             trip: () => Effect.void,
           },
           actors: {
-            capture: createEffectLogic({
-              effect: unreachable("capture"),
-              schemas: { input: RequestInputSchema, output: TransactedSchema },
-            }),
-            epilogue: createEffectLogic({
-              effect: unreachable("epilogue"),
-              schemas: { input: SealInputSchema, output: EpilogueOutputSchema },
+            finish: createEffectLogic({
+              effect: unreachable("finish"),
+              schemas: { input: ClosingInputSchema },
             }),
             file: createEffectLogic({
-              effect: unreachable("file"),
-              schemas: { input: FilingInputSchema, output: TransactedSchema },
-            }),
-            fresh: createEffectLogic({
-              effect: Effect.succeed(
-                FreshOutputSchema.make({ at, changed: false })
-              ),
-              schemas: { input: FreshInputSchema, output: FreshOutputSchema },
-            }),
-            probe: createEffectLogic({
-              effect: Effect.succeed(false),
-              schemas: { input: SealInputSchema, output: ProbeOutputSchema },
-            }),
-            reconcile: createEffectLogic({
-              effect: unreachable("reconcile"),
-              schemas: { input: SealInputSchema, output: TransactedSchema },
-            }),
-            refresh: createEffectLogic({
               effect: ({ input: request }) => {
                 assert.equal(request.id, seal.id);
-                assert.ok(request.refresh);
 
-                return reply(request.refresh.requestId);
+                return reply(request.filing.requestId);
               },
-              schemas: { input: RefreshInputSchema, output: TransactedSchema },
+              schemas: { input: FilingInputSchema, output: TransactedSchema },
             }),
             restore: createEffectLogic({
               effect: ({ input: request }) => {
@@ -196,21 +150,12 @@ test("routing: generated Review schedules interleave settings, origins and offer
               },
               schemas: { input: RequestInputSchema, output: TransactedSchema },
             }),
-            wake: createEffectLogic({
-              effect: unreachable("wake"),
-              schemas: { input: SealInputSchema, output: TransactedSchema },
-            }),
           },
         });
 
         checkInput(reviewMachine, input);
 
-        const writer = yield* createEffectActor(machine, { input }).pipe(
-          Effect.provideService(RecoveryProducer, {
-            own: () => unreachable("own foreign recovery"),
-            start: () => unreachable("foreign recovery"),
-          })
-        );
+        const writer = yield* createEffectActor(machine, { input });
 
         const trace = observe(writer, witness);
         yield* Effect.addFinalizer(() => Effect.sync(trace.close));
@@ -251,8 +196,12 @@ test("routing: generated Review schedules interleave settings, origins and offer
               assert.equal(yield* Queue.take(restores), seal.id);
             } else {
               const accepted =
-                step === "refresh"
-                  ? yield* trace.send({ call, requestId, type: "REFRESH" })
+                step === "abandon"
+                  ? yield* trace.send({
+                      abandonedBy: parent,
+                      requestId,
+                      type: "ABANDON",
+                    })
                   : yield* trace.send({ requestId, type: "TRANSACT" });
 
               assert.deepEqual(
@@ -266,7 +215,7 @@ test("routing: generated Review schedules interleave settings, origins and offer
           }
         }
 
-        assert.equal((yield* trace.send({ type: "YIELD" })).status, "done");
+        assert.ok(writer.getSnapshot().matches("open"));
         assert.deepEqual(unexpected, []);
         trace.assertNoRejections();
         assert.deepEqual(

@@ -7,7 +7,7 @@ import { warnUnlessInterrupted } from "../platform/error.ts";
 import { SealJson } from "../seal/record.ts";
 import type { Seal } from "../seal/record.ts";
 import type { SealId } from "../seal/seal-id.ts";
-import { damagedAs } from "./record-errors.ts";
+import { damagedAs, RecordDamaged } from "./record-errors.ts";
 import type { RecordFiles } from "./record-files.ts";
 
 export const journalFile = "commit.json";
@@ -17,6 +17,23 @@ const PairText = Schema.Struct({ ledger: Schema.String, seal: Schema.String });
 export const PendingCommit = Schema.fromJsonString(PairText);
 const decodePending = Schema.decodeEffect(PendingCommit);
 const encodePending = Schema.encodeEffect(PendingCommit);
+const decodeSeal = Schema.decodeEffect(SealJson);
+
+export const verifySealId = (id: SealId, seal: Seal) =>
+  seal.id === id
+    ? Effect.succeed(seal)
+    : Effect.fail(
+        new RecordDamaged({
+          id,
+          what: `Seal ${seal.id} does not match directory ${id}`,
+        })
+      );
+
+export const readStoredSeal = (id: SealId, text: string) =>
+  decodeSeal(text).pipe(
+    damagedAs(id, `Seal ${id} is damaged`),
+    Effect.flatMap((seal) => verifySealId(id, seal))
+  );
 
 export const encodeSeal = (seal: Seal) =>
   Schema.encodeEffect(SealJson)(seal).pipe(Effect.orDie);
@@ -59,27 +76,36 @@ export const journalOf = (
       `Cannot read the pending commit of ${id}`
     );
 
-    return raw === undefined ? undefined : yield* Journal.read(id, raw);
+    if (raw === undefined) {
+      return;
+    }
+
+    const pair = yield* Journal.read(id, raw);
+    const seal = yield* readStoredSeal(id, pair.seal);
+
+    return { pair, seal };
   });
 
   const applyLedger = (id: SealId, pair: Journal) =>
     writeText(file(id, "ledger.json"), pair.ledger);
 
-  const applySeal = (id: SealId, pair: Journal) =>
-    writeText(file(id, "seal.json"), pair.seal);
+  const writeSealText = (id: SealId, text: string) =>
+    writeText(file(id, "seal.json"), text);
 
   const retireJournal = (id: SealId) =>
     fs.remove(file(id, journalFile), { force: true });
 
   const apply = (id: SealId, pair: Journal) =>
     applyLedger(id, pair).pipe(
-      Effect.andThen(applySeal(id, pair)),
+      Effect.andThen(writeSealText(id, pair.seal)),
       Effect.andThen(retireJournal(id))
     );
 
   const applyPendingJournal = (id: SealId) =>
     pending(id).pipe(
-      Effect.flatMap((pair) => (pair ? apply(id, pair) : Effect.void)),
+      Effect.flatMap((commit) =>
+        commit ? apply(id, commit.pair) : Effect.void
+      ),
       Effect.uninterruptible
     );
 
@@ -99,5 +125,31 @@ export const journalOf = (
     );
   }, Effect.uninterruptible);
 
-  return { afterJournalApplied, applyPendingJournal, pending, saveBoth };
+  const writeSeal = (seal: Seal) =>
+    encodeSeal(seal).pipe(
+      Effect.flatMap((text) => writeSealText(seal.id, text))
+    );
+
+  const save = (seal: Seal) =>
+    encodeSeal(seal).pipe(
+      Effect.flatMap((text) =>
+        afterJournalApplied(seal.id, writeSealText(seal.id, text))
+      )
+    );
+
+  const saveLedger = (id: SealId, ledger: Ledger) =>
+    encodeLedger(ledger).pipe(
+      Effect.flatMap((text) =>
+        afterJournalApplied(id, writeText(file(id, "ledger.json"), text))
+      )
+    );
+
+  return {
+    applyPendingJournal,
+    pending,
+    save,
+    saveBoth,
+    saveLedger,
+    writeSeal,
+  };
 };

@@ -20,5 +20,3 @@ export {
 } from "./repository.ts";
 
 export { StateRoot } from "./state-root.ts";
-
-export { RecordWrites } from "./writes.ts";

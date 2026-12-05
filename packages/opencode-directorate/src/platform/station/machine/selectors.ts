@@ -56,12 +56,12 @@ export const untilStationDecides = (
 
 export const stationStarting = new StationNotReady({
   message:
-    "The Directorate is still starting: it is taking its server lease and adopting this Location's reviews. Try again in a moment.",
+    "The Directorate is still starting: it is taking its server lease and checking saved reviews. Try again in a moment.",
 });
 
 const bootFailed = new StationNotReady({
   message:
-    "The Directorate could not finish adopting this Location's reviews and ships; it tries again every 15 seconds. Try again shortly.",
+    "The Directorate could not finish checking saved reviews; it tries again every 15 seconds. Try again shortly.",
 });
 
 const isStandbyInput = Schema.is(StandbyInputSchema);

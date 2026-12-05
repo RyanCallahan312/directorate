@@ -1,10 +1,11 @@
 import type { EffectActor } from "@xstate/effect";
 import { createEffectActor, snapshots } from "@xstate/effect";
 import type { Context, Duration } from "effect";
-import { Deferred, Effect, Exit, Option, Scope, Stream } from "effect";
+import { Deferred, Effect, Exit, Option, Ref, Scope, Stream } from "effect";
 import type { AnyActorLogic, EventFromLogic, SnapshotFrom } from "xstate";
 
 import type { ClaimKey } from "../claims.ts";
+import { warnUnlessInterrupted } from "../error.ts";
 import { keyedLock } from "../keyed-lock.ts";
 import type { ActivationRuntime } from "../mailroom.ts";
 import { PumpDesk } from "../pump/desk.ts";
@@ -13,8 +14,7 @@ import type { PumpHandle } from "../pump/handle.ts";
 import { pumpMachine } from "../pump/machine/machine.ts";
 import { acceptsEntries, isPumpQuiet } from "../pump/machine/selectors.ts";
 import type { DeliveryReceiptSchema } from "../pump/protocol.ts";
-import { newPumpRegistry } from "../pump/pumps.ts";
-import { bindPumpDesk } from "../pump/runtime.ts";
+import { bindPumpDesk, newPumpRegistry } from "../pump/runtime.ts";
 import { submitOnPump } from "../pump/submit.ts";
 import type { RequestId } from "../reply-channel.ts";
 import { commandPaths } from "./command-paths.ts";
@@ -43,7 +43,6 @@ export interface FamilySpec<TLogic extends AnyActorLogic, K, HE, HR> {
     key: K,
     actor: EffectActor<TLogic>
   ) => Effect.Effect<Option.Option<EventFromLogic<TLogic>>>;
-  readonly yielding?: () => EventFromLogic<TLogic>;
 }
 
 export type Pumps<TLogic extends AnyActorLogic, K, HE> = ReturnType<
@@ -74,24 +73,6 @@ const withDeadline =
       })
     );
 
-const stepDown =
-  <TLogic extends AnyActorLogic, K, HE>(
-    pumps: Pumps<TLogic, K, HE>,
-    claims: ActivationRuntime["claims"]
-  ) =>
-  (claim: ClaimKey, holder: string) =>
-    Effect.suspend(() => {
-      const handle = pumps.get(claim);
-
-      if (!handle || handle.holder !== holder) {
-        return claims.release(claim, holder).pipe(Effect.asVoid);
-      }
-
-      send(handle, { type: "STEP_DOWN" });
-
-      return Deferred.await(handle.stopped).pipe(Effect.asVoid);
-    });
-
 const start =
   <TLogic extends AnyActorLogic, K, HE, HR>(
     state: FamilyLifecycle<TLogic, K, HE, HR>
@@ -99,44 +80,49 @@ const start =
   (key: K, claim: ClaimKey) =>
     Effect.gen(function* started() {
       const { pumps, runtime, services, spec } = state;
-      const { nextId, root } = runtime;
+      const { root } = runtime;
       const scope = yield* Scope.fork(root, "sequential");
       const resource = yield* Scope.fork(scope, "sequential");
 
       const handle = newPumpHandle<TLogic, K, HE>(
         key,
         claim,
-        nextId(),
         resource,
         spec.running
       );
 
       pumps.install(claim, handle);
 
-      const pump = yield* createEffectActor(pumpMachine, {
-        input: { claim, holder: handle.holder },
-      }).pipe(
+      const pump = yield* createEffectActor(pumpMachine).pipe(
         Effect.provideService(
           PumpDesk,
           bindPumpDesk({
-            forget: () => pumps.remove(claim, handle),
             handle,
             idle: spec.idle,
             liveActor,
             runtime,
             services,
             spec,
-            stepDown: stepDown(pumps, runtime.claims),
           })
         ),
         Effect.provideService(Scope.Scope, scope)
       );
 
-      handle.pump = Option.some(pump);
+      yield* Ref.set(handle.pump, Option.some(pump));
 
-      yield* Deferred.await(handle.stopped).pipe(
-        Effect.andThen(Scope.close(scope, Exit.void)),
-        Effect.forkIn(root)
+      yield* snapshots(pump).pipe(
+        Stream.runDrain,
+        warnUnlessInterrupted(`the pump for ${claim} failed`),
+        Effect.ensuring(
+          Scope.close(scope, Exit.void).pipe(
+            Effect.ensuring(
+              Effect.sync(() => pumps.remove(claim, handle)).pipe(
+                Effect.andThen(Deferred.succeed(handle.stopped, true))
+              )
+            )
+          )
+        ),
+        Effect.forkIn(root, { startImmediately: true })
       );
 
       return handle;
@@ -149,7 +135,7 @@ const isQuiet =
   ) =>
   () =>
     pumps.values().every((handle) =>
-      Option.exists(handle.pump, (pump) =>
+      Option.exists(Ref.getUnsafe(handle.pump), (pump) =>
         isPumpQuiet(pump, () =>
           Option.match(liveActor(handle), {
             onNone: () => true,
@@ -161,29 +147,22 @@ const isQuiet =
 
 const drainFamily = <TLogic extends AnyActorLogic, K, HE>(
   pumps: Pumps<TLogic, K, HE>
-) => {
-  const drain: Effect.Effect<void> = Effect.suspend(() => {
+) =>
+  Effect.suspend(() => {
     const running = pumps
       .values()
       .filter((handle) => !Deferred.isDoneUnsafe(handle.stopped));
 
-    if (!running.length) {
-      return Effect.void;
-    }
-
     return Effect.forEach(
       running,
       (handle) => {
-        send(handle, { flush: true, type: "CLOSE" });
+        send(handle, { type: "CLOSE" });
 
         return Deferred.await(handle.stopped);
       },
       { concurrency: "unbounded", discard: true }
-    ).pipe(Effect.andThen(drain));
-  });
-
-  return drain;
-};
+    ).pipe(Effect.as(running.length > 0));
+  }).pipe(Effect.repeat({ while: (hadWork) => hadWork }), Effect.asVoid);
 
 const pumpFor =
   <TLogic extends AnyActorLogic, K, HE, HR>(
@@ -203,7 +182,7 @@ const pumpFor =
 
         const found = pumps.get(claim);
 
-        if (found && Option.exists(found.pump, acceptsEntries)) {
+        if (found && Option.exists(Ref.getUnsafe(found.pump), acceptsEntries)) {
           return found;
         }
 
@@ -267,7 +246,7 @@ export const keyedActorFamily =
       const locks = yield* keyedLock;
       const pumps = newPumpRegistry<PumpHandle<TLogic, K, HE>>();
       const { registration } = runtime;
-      registration.registerFamily(
+      yield* registration.registerFamily(
         drainFamily(pumps),
         isQuiet(pumps, spec.quiet)
       );

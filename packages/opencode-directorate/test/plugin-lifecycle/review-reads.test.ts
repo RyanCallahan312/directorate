@@ -66,16 +66,22 @@ test("every lockless read from another Location (the reading tools, the ledger l
 
 test("lockless reads answer at once while the review's actor is busy in a long command", async () => {
   const { commands, dir, h, seal } = await beginReview();
+  await h.call("directorate_diff", { seal });
   writeFileSync(path.join(dir, "src/b.ts"), "export const b = 5\n");
 
   const blocker = commands.holdNextGit();
-  const refresh = h.call("directorate_refresh", { seal });
+
+  const filing = assert.rejects(
+    h.call("directorate_report", { seal }),
+    /Containment Drift/u
+  );
+
   const lead = h.S("lead");
 
   try {
     await Promise.race([
       blocker.entered,
-      refresh.then(() => assert.fail("refresh answered before reaching Git")),
+      filing.then(() => assert.fail("report answered before reaching Git")),
     ]);
 
     const [read, waited] = await Promise.all([
@@ -96,6 +102,6 @@ test("lockless reads answer at once while the review's actor is busy in a long c
     );
   } finally {
     blocker.release();
-    await refresh;
+    await filing;
   }
 });

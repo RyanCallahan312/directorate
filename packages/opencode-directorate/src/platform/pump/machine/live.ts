@@ -11,9 +11,10 @@ import {
   isTold,
   isWatch,
   Queued,
+  queues,
+  withoutQueued,
 } from "../protocol.ts";
 import type { PumpSetup } from "./machine.ts";
-import { queues, withoutQueued } from "./queue.ts";
 
 const OFFER_ATTEMPTS = 3;
 
@@ -25,7 +26,7 @@ const whileServing = (setup: PumpSetup) =>
           return {
             context: {
               ...context,
-              cancelled: true,
+              cancelled: event.id,
             },
           };
         }
@@ -94,10 +95,6 @@ export const live = (setup: PumpSetup) =>
     states: {
       idle: {
         always: ({ actions, context, self }, enq) => {
-          if (context.ended) {
-            return { target: "#pump.stopping" };
-          }
-
           const [head, ...rest] = context.queue;
 
           if (head === undefined) {
@@ -105,10 +102,9 @@ export const live = (setup: PumpSetup) =>
           }
 
           return EntrySchema.match(head, {
-            Close: (close) => ({
-              context: { ...context, queue: rest },
-              input: { flush: close.flush },
-              target: "#pump.yielding" as const,
+            Close: () => ({
+              input: { outcome: Settlement.Requeue },
+              target: "#pump.stopping" as const,
             }),
             Queued: (queued) => {
               if (isWatch(queued.kind)) {
@@ -124,7 +120,7 @@ export const live = (setup: PumpSetup) =>
               return {
                 context: {
                   ...context,
-                  cancelled: false,
+                  cancelled: undefined,
                   offers: 0,
                   queue: rest,
                 },
@@ -134,11 +130,6 @@ export const live = (setup: PumpSetup) =>
                   : ("serving.fresh" as const),
               };
             },
-            StepDown: () => ({
-              context: { ...context, queue: rest },
-              input: { flush: true },
-              target: "#pump.yielding" as const,
-            }),
           });
         },
       },
@@ -168,6 +159,7 @@ export const live = (setup: PumpSetup) =>
                 });
 
                 return {
+                  input: { outcome: Settlement.Requeue },
                   target: "#pump.stopping",
                 };
               },
@@ -207,7 +199,7 @@ export const live = (setup: PumpSetup) =>
               onDone: ({ actions, context, event, self }, enq) => {
                 const { id, outcome } = event.output;
 
-                if (isFresh(outcome) && !context.cancelled) {
+                if (isFresh(outcome) && context.cancelled !== id) {
                   return { input: { id }, target: "offering" };
                 }
 
@@ -219,15 +211,17 @@ export const live = (setup: PumpSetup) =>
                   });
 
                   return {
+                    input: { outcome: Settlement.Requeue },
                     target: "#pump.stopping",
                   };
                 }
 
                 enq(actions.settle, {
                   ids: [id],
-                  outcome: context.cancelled
-                    ? Settlement.Cancelled
-                    : Settlement.NotAdmitted,
+                  outcome:
+                    context.cancelled === id
+                      ? Settlement.Cancelled
+                      : Settlement.NotAdmitted,
                   self,
                 });
 
@@ -246,7 +240,7 @@ export const live = (setup: PumpSetup) =>
                 const { id, outcome } = event.output;
 
                 if (isAdmitted(outcome)) {
-                  if (!context.cancelled) {
+                  if (context.cancelled !== id) {
                     return { input: { id }, target: "answering" };
                   }
 
@@ -268,13 +262,14 @@ export const live = (setup: PumpSetup) =>
                   });
 
                   return {
+                    input: { outcome: Settlement.Requeue },
                     target: "#pump.stopping",
                   };
                 }
 
                 if (
                   isBusy(outcome) &&
-                  !context.cancelled &&
+                  context.cancelled !== id &&
                   context.offers + 1 < OFFER_ATTEMPTS
                 ) {
                   return {
@@ -287,9 +282,10 @@ export const live = (setup: PumpSetup) =>
                   };
                 }
 
-                const refused = context.cancelled
-                  ? Settlement.Cancelled
-                  : Settlement.NotAdmitted;
+                const refused =
+                  context.cancelled === id
+                    ? Settlement.Cancelled
+                    : Settlement.NotAdmitted;
 
                 enq(actions.settle, {
                   ids: [id],
@@ -313,7 +309,6 @@ export const live = (setup: PumpSetup) =>
               }),
               src: "idle",
             },
-            on: whileServing(setup),
           },
           waiting: {
             invoke: {

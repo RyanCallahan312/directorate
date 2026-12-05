@@ -1,90 +1,59 @@
 import { createEffectEventStreamLogic } from "@xstate/effect";
-import { Deferred, Effect, Fiber, Option, Pull, Stream } from "effect";
-import type { Scope } from "effect";
+import { Deferred, Effect, Option, Queue, Stream } from "effect";
 
+import { warnUnlessInterrupted } from "../error.ts";
 import { StationTap } from "./duties.ts";
-import type { HostEvent } from "./protocol.ts";
+import type { HostEvent, StationEvents } from "./protocol.ts";
 import { StreamItems } from "./stream-items.ts";
 
-const openHostPull = Effect.gen(function* openHostPull() {
-  const duties = yield* StationTap;
+const announcement = (
+  items: StreamItems["Service"],
+  type: keyof typeof StationEvents,
+  event: Option.Option<HostEvent>
+) =>
+  Stream.unwrap(
+    items
+      .enqueue(event)
+      .pipe(
+        Effect.map(({ gate, item }) =>
+          Stream.make({ item, type }).pipe(
+            Stream.concat(
+              Stream.drain(Stream.fromEffect(Deferred.await(gate)))
+            ),
+            Stream.ensuring(items.settle(item))
+          )
+        )
+      )
+  );
 
-  return yield* Stream.toPull(
-    duties.subscribe.pipe(
-      Stream.tapCause((cause) =>
-        Effect.logWarning(
-          "[directorate] the host's event stream failed; subscribing again in 5 seconds",
-          cause
+const tap = Effect.gen(function* tap() {
+  const items = yield* StreamItems;
+  const duties = yield* StationTap;
+  const queue = yield* Queue.bounded<HostEvent, unknown>(1);
+
+  yield* duties.subscribe.pipe(
+    Stream.runIntoQueue(queue),
+    Effect.forkScoped({ startImmediately: true })
+  );
+
+  const events = Stream.fromQueue(queue).pipe(
+    Stream.tapCause((cause) =>
+      Effect.failCause(cause).pipe(
+        warnUnlessInterrupted(
+          "the host's event stream failed; subscribing again in 5 seconds"
         )
       )
     )
   );
-});
 
-const gatherChunk = <A, E>(
-  readChunk: Effect.Effect<A, E>,
-  scope: Scope.Scope
-) =>
-  Effect.gen(function* openChunk() {
-    let first = Option.some(
-      yield* readChunk.pipe(Effect.forkIn(scope, { startImmediately: true }))
-    );
-
-    const read = Effect.suspend(() => {
-      const pending = first;
-      first = Option.none();
-
-      return Option.isSome(pending) ? Fiber.join(pending.value) : readChunk;
-    });
-
-    return { read };
-  });
-
-const tap = Effect.gen(function* tap() {
-  const items = yield* StreamItems;
-  const scope = yield* Effect.scope;
-  const pull = yield* openHostPull;
-
-  const { read } = yield* gatherChunk(
-    pull.pipe(Pull.catchDone(() => Effect.undefined)),
-    scope
-  );
-
-  const { gate: openedGate, item: opened } = yield* items.enqueue(
-    Option.none()
-  );
-
-  let gate = openedGate;
-  let buffered: readonly HostEvent[] = [];
-
-  const next = Effect.gen(function* next() {
-    yield* Deferred.await(gate);
-
-    if (buffered.length === 0) {
-      const chunk = yield* read;
-
-      if (chunk === undefined) {
-        return;
-      }
-
-      buffered = chunk;
-    }
-
-    const [event, ...rest] = buffered;
-    buffered = rest;
-
-    if (event === undefined) {
-      return;
-    }
-
-    const { gate: queuedGate, item } = yield* items.enqueue(Option.some(event));
-    gate = queuedGate;
-
-    return [{ item, type: "ITEM" as const }, undefined] as const;
-  });
-
-  return Stream.make({ item: opened, type: "SUBSCRIBED" as const }).pipe(
-    Stream.concat(Stream.unfold(undefined, () => next))
+  return announcement(items, "SUBSCRIBED", Option.none()).pipe(
+    Stream.concat(
+      events.pipe(
+        Stream.flatMap((event) =>
+          announcement(items, "ITEM", Option.some(event))
+        )
+      )
+    )
   );
 });
 

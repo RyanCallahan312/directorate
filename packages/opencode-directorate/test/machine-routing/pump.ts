@@ -2,62 +2,44 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
-import { Arbitrary, Deferred, Effect, Queue, Schema } from "effect";
-import { TestClock } from "effect/testing";
-import { types } from "xstate";
+import { Deferred, Effect, Queue } from "effect";
 
 import { pumpMachine } from "../../src/platform/pump/machine/machine.ts";
+import type { AttemptSchema } from "../../src/platform/pump/protocol.ts";
 import {
   ClaimAttempt,
+  IdSchema,
   IdleInputSchema,
   Freshness,
   OfferOutcome,
   SettledSchema,
 } from "../../src/platform/pump/protocol.ts";
-import type { AttemptSchema } from "../../src/platform/pump/protocol.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
-import { pumpAsk } from "../arbitraries.ts";
 import { runPromise } from "../logs.ts";
-import {
-  checkInput,
-  coverage,
-  observe,
-  waitUntilQuiet,
-} from "../machine-routing.ts";
+import { coverage, observe, waitUntilQuiet } from "../machine-routing.ts";
 
-test("routing: Pump retries a busy writer, correlates settlement, and respects the handover FIFO", () =>
+test("routing: Pump claims once, retries a busy offer and settles queued commands on close", () =>
   runPromise(
     Effect.gen(function* pumpRouting() {
       const witness = coverage(pumpMachine);
       const start = yield* Deferred.make<undefined>();
+      const refuse = yield* Deferred.make<undefined>();
       const fresh = yield* Deferred.make<undefined>();
       const ready = yield* Deferred.make<undefined>();
       const answered = yield* Deferred.make<undefined>();
       const idle = yield* Deferred.make<undefined>();
-      const flush = yield* Deferred.make<undefined>();
       const closing = yield* Deferred.make<undefined>();
       const through = yield* Queue.unbounded<string>();
 
       const started = (stage: string, gate: Deferred.Deferred<undefined>) =>
         Queue.offer(through, stage).pipe(Effect.andThen(Deferred.await(gate)));
 
-      const producer = pumpAsk.pipe(
-        Arbitrary.filter(({ envelope }) => envelope.id.length > 0)
-      );
-
-      const [queued] = yield* Arbitrary.sampleEffect(producer, {
-        count: 1,
-        seed: "routing:pump",
-        size: 4,
-      });
-
-      assert.ok(queued);
       const ask = RequestIdSchema.make("first-command");
+      const cancelled = RequestIdSchema.make("cancelled-command");
+      const refused = RequestIdSchema.make("refused-command");
       const requeue = RequestIdSchema.make("next-activation");
       const watched = RequestIdSchema.make("observer");
       const result = new Map<string, string>();
-      const holder = types<{ holder: string }>();
-      const request = Schema.Struct({ id: RequestIdSchema });
       let attempts = 0;
       let offers = 0;
 
@@ -94,30 +76,25 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
                 Effect.as({ answered: true, id: input.id })
               );
             },
-            schemas: { input: request },
+            schemas: { input: IdSchema },
           }),
-          attempt: createEffectLogic({
-            effect: Effect.suspend(
-              (): Effect.Effect<typeof AttemptSchema.Type> => {
-                attempts += 1;
+          attempt: createEffectLogic(
+            Effect.suspend((): Effect.Effect<typeof AttemptSchema.Type> => {
+              attempts += 1;
 
-                return attempts === 1
-                  ? Deferred.await(start).pipe(
-                      Effect.as(ClaimAttempt.AlreadyHeld)
-                    )
-                  : Effect.succeed(ClaimAttempt.ClaimTaken);
+              if (attempts === 1) {
+                return Deferred.await(start).pipe(
+                  Effect.as(ClaimAttempt.Granted)
+                );
               }
-            ),
-            schemas: { input: holder },
-          }),
-          flush: createEffectLogic({
-            effect: ({ input }) =>
-              started(
-                input.flush ? "flush" : "close",
-                input.flush ? flush : closing
-              ),
-            schemas: { input: types<{ flush: boolean }>() },
-          }),
+
+              assert.equal(attempts, 2, "a refused claim must not retry");
+
+              return Deferred.await(refuse).pipe(
+                Effect.as(ClaimAttempt.AlreadyHeld)
+              );
+            })
+          ),
           fresh: createEffectLogic({
             effect: ({ input }) => {
               assert.equal(input.id, ask);
@@ -126,12 +103,9 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
                 Effect.as({ id: input.id, outcome: Freshness.Current })
               );
             },
-            schemas: { input: request },
+            schemas: { input: IdSchema },
           }),
-          hydrate: createEffectLogic({
-            effect: Effect.succeed(true),
-            schemas: { input: holder },
-          }),
+          hydrate: createEffectLogic(Effect.succeed(true)),
           idle: createEffectLogic({
             effect: ({ input }) => {
               assert.equal(input.id, ask);
@@ -156,30 +130,21 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
                     : OfferOutcome.Admitted,
               });
             },
-            schemas: { input: request },
+            schemas: { input: IdSchema },
           }),
-          stop: createEffectLogic({
-            effect: Effect.void,
-            schemas: { input: holder },
-          }),
-          wait: createEffectLogic({
-            effect: Effect.void,
-            schemas: { input: holder },
-          }),
+          stop: createEffectLogic(started("stop", closing)),
         },
       });
 
-      const { input } = queued;
-      checkInput(pumpMachine, input);
-      const actor = yield* createEffectActor(machine, { input });
+      const actor = yield* createEffectActor(machine);
       const trace = observe(actor, witness);
       yield* Effect.addFinalizer(() => Effect.sync(trace.close));
 
       // Mailroom admits only a caller's envelope and that same caller's cancellation.
       yield* trace.send({ id: watched, kind: "watch", type: "ENVELOPE" });
       yield* trace.send({ id: ask, kind: "ask", type: "ENVELOPE" });
-      yield* trace.send(queued.envelope);
-      yield* trace.send(queued.cancel);
+      yield* trace.send({ id: cancelled, kind: "ask", type: "ENVELOPE" });
+      yield* trace.send({ id: cancelled, type: "CANCEL" });
       yield* Deferred.completeWith(start, Effect.undefined);
       assert.equal(yield* Queue.take(through), "fresh");
       yield* Deferred.completeWith(fresh, Effect.undefined);
@@ -191,18 +156,20 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
       yield* Deferred.completeWith(idle, Effect.undefined);
       yield* waitUntilQuiet(actor);
 
-      yield* trace.send({ type: "STEP_DOWN" });
-      assert.equal(yield* Queue.take(through), "flush");
+      yield* trace.send({ type: "CLOSE" });
+      assert.equal(yield* Queue.take(through), "stop");
       yield* trace.send({ id: requeue, kind: "tell", type: "ENVELOPE" });
-      yield* Deferred.completeWith(flush, Effect.undefined);
+      yield* trace.send({ type: "END" });
+      assert.equal(actor.getSnapshot().status, "active");
+      yield* Deferred.completeWith(closing, Effect.undefined);
       yield* waitFor(actor, (s) => s.status === "done");
-      assert.equal(attempts, 2);
+      assert.equal(attempts, 1);
       assert.equal(offers, 2);
       assert.deepEqual(
         result,
         new Map([
           [ask, "answered"],
-          [queued.cancel.id, "cancelled"],
+          [cancelled, "cancelled"],
           [requeue, "requeue"],
           [watched, "delivered"],
         ]),
@@ -210,24 +177,15 @@ test("routing: Pump retries a busy writer, correlates settlement, and respects t
       );
       trace.assertNoRejections();
 
-      const fenced = yield* createEffectActor(machine, {
-        input: { ...input, holder: "fenced-writer" },
-      });
-
-      const closingTrace = observe(fenced, witness);
-      yield* Effect.addFinalizer(() => Effect.sync(closingTrace.close));
-      yield* waitUntilQuiet(fenced);
-      yield* closingTrace.send({ flush: false, type: "CLOSE" });
-      assert.equal(yield* Queue.take(through), "close");
-      yield* closingTrace.send({ type: "END" });
-      assert.equal(
-        fenced.getSnapshot().status,
-        "active",
-        "close must wait for the pending drain"
-      );
-      yield* Deferred.completeWith(closing, Effect.undefined);
-      yield* waitFor(fenced, (s) => s.status === "done");
-      closingTrace.assertNoRejections();
+      const contender = yield* createEffectActor(machine);
+      const refusedTrace = observe(contender, witness);
+      yield* Effect.addFinalizer(() => Effect.sync(refusedTrace.close));
+      yield* refusedTrace.send({ id: refused, kind: "ask", type: "ENVELOPE" });
+      yield* Deferred.succeed(refuse, undefined);
+      yield* waitFor(contender, (s) => s.status === "done");
+      assert.equal(attempts, 2);
+      assert.equal(result.get(refused), "failed");
+      refusedTrace.assertNoRejections();
       witness.assertComplete();
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(Effect.scoped)
   ));

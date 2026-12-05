@@ -50,32 +50,17 @@ test("replacing a review files its abandoned directive", async () => {
   assert.equal(shown.content, directive);
 });
 
-test("directorate_refresh re-pins a moved target only once", async () => {
-  const { dir, h, seal } = await beginReview();
-  writeFileSync(path.join(dir, "src/b.ts"), "export const b = 3\n");
-
-  const { content } = await h.call("directorate_refresh", { seal });
-  assert.match(content, /Re-contained/u);
-  const diff = await h.call("directorate_diff", { seal });
-  assert.match(diff.content, /\+export const b = 3/u);
-
-  await assert.rejects(
-    h.call("directorate_refresh", { seal }),
-    /already re-contained once/u
-  );
-});
-
-test("a refresh its caller cancels before the commit commits nothing, and the review serves the next command", async () => {
+test("a report its caller cancels before commit writes nothing, and the review serves the next command", async () => {
   const { commands, dir, h, seal, stored } = await beginReview();
+  await h.call("directorate_diff", { seal });
   const before = readFileSync(stored("seal.json"), "utf-8");
-  writeFileSync(path.join(dir, "src/b.ts"), "export const b = 4\n");
 
   const blocker = commands.holdNextGit();
   const cancel = new AbortController();
   const signal = AbortSignal.any([cancel.signal, testSignal()]);
 
   const pending = h.call(
-    "directorate_refresh",
+    "directorate_report",
     { seal },
     "directorate_liaison",
     "lead",
@@ -85,7 +70,7 @@ test("a refresh its caller cancels before the commit commits nothing, and the re
   try {
     await Promise.race([
       blocker.entered,
-      pending.then(() => assert.fail("refresh answered before reaching Git")),
+      pending.then(() => assert.fail("report answered before reaching Git")),
     ]);
     cancel.abort();
     await assert.rejects(pending, /interrupt/iu);
@@ -94,9 +79,11 @@ test("a refresh its caller cancels before the commit commits nothing, and the re
     blocker.release();
   }
 
-  const { content } = await h.call("directorate_refresh", { seal });
-  const diff = await h.call("directorate_diff", { seal });
-
-  assert.match(content, /Re-contained/u);
-  assert.match(diff.content, /\+export const b = 4/u);
+  writeFileSync(path.join(dir, "src/b.ts"), "export const b = 4\n");
+  await assert.rejects(
+    h.call("directorate_report", { seal }),
+    /Containment Drift/u
+  );
+  const { content } = await h.call("directorate_report", { seal });
+  assert.match(content, /Directorate Directive/u);
 });

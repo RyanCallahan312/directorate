@@ -92,15 +92,11 @@ export const pushesBack = (seal: Seal, phase: Phase, { ids, key }: Hold) =>
 
 export const driftGate = (
   seal: Seal,
-  phase: Phase,
   fingerprint: string,
-  unfetched: string | undefined
+  changed: readonly string[]
 ) =>
-  fingerprint !== seal.fingerprint &&
-  seal.refreshes < 1 &&
-  !seal.gates.heldFingerprint(fingerprint) &&
-  !isLocked(phase)
-    ? `Protocol hold (Containment Drift): the artifact changed after sealing${unfetched ? ` (${unfetched})` : ""}. Call directorate_refresh to re-contain once, read the new regions, and re-verify reopened entries; then call directorate_report again.`
+  fingerprint !== seal.fingerprint && !seal.gates.heldFingerprint(fingerprint)
+    ? `Protocol hold (Containment Drift): the target moved after sealing. Changes: ${changed.map((path) => `\`${path}\``).join(", ")}. Call directorate_report again to file a stale Directive. If a fresh review is needed, start a new seal with recheck on the updated target.`
     : undefined;
 
 const pushBack = (remembered: Remembered, message: string) => ({
@@ -115,27 +111,23 @@ const holdUnseenGap = (seal: Seal, phase: Phase, gate: Hold | undefined) => {
 };
 
 const FingerprintSchema = Schema.Struct({
+  changed: Schema.Array(Schema.String),
   fingerprint: Schema.String,
-  unfetched: Schema.optional(Schema.String),
 });
 
-export const heldBeforeFreshness = (seal: Seal, phase: Phase) =>
+export const heldBeforeFreshness = (seal: Seal, ledger: Ledger, phase: Phase) =>
   holdUnseenGap(seal, phase, coverageGate(seal)) ??
   holdUnseenGap(seal, phase, seatsGate(seal, phase)) ??
-  holdUnseenGap(seal, phase, personnelGate(seal));
+  holdUnseenGap(seal, phase, personnelGate(seal)) ??
+  holdUnseenGap(seal, phase, dossierGate(ledger));
 
-export const heldAfterFreshness = (
+export const heldDrift = (
   seal: Seal,
-  ledger: Ledger,
-  phase: Phase,
-  current: typeof FingerprintSchema.Type | undefined
+  current: typeof FingerprintSchema.Type
 ) => {
-  const drift =
-    current && driftGate(seal, phase, current.fingerprint, current.unfetched);
+  const drift = driftGate(seal, current.fingerprint, current.changed);
 
-  if (current && drift) {
-    return pushBack({ freshness: current.fingerprint }, drift);
-  }
-
-  return holdUnseenGap(seal, phase, dossierGate(ledger));
+  return drift
+    ? pushBack({ freshness: current.fingerprint }, drift)
+    : undefined;
 };

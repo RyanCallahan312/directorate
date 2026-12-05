@@ -6,11 +6,11 @@ import { unansweredQuestions } from "../../../feature/dispatch/lifecycle.ts";
 import { reopen, unresolved } from "../../../feature/ledger/decide.ts";
 import {
   CarriedStatusSchema,
+  Entry,
   isUnverifiedCarry,
   Ledger,
   nthEntryId,
 } from "../../../feature/ledger/entry.ts";
-import type { Entry } from "../../../feature/ledger/entry.ts";
 import {
   GitHistory,
   IO_CONCURRENCY,
@@ -18,6 +18,7 @@ import {
 } from "../../../platform/platform.ts";
 import { carryMarks } from "../../../seal/coverage.ts";
 import { Seal } from "../../../seal/record.ts";
+import { Changes, isBaseSide, isSealedSide } from "../../../seal/region.ts";
 import { SealIdSchema } from "../../../seal/seal-id.ts";
 import {
   capture,
@@ -32,19 +33,61 @@ import { initialCustody } from "../custody.ts";
 import { recheckMinutes } from "../request.ts";
 import { Window } from "../window.ts";
 import { hostDirectory, sealId } from "./capture.ts";
-import {
-  CaptureEvidenceSchema,
-  movedUnder,
+
+const CaptureEvidenceSchema = Schema.Struct({
+  captured: Seal,
+  changes: Changes,
+});
+
+const EvidenceEntrySchema = Schema.Struct({ entry: Entry });
+
+const movedUnder = <A extends typeof EvidenceEntrySchema.Type>(
+  before: Seal,
+  { captured, changes }: typeof CaptureEvidenceSchema.Type,
+  rows: readonly A[]
+) => {
+  const changed = new Set(changes.files);
+
+  const inChange = new Set(
+    captured.files.filter((f) => f.isChanged).map((f) => f.path)
+  );
+
+  return rows.map((row) => {
+    const { entry: e } = row;
+    const hit = [...depsOf(e)].filter((d) => changed.has(d));
+
+    const gone =
+      isSealedSide(e.anchor.side) &&
+      before.files.some((f) => f.path === e.anchor.path && f.isChanged) &&
+      !inChange.has(e.anchor.path);
+
+    const baseMoved = isBaseSide(e.anchor.side) && changes.baseMoved;
+
+    const why =
+      hit.length || gone || baseMoved
+        ? { files: hit.join(", ") || "base moved", gone, hit: hit.length > 0 }
+        : undefined;
+
+    return { ...row, why };
+  });
+};
+
+export class ReviewConflict extends Schema.TaggedError<
   ReviewConflict,
+  { readonly brand: unique symbol }
+>()("ReviewConflict", { message: Schema.String }) {}
+
+class TargetUnresolved extends Schema.TaggedError<
   TargetUnresolved,
-} from "./evidence.ts";
+  { readonly brand: unique symbol }
+>()("TargetUnresolved", { message: Schema.String }) {}
 
 export const recheckable = (prior: Seal) =>
   prior.reportedAt
     ? Effect.void
     : Effect.fail(
         new ReviewConflict({
-          message: `${prior.id} has not been reported. Resume it with resume: "${prior.id}" instead of re-checking it.`,
+          message: `${prior.id} has not been reported. File its Directive before re-checking it.`,
         })
       );
 

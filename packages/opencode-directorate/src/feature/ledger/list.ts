@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { DateTime, Option, Schema } from "effect";
 
 import {
   actorFromToolContext,
@@ -22,7 +22,7 @@ import type { DefineLedgerTool } from "./tools.ts";
 export const registerLedgerList = (tool: DefineLedgerTool) =>
   tool({
     description:
-      "Show dossier (ledger) entries (optionally by status or ids; brief = one line each), with the seal's SHAs, coverage, and budget. Without a seal, lists recent seals for this repository so an interrupted review can be resumed (directorate_seal resume) or reported.",
+      "Show dossier (ledger) entries (optionally by status or ids; brief = one line each), with the seal's SHAs, coverage, and budget. Without a seal, lists recent seals for this repository and their status (reported, abandoned, open, expired, or interrupted), so you can inspect evidence or start a re-check.",
     *execute(input, c) {
       const store = yield* Records;
 
@@ -37,7 +37,8 @@ export const registerLedgerList = (tool: DefineLedgerTool) =>
           content: sealIndex(
             Option.isSome(repo)
               ? yield* (yield* RecordDiscovery).list({ repo: repo.value })
-              : []
+              : [],
+            yield* DateTime.now
           ),
         };
       }
@@ -57,7 +58,11 @@ export const registerLedgerList = (tool: DefineLedgerTool) =>
 
       return yield* withBudgetFooter(
         seal,
-        ledgerShown(seal, ledger, pick, input.brief ?? false),
+        ledgerShown(seal, ledger, {
+          brief: input.brief ?? false,
+          now: yield* DateTime.now,
+          picked: pick,
+        }),
         actorFromToolContext(c)
       );
     },

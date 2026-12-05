@@ -45,13 +45,17 @@ const stateSchemas = (id: string, node: StateNode): MachineSchemaRoot[] => [
 // These actors have an output schema but no declared input.
 const outputOnly = new Set([
   "activation.drain",
+  "pump.attempt",
+  "pump.hydrate",
+  "pump.stop",
   "station.acquire",
   "station.boot",
-  "observer.adopt",
-  "observer.announced",
   "observer.local",
   "observer.locate",
+  "observer.remote",
 ]);
+
+const noInput = new Set(["activation", "observer", "pump"]);
 
 /** Discover the schemas the real machine and its registered actors expose. */
 export const machineSchemaRoots = (machine: AnyStateMachine) => {
@@ -67,7 +71,7 @@ export const machineSchemaRoots = (machine: AnyStateMachine) => {
     );
   }
 
-  if (id !== "activation" && id !== "observer") {
+  if (!noInput.has(id)) {
     assert.ok(Schema.isSchema(machine.schemas?.input), `${id}.input`);
   }
 

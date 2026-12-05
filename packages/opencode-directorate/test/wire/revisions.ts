@@ -224,9 +224,9 @@ const ensureCachedRevision = async (ref: string, signal?: AbortSignal) => {
   return join(target, packageSubpath);
 };
 
-export const withWireRevisions = async (
+const withPinnedWorker = async <T>(
   signal: AbortSignal,
-  use: (previous: Worker, candidate: Worker) => Promise<void>
+  use: (previous: Worker) => Promise<T>
 ) => {
   const previousPackageRoot = await ensureCachedRevision(
     releasePin.ref,
@@ -235,12 +235,33 @@ export const withWireRevisions = async (
 
   checkHistoricalInputs(previousPackageRoot);
 
-  await withReleaseWorker(previousPackageRoot, signal, (base) =>
-    withSpawnedWorker(
-      packageRoot,
-      fileURLToPath(new URL("worker.ts", import.meta.url)),
-      signal,
-      (candidate) => use(base, candidate)
-    )
+  return withReleaseWorker(previousPackageRoot, signal, use);
+};
+
+const withCandidateWorker = <T>(
+  signal: AbortSignal,
+  use: (candidate: Worker) => Promise<T>
+) =>
+  withSpawnedWorker(
+    packageRoot,
+    fileURLToPath(new URL("worker.ts", import.meta.url)),
+    signal,
+    use
   );
+
+export const withWireRevisions = (
+  signal: AbortSignal,
+  use: (previous: Worker, candidate: Worker) => Promise<void>
+) =>
+  withPinnedWorker(signal, (previous) =>
+    withCandidateWorker(signal, (candidate) => use(previous, candidate))
+  );
+
+export const withRestartedWireRevisions = async <T>(
+  signal: AbortSignal,
+  write: (previous: Worker) => Promise<T>,
+  read: (candidate: Worker, written: T) => Promise<void>
+) => {
+  const written = await withPinnedWorker(signal, write);
+  await withCandidateWorker(signal, (candidate) => read(candidate, written));
 };

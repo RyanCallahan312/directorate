@@ -7,7 +7,6 @@ import { registerAccess, registerBundled } from "./feature/agents/agents.ts";
 import {
   applySessionEvent,
   onSessionEvent,
-  reconcileTouchedReviews,
   registerDispatch,
   subscribeStationEvents,
   waitTool,
@@ -18,7 +17,6 @@ import { configureRpc, configureTool } from "./feature/settings/settings.ts";
 import {
   bindHostAdapter,
   Host,
-  isShipShare,
   Station,
   StationDuties,
   stationDuties,
@@ -32,39 +30,32 @@ import {
   stationLease,
 } from "./records/records.ts";
 import type { ActiveSeal } from "./records/records.ts";
-import {
-  readTools,
-  ReviewReconciliation,
-  SessionRouting,
-} from "./seal/seal.ts";
+import { readTools } from "./seal/seal.ts";
 import type {
   LaunchOrigins,
   ReviewDoor,
   ReviewObservation,
   SessionMarkers,
+  SessionRouting,
 } from "./seal/seal.ts";
 import {
-  armedReviewLayer,
+  reviewLayer,
   reviewCommand,
-  ReviewStartup,
   reviewTools,
   sessionPrefix,
 } from "./workflow/review/review.ts";
-import { reconcileNamedShip, registerShip } from "./workflow/ship/ship.ts";
 
 const registerHost = function* registerHost(host: Plugin.Context) {
   const { command, tools } = yield* bindHostAdapter<Services>();
 
   yield* registerBundled();
   yield* configureRpc();
-  const ship = yield* registerShip();
   const report = yield* registerReport();
-  const seal = yield* reviewTools(report.autoReport, ship.sealed);
+  const seal = yield* reviewTools(report.abandon);
 
   yield* host.command.transform((editor) => {
     editor.add(command(exportCommand(host)));
     editor.add(command(reviewCommand(host)));
-    editor.add(command(ship.command));
   });
 
   const toolList = yield* tools((tool) => {
@@ -82,8 +73,6 @@ const registerHost = function* registerHost(host: Plugin.Context) {
   yield* registerDispatch();
   yield* sessionPrefix();
   yield* registerAccess();
-
-  return { seal, ship };
 };
 
 const register = Effect.fn("Directorate.register")(function* register() {
@@ -91,11 +80,8 @@ const register = Effect.fn("Directorate.register")(function* register() {
   const lease = yield* ServerLease;
   const station = yield* Station;
   const store = yield* RecordDiscovery;
-  const routing = yield* SessionRouting;
-  const recovery = yield* ReviewReconciliation;
-  const startup = yield* ReviewStartup;
   const services = yield* Effect.context<Services>();
-  const { seal, ship } = yield* registerHost(host);
+  yield* registerHost(host);
   const { acquire, holder, lost } = stationLease(lease);
 
   yield* station.start.pipe(
@@ -104,29 +90,12 @@ const register = Effect.fn("Directorate.register")(function* register() {
       stationDuties(
         acquire,
         lost,
-        Effect.all(
-          [
-            startup.bootOpen,
-            ship.bootRunning,
-            seal.repairPendingIntents,
-            gcAtBoot(store),
-          ],
-          { discard: true }
-        ),
-        (resubscribed) =>
-          resubscribed
-            ? Effect.all([ship.gap, startup.gap], { discard: true })
-            : startup.gap,
+        gcAtBoot(store),
         subscribeStationEvents(host),
-        onSessionEvent(ship.sessionEvent),
         onSessionEvent((event) =>
           applySessionEvent(event).pipe(Effect.provideContext(services))
         ),
-        holder,
-        (share, event) =>
-          isShipShare(share)
-            ? reconcileNamedShip(event, ship.reconcile)
-            : reconcileTouchedReviews(event, routing, recovery)
+        holder
       )
     )
   );
@@ -139,7 +108,6 @@ type Services =
   | ReviewDoor
   | LaunchOrigins
   | ReviewObservation
-  | ReviewReconciliation
   | SessionRouting
   | SessionMarkers;
 
@@ -147,7 +115,7 @@ export default Plugin.define({
   effect: (ctx) =>
     Layer.build(
       Station.layer.pipe(
-        Layer.provideMerge(armedReviewLayer),
+        Layer.provideMerge(reviewLayer),
         Layer.provideMerge(ServerLease.layer),
         Layer.provideMerge(Layer.succeed(Host, ctx)),
         Layer.provideMerge(platformLayer)

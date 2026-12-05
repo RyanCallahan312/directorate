@@ -15,6 +15,7 @@ import {
   repo,
   runEach,
   sealOf,
+  settled,
   state,
   testWorld,
 } from "../harness.ts";
@@ -22,7 +23,7 @@ import type { ToolBeforeEvent } from "../harness.ts";
 import { testSignal } from "../logs.ts";
 import { add, following, onVirtualTime, sealJson } from "../plugin-support.ts";
 
-test("ownership: only the sealing session may cover, refresh, or report", async () => {
+test("ownership: only the sealing session may cover or report", async () => {
   const { call } = await harness(repo());
 
   const contentResult2 = await call("directorate_seal", {
@@ -193,6 +194,8 @@ test("full flow: children registered at launch, gates, compliance confirms, repo
     "running"
   );
 
+  await settled(undefined, testSignal());
+
   assert.deepEqual(
     [
       present(sealJson(seal).children[0]).status,
@@ -349,6 +352,7 @@ test("panel: seats assigned at launch, separate reads, credit across seats, a ga
       },
       type: "session.created",
     });
+    await settled(undefined, testSignal());
 
     return present(event.input);
   };
@@ -478,6 +482,7 @@ test("panel: seats assigned at launch, separate reads, credit across seats, a ga
     data: { error: { message: "execution failed" }, sessionID: S("pc") },
     type: "session.execution.failed",
   });
+  await settled(undefined, testSignal());
   await assert.rejects(
     call("directorate_report", { seal }),
     /Protocol hold \(Seats\): 1 of 3 Directorate Seats returned no review: gamma#xhigh \(failed\)/u
@@ -485,10 +490,14 @@ test("panel: seats assigned at launch, separate reads, credit across seats, a ga
   // A relaunch takes the failed seat again; when that run fails too, the report goes out without it.
   const modelResult = await launch("p4", "pd");
   assert.equal(modelResult.model, "other/gamma#xhigh");
-  await bus.emit({
-    data: { error: { message: "execution failed" }, sessionID: S("pd") },
-    type: "session.execution.failed",
+  await present(hooks["tool.execute.after"])({
+    id: "p4",
+    result: { metadata: { sessionID: S("pd"), status: "failed" } },
+    sessionID: S("lead"),
+    status: "completed",
+    tool: "subagent",
   });
+  await settled(undefined, testSignal());
   await assert.rejects(
     call("directorate_report", { seal }),
     /Protocol hold \(Seats\)/u,
@@ -626,7 +635,7 @@ test("a completed report closes the ledger", async () => {
   );
 });
 
-test("child events: early completion is reconciled; failure overrides idle", async () => {
+test("child events: a late subagent result preserves completion and failure overrides idle", async () => {
   const { S, call, launch, bus } = await harness(repo());
 
   const contentResult28 = await call("directorate_seal", {
@@ -648,6 +657,7 @@ test("child events: early completion is reconciled; failure overrides idle", asy
 
   await bus.emit({ data: { sessionID: S("a") }, type: "session.idle" });
   await fin1();
+  await settled(undefined, testSignal());
   assert.equal(present(sealJson(seal).children[0]).status, "completed");
 
   const fin2 = await launch(
@@ -664,6 +674,7 @@ test("child events: early completion is reconciled; failure overrides idle", asy
     type: "session.execution.failed",
   });
   await bus.emit({ data: { sessionID: S("b") }, type: "session.idle" });
+  await settled(undefined, testSignal());
   assert.equal(present(sealJson(seal).children[1]).status, "failed");
   const contentResult29 = await call("directorate_report", { seal });
   assert.match(
@@ -749,6 +760,7 @@ test("directorate_note answered: a failed run that is not an Auditor's has no qu
     data: { error: { message: "execution failed" }, sessionID: S("r") },
     type: "session.execution.failed",
   });
+  await settled(undefined, testSignal());
   assert.equal(present(sealJson(seal).children[0]).status, "failed");
 
   await assert.rejects(
@@ -823,9 +835,15 @@ test("directorate_wait: the Liaison waits in its turn until a run finishes, and 
     /Still running \(1\): directorate_compliance \(ses_b-[^)]+\)\. .*call directorate_wait again/u
   );
   await bus.emit({ data: { sessionID: S("b") }, type: "session.idle" });
+  await settled(undefined, testSignal());
   const contentResult32 = await call("directorate_wait", { seal });
   assert.match(
     contentResult32.content,
+    /directorate_compliance completed .*recorded nothing/u
+  );
+  const drained = await call("directorate_wait", { seal });
+  assert.match(
+    drained.content,
     /No Auditor, Seat, or Compliance runs are running/u
   );
 });
@@ -862,6 +880,7 @@ test("a Seat that returns normally after reading only one region cannot make a c
     data: { sessionID: S("seat") },
     type: "session.execution.succeeded",
   });
+  await settled(undefined, testSignal());
   await assert.rejects(
     call("directorate_report", { seal }),
     /Protocol hold \(Seats\).*1 regions unread/u
@@ -943,6 +962,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     "b"
   );
   await bus.emit({ data: { sessionID: S("b") }, type: "session.idle" });
+  await settled(undefined, testSignal());
 
   const f2 = await followUp(
     "c2",
@@ -957,6 +977,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
   ]);
   await f2.enqueue();
   await f2.deliver();
+  await settled(undefined, testSignal());
   // The child working again belongs to the follow-up, not the earlier run.
   await present(hooks["tool.execute.before"])({
     agent: "directorate_compliance",
@@ -1021,6 +1042,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     data: { error: { message: "execution failed" }, sessionID: S("b") },
     type: "session.execution.failed",
   });
+  await settled(undefined, testSignal());
   assert.deepEqual(
     runs().map((r) => r[2]),
     ["completed", "completed", "failed"]
@@ -1033,6 +1055,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     "a",
     "running"
   );
+  await settled(undefined, testSignal());
   const f5 = await followUp("c5", "directorate_auditor", "a", "also check q2");
   await f5.enqueue();
   await f5.deliver();
@@ -1040,6 +1063,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     data: { sessionID: S("a") },
     type: "session.execution.succeeded",
   });
+  await settled(undefined, testSignal());
   assert.deepEqual(runs().slice(-2), [
     ["c4", S("a"), "completed"],
     ["c5", S("a"), "completed"],
@@ -1070,11 +1094,13 @@ test("a queued terminal event from a background run cannot finish an undelivered
 
   await next.enqueue();
   await bus.emit({ ...oldEvent, type: "session.execution.succeeded" });
+  await settled(undefined, testSignal());
   assert.equal(present(sealJson(seal).children[0]).status, "completed");
   await next.returned();
   assert.equal(present(sealJson(seal).children[1]).status, "running");
   await next.deliver();
   await bus.emit({ data: { sessionID }, type: "session.execution.succeeded" });
+  await settled(undefined, testSignal());
   assert.equal(present(sealJson(seal).children[1]).status, "completed");
 });
 
@@ -1099,6 +1125,7 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
     );
     // Wait from drain: the live review's budget clock crosses each boundary as its own step, so a wait begun before
     // drain would wake there first, as it should.
+    await settled(adjust, testSignal());
     await adjust("6 minutes");
     let returned: string | undefined;
 

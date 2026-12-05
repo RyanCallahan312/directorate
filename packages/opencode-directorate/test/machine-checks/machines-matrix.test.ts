@@ -154,6 +154,17 @@ test("the matrix checks crossed configurations, inherits parent handlers, and ne
 
 for (const { name, machine, excluded } of machines) {
   test(`every event the ${name} machine can be sent is handled in every configuration it can be in, or cannot arrive there`, () => {
+    const events = machine.schemas?.events ?? {};
+
+    for (const rule of excluded) {
+      for (const event of rule.events) {
+        assert.ok(
+          Object.hasOwn(events, event),
+          `${name} has an exclusion for undeclared event ${event}: ${rule.why}`
+        );
+      }
+    }
+
     assert.deepEqual(
       unhandled(machine, excluded),
       [],

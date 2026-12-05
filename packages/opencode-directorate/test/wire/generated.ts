@@ -1,21 +1,20 @@
 import { Arbitrary, Effect, Schema } from "effect";
 
-import { HandoverSchema, shipHandover, storedArbitraries } from "./bindings.ts";
+import { storedArbitraries } from "./bindings.ts";
 import type { WireCase, WireFormat } from "./protocol.ts";
 
-const sample = <S extends Schema.Codec<unknown, unknown, never, never>>(
+const sample = <S extends Schema.Codec<unknown, string, never, never>>(
   format: WireFormat,
   {
     arbitrary,
     schema,
-  }: { readonly arbitrary: Arbitrary.Arbitrary<S["Type"]>; readonly schema: S },
-  representation: "text" | "value"
+  }: { readonly arbitrary: Arbitrary.Arbitrary<S["Type"]>; readonly schema: S }
 ) =>
   Arbitrary.sampleEffect(arbitrary, {
     count: 32,
     seed: `wire-v1:${format}`,
     // Effect's object generator won't sample optional fields below the required-field count.
-    size: format === "ship" ? 24 : 10,
+    size: 10,
   }).pipe(
     Effect.flatMap((values) =>
       Effect.forEach(
@@ -25,10 +24,7 @@ const sample = <S extends Schema.Codec<unknown, unknown, never, never>>(
             Effect.map((encoded): WireCase => ({
               format,
               id: `${format} generated ${i}`,
-              text:
-                representation === "text"
-                  ? String(encoded)
-                  : JSON.stringify(encoded),
+              text: encoded,
             }))
           ),
         { concurrency: 1 }
@@ -37,15 +33,7 @@ const sample = <S extends Schema.Codec<unknown, unknown, never, never>>(
   );
 
 export const generated = Effect.all([
-  sample("attach", storedArbitraries.attachIntent, "value"),
-  sample("binding", storedArbitraries.bindingIntent, "text"),
-  sample(
-    "handover",
-    { arbitrary: shipHandover, schema: HandoverSchema },
-    "value"
-  ),
-  sample("ledger", storedArbitraries.ledger, "text"),
-  sample("seal", storedArbitraries.seal, "text"),
-  sample("settings", storedArbitraries.settings, "text"),
-  sample("ship", storedArbitraries.ship, "value"),
+  sample("ledger", storedArbitraries.ledger),
+  sample("seal", storedArbitraries.seal),
+  sample("settings", storedArbitraries.settings),
 ]).pipe(Effect.map((groups) => groups.flat()));

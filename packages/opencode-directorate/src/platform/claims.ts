@@ -9,20 +9,17 @@ import { claimsTable } from "./claims-table.ts";
 import type { ClaimsTable } from "./claims-table.ts";
 import type { SessionId } from "./host-id.ts";
 import { SessionHints, sessionHintsOf } from "./session-hints.ts";
-import { WriterCarryover, writerCarryoverOf } from "./writer-carryover.ts";
 
 export { ChangeBulletin } from "./change-bulletin.ts";
 
 export { SessionHints } from "./session-hints.ts";
 
-export { WriterCarryover } from "./writer-carryover.ts";
-
-export const ClaimFamilySchema = Schema.Literals(["review", "ship", "binding"]);
+export const ClaimFamilySchema = Schema.Literals(["review", "binding"]);
 
 type ClaimFamily = typeof ClaimFamilySchema.Type;
 
 export const ClaimKeySchema = Schema.String.check(
-  Schema.isPattern(/^(?:review|ship|binding):.+$/u)
+  Schema.isPattern(/^(?:review|binding):.+$/u)
 ).pipe(Schema.brand("ClaimKey"));
 
 export type ClaimKey = typeof ClaimKeySchema.Type;
@@ -37,12 +34,8 @@ export const familyOf = (key: string) =>
 
 export const reviewClaim = (seal: SealId) => claimKey("review", seal);
 
-export const shipClaim = (session: SessionId) => claimKey("ship", session);
-
 export const bindingClaim = (session: SessionId) =>
   claimKey("binding", session);
-
-export type YieldThunk = () => Promise<void>;
 
 export class ClaimHolder extends Schema.Class<
   ClaimHolder,
@@ -73,18 +66,6 @@ export const ClaimResultSchema = Schema.Union([
   Fenced,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
-const handOver = async (thunk: YieldThunk | undefined, settled: () => void) => {
-  try {
-    await thunk?.();
-  } catch {
-    settled();
-
-    return;
-  }
-
-  settled();
-};
-
 const holderOfUnsafe = (table: ClaimsTable, key: ClaimKey) => {
   const holder = table.holders.get(key);
 
@@ -111,28 +92,19 @@ const releaseUnsafe = (table: ClaimsTable, key: ClaimKey, holder: string) => {
 
   table.holders.delete(key);
   table.epochs.delete(key);
-  table.yields.delete(key);
-  table.yielding.delete(key);
 
   return true;
 };
 
-const claim = (
-  table: ClaimsTable,
-  key: ClaimKey,
-  writer: ClaimHolder,
-  yieldFn: YieldThunk
-) =>
+const claim = (table: ClaimsTable, key: ClaimKey, holder: ActivationId) =>
   Effect.sync(() => {
-    const { epoch, holder } = writer;
-
-    if (table.fenced.has(epoch)) {
-      return Fenced.make({ epoch });
+    if (table.fenced.has(holder)) {
+      return Fenced.make({ epoch: holder });
     }
 
     const current = table.holders.get(key);
 
-    if (current !== undefined && current !== holder) {
+    if (current !== undefined) {
       return HeldBy.make({
         epoch: ActivationIdSchema.make(table.epochs.get(key) ?? ""),
         holder: current,
@@ -140,33 +112,9 @@ const claim = (
     }
 
     table.holders.set(key, holder);
-    table.epochs.set(key, epoch);
-    table.yields.set(key, yieldFn);
+    table.epochs.set(key, holder);
 
     return ClaimGranted.make({});
-  });
-
-const requestHandover = (table: ClaimsTable, key: ClaimKey) =>
-  Effect.suspend(() => {
-    if (!table.holders.has(key)) {
-      return Effect.void;
-    }
-
-    const pending = table.yielding.get(key);
-
-    if (pending !== undefined) {
-      return Effect.promise(() => pending);
-    }
-
-    const handover = handOver(table.yields.get(key), () => {
-      if (table.yielding.get(key) === handover) {
-        table.yielding.delete(key);
-      }
-    });
-
-    table.yielding.set(key, handover);
-
-    return Effect.promise(() => handover);
   });
 
 const releaseAll = (table: ClaimsTable, epoch: ActivationId) =>
@@ -185,10 +133,7 @@ const releaseAll = (table: ClaimsTable, epoch: ActivationId) =>
   });
 
 const writerClaimsOf = (table: ClaimsTable) => ({
-  claim: (key: ClaimKey, writer: ClaimHolder, yieldFn: YieldThunk) =>
-    claim(table, key, writer, yieldFn),
-  claimed: (family: ClaimFamily) =>
-    Effect.sync(() => claimedUnsafe(table, family)),
+  claim: (key: ClaimKey, holder: ActivationId) => claim(table, key, holder),
   claimedSeals: Effect.sync(
     () =>
       new Set(
@@ -203,10 +148,9 @@ const writerClaimsOf = (table: ClaimsTable) => ({
     }),
   holderOf: (key: ClaimKey) => Effect.sync(() => holderOfUnsafe(table, key)),
   isFenced: (epoch: ActivationId) => Effect.sync(() => table.fenced.has(epoch)),
-  release: (key: ClaimKey, holder: string) =>
+  release: (key: ClaimKey, holder: ActivationId) =>
     Effect.sync(() => releaseUnsafe(table, key, holder)),
   releaseAll: (epoch: ActivationId) => releaseAll(table, epoch),
-  requestHandover: (key: ClaimKey) => requestHandover(table, key),
 });
 
 export class WriterClaims extends Context.Service<
@@ -223,11 +167,9 @@ export const writerCapabilities = Layer.effectContext(
     const table = claimsTable();
     const writers = writerClaimsOf(table);
     const hints = sessionHintsOf(table);
-    const carryover = writerCarryoverOf();
 
     return Context.make(WriterClaims, writers).pipe(
       Context.add(SessionHints, hints),
-      Context.add(WriterCarryover, carryover),
       Context.add(ChangeBulletin, bulletinService)
     );
   })

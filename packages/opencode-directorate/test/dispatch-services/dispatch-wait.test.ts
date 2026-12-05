@@ -142,8 +142,10 @@ const setup = (
 
     yield* store.create(
       id,
-      store.saveBoth(
-        bareSeal({
+      store.commit(id, {
+        ledger: emptyLedger,
+        out: undefined,
+        seal: bareSeal({
           budgetMinutes: 10,
           children,
           createdAt: T0,
@@ -151,8 +153,7 @@ const setup = (
           id,
           ownerSession: LEAD,
         }),
-        emptyLedger
-      )
+      })
     );
 
     /** Bumped after each commit: the review's committed version. */
@@ -379,7 +380,7 @@ test("directorate_wait returns the Directive once the review is reported", () =>
         yield* settled(fiber),
         JSON.stringify({
           content:
-            "The deadline passed and The Directorate filed the Directive. Output it verbatim:\n\nthe Directive",
+            "This review has a filed Directive. Output it verbatim:\n\nthe Directive",
         })
       );
     })

@@ -24,6 +24,7 @@ import { badArgument, systemError } from "effect/PlatformError";
 
 import { Ledger, LedgerJson } from "../../src/feature/ledger/entry.ts";
 import { ReportPublication } from "../../src/records/publication.ts";
+import { RecordDamaged } from "../../src/records/record-errors.ts";
 import { Records, sameVersion } from "../../src/records/repository.ts";
 import { StateRoot } from "../../src/records/state-root.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
@@ -134,7 +135,7 @@ test("a first commit that wrote its journal survives a failing create, and reads
         .create(
           ID,
           stopped
-            .saveBoth(g0, fixtureLedger)
+            .commit(g0.id, { ledger: fixtureLedger, seal: g0, out: undefined })
             .pipe(Effect.andThen(Effect.fail("capture failed")))
         )
         .pipe(Effect.flip);
@@ -175,7 +176,10 @@ test("invalid in-memory seals and ledgers defect before any stored document is r
   await run(
     Effect.gen(function* encoding() {
       const store = yield* Records;
-      yield* store.create(ID, store.saveBoth(g0, emptyLedger));
+      yield* store.create(
+        ID,
+        store.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
+      );
       const sealPath = join(review, "seal.json");
       const ledgerPath = join(review, "ledger.json");
       const beforeSeal = readFileSync(sealPath, "utf-8");
@@ -184,10 +188,10 @@ test("invalid in-memory seals and ledgers defect before any stored document is r
       Object.defineProperty(badLedger, "entries", { value: "not a list" });
 
       for (const write of [
-        store.save(seal),
-        store.saveBoth(seal, emptyLedger),
-        store.saveLedger(ID, badLedger),
-        store.saveBoth(g0, badLedger),
+        store.commit(seal.id, { seal, out: undefined }),
+        store.commit(seal.id, { ledger: emptyLedger, seal, out: undefined }),
+        store.commit(ID, { ledger: badLedger, out: undefined }),
+        store.commit(g0.id, { ledger: badLedger, seal: g0, out: undefined }),
       ]) {
         const exit = yield* Effect.exit(write);
         assert.ok(
@@ -208,14 +212,17 @@ test("if publishing the journal fails, a reader still sees the entire previous p
   await run(
     Effect.gen(function* beforeCommit() {
       const store = yield* Records;
-      yield* store.create(ID, store.saveBoth(g0, emptyLedger));
+      yield* store.create(
+        ID,
+        store.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
+      );
 
       const stopped = yield* recordsWith(
         yield* stoppingAt("journal publication")
       );
 
       const failure = yield* stopped
-        .saveBoth(g1, fixtureLedger)
+        .commit(g1.id, { ledger: fixtureLedger, seal: g1, out: undefined })
         .pipe(Effect.flip);
 
       assert.match(failure.message, /injected stop at journal publication/u);
@@ -250,15 +257,23 @@ for (const stop of STOPS) {
     await run(
       Effect.gen(function* stopped() {
         const writer = yield* Records;
-        yield* writer.create(ID, writer.saveBoth(g0, emptyLedger));
+        yield* writer.create(
+          ID,
+          writer.commit(g0.id, {
+            ledger: emptyLedger,
+            seal: g0,
+            out: undefined,
+          })
+        );
 
         const st = yield* recordsWith(yield* FileSystem.FileSystem);
         const beforeVersion = yield* st.version(ID);
 
-        yield* (yield* recordsWith(yield* stoppingAt(stop))).saveBoth(
-          g1,
-          fixtureLedger
-        );
+        yield* (yield* recordsWith(yield* stoppingAt(stop))).commit(g1.id, {
+          ledger: fixtureLedger,
+          seal: g1,
+          out: undefined,
+        });
         const afterVersion = yield* st.version(ID);
         assert.ok(
           !sameVersion(beforeVersion, afterVersion),
@@ -283,7 +298,9 @@ for (const stop of STOPS) {
     assert.equal(existsSync(join(review, "commit.json")), true);
 
     // The next writer saves the seal alone: the journal is finished first, so the ledger is the journal's.
-    await run(Records.use((st) => st.save(g2)));
+    await run(
+      Records.use((st) => st.commit(g2.id, { seal: g2, out: undefined }))
+    );
 
     assert.equal(existsSync(join(review, "commit.json")), false);
     assert.equal(sealFile(review).gen, 2);
@@ -299,13 +316,16 @@ test("a ledger saved alone after an unsettled journal is neither shadowed nor un
   const after = await run(
     Effect.gen(function* single() {
       const st = yield* Records;
-      yield* st.create(ID, st.saveBoth(g0, emptyLedger));
-      yield* (yield* recordsWith(yield* stoppingAt("ledger.json"))).saveBoth(
-        g1,
-        fixtureLedger
+      yield* st.create(
+        ID,
+        st.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
+      );
+      yield* (yield* recordsWith(yield* stoppingAt("ledger.json"))).commit(
+        g1.id,
+        { ledger: fixtureLedger, seal: g1, out: undefined }
       );
 
-      yield* st.saveLedger(ID, emptyLedger);
+      yield* st.commit(ID, { ledger: emptyLedger, out: undefined });
       assert.deepEqual(
         yield* st.loadLedger(ID),
         emptyLedger,
@@ -326,7 +346,7 @@ test("a ledger saved alone after an unsettled journal is neither shadowed nor un
   assert.deepEqual(ledgerFile(review), emptyLedger);
 });
 
-test("filing finishes a pending pair before publishing the report and keeps the marker until acknowledgement", async () => {
+test("filing finishes a pending pair before publishing the report", async () => {
   const { review, run } = fresh();
   const text = "# Final Directive\n";
   const reported = g2.withProtocol({ reportedAt: DateTime.makeUnsafe(42) });
@@ -336,16 +356,18 @@ test("filing finishes a pending pair before publishing the report and keeps the 
   await run(
     Effect.gen(function* filing() {
       const st = yield* Records;
-      yield* st.create(ID, st.saveBoth(g0, emptyLedger));
-      yield* (yield* recordsWith(yield* stoppingAt("seal.json"))).saveBoth(
-        g1,
-        fixtureLedger
+      yield* st.create(
+        ID,
+        st.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
+      );
+      yield* (yield* recordsWith(yield* stoppingAt("seal.json"))).commit(
+        g1.id,
+        { ledger: fixtureLedger, seal: g1, out: undefined }
       );
 
       const publication = yield* ReportPublication;
       const missing = `${ID} was reported, but its report file is missing.`;
       assert.equal(yield* publication.readReport(ID), missing);
-      assert.deepEqual(yield* publication.owedEpilogues, []);
 
       yield* Effect.gen(function* blockedPublication() {
         const blocked = yield* ReportPublication;
@@ -360,7 +382,6 @@ test("filing finishes a pending pair before publishing the report and keeps the 
           missing,
           "a report did not escape while the pair could not be recovered"
         );
-        assert.deepEqual(yield* blocked.owedEpilogues, []);
       }).pipe(
         Effect.provide(Layer.fresh(Records.layer)),
         Effect.provideService(
@@ -377,10 +398,7 @@ test("filing finishes a pending pair before publishing the report and keeps the 
         yield* Schema.encodeEffect(SealJson)(reported)
       );
       assert.deepEqual(ledgerFile(review), fixtureLedger);
-      assert.deepEqual(yield* publication.owedEpilogues, [ID]);
-      yield* publication.epilogueDone(ID);
-      assert.deepEqual(yield* publication.owedEpilogues, []);
-      assert.equal(yield* publication.readReport(ID), text);
+      assert.equal(existsSync(join(review, "epilogue.owed")), false);
     })
   );
 });
@@ -394,7 +412,14 @@ test(
     await run(
       Effect.gen(function* interruptedCommit() {
         const records = yield* Records;
-        yield* records.create(ID, records.saveBoth(g0, fixtureLedger));
+        yield* records.create(
+          ID,
+          records.commit(g0.id, {
+            ledger: fixtureLedger,
+            seal: g0,
+            out: undefined,
+          })
+        );
         const real = yield* FileSystem.FileSystem;
         const entered = yield* Deferred.make<true>();
         const proceed = yield* Deferred.make<true>();
@@ -437,7 +462,10 @@ test("commit writes what a revision changed by the door's rule and returns the v
   const seen = await run(
     Effect.gen(function* committing() {
       const st = yield* Records;
-      yield* st.create(ID, st.saveBoth(g0, emptyLedger));
+      yield* st.create(
+        ID,
+        st.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
+      );
       const start = yield* st.version(ID);
 
       // Nothing changed: no write, the same version.
@@ -532,7 +560,10 @@ test("version distinguishes a missing file, unreported mtime and other stat fail
       const store = yield* Records;
       const missing = yield* store.version(ID);
 
-      yield* store.create(ID, store.save(g0));
+      yield* store.create(
+        ID,
+        store.commit(g0.id, { seal: g0, out: undefined })
+      );
       const reported = yield* store.version(ID);
       const real = yield* FileSystem.FileSystem;
 
@@ -586,11 +617,11 @@ test("the version detects a seal change that keeps the file's size", async () =>
   const same = await run(
     Effect.gen(function* versions() {
       const st = yield* Records;
-      yield* st.create(ID, st.save(g0));
+      yield* st.create(ID, st.commit(g0.id, { seal: g0, out: undefined }));
       const first = yield* st.version(ID);
       const again = yield* st.version(ID);
 
-      yield* st.save(g1);
+      yield* st.commit(g1.id, { seal: g1, out: undefined });
 
       return {
         rewritten: sameVersion(first, yield* st.version(ID)),
@@ -602,24 +633,34 @@ test("the version detects a seal change that keeps the file's size", async () =>
   assert.deepEqual(same, { rewritten: false, stable: true });
 });
 
-test("load and open keep a stored seal's embedded identity rather than the directory identity", async () => {
+test("load and open reject a seal whose embedded ID differs from its directory", async () => {
   const { review, run } = fresh();
   const embedded = SealIdSchema.make("directorate-20260101000000-fedcba");
   const other = Seal.make({ ...g2, id: embedded });
   const text = Schema.encodeSync(SealJson)(other);
 
   await run(
-    Records.use((store) => store.create(ID, store.saveBoth(g0, fixtureLedger)))
+    Records.use((store) =>
+      store.create(
+        ID,
+        store.commit(g0.id, { ledger: fixtureLedger, seal: g0, out: undefined })
+      )
+    )
   );
   fs.writeFileSync(join(review, "seal.json"), text);
 
   await run(
     Records.use((store) =>
       Effect.gen(function* read() {
-        assert.equal((yield* store.load(ID)).id, embedded);
-        const opened = yield* store.open(ID);
-        assert.equal(opened.seal.id, embedded);
-        assert.deepEqual(opened.ledger, fixtureLedger);
+        const expected = `Seal ${embedded} does not match directory ${ID}`;
+        const loadError = yield* store.load(ID).pipe(Effect.flip);
+        const openError = yield* store.open(ID).pipe(Effect.flip);
+        assert.ok(loadError instanceof RecordDamaged);
+        assert.ok(openError instanceof RecordDamaged);
+        assert.equal(loadError.id, ID);
+        assert.equal(openError.id, ID);
+        assert.equal(loadError.message, expected);
+        assert.equal(openError.message, expected);
       })
     )
   );
@@ -631,7 +672,7 @@ test("open returns an empty ledger and a current version when only the seal exis
   await run(
     Effect.gen(function* stable() {
       const st = yield* Records;
-      yield* st.create(ID, st.save(g0));
+      yield* st.create(ID, st.commit(g0.id, { seal: g0, out: undefined }));
       const opened = yield* st.open(ID);
       assert.deepEqual(opened.ledger, emptyLedger);
       assert.equal(opened.seal.id, ID);
@@ -647,7 +688,10 @@ test("open returns the new pair and its version when a write lands during the re
   await run(
     Effect.gen(function* racing() {
       const store = yield* Records;
-      yield* store.create(ID, store.saveBoth(g0, emptyLedger));
+      yield* store.create(
+        ID,
+        store.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
+      );
       const real = yield* FileSystem.FileSystem;
       let written = false;
 
@@ -663,7 +707,13 @@ test("open returns the new pair and its version when a write lands during the re
 
                 written = true;
 
-                return store.saveBoth(g1, fixtureLedger);
+                return store
+                  .commit(g1.id, {
+                    ledger: fixtureLedger,
+                    seal: g1,
+                    out: undefined,
+                  })
+                  .pipe(Effect.orDie);
               })
             ),
         })
@@ -686,7 +736,10 @@ test("open makes progress while commits keep landing during the read", async () 
   await run(
     Effect.gen(function* sustainedWrites() {
       const writer = yield* Records;
-      yield* writer.create(ID, writer.saveBoth(g0, emptyLedger));
+      yield* writer.create(
+        ID,
+        writer.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
+      );
       const real = yield* FileSystem.FileSystem;
       let commits = 0;
 
@@ -703,10 +756,13 @@ test("open makes progress while commits keep landing during the read", async () 
                 // Let each attempt read a pair, then advance it before the version check.
                 commits += 1;
 
-                return writer.saveBoth(
-                  Seal.make({ ...g0, gen: commits }),
-                  ledgerForGeneration(commits)
-                );
+                return writer
+                  .commit(ID, {
+                    ledger: ledgerForGeneration(commits),
+                    seal: Seal.make({ ...g0, gen: commits }),
+                    out: undefined,
+                  })
+                  .pipe(Effect.orDie);
               })
             ),
         })

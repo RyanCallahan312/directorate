@@ -1,6 +1,6 @@
 // A controlled OpenCode host for Dispatch's property suite, assembled from the shared fake host's pieces (`blackbox/`):
 // tool hooks, one ordered event bus served an event per pull, session and instruction doubles over the host's own
-// session records and histories, and a barrier that holds the recovery sweep between its host read and its write. The
+// session records and histories. The
 // records follow OpenCode's own projection: an execution's start stamps `busy` with the event's millisecond, its end
 // stamps `idle` strictly after the previous end, even within one millisecond, and every step leaves a message.
 // Each property evaluation builds a fresh host, state directory, and plugin instance; a reload keeps the host and the
@@ -17,34 +17,27 @@ import {
   ConfigProvider,
   Context,
   DateTime,
-  Deferred,
   Effect,
   Exit,
-  Fiber,
   Layer,
   Option,
-  Queue,
   Scope,
   Stream,
 } from "effect";
 import type { Schema } from "effect";
-import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../src/composition.ts";
 import {
   applySessionEvent,
   registerDispatch,
-  settleChildren,
 } from "../src/feature/dispatch/dispatch.ts";
 import { subscribeSessionEvents } from "../src/feature/dispatch/events.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
 import { Host, SessionHints } from "../src/platform/platform.ts";
-import { EpochMillis } from "../src/platform/stored.ts";
 import { Records } from "../src/records/records.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { ReviewReconciliation, SessionMarkers } from "../src/seal/seal.ts";
+import { SessionMarkers } from "../src/seal/seal.ts";
 import { reviewLayer } from "../src/workflow/review/bureau.ts";
-import { ReviewLoadTime } from "../src/workflow/review/effect/arming.ts";
 import {
   idleAfter,
   instructionEntries,
@@ -81,7 +74,7 @@ export type HistoryEntry =
 
 /**
  * What the host knows of a session: when it last became busy and idle, how its last turn ended, its history, and
- * whether it is executing. The settlement property uses `revision` to tell whether that host evidence changed.
+ * whether it is executing.
  */
 export interface SessionRecord {
   agent: string;
@@ -91,7 +84,6 @@ export interface SessionRecord {
   idle?: number;
   outcome?: Outcome;
   parent?: string;
-  revision: number;
 }
 
 /** A child session as the host creates it: never run, nothing in its history. */
@@ -99,7 +91,6 @@ export const newSession = (agent: string, parent?: string): SessionRecord => ({
   agent,
   executing: false,
   history: [],
-  revision: 0,
   ...(parent !== undefined && { parent }),
 });
 
@@ -112,7 +103,6 @@ export const start = (
   record.busy = at;
   record.executing = true;
   record.history.push(entry);
-  record.revision += 1;
 };
 
 /** The execution ends now as `outcome`: `idle` advances past the previous end, even within one millisecond. */
@@ -126,16 +116,7 @@ export const finish = (
   record.outcome = outcome;
   record.executing = false;
   record.history.push({ at, id, kind: "turn", outcome });
-  record.revision += 1;
 };
-
-/** What a host read returned to the recovery sweep, and at which step of the trace it was made. */
-export interface RecoveryRead {
-  readonly kind: "get" | "context";
-  readonly moment: number;
-  readonly record: SessionRecord;
-  readonly session: string;
-}
 
 interface BusEvent {
   readonly created: number;
@@ -151,11 +132,6 @@ type HookHandler = (event: Payload) => Effect.Effect<void>;
 /** The host's clock, which is the test clock, in milliseconds. */
 export const now = Clock.currentTimeMillis;
 
-const snapshot = (record: SessionRecord): SessionRecord => ({
-  ...record,
-  history: [...record.history],
-});
-
 const time = (at: number | undefined) =>
   at === undefined ? undefined : DateTime.makeUnsafe(at);
 
@@ -165,6 +141,8 @@ const eventBus = hostEventBus<BusEvent>({
   droppable: false,
   hold: Effect.void,
 });
+
+const hold: Hold = () => Effect.void;
 
 /** The host's state: it outlives plugin reloads, and only the test changes it. */
 export const makeHost = Effect.gen(function* makeHost() {
@@ -176,26 +154,6 @@ export const makeHost = Effect.gen(function* makeHost() {
     edits: "ignored",
   });
 
-  /** The recovery sweep's reads, while a sweep is being recorded. */
-  const reads: RecoveryRead[] = [];
-  /** Each recovery `wait` on a session that is executing, which only the timeout ends. */
-  const waits = yield* Queue.unbounded<string>();
-
-  const state = {
-    /** Hold the sweep's read of `session` (its record or its history) after `skip` others of it, until released. */
-    barrier: Option.none<{
-      readonly reading: Deferred.Deferred<true>;
-      readonly release: Deferred.Deferred<true>;
-      readonly session: string;
-      skip: number;
-    }>(),
-    /** The barrier holds a read: reads made now are the overlapping live commands', not the sweep's. */
-    holding: false,
-    /** The step the trace is at, stamped on each recovery read. */
-    moment: 0,
-    recording: false,
-  };
-
   let bus = yield* eventBus;
 
   const record = (session: string) => {
@@ -206,55 +164,6 @@ export const makeHost = Effect.gen(function* makeHost() {
     }
 
     return found;
-  };
-
-  const log = (kind: RecoveryRead["kind"], session: string) => {
-    if (state.recording && !state.holding) {
-      reads.push({
-        kind,
-        moment: state.moment,
-        record: snapshot(record(session)),
-        session,
-      });
-    }
-  };
-
-  /** Logs a sweep read of `session`; if the barrier waits for this one, holds it once the host has read. */
-  const sweepRead = (kind: RecoveryRead["kind"], session: string) =>
-    Effect.gen(function* sweepReading() {
-      log(kind, session);
-      const held = state.barrier;
-
-      const barrier =
-        Option.isSome(held) && state.recording && held.value.session === session
-          ? held.value
-          : undefined;
-
-      if (barrier && barrier.skip > 0) {
-        barrier.skip -= 1;
-      } else if (barrier) {
-        state.barrier = Option.none();
-        state.holding = true;
-        yield* Deferred.succeed(barrier.reading, true);
-        yield* Deferred.await(barrier.release);
-      }
-    });
-
-  /** The barrier holds a session's record and history reads, after the host read them; nothing else is held. */
-  const hold: Hold = (operation) => {
-    switch (operation.kind) {
-      case "sessionGet": {
-        return sweepRead("get", operation.sessionID);
-      }
-
-      case "sessionHistory": {
-        return sweepRead("context", operation.sessionID);
-      }
-
-      default: {
-        return Effect.void;
-      }
-    }
   };
 
   const info = (sessionID: string) => {
@@ -319,14 +228,12 @@ export const makeHost = Effect.gen(function* makeHost() {
       instructions: { entry: instructionEntries(entries, hold) },
       interrupt: () => Effect.void,
       // Returns at once unless the session is executing; then only the caller's timeout ends it.
-      wait: sessionWait((sessionID) => record(sessionID).executing, {
-        waiting: (sessionID) => Queue.offer(waits, sessionID),
-      }).wait,
+      wait: sessionWait((sessionID) => record(sessionID).executing).wait,
     },
     tool: { hook: registry.hook("tool") },
   };
 
-  // SAFETY: dispatch, the Review ports, and the recovery sweep touch only the host domains above.
+  // SAFETY: Dispatch and the Review ports touch only the host domains above.
   const host = Object.assign(Object.create(null) as Plugin.Context, ctx);
 
   return {
@@ -346,7 +253,6 @@ export const makeHost = Effect.gen(function* makeHost() {
           : Effect.die(`no ${name} hook`);
       }),
     host,
-    reads,
     /** A new event bus for a new plugin instance: the old consumer is gone with its scope. */
     rebus: Effect.gen(function* rebus() {
       registry.hooks.clear();
@@ -354,8 +260,6 @@ export const makeHost = Effect.gen(function* makeHost() {
     }),
     record,
     sessions,
-    state,
-    waits,
   };
 });
 
@@ -363,8 +267,7 @@ export type FakeHost = Effect.Success<typeof makeHost>;
 
 /**
  * Dispatch's hooks, and an ordered consumer of the host's session events in the scope, as the Station's tap applies them
- * without the ship loop: each event is applied before the next is read, and a share that fails is logged as the tap logs
- * it (the suites settle runs themselves, so it marks nothing to reconcile).
+ * each event is applied before the next is read, and a failure is logged as the tap logs it.
  */
 export const dispatchConsumer = Effect.gen(function* dispatchConsumer() {
   const host = yield* Host;
@@ -420,21 +323,6 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
   yield* consumer.pipe(Effect.provide(services), Scope.provide(scope));
 
   return {
-    /** Brings the review's actor up with no command, as the Station's boot adopts a home review. */
-    adopt: (seal: SealId) =>
-      ReviewReconciliation.use((review) => review.hydrateReview(seal)).pipe(
-        Effect.provide(services)
-      ),
-    /**
-     * Arms this instance as the plugin does at registration: from now on its reviews do unattended work on their own
-     * (the property suites leave it unarmed, and sweep explicitly).
-     */
-    arm: now.pipe(
-      Effect.flatMap((at) =>
-        ReviewLoadTime.use((arming) => arming.arm(EpochMillis.make(at)))
-      ),
-      Effect.provide(services)
-    ),
     /** Ends this instance, as a plugin reload does: its consumer stops and its memory goes. */
     close: Scope.close(scope, Exit.void),
     /** The saved seal, as storage holds it now. */
@@ -452,39 +340,7 @@ export const loadPlugin = Effect.fnUntraced(function* loadPlugin(
         yield* hints.hintSeal(session, seal);
         assert.equal(yield* markers.recordedMarker(session), seal);
       }).pipe(Effect.provide(services)),
-    /** A recovery sweep over the seal as storage holds it now (what a review's own watch runs), forked. */
-    recover: (seal: SealId) =>
-      records
-        .load(seal)
-        .pipe(
-          Effect.flatMap(settleChildren),
-          Effect.provide(services),
-          Effect.forkChild
-        ),
   };
 });
 
 export type PluginInstance = Effect.Success<ReturnType<typeof loadPlugin>>;
-
-/**
- * Runs a forked recovery sweep to its end. A sweep that waits on an executing session times out on the test clock: move
- * it on by the sweep's own timeout whenever the host reports such a wait.
- */
-export const finishRecovery = <A, E>(
-  fake: FakeHost,
-  fiber: Fiber.Fiber<A, E>
-): Effect.Effect<Exit.Exit<A, E>> =>
-  Effect.raceFirst(
-    Effect.asSome(Fiber.await(fiber)),
-    Queue.take(fake.waits).pipe(Effect.as(Option.none<Exit.Exit<A, E>>()))
-  ).pipe(
-    Effect.flatMap(
-      Option.match({
-        onNone: () =>
-          TestClock.adjust("250 millis").pipe(
-            Effect.andThen(Effect.suspend(() => finishRecovery(fake, fiber)))
-          ),
-        onSome: Effect.succeed,
-      })
-    )
-  );

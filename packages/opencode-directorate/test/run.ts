@@ -113,7 +113,6 @@ const splitSuites = new Set([
   "test/plugin-core.test.ts",
   "test/review-refresh-suite.test.ts",
   "test/review-capture-suite.test.ts",
-  "test/plugin-ship.test.ts",
 ]);
 
 const bunShardGroups: readonly ShardSpec[] = [
@@ -134,7 +133,6 @@ const bunShardGroups: readonly ShardSpec[] = [
       "test/pure-platform.test.ts",
       "test/pure-seal.test.ts",
       "test/pure-review.test.ts",
-      "test/pure-ship.test.ts",
       "test/xstate-effect.test.ts",
       "test/records-store.test.ts",
       "test/records-lease.test.ts",
@@ -162,20 +160,7 @@ const bunShardGroups: readonly ShardSpec[] = [
     namePattern: "^generated traces:",
   },
   {
-    env: { DIRECTORATE_SHIP_SHARD: "0/2" },
-    files: ["test/ship-handoff.property.test.ts"],
-  },
-  {
-    countInTotal: false,
-    env: { DIRECTORATE_SHIP_SHARD: "1/2" },
-    files: ["test/ship-handoff.property.test.ts"],
-    namePattern: "^every input Ship sends",
-  },
-  {
-    files: [
-      "test/review-refresh-suite/review-targets.test.ts",
-      "test/review-refresh-suite/review-refresh.test.ts",
-    ],
+    files: ["test/review-refresh-suite/review-targets.test.ts"],
   },
   {
     files: [
@@ -197,14 +182,10 @@ const bunShardGroups: readonly ShardSpec[] = [
     "test/plugin-review/core.test.ts",
     "test/plugin-review/children.test.ts",
     "test/plugin-core/binding.test.ts",
-    "test/plugin-core/hook-bounds.test.ts",
-    "test/plugin-ship/core.test.ts",
-    "test/plugin-ship/recovery.test.ts",
-    "test/plugin-ship/reload.test.ts"
+    "test/plugin-core/hook-bounds.test.ts"
   ),
   harnessShard(
     "test/plugin-core/plugin-setup.test.ts",
-    "test/plugin-core/ship-actor.test.ts",
     "test/review-capture-suite/review-recheck.test.ts"
   ),
   { ciOnly: true, files: ["test/reload-overlap.test.ts"] },

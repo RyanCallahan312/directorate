@@ -17,12 +17,17 @@ import type {
 import { sealIdOf } from "../records/records.ts";
 import type { CaptureArtifacts } from "../records/records.ts";
 import { NotInSeal } from "./content.ts";
-import { coverageSummary, dispose, markShown } from "./coverage.ts";
+import {
+  coverageSummary,
+  dispose,
+  markShown,
+  nextRegions,
+} from "./coverage.ts";
 import type { Shown } from "./coverage.ts";
 import { ToolCall } from "./door.ts";
 import type { Seal } from "./record.ts";
-import { DiffPageRequest } from "./region-selection.ts";
 import { DispositionSchema, readerOf, SideSchema } from "./region.ts";
+import type { Reader } from "./region.ts";
 import { RepoPath, RepoScope } from "./repo-path.ts";
 import { ReviewDoor, withBudgetFooter } from "./sessions.ts";
 import {
@@ -50,6 +55,38 @@ const DiffInputSchema = Schema.Struct({
   regions: optional(strArr),
   seal: str,
 });
+
+class DiffPageRequest extends Schema.Class<
+  DiffPageRequest,
+  { readonly brand: unique symbol }
+>("directorate/DiffPageRequest")(
+  DiffInputSchema.mapFields((fields) => ({
+    file: fields.file,
+    from: fields.from,
+    regions: fields.regions,
+  }))
+) {
+  select(seal: Seal, reader: Reader) {
+    return nextRegions(seal, reader, { file: this.file, ids: this.regions });
+  }
+
+  acceptsBodyOffset(seal: Seal) {
+    return (
+      this.from === undefined ||
+      Boolean(seal.reportedAt && this.regions?.length === 1)
+    );
+  }
+
+  get firstBodyOffset() {
+    return this.from === undefined ? undefined : this.from - 1;
+  }
+
+  get emptyText() {
+    return this.regions?.length || this.file
+      ? "No matching regions."
+      : "All regions have been read.";
+  }
+}
 
 const diffTail = (
   cov: ReturnType<typeof coverageSummary>,
@@ -299,7 +336,7 @@ const coverageTool = (tool: ReadTool) => {
                 next,
                 `Recorded ${input.disposition} for ${input.regions.length} regions.${coerced.length ? ` ${coerced.join(" ")} recorded as skimmed: nobody read them through directorate_diff.` : ""} Read ${cov.read}/${cov.total}.`
               ),
-              seal: next,
+              seal: next === seal ? undefined : next,
             };
           })
       );

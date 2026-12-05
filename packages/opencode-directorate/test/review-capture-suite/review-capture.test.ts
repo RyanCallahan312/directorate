@@ -11,7 +11,7 @@ import { runChildCommand } from "../../src/platform/command.ts";
 import { gitLayer } from "../../src/platform/git.ts";
 import { checkQuote, readable, sealedFile } from "../../src/seal/content.ts";
 import { assemble, buildRegions } from "../../src/seal/diff.ts";
-import { currentFingerprint } from "../../src/seal/ends.ts";
+import { currentFingerprint } from "../../src/seal/freshness.ts";
 import { OUTPUT_MAX_BYTES } from "../../src/seal/page-budget.ts";
 import { RawDiff } from "../../src/seal/raw-diff.ts";
 import {

@@ -1,20 +1,60 @@
 import { setupEffect } from "@xstate/effect";
+import type { DateTime } from "effect";
 
-import { endedRun, endsRun, matchesEnqueue, returnedRun } from "../decision.ts";
+import type { MessageId } from "../../../platform/host-id.ts";
+import { dispatchableNamed } from "../../agents/agent.ts";
 import {
   Dispatch,
+  followUpPrompt,
   isCompleted,
+  isDispatchRunning,
   isFailedStatus,
   isLaunching,
-  isDispatchRunning,
+  isRunningStatus,
+  isTerminal,
+  launchTitle,
 } from "../lifecycle.ts";
+import type { TerminalStatus } from "../lifecycle.ts";
 import {
-  isRecordEnd,
+  endsRun,
   SettlementEventSchemas,
   SettlementRunSchema,
   SettlementStates,
 } from "../protocol.ts";
-import { outstandingState } from "./outstanding.ts";
+
+const queuedAs = (run: Dispatch, inbox: MessageId) =>
+  run.followUp?.inbox === inbox && !run.followUp.delivered;
+
+const endedRun = (
+  run: Dispatch,
+  status: TerminalStatus,
+  endedAt: DateTime.Utc
+) => new Dispatch({ ...run, endedAt, status });
+
+const returnedRun = (
+  run: Dispatch,
+  event: typeof SettlementEventSchemas.return.Type
+) => {
+  const linked = event.session ?? run.session;
+  const sameSession = linked === run.session;
+  const settled = sameSession && isTerminal(run);
+
+  const status =
+    isFailedStatus(event.outcome) || !settled ? event.outcome : run.status;
+
+  if (sameSession && run.status === status) {
+    return;
+  }
+
+  return new Dispatch({
+    ...run,
+    endedAt: isRunningStatus(status)
+      ? undefined
+      : ((sameSession ? run.endedAt : undefined) ?? event.endedAt),
+    session: linked,
+    status,
+  });
+};
 
 const setup = setupEffect({
   schemas: {
@@ -25,15 +65,16 @@ const setup = setupEffect({
   states: SettlementStates,
 });
 
-export type SettlementSetup = typeof setup;
-
 export const settlement = setup.createMachine({
   context: ({ input }) => input,
   id: "dispatch",
   initial: "restoring",
   on: {
     enqueue: ({ context: { run }, event }) =>
-      matchesEnqueue(run, event)
+      run.session === event.session &&
+      run.followUp !== undefined &&
+      run.followUp.inbox === undefined &&
+      followUpPrompt(run) === event.text
         ? {
             context: {
               run: new Dispatch({ ...run, followUp: { inbox: event.inbox } }),
@@ -73,7 +114,6 @@ export const settlement = setup.createMachine({
       on: {
         end: ({ context: { run }, event: { evidence, latest, session } }) =>
           endsRun(run, session, evidence) &&
-          !isRecordEnd(evidence) &&
           isFailedStatus(evidence.status) &&
           latest &&
           !run.followUp
@@ -100,7 +140,65 @@ export const settlement = setup.createMachine({
       },
     },
     failed: { id: "dispatch-failed" },
-    outstanding: outstandingState(setup),
+    outstanding: {
+      initial: "launching",
+      on: {
+        cancel: ({ context: { run }, event }) =>
+          run.session === event.session && queuedAs(run, event.inbox)
+            ? {
+                context: { run: endedRun(run, "failed", event.at) },
+                target: "#dispatch-failed",
+              }
+            : undefined,
+        deliver: ({ context: { run }, event }) =>
+          run.session === event.session && queuedAs(run, event.inbox)
+            ? {
+                context: {
+                  run: new Dispatch({
+                    ...run,
+                    followUp: { delivered: true, inbox: event.inbox },
+                    status: "running",
+                  }),
+                },
+                target: "#dispatch-running",
+              }
+            : undefined,
+        end: ({ context: { run }, event: { evidence, session } }) =>
+          endsRun(run, session, evidence)
+            ? {
+                context: {
+                  run: endedRun(run, evidence.status, evidence.endedAt),
+                },
+                target: isFailedStatus(evidence.status)
+                  ? "#dispatch-failed"
+                  : "#dispatch-completed",
+              }
+            : undefined,
+      },
+      states: {
+        launching: {
+          id: "dispatch-launching",
+          on: {
+            claim: ({ context: { run }, event }) =>
+              !run.session &&
+              dispatchableNamed(event.agent)?.is(run.agent) &&
+              launchTitle(run) === event.title
+                ? {
+                    context: {
+                      run: new Dispatch({
+                        ...run,
+                        session: event.session,
+                        status: "running",
+                      }),
+                    },
+                    target: "#dispatch-running",
+                  }
+                : undefined,
+          },
+        },
+        running: { id: "dispatch-running" },
+      },
+    },
     restoring: {
       choice: ({ context: { run } }) => {
         if (isLaunching(run)) {

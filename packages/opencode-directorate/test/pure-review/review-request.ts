@@ -1,8 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { SessionMessage } from "@opencode/schema/session-message";
-import { DateTime, Effect, Result, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Actor, agentOf, budgetLine } from "../../src/feature/agents/agent.ts";
@@ -10,13 +9,10 @@ import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { withBudgetFooter } from "../../src/seal/sessions.ts";
-import { interruptedReview } from "../../src/workflow/review/interrupted.ts";
 import * as protocol from "../../src/workflow/review/protocol.ts";
 import {
-  parseRequest,
   recheckFlag,
-  requestText,
-  startsWithRecheck,
+  reviewRequest,
 } from "../../src/workflow/review/request.ts";
 import { budget, Window } from "../../src/workflow/review/window.ts";
 import { bareSeal } from "../fixtures.ts";
@@ -56,54 +52,24 @@ test("recheckFlag needs the flag itself, first and in lower case", () => {
   assert.equal(recheckFlag(""), undefined);
 });
 
-test("startsWithRecheck matches a leading --recheck in any case", () => {
-  assert.equal(startsWithRecheck("--recheck"), true);
-  assert.equal(startsWithRecheck("  --ReCheck=x"), true);
-  assert.equal(startsWithRecheck(`--recheck ${SEAL} more`), true);
-  assert.equal(startsWithRecheck("--rechecks"), false);
-  assert.equal(startsWithRecheck("please --recheck"), false);
-});
-
-test("Review scope is leading-only and leaves the original body alone without a leading flag", () => {
+test("Review asks for mode and panel on a bare request and honors a leading scope", async () => {
   const literal = "  review --scope local and explain why \n";
-  const body = Result.getOrThrow(parseRequest(literal));
+  assert.match(await runPromise(reviewRequest("  ")), /use the question tool/u);
+  const unscoped = await runPromise(reviewRequest(literal));
 
-  assert.equal(body.body, literal);
-  assert.equal(body.scope, undefined);
+  assert.ok(unscoped.includes(literal));
 
-  const scoped = Result.getOrThrow(
-    parseRequest(" \n--scope=local audit auth  ")
+  const scoped = await runPromise(
+    reviewRequest(" \n--scope=local audit auth  ")
   );
 
-  assert.equal(scoped.body, "audit auth");
-  assert.equal(scoped.scope, "local");
-  assert.equal(
-    Result.match(parseRequest("--scope unknown"), {
-      onFailure: (message) => message,
-      onSuccess: () => "accepted",
-    }),
-    "Use --scope branch, --scope local, or --scope repository."
+  assert.match(scoped, /<user_request>\naudit auth\n<\/user_request>/u);
+  assert.match(scoped, /pass scope: "local"/u);
+  assert.doesNotMatch(scoped, /use the question tool/u);
+  await assert.rejects(
+    runPromise(reviewRequest("--scope unknown")),
+    /Use --scope branch, --scope local, or --scope repository\./u
   );
-});
-
-test("a bare Review asks while a bare Ship uses defaults; a scope or body makes both carry the request", () => {
-  const bare = Result.getOrThrow(parseRequest("  "));
-
-  assert.match(requestText(bare, "ask"), /use the question tool/u);
-  assert.match(
-    requestText(bare, "defaults"),
-    /Do not ask about mode or panel\./u
-  );
-
-  for (const text of ["--scope branch", "audit auth"]) {
-    const request = Result.getOrThrow(parseRequest(text));
-
-    assert.equal(requestText(request, "ask"), requestText(request, "defaults"));
-    assert.match(
-      requestText(request, "ask"),
-      /Interpret it as natural language/u
-    );
-  }
 });
 
 test("budget: drain is at least 20% and up to 6 minutes; lock at deadline", async () => {
@@ -191,32 +157,6 @@ test("the budget footer uses the caller's role, defaults to the Liaison, and lea
       });
     }).pipe(Effect.provide(TestClock.layer()))
   ));
-
-test("interruption counts at creation, strictly after resume, and always when halted", () => {
-  const createdAt = DateTime.makeUnsafe(10);
-  const resumedAt = DateTime.makeUnsafe(20);
-  const review = { createdAt };
-  const resumed = { createdAt, resumedAt };
-  const id = SessionMessage.ID.make("msg_interrupted");
-
-  const interruptedAt = (created: DateTime.Utc) =>
-    SessionMessage.Idle.make({
-      id,
-      outcome: "interrupted",
-      time: { created },
-      type: "idle",
-    });
-
-  const before = DateTime.makeUnsafe(9);
-  const after = DateTime.makeUnsafe(21);
-
-  assert.equal(interruptedReview(review, [interruptedAt(before)]), false);
-  assert.equal(interruptedReview(review, [interruptedAt(createdAt)]), true);
-  assert.equal(interruptedReview(resumed, [interruptedAt(createdAt)]), false);
-  assert.equal(interruptedReview(resumed, [interruptedAt(resumedAt)]), false);
-  assert.equal(interruptedReview(resumed, [interruptedAt(after)]), true);
-  assert.equal(interruptedReview({ ...resumed, halted: true }, []), true);
-});
 
 test("Review output codecs retain exact finite epochs and decoded records", () => {
   const seal = bareSeal({});

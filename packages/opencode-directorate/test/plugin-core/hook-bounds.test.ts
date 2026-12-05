@@ -11,19 +11,16 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Session } from "@opencode/schema/session";
 import {
   Clock,
   Context,
   DateTime,
   Duration,
   Effect,
-  Exit,
   Fiber,
   FileSystem,
   Option,
   Schema,
-  Scope,
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
@@ -36,6 +33,7 @@ import {
   harness,
   permissionEvent,
   present,
+  reload,
   repo,
   sealOf,
   state,
@@ -694,52 +692,7 @@ test("the Liaison's settings line read from a disk that never answers returns wi
     }).pipe(unwedged, Effect.provide(TestClock.layer()))
   ));
 
-test("the ship loop's context and idle hooks return within 10 seconds when plugin storage never answers", () =>
-  runPromise(
-    Effect.gen(function* ship() {
-      const { h } = yield* sealedOnTestClock();
-      const lead = h.S("lead");
-      const stored = wedge();
-
-      expectWarnings(
-        /did not answer within the hook's 10s: the request goes without the ship's plan/u,
-        /did not answer within the hook's 10s: the ship reconciles on its own watch/u
-      );
-
-      h.beforeStorageGet(stored.hold);
-
-      // A request outside The Directorate: only the ship loop reads anything for it.
-      const request = requestOf(lead, "build");
-      const context = present(h.hooks["session.context"]);
-
-      yield* returnsInTime(
-        "session.context",
-        () => context(request),
-        stored.next()
-      );
-      assert.deepEqual(request.messages, [], "the request as it came");
-
-      yield* returnsInTime(
-        "session.experimental.idle",
-        () =>
-          h.idle("lead", [
-            {
-              agent: "directorate_liaison",
-              childSessionID: Session.ID.make(h.S("worker")),
-              description: "a review",
-              kind: "subagent",
-              sessionID: Session.ID.make(lead),
-            },
-          ]),
-        stored.next()
-      );
-
-      stored.release();
-      h.beforeStorageGet();
-    }).pipe(unwedged, Effect.provide(TestClock.layer()))
-  ));
-
-test("the subagent hooks return within 10 seconds when the host never answers: the launch goes as sent, and its result is left to the review's reconciliation", () =>
+test("the subagent hooks return within 10 seconds when the host never answers", () =>
   runPromise(
     Effect.gen(function* subagent() {
       const { h, seal } = yield* sealedOnTestClock();
@@ -748,7 +701,8 @@ test("the subagent hooks return within 10 seconds when the host never answers: t
 
       expectWarnings(
         /did not answer within the hook's 10s: the launch goes as the host sent it/u,
-        /did not answer within the hook's 10s: the review the call was launched for settles it from the host's record/u
+        /did not answer within the hook's 10s: the result may remain unrecorded/u,
+        /did not answer within the hook's 10s: a child of a reported review is left running/u
       );
 
       // A launch made while the host answered, so the call's origin is the review's.
@@ -841,11 +795,11 @@ const reviseSeal = (id: string, revise: (s: Seal) => Seal) => {
   );
 };
 
-test("a dispatched session whose Liaison was taken over finds its review on a hook path by its hint, without a scan, even after a restart", async () => {
+test("a dispatched session finds its locked review on a hook path after restart without a scan", async () => {
   const dir = repo();
 
   const run = await runPromise(watchedRunner);
-  const first = await harness(dir, "hooks-takeover", run);
+  const first = await harness(dir, "hook-marker", run);
 
   const { content } = await first.call("directorate_seal", {
     target: { kind: "local" },
@@ -864,30 +818,15 @@ test("a dispatched session whose Liaison was taken over finds its review on a ho
 
   await returned();
 
-  // Another Liaison takes the review over: the former Liaison's hint and marker go, and the child's parent link stays.
-  await first.call(
-    "directorate_seal",
-    { resume: seal },
-    "directorate_liaison",
-    "next"
-  );
+  const reloaded = await reload(first);
 
-  // Past its deadline, inside the grace period: locked, and not yet filed.
+  // Expiry does not file the review or clear the Liaison's marker.
   reviseSeal(seal, (s) =>
     Seal.make({
       ...s,
       createdAt: DateTime.makeUnsafe(Date.now() - 60 * 60_000),
       deadline: DateTime.makeUnsafe(Date.now() - 30_000),
     })
-  );
-
-  // The review adopts the rewrite, as it adopts any out-of-band change to its stored seal, before its next command (a
-  // note, which a locked review still takes): its live actor, which a hook asks first, then holds the locked seal.
-  await first.call(
-    "directorate_note",
-    { kind: "assumption", seal, text: "adopt the rewrite" },
-    "directorate_liaison",
-    "next"
   );
 
   /** The child's next request, and how many times the store was scanned while its prefix was built. */
@@ -903,29 +842,8 @@ test("a dispatched session whose Liaison was taken over finds its review on a ho
     return { request, scanned };
   };
 
-  const live = await childRequest(first);
-
-  assert.match(
-    live.request.system.map((part) => part.text).join("\n"),
-    /DIRECTORATE \/\/ LOCKDOWN/u,
-    "the child's review is found: it is locked down"
-  );
-  assert.equal(live.scanned, 0, "no scan of the store");
-
-  // The server restarts: the process's hints are gone, and the new activation's boot adopts the review again.
-  await runPromise(Scope.close(first.scope, Exit.void));
   await forgetHints(child, seal);
   assert.equal(await runPromise(hintOf(child)), undefined);
-
-  const reloaded = await harness(dir, "hooks-takeover", run);
-
-  // A tool call waits until the new activation has booted (adopted its home reviews).
-  await reloaded.call(
-    "directorate_ledger_list",
-    { seal },
-    "directorate_liaison",
-    "next"
-  );
 
   const after = await childRequest(reloaded);
 
@@ -933,7 +851,7 @@ test("a dispatched session whose Liaison was taken over finds its review on a ho
   assert.match(
     after.request.system.map((part) => part.text).join("\n"),
     /DIRECTORATE \/\/ LOCKDOWN/u,
-    "after the restart the child's review is found by the hint boot rebuilt"
+    "the parent's saved marker routes the child back to its review"
   );
 
   // A hint lost again (the table keeps only the newest few thousand): the hook still never scans.

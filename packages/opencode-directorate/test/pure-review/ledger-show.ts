@@ -81,6 +81,7 @@ const entry = Entry.make({
 // The seat's run names the entry's author by its model.
 const seal = bareSeal({
   baseSha: "0123456789abcdef",
+  deadline: T1,
   children: [
     new Dispatch({
       agent: "directorate_seat",
@@ -139,31 +140,58 @@ test("ledgerShown: the seal's header over the picked entries, or No entries.", (
   });
 
   assert.equal(
-    sealHeader(seal, ledger),
-    `seal ${seal.id} · default · base 0123456789ab · head fedcba987654 · read 1/1 · notes 1`
+    sealHeader(seal, ledger, T0),
+    `seal ${seal.id} · default · base 0123456789ab · head fedcba987654 · read 1/1 · notes 1 · open`
   );
 
   assert.equal(
-    ledgerShown(seal, emptyLedger, [], false),
-    `${sealHeader(seal, emptyLedger)}\n\nNo entries.`
+    ledgerShown(seal, emptyLedger, { brief: false, now: T0, picked: [] }),
+    `${sealHeader(seal, emptyLedger, T0)}\n\nNo entries.`
   );
 
-  const two = ledgerShown(seal, ledger, [entry, entry], true).split("\n");
+  const two = ledgerShown(seal, ledger, {
+    brief: true,
+    now: T0,
+    picked: [entry, entry],
+  }).split("\n");
+
   assert.equal(two.length, 4);
   assert.equal(two[2], entryRow(seal, entry, true));
 
   assert.match(
-    ledgerShown(seal, ledger, [entry, entry], false),
+    ledgerShown(seal, ledger, {
+      brief: false,
+      now: T0,
+      picked: [entry, entry],
+    }),
     /directorate_compliance\n\n### F1/u
   );
 
   assert.match(
     sealHeader(
       bareSeal({ postImage: "worktree", reportedAt: T1 }),
-      emptyLedger
+      emptyLedger,
+      T1
     ),
-    /head working tree · read 0\/0 · notes 0 · REPORTED$/u
+    /head working tree · read 0\/0 · notes 0 · reported$/u
   );
+});
+
+test("unfiled seals show their actual state in the ledger and index", () => {
+  const open = bareSeal({ createdAt: T0, deadline: T1 });
+  const expired = bareSeal({ createdAt: T0, deadline: T0 });
+  const interrupted = open.withCustody({ halted: true });
+  const abandoned = interrupted.withCustody({ abandoned: true });
+
+  for (const [candidate, status] of [
+    [open, "open"],
+    [expired, "expired"],
+    [interrupted, "interrupted"],
+    [abandoned, "abandoned"],
+  ] as const) {
+    assert.ok(sealHeader(candidate, emptyLedger, T0).endsWith(` · ${status}`));
+    assert.ok(sealIndex([candidate], T0).endsWith(` · ${status}`));
+  }
 });
 
 /** The `n`th seal id of the index tests. */
@@ -177,7 +205,7 @@ const NEWER = sealId(0xb0);
 
 test("sealIndex: names the latest reported seal on its own, then lists the ten most recent", () => {
   assert.equal(
-    sealIndex([]),
+    sealIndex([], T0),
     "No Directorate seals found for this repository."
   );
 
@@ -185,12 +213,12 @@ test("sealIndex: names the latest reported seal on its own, then lists the ten m
     bareSeal({ createdAt: T0, id: sealId(i) })
   );
 
-  const unreportedIndex = sealIndex(unreported).split("\n");
+  const unreportedIndex = sealIndex(unreported, T2).split("\n");
   assert.equal(unreportedIndex[0], "No reported seal for this repository.");
   assert.equal(unreportedIndex.length, 12);
   assert.equal(
     unreportedIndex[2],
-    `- \`${sealId(0)}\` default · d · created 2026-01-01T00:00:00.000Z · unreported`
+    `- \`${sealId(0)}\` default · d · created 2026-01-01T00:00:00.000Z · expired`
   );
 
   // The latest reported seal is found even beyond the ten listed.
@@ -206,14 +234,17 @@ test("sealIndex: names the latest reported seal on its own, then lists the ten m
   ];
 
   assert.equal(
-    sealIndex(reported).split("\n")[0],
+    sealIndex(reported, T2).split("\n")[0],
     `Latest reported seal (re-check this one): \`${NEWER}\`, reported 2026-01-03T00:00:00.000Z.`
   );
 
   assert.match(
-    sealIndex([reported[11], reported[12]].filter((s) => s !== undefined)),
+    sealIndex(
+      [reported[11], reported[12]].filter((s) => s !== undefined),
+      T2
+    ),
     new RegExp(
-      `- \`${OLDER}\` default · d · created [^\n]* · reported automatically\n- \`${NEWER}\` [^\n]* · reported$`,
+      `- \`${OLDER}\` default · d · created [^\n]* · reported\n- \`${NEWER}\` [^\n]* · reported$`,
       "u"
     )
   );

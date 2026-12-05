@@ -63,8 +63,10 @@ test("a launch heard in one activation is taken once in another, which never bri
       yield* Records.use((store) =>
         store.create(
           id,
-          store.saveBoth(
-            bareSeal({
+          store.commit(id, {
+            ledger: emptyLedger,
+            out: undefined,
+            seal: bareSeal({
               budgetMinutes: 60,
               children: [
                 new Dispatch({
@@ -80,8 +82,7 @@ test("a launch heard in one activation is taken once in another, which never bri
               id,
               ownerSession: LEAD,
             }),
-            emptyLedger
-          )
+          })
         )
       ).pipe(Effect.provide(first));
 

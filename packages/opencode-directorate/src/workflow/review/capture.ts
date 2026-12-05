@@ -6,11 +6,8 @@ import { Records } from "../../records/records.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { openReview as commitInitialSealAndLedger } from "../../seal/seal.ts";
 import type { Opened } from "../../seal/seal.ts";
-import type { reviewCancellation } from "./cancellation-latches.ts";
-import type { pendingCaptures } from "./capture-requests.ts";
-import { ReviewDesk } from "./desk.ts";
-import type { reviewJobs } from "./door-jobs.ts";
 import { commitResult, latched } from "./door.ts";
+import type { reviewCancellation, reviewJobs } from "./door.ts";
 import type { DoorJob } from "./protocol.ts";
 
 type CaptureAttempt<A, E, R = never> = Effect.Effect<Opened<A>, E, R>;
@@ -30,29 +27,28 @@ const captureReply = <A, E>(
 
 const makeCaptureJob = <A, E>(
   store: Records["Service"],
-  desk: ReviewDesk["Service"],
   id: SealId,
   attempt: CaptureAttempt<A, E>,
   cancel: Deferred.Deferred<true>,
   forgetLatch: () => void
-) =>
-  Effect.gen(function* captureJob() {
-    const commitCapture = (
-      restore: <X, EX, RX>(
-        effect: Effect.Effect<X, EX, RX>
-      ) => Effect.Effect<X, EX, RX>
-    ) =>
-      commitInitialSealAndLedger(
-        id,
-        Effect.gen(function* prepareUntilCancelled() {
-          const preparedPair = yield* restore(latched(cancel)(attempt));
+) => {
+  const commitCapture = (
+    restore: <X, EX, RX>(
+      effect: Effect.Effect<X, EX, RX>
+    ) => Effect.Effect<X, EX, RX>
+  ) =>
+    commitInitialSealAndLedger(
+      id,
+      Effect.gen(function* prepareUntilCancelled() {
+        const preparedPair = yield* restore(latched(cancel)(attempt));
 
-          return Option.isSome(preparedPair)
-            ? preparedPair.value
-            : yield* new CaptureCancelled({});
-        })
-      ).pipe(Effect.provideService(Records, store));
+        return Option.isSome(preparedPair)
+          ? preparedPair.value
+          : yield* new CaptureCancelled({});
+      })
+    ).pipe(Effect.provideService(Records, store));
 
+  return Effect.gen(function* captureJob() {
     const reply = yield* Deferred.make<
       A,
       Effect.Error<ReturnType<typeof commitCapture>> | WriterStopped
@@ -67,20 +63,17 @@ const makeCaptureJob = <A, E>(
             forgetLatch();
 
             return yield* Exit.match(exit, {
-              onFailure: () => commitResult(id, "refused"),
-              onSuccess: ({ seal, version }) =>
-                commitResult(id, "revised", { seal, version }),
+              onFailure: () => commitResult(),
+              onSuccess: ({ seal, version }) => commitResult({ seal, version }),
             });
           })
         )
       )
-    ).pipe(
-      Effect.provideService(ReviewDesk, desk),
-      Effect.provideService(Records, store)
     );
 
     return { job, reply };
   });
+};
 
 export const reviewCapture = <
   ReachFailure extends
@@ -88,7 +81,6 @@ export const reviewCapture = <
     | Effect.Error<ReturnType<Records["Service"]["open"]>>,
 >(
   store: Records["Service"],
-  desk: ReviewDesk["Service"],
   jobs: ReturnType<typeof reviewJobs>,
   cancels: ReturnType<typeof reviewCancellation>,
   pending: ReturnType<typeof pendingCaptures>,
@@ -106,7 +98,6 @@ export const reviewCapture = <
 
     const { job, reply } = yield* makeCaptureJob(
       store,
-      desk,
       id,
       Effect.provideContext(deferredAttempt, caller),
       cancel,
@@ -153,3 +144,21 @@ export class ReviewCapture extends Context.Service<
   ReviewCapture,
   ReturnType<typeof reviewCapture>
 >()("directorate/ReviewCapture") {}
+
+export const pendingCaptures = () => {
+  const capture = new Map<SealId, RequestId>();
+
+  const take = (sealId: SealId) => {
+    const requestId = capture.get(sealId);
+    capture.delete(sealId);
+
+    return requestId;
+  };
+
+  return {
+    delete: (sealId: SealId) => capture.delete(sealId),
+    set: (sealId: SealId, requestId: RequestId) =>
+      capture.set(sealId, requestId),
+    take,
+  };
+};

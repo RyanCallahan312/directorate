@@ -136,7 +136,6 @@ export class Directive extends Schema.Class<
         false,
       ],
       [isLocked(phase), "time budget ran out", false],
-      [Boolean(seal.abandoned), "abandoned for a new review", true],
     ] as const;
 
     return Directive.make({
@@ -196,9 +195,6 @@ export type Freshness = typeof FreshnessSchema.Type;
 
 export const pushedBack = (seal: Seal, remembered: Remembered) =>
   seal.withProtocol({ gates: seal.gates.remembering(remembered) });
-
-export const driftCleared = (seal: Seal) =>
-  seal.withProtocol({ gates: Gates.make({}), staleFiles: undefined });
 
 export const freshnessChecked = (seal: Seal, fresh: Freshness) =>
   seal.withProtocol({

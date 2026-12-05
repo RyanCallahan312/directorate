@@ -1,41 +1,51 @@
-import { Context, Deferred, Effect, Layer, Option } from "effect";
+import { Context, Deferred, Effect, Layer, Option, Ref } from "effect";
 
 import type { HostEvent } from "./protocol.ts";
 
-const makeStreamItems = () => {
-  const streamItems = new Map<
-    number,
-    readonly [event: Option.Option<HostEvent>, gate: Deferred.Deferred<true>]
-  >();
+const makeItem = (item: number, event: Option.Option<HostEvent>) => ({
+  event,
+  gate: Deferred.makeUnsafe<true>(),
+  item,
+});
 
-  let sequence = 0;
+const make = Effect.gen(function* makeStreamItems() {
+  const current = yield* Ref.make(Option.none<ReturnType<typeof makeItem>>());
+  const sequence = yield* Ref.make(0);
+
+  const find = (item: number) =>
+    Ref.get(current).pipe(
+      Effect.map(Option.filter((pending) => pending.item === item))
+    );
 
   return {
     enqueue: (event: Option.Option<HostEvent>) =>
-      Effect.gen(function* enqueue() {
-        sequence += 1;
-
-        const gate = yield* Deferred.make<true>();
-        streamItems.set(sequence, [event, gate]);
-
-        return { gate, item: sequence };
-      }),
-    eventAt: (item: number) => streamItems.get(item)?.[0] ?? Option.none(),
+      Ref.updateAndGet(sequence, (previous) => previous + 1).pipe(
+        Effect.map((item) => makeItem(item, event)),
+        Effect.tap((pending) => Ref.set(current, Option.some(pending)))
+      ),
+    eventAt: (item: number) =>
+      find(item).pipe(Effect.map(Option.flatMap((pending) => pending.event))),
     settle: (item: number) =>
-      Effect.suspend(() => {
-        const found = streamItems.get(item);
-        streamItems.delete(item);
-
-        return found
-          ? Deferred.succeed(found[1], true).pipe(Effect.asVoid)
-          : Effect.void;
-      }),
+      Ref.modify(current, (pending) =>
+        Option.exists(pending, (entry) => entry.item === item)
+          ? [pending, Option.none()]
+          : [Option.none<ReturnType<typeof makeItem>>(), pending]
+      ).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.void,
+            onSome: ({ gate }) => Deferred.succeed(gate, true),
+          })
+        ),
+        Effect.asVoid,
+        Effect.uninterruptible
+      ),
   };
-};
+});
 
 export class StreamItems extends Context.Service<
   StreamItems,
-  ReturnType<typeof makeStreamItems>
+  Effect.Success<typeof make>
 >()("directorate/StreamItems") {
-  static readonly layer = Layer.sync(StreamItems, makeStreamItems);
+  static readonly layer = Layer.effect(StreamItems, make);
 }

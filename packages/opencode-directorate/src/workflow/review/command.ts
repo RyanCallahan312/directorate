@@ -42,7 +42,7 @@ export const reviewCommand = (host: Plugin.Context) =>
       }
 
       return Effect.gen(function* submitReviewPrompt() {
-        const text = yield* reviewRequest(prompt.text, "ask");
+        const text = yield* reviewRequest(prompt.text);
         yield* host.session.prompt({ ...prompt, delivery, sessionID, text });
       });
     },

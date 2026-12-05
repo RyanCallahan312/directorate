@@ -33,12 +33,10 @@ import {
   readTools,
   ReviewDoor,
   ReviewObservation,
-  ReviewReconciliation,
   SessionMarkers,
   SessionRouting,
 } from "../../src/seal/seal.ts";
 import { ReviewCapture } from "../../src/workflow/review/capture.ts";
-import { ReviewDoorRefresh } from "../../src/workflow/review/filing-channels.ts";
 import { reviewTools } from "../../src/workflow/review/review.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { stubToolContext } from "../tool-context.ts";
@@ -98,7 +96,6 @@ const guarded = new Map(
       verdict: "refuted",
     },
     directorate_note: { kind: "limit", seal: SEAL, text: "t" },
-    directorate_refresh: { seal: SEAL },
     directorate_report: { seal: SEAL },
     directorate_wait: { seal: SEAL },
   })
@@ -139,7 +136,6 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   const layer = Layer.mergeAll(
     Layer.mock(ReviewDoor, toolDoor),
     Layer.mock(ReviewCapture, {}),
-    Layer.succeed(ReviewDoorRefresh, { refresh: door }),
     Layer.mock(ReviewObservation, {}),
     Layer.mock(SessionMarkers, {
       clearWith: () => Effect.void,
@@ -147,9 +143,6 @@ test("every door-guarded tool hands the door the name it registered under", asyn
     }),
     Layer.mock(SessionRouting, { directory: () => Effect.undefined }),
     Layer.succeed(Host, host),
-    Layer.mock(ReviewReconciliation, {
-      isHome: Effect.die("this fixture does not recover a Binding"),
-    }),
     Layer.succeed(ActiveSeal, activeSeal)
   ).pipe(
     Layer.provideMerge(
@@ -173,10 +166,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
 
       const report = yield* registerReport();
 
-      const { tools: sealTools } = yield* reviewTools(
-        report.autoReport,
-        () => Effect.void
-      );
+      const { tools: sealTools } = yield* reviewTools(report.abandon);
 
       // The composition root's registrations, in its order.
       const toolList = yield* tools((tool) => {

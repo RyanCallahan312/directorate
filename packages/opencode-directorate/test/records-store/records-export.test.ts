@@ -99,7 +99,10 @@ const exported = (events: string[], busy?: string) => {
       const st = yield* Records;
       const seal = bareSeal({ gen: 0, id: ID, postImage: "worktree" });
 
-      yield* st.create(ID, st.saveBoth(seal, emptyLedger));
+      yield* st.create(
+        ID,
+        st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
+      );
       fs.writeFileSync(join(st.root, ID, "diff.patch"), "g0");
       fs.mkdirSync(join(st.root, ID, "snapshot"));
 

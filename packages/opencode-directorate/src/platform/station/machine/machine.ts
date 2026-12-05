@@ -9,25 +9,30 @@ import {
   drainLogic,
   guardLogic,
 } from "../lease-effect.ts";
-import { markLogic } from "../mark-effect.ts";
 import {
   ItemSchema,
+  RouteItemSchema,
   standbyWithoutLeaseHolder,
   OutcomeSchema,
   STANDBY_RECHECK,
   StationAddressSchema,
-  StationContextSchema,
+  StationEvents,
   stationStates,
   TAP_BACKOFF,
 } from "../protocol.ts";
 import { routeLogic } from "../route-effect.ts";
 import { StreamItems } from "../stream-items.ts";
+import { tapping } from "../taps.ts";
 import { bootRegion } from "./boot.ts";
 import { leaseRegion } from "./lease.ts";
 import { tapRegion } from "./tap.ts";
 
 const setup = setupEffect({
   actions: {
+    openTap: ({ activation, item, location }) =>
+      tapping(location, activation).pipe(
+        Effect.andThen(StreamItems.use((items) => items.settle(item)))
+      ),
     settle: ({ item }) => StreamItems.use((items) => items.settle(item)),
     standby: ({ message }) =>
       Effect.logInfo(`[directorate] this server stands by: ${message}`),
@@ -39,7 +44,6 @@ const setup = setupEffect({
     drain: drainLogic,
     events: eventsLogic,
     guard: guardLogic,
-    mark: markLogic,
     route: routeLogic,
   },
   delays: {
@@ -48,14 +52,12 @@ const setup = setupEffect({
   },
   schemas: {
     actions: {
+      openTap: { params: RouteItemSchema },
       settle: { params: ItemSchema },
       standby: { params: Schema.Struct({ message: Schema.String }) },
     },
-    context: StationContextSchema,
-    events: {
-      ITEM: ItemSchema,
-      SUBSCRIBED: ItemSchema,
-    },
+    context: StationAddressSchema,
+    events: StationEvents,
     input: StationAddressSchema,
     internalEvents: { SHUTDOWN: Schema.Struct({}) },
   },
@@ -65,11 +67,7 @@ const setup = setupEffect({
 export type StationSetup = typeof setup;
 
 export const stationMachine = setup.createMachine({
-  context: ({ input }) => ({
-    ...input,
-    subscription: "first",
-    window: undefined,
-  }),
+  context: ({ input }) => input,
   id: "station",
   initial: "leasing",
   states: {
@@ -119,7 +117,6 @@ export const stationMachine = setup.createMachine({
           OutcomeSchema.match(event.output, {
             Leased: (granted) =>
               ({
-                context: { subscription: "first", window: undefined },
                 input: { lease: granted.token },
                 target: "#stationHolding",
               }) as const,

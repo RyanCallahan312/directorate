@@ -7,7 +7,7 @@ import type { CallId, SessionId } from "../../platform/host-id.ts";
 import { IO_CONCURRENCY } from "../../platform/platform.ts";
 import type {
   RequestId,
-  WriterCarryover,
+  SessionHints,
   WriterClaims,
 } from "../../platform/platform.ts";
 import type { Records } from "../../records/records.ts";
@@ -66,21 +66,21 @@ const launchesBy =
 const takeOrigin =
   (
     runningLaunches: Effect.Effect<LocalLaunches[]>,
-    carryover: WriterCarryover["Service"],
+    hints: SessionHints["Service"],
     running: (id: SealId) => Effect.Effect<ReviewActor | undefined>,
     nextRequest: (kind: string) => RequestId
   ) =>
   (call: CallId) =>
     Effect.gen(function* take() {
       const reviews = yield* runningLaunches;
-      const hinted = yield* carryover.takeLaunchHint(call);
+      const hinted = yield* hints.takeLaunchHint(call);
 
       const sealId = reviews.find(({ launches }) =>
         launches.some((launching) => launching.call === call)
       )?.id;
 
       if (sealId === undefined) {
-        return hinted;
+        return Option.getOrUndefined(hinted)?.seal;
       }
 
       const requestId = nextRequest("origin");
@@ -102,7 +102,7 @@ export const reviewLaunches = (
   keys: Effect.Effect<SealId[]>,
   actorOf: (id: SealId) => Effect.Effect<Option.Option<ReviewActor>>,
   claims: WriterClaims["Service"],
-  carryover: WriterCarryover["Service"],
+  hints: SessionHints["Service"],
   store: Records["Service"],
   nextRequest: (kind: string) => RequestId
 ) => {
@@ -120,7 +120,7 @@ export const reviewLaunches = (
   });
 
   const launch = (call: CallId, seal: SealId, parent: SessionId) =>
-    carryover.hintLaunch(call, seal).pipe(
+    hints.hintLaunch(call, seal, parent).pipe(
       Effect.andThen(
         Effect.gen(function* notifyLocalLaunch() {
           const actor = yield* running(seal);
@@ -143,6 +143,6 @@ export const reviewLaunches = (
     launch,
     launchesBy: launchesBy(runningLaunches, claims, store),
     lingering,
-    takeOrigin: takeOrigin(runningLaunches, carryover, running, nextRequest),
+    takeOrigin: takeOrigin(runningLaunches, hints, running, nextRequest),
   };
 };

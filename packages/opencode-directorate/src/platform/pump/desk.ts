@@ -1,32 +1,9 @@
 import { Context } from "effect";
-import type { Effect } from "effect";
+import type { AnyActorLogic } from "xstate";
 
-import type { RequestId } from "../reply-channel.ts";
-import type {
-  AttemptSchema,
-  FreshSchema,
-  OfferSchema,
-  Settled,
-} from "./protocol.ts";
+import type { bindPumpDesk } from "./runtime.ts";
 
 export class PumpDesk extends Context.Service<
   PumpDesk,
-  {
-    readonly answer: (id: RequestId) => Effect.Effect<boolean>;
-    readonly attempt: (
-      holder: string
-    ) => Effect.Effect<typeof AttemptSchema.Type>;
-    readonly cancel: (id: RequestId) => Effect.Effect<void>;
-    readonly flush: (flush: boolean) => Effect.Effect<void>;
-    readonly fresh: (id: RequestId) => Effect.Effect<typeof FreshSchema.Type>;
-    readonly hydrate: (holder: string) => Effect.Effect<boolean>;
-    readonly idle: (capped: boolean) => Effect.Effect<void>;
-    readonly offer: (id: RequestId) => Effect.Effect<typeof OfferSchema.Type>;
-    readonly settle: (
-      ids: readonly RequestId[],
-      outcome: Settled
-    ) => Effect.Effect<void>;
-    readonly stop: (holder: string) => Effect.Effect<void>;
-    readonly wait: (holder: string) => Effect.Effect<void>;
-  }
+  ReturnType<typeof bindPumpDesk<AnyActorLogic, unknown, unknown, never>>
 >()("directorate/PumpDesk") {}

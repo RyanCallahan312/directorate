@@ -24,13 +24,13 @@ import {
 import type { VerdictKindSchema } from "../../../src/feature/ledger/entry.ts";
 import {
   assess,
-  driftCleared,
+  freshnessChecked,
   Gates,
   pushedBack,
 } from "../../../src/feature/report/directive.ts";
 import {
-  heldAfterFreshness,
   heldBeforeFreshness,
+  heldDrift,
 } from "../../../src/feature/report/gates.ts";
 import { Anchor } from "../../../src/seal/region.ts";
 import { bareSeal, emptyLedger } from "../../fixtures.ts";
@@ -246,7 +246,6 @@ test("L-GRAPH: confirmed, resolved, missing and cyclic duplicate targets differ"
 });
 
 const dossier = emptyLedger.filed(entry(1));
-const unavailable: Parameters<typeof heldAfterFreshness>[3] = undefined;
 
 test("R-GATES: ordered holds accumulate IDs, are quiet when repeated and are bypassed while locked", () => {
   const run = Dispatch.make({
@@ -267,113 +266,90 @@ test("R-GATES: ordered holds accumulate IDs, are quiet when repeated and are byp
   });
 
   assert.equal(
-    heldBeforeFreshness(seal, "locked"),
+    heldBeforeFreshness(seal, dossier, "locked"),
     undefined,
     "R-GATES locked pre-freshness bypass"
-  );
-  assert.equal(
-    heldAfterFreshness(seal, dossier, "locked", { fingerprint: "changed" }),
-    undefined,
-    "R-GATES locked post-freshness bypass"
   );
 
   for (const expected of [
     { coverage: ["Rprevious", "R1"] },
     { panel: [`${model}:0`] },
     { children: [run.call] },
+    { open: ["F1:open:0:0"] },
   ]) {
-    const hold = heldBeforeFreshness(seal, "drain");
+    const hold = heldBeforeFreshness(seal, dossier, "drain");
     assert.deepEqual(
       hold?.remembered,
       expected,
-      "R-GATES Coverage > Seats > Personnel"
+      "R-GATES Coverage > Seats > Personnel > Dossier"
     );
     assert.ok(hold);
     seal = pushedBack(seal, hold.remembered);
     validSeal(seal);
   }
 
-  assert.equal(heldBeforeFreshness(seal, "drain"), undefined);
-  const hold = heldAfterFreshness(seal, dossier, "drain", unavailable);
-  assert.deepEqual(
-    hold?.remembered,
-    { open: ["F1:open:0:0"] },
-    "R-GATES unknown freshness still reaches dossier"
-  );
-  assert.ok(hold);
-  const remembered = pushedBack(seal, hold.remembered);
   assert.equal(
-    heldAfterFreshness(remembered, dossier, "drain", unavailable),
+    heldBeforeFreshness(seal, dossier, "drain"),
     undefined,
     "R-GATES remembered dossier must not hold again"
   );
   assert.equal(
-    encodeGates(remembered.gates.remembering({})),
-    encodeGates(remembered.gates)
+    encodeGates(seal.gates.remembering({})),
+    encodeGates(seal.gates)
   );
-  validSeal(remembered);
+  validSeal(seal);
 });
 
-test("R-GATES: Drift precedes Dossier but only for new fingerprints before a refresh", () => {
+test("R-GATES: Drift holds for a changed fingerprint and remembers only the last one", () => {
   const seal = bareSeal({
     freshnessUnverified: "prior read failed",
     staleFiles: ["src/a.ts"],
   });
 
-  const changed = { fingerprint: "changed" };
-  const drift = heldAfterFreshness(seal, dossier, "normal", changed);
+  const changed = { changed: ["src/a.ts"], fingerprint: "changed" };
+  const drift = heldDrift(seal, changed);
   assert.deepEqual(
     drift?.remembered,
     { freshness: changed.fingerprint },
-    "R-GATES Drift before Dossier"
+    "R-GATES changed fingerprint triggers Drift"
   );
   assert.ok(drift);
   const remembered = pushedBack(seal, drift.remembered);
-  const dossierOnly = { open: ["F1:open:0:0"] };
   assert.deepEqual(
-    heldAfterFreshness(remembered, dossier, "normal", changed)?.remembered,
-    dossierOnly,
-    "R-GATES same drift yields to Dossier"
+    heldDrift(remembered, changed),
+    undefined,
+    "R-GATES same drift is quiet"
   );
   assert.deepEqual(
-    heldAfterFreshness(seal, dossier, "normal", {
+    heldDrift(seal, {
+      changed: [],
       fingerprint: seal.fingerprint,
-    })?.remembered,
-    dossierOnly,
+    }),
+    undefined,
     "R-GATES original fingerprint is not drift"
   );
-  assert.deepEqual(
-    heldAfterFreshness(
-      bareSeal({ ...seal, refreshes: 1 }),
-      dossier,
-      "normal",
-      changed
-    )?.remembered,
-    dossierOnly,
-    "R-GATES first refresh exhausts drift hold"
-  );
 
-  const other = heldAfterFreshness(remembered, dossier, "normal", {
+  const other = heldDrift(remembered, {
+    changed: changed.changed,
     fingerprint: "another",
   });
 
   assert.ok(other);
   assert.deepEqual(
-    heldAfterFreshness(
-      pushedBack(remembered, other.remembered),
-      dossier,
-      "normal",
-      changed
-    )?.remembered,
+    heldDrift(pushedBack(remembered, other.remembered), changed)?.remembered,
     drift.remembered,
     "R-GATES drift remembers only the last fingerprint"
   );
 
-  const fresh = driftCleared(remembered);
+  const fresh = freshnessChecked(remembered, {});
   assert.deepEqual(
     fresh,
-    bareSeal({ ...seal, gates: Gates.make({}), staleFiles: undefined }),
-    "R-GATES refresh clears gate memory and stale files only"
+    bareSeal({
+      ...remembered,
+      freshnessUnverified: undefined,
+      staleFiles: undefined,
+    }),
+    "R-GATES a fresh observation clears stale files and uncertainty while preserving gate memory"
   );
   validSeal(fresh);
 });
@@ -392,11 +368,7 @@ test("R-STATUS: completeness and ordered reasons are independent of gate memory"
     Note.make({ at: at(1), by: auditor, kind: "unanswered", text: "question" })
   );
 
-  assert.equal(heldBeforeFreshness(seal, "normal"), undefined);
-  assert.equal(
-    heldAfterFreshness(seal, ledger, "normal", unavailable),
-    undefined
-  );
+  assert.equal(heldBeforeFreshness(seal, ledger, "normal"), undefined);
   const partial = assess(seal, ledger, { unverified: "read failed" }, "normal");
 
   const reasons = [

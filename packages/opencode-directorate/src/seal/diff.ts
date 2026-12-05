@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 
 import { exclusionReason } from "../exclusions.ts";
 import { ChangeCodeSchema, sha256 } from "../platform/platform.ts";
@@ -250,10 +250,15 @@ const assemblePiece = (out: string[], piece: Piece) => {
 };
 
 export const assemble = (pieces: readonly Piece[]) => {
-  const out: string[] = [];
-  const files = pieces.map((piece) => assemblePiece(out, piece));
+  const lines: string[] = [];
+  const files = pieces.map((piece) => assemblePiece(lines, piece));
+  const kept: readonly string[] = lines;
 
-  return { files, text: out.length ? `${out.join("\n")}\n` : "" };
+  return {
+    files,
+    lines: kept,
+    text: kept.length ? `${kept.join("\n")}\n` : "",
+  };
 };
 
 class PatchBody extends Schema.Class<
@@ -330,8 +335,12 @@ const appendHunkRegions = Effect.fnUntraced(function* appendHunkRegions(
 });
 
 export const buildRegions = Effect.fn("Directorate.buildRegions")(
-  function* buildRegions(files: readonly ParsedFile[], text: string) {
-    const patch = PatchBody.make({ lines: text.split("\n") });
+  function* buildRegions(
+    files: readonly ParsedFile[],
+    input: string | readonly string[]
+  ) {
+    const lines = Predicate.isString(input) ? input.split("\n") : input;
+    const patch = PatchBody.make({ lines });
     const regions: Region[] = [];
 
     for (const file of files) {

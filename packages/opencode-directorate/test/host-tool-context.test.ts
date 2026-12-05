@@ -28,7 +28,6 @@ import {
 } from "./host-tool-context/probe.ts";
 import trace from "./host-tool-context/trace.json" with { type: "json" };
 import { releasePin } from "./release-pin.ts";
-import { withShipHost } from "./ship-property-support.ts";
 
 const makeFake = (
   world = hostWorld(),
@@ -130,66 +129,6 @@ test("the black-box host registers the probes by name and dispatches the tool wi
   );
 
   assert.deepStrictEqual(JSON.parse(result.content), trace.observed.tool);
-});
-
-test("the Ship property host matches published tool, storage, and session hook behavior", async () => {
-  await Effect.runPromise(
-    Effect.gen(function* witnessShipHost() {
-      const seen: string[] = [];
-
-      const result = yield* withShipHost(
-        import.meta.dirname,
-        (host) =>
-          Effect.gen(function* setup() {
-            assert.strictEqual(host.app.version, releasePin.opencode);
-            yield* host.tool.transform((editor) => editor.add(toolWitness));
-
-            for (const label of ["first", "second"]) {
-              yield* host.session.hook(
-                "context",
-                recordSessionContext(label, seen)
-              );
-            }
-
-            yield* writeStorage(host.storage);
-            assert.deepStrictEqual(
-              yield* readStorage(host.storage),
-              trace.observed.storage
-            );
-            assert.deepStrictEqual(
-              yield* observeDefaultPagination(host.storage),
-              trace.observed.defaultPagination
-            );
-            assert.deepStrictEqual(
-              yield* instructionRoundTrip(host.session.instructions.entry).pipe(
-                Effect.orDie
-              ),
-              trace.observed.instructions
-            );
-          }),
-        (host) =>
-          Effect.gen(function* invokeWitnesses() {
-            const { system } = yield* host.context(sessionID, []);
-            assert.deepStrictEqual(system, trace.observed.hooks.session.system);
-            assert.deepStrictEqual(
-              seen,
-              trace.observed.hooks.seen.filter((event) =>
-                event.includes(":context:")
-              )
-            );
-
-            return yield* host.call(
-              toolWitness.name,
-              { text: "registered" },
-              "build",
-              sessionID
-            );
-          })
-      );
-
-      assert.deepStrictEqual(JSON.parse(result.content), trace.observed.tool);
-    })
-  );
 });
 
 test("session and permission hook mutations reach the next handler, and disposal removes registrations", async () => {

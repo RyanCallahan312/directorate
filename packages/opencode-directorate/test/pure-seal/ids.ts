@@ -28,13 +28,10 @@ import type {
 } from "../../src/platform/host-id.ts";
 import { asSealId, SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
-import { asShipId, ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
-import type { ShipId } from "../../src/workflow/review/ship-link.ts";
 
 const SESSION = "ses_2f0c1d";
 const MESSAGE = "msg_9a8b7c";
 const SEAL = "directorate-20260101000000-abcdef";
-const SHIP = "8e651aab-1f61-43d4-8a2d-9890bdb86d2b";
 
 /** Compiles only when `A` and `B` are the same type. */
 const sameType = <A, B>(
@@ -44,8 +41,6 @@ const sameType = <A, B>(
 const takesSeal = (id: SealId) => id;
 
 const takesSession = (id: SessionId) => id;
-
-const takesShip = (id: ShipId) => id;
 
 const takesCall = (id: CallId) => id;
 
@@ -69,13 +64,6 @@ test("a call id is any string the host names a tool call with", () => {
   assert.equal(CallIdSchema.make("call_1"), "call_1");
 });
 
-test("a ship id is a UUID", () => {
-  assert.equal(ShipIdSchema.make(SHIP), SHIP);
-  assert.ok(Option.isSome(asShipId(SHIP)));
-  assert.ok(Option.isNone(asShipId("ship-1")));
-  assert.throws(() => ShipIdSchema.make(SEAL));
-});
-
 test("an entry id is F and its 1-based filing number", () => {
   assert.equal(EntryIdSchema.make("F1"), "F1");
   assert.equal(nthEntryId(12), "F12");
@@ -93,10 +81,10 @@ test("entry ids are found word by word in text", () => {
   assert.deepEqual(entryIdsIn("entries: [F2] F0 FF3 F4x"), ["F2"]);
 });
 
-test("a seal id is not a session, message, or ship id, nor the other way round", () => {
+test("a seal id is not a session or message id, nor the other way round", () => {
   assert.ok(Option.isSome(asSealId(SEAL)));
 
-  for (const other of [SESSION, MESSAGE, SHIP]) {
+  for (const other of [SESSION, MESSAGE]) {
     assert.ok(Option.isNone(asSealId(other)), other);
   }
 });
@@ -112,15 +100,12 @@ test("no id passes for another at compile time", () => {
   const message = MessageIdSchema.make(MESSAGE);
   const call = CallIdSchema.make("call_1");
   const seal = SealIdSchema.make(SEAL);
-  const ship = ShipIdSchema.make(SHIP);
   const entry = EntryIdSchema.make("F1");
 
   // @ts-expect-error: a session id is not a seal id
   takesSeal(session);
   // @ts-expect-error: a seal id is not a session id
   takesSession(seal);
-  // @ts-expect-error: a seal id is not a ship id
-  takesShip(seal);
   // @ts-expect-error: a session id is not a call id
   takesCall(session);
   // @ts-expect-error: a call id is not a message id
@@ -136,7 +121,6 @@ test("no id passes for another at compile time", () => {
 
   assert.equal(takesSeal(seal), SEAL);
   assert.equal(takesSession(session), SESSION);
-  assert.equal(takesShip(ship), SHIP);
   assert.equal(takesCall(call), "call_1");
   assert.equal(takesMessage(message), MESSAGE);
   assert.equal(takesEntry(entry), "F1");

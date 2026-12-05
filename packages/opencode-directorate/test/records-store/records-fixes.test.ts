@@ -171,7 +171,7 @@ test("export copies only generations up to the committed one", async () => {
   const out = await run(
     Effect.gen(function* exported() {
       const st = yield* Records;
-      yield* st.saveBoth(seal, emptyLedger);
+      yield* st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined });
 
       return yield* copyReview(ID, staging).pipe(
         Effect.provideService(ActiveSeal, activeSeal())
@@ -199,7 +199,11 @@ test("the export copy excludes journal and epilogue records even when present", 
   const out = await run(
     Effect.gen(function* copy() {
       const store = yield* Records;
-      yield* store.saveBoth(seal, emptyLedger);
+      yield* store.commit(seal.id, {
+        ledger: emptyLedger,
+        seal,
+        out: undefined,
+      });
 
       fs.writeFileSync(join(records, "epilogue.owed"), "");
       fs.writeFileSync(
@@ -272,7 +276,7 @@ test("export includes owner histories and real readers once but never treats own
   const result = await run(
     Effect.gen(function* copySessions() {
       const store = yield* Records;
-      yield* store.create(ID, store.save(seal));
+      yield* store.create(ID, store.commit(seal.id, { seal, out: undefined }));
 
       return yield* copyReview(ID, staging).pipe(
         Effect.provideService(ActiveSeal, activeSeal())
@@ -297,7 +301,11 @@ test("copying a saved snapshot rejects symlinks instead of following them", asyn
   const failure = await run(
     Effect.gen(function* copy() {
       const store = yield* Records;
-      yield* store.saveBoth(seal, emptyLedger);
+      yield* store.commit(seal.id, {
+        ledger: emptyLedger,
+        seal,
+        out: undefined,
+      });
 
       return yield* copyReview(ID, staging).pipe(
         Effect.provideService(ActiveSeal, activeSeal()),
@@ -324,11 +332,19 @@ test("a ledger and seal pair whose seal.json replacement fails is saved, reads a
 
   const reopened = await run(
     Effect.gen(function* stopped() {
-      yield* (yield* Records).saveBoth(seal, emptyLedger);
+      yield* (yield* Records).commit(seal.id, {
+        ledger: emptyLedger,
+        seal,
+        out: undefined,
+      });
 
       // The ledger is replaced, then replacing seal.json fails: commit.json already holds the pair, so the save succeeds.
       const failing = yield* recordsWith(yield* failingRename("seal.json"));
-      yield* failing.saveBoth(next, fixtureLedger);
+      yield* failing.commit(next.id, {
+        ledger: fixtureLedger,
+        seal: next,
+        out: undefined,
+      });
 
       // A new Records, as after a restart.
       const real = yield* FileSystem.FileSystem;
@@ -395,10 +411,16 @@ test("a ledger and seal pair stopped before its commit point reads as the old pa
 
   const reopened = await run(
     Effect.gen(function* stopped() {
-      yield* (yield* Records).saveBoth(seal, emptyLedger);
+      yield* (yield* Records).commit(seal.id, {
+        ledger: emptyLedger,
+        seal,
+        out: undefined,
+      });
 
       const failing = yield* recordsWith(yield* failingRename("commit.json"));
-      yield* failing.saveBoth(next, fixtureLedger).pipe(Effect.flip);
+      yield* failing
+        .commit(next.id, { ledger: fixtureLedger, seal: next, out: undefined })
+        .pipe(Effect.flip);
 
       const st = yield* recordsWith(yield* FileSystem.FileSystem);
 
@@ -428,7 +450,11 @@ test("retention removes an aged review", async () => {
   const { run, state } = fresh();
   const seal = sealed(state);
 
-  await run(Records.use((st) => st.saveBoth(seal, emptyLedger)));
+  await run(
+    Records.use((st) =>
+      st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
+    )
+  );
   age(state);
   await run(RecordDiscovery.use((st) => st.gc()));
   assert.equal(existsSync(join(state, ID)), false);
@@ -586,7 +612,11 @@ test("retention keeps an aged review that a writer made current after retention 
   const seal = sealed(state);
   const review = join(state, ID);
 
-  await run(Records.use((st) => st.saveBoth(seal, emptyLedger)));
+  await run(
+    Records.use((st) =>
+      st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
+    )
+  );
   age(state);
 
   const resumed = bareSeal({
@@ -611,7 +641,15 @@ test("retention keeps an aged review that a writer made current after retention 
               path === review && !paused
                 ? Effect.sync(() => {
                     paused = true;
-                  }).pipe(Effect.andThen(writer.save(resumed)), Effect.orDie)
+                  }).pipe(
+                    Effect.andThen(
+                      writer.commit(resumed.id, {
+                        seal: resumed,
+                        out: undefined,
+                      })
+                    ),
+                    Effect.orDie
+                  )
                 : Effect.void
             )
           ),
@@ -633,7 +671,11 @@ test("retention keeps a newly committed pair even if its first canonical replace
   const next = bareSeal({ gen: 1, id: ID, postImage: "worktree" });
   const review = join(state, ID);
 
-  await run(Records.use((st) => st.saveBoth(seal, emptyLedger)));
+  await run(
+    Records.use((st) =>
+      st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
+    )
+  );
   age(state);
   const oldSeal = readFileSync(join(review, "seal.json"), "utf-8");
   const oldLedger = readFileSync(join(review, "ledger.json"), "utf-8");
@@ -645,7 +687,13 @@ test("retention keeps a newly committed pair even if its first canonical replace
       const writer = yield* recordsWith(yield* failingRename("ledger.json"));
 
       const publish = yield* Effect.cached(
-        writer.saveBoth(next, fixtureLedger).pipe(Effect.orDie)
+        writer
+          .commit(next.id, {
+            ledger: fixtureLedger,
+            seal: next,
+            out: undefined,
+          })
+          .pipe(Effect.orDie)
       );
 
       const pausing = FileSystem.FileSystem.of({
@@ -681,12 +729,17 @@ test("retention keeps an aged review that ActiveSeal says has a live writer, and
   await run(
     Effect.gen(function* aged() {
       const st = yield* Records;
-      yield* st.saveBoth(sealed(state), emptyLedger);
+      yield* st.commit(ID, {
+        ledger: emptyLedger,
+        seal: sealed(state),
+        out: undefined,
+      });
       mkdirSync(join(state, other), { recursive: true });
-      yield* st.saveBoth(
-        bareSeal({ gen: 0, id: other, postImage: "worktree" }),
-        emptyLedger
-      );
+      yield* st.commit(other, {
+        ledger: emptyLedger,
+        seal: bareSeal({ gen: 0, id: other, postImage: "worktree" }),
+        out: undefined,
+      });
     })
   );
   age(state);
@@ -716,7 +769,11 @@ for (const fault of ["stat fails", "mtime is missing"]) {
     const seal = sealed(state);
     const path = join(state, ID, "seal.json");
 
-    await run(Records.use((st) => st.saveBoth(seal, emptyLedger)));
+    await run(
+      Records.use((st) =>
+        st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
+      )
+    );
     age(state);
 
     if (fault === "stat fails") {
@@ -762,7 +819,7 @@ test("an unreadable ledger is damage naming its seal, not an empty dossier", asy
   const error = await run(
     Effect.gen(function* unreadable() {
       const st = yield* Records;
-      yield* st.saveBoth(seal, emptyLedger);
+      yield* st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined });
       fs.rmSync(join(state, ID, "ledger.json"));
       mkdirSync(join(state, ID, "ledger.json"));
 
@@ -838,7 +895,11 @@ test("records and settings files are replaced whole, with the settings newline, 
 
   await run(
     Effect.gen(function* saved() {
-      yield* (yield* Records).saveBoth(seal, emptyLedger);
+      yield* (yield* Records).commit(seal.id, {
+        ledger: emptyLedger,
+        seal,
+        out: undefined,
+      });
       yield* SettingsStore.use((s) => s.write("global", dir, { mode: "full" }));
     })
   );
@@ -938,7 +999,7 @@ test("export reads numbered generations by the names the repository writes", asy
   const out = await run(
     Effect.gen(function* exported() {
       const st = yield* Records;
-      yield* st.saveBoth(seal, emptyLedger);
+      yield* st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined });
       assert.equal(
         (yield* CaptureArtifacts).diffFile(seal),
         join(review, "diff.g1.patch")

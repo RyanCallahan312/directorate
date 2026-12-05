@@ -83,66 +83,34 @@ export type HostEvent = Stream.Success<
   ReturnType<Plugin.Context["event"]["subscribe"]>
 >;
 
-export const ShareSchema = Schema.Literals(["ship", "review"]);
-
-export type Share = typeof ShareSchema.Type;
-
-export const isShipShare = Schema.is(ShareSchema.pick(["ship"]));
-
 export const ItemSchema = Schema.Struct({ item: Schema.Finite });
+export const StationEvents = { ITEM: ItemSchema, SUBSCRIBED: ItemSchema };
 export const LeaseTokenSchema = Schema.Struct({ lease: Schema.String });
 export const StandbyInputSchema = Schema.Struct({ standing: StandingSchema });
-const WindowSchema = Schema.UndefinedOr(Schema.DateTimeUtc);
 
 export const StationAddressSchema = Schema.Struct({
   activation: ActivationIdSchema,
   location: Schema.String,
 });
 
-const SubscriptionItemSchema = Schema.Struct({
-  ...ItemSchema.fields,
-  resubscribed: Schema.Boolean,
-});
-
-export const MarkSubscriptionSchema = Schema.Struct({
-  ...StationAddressSchema.fields,
-  ...SubscriptionItemSchema.fields,
-});
-
-export const MarkedSubscriptionSchema = Schema.Struct({
-  ...ItemSchema.fields,
-  window: WindowSchema,
-});
-
 export const RouteItemSchema = Schema.Struct({
   ...ItemSchema.fields,
   ...StationAddressSchema.fields,
-  window: WindowSchema,
 });
 
-const TapVerdictSchema = Schema.TaggedUnion({
+const RouteOutcomeSchema = Schema.TaggedUnion({
   ContinueTap: {},
   DrainLocation: {},
 });
 
 export const RoutedItemSchema = Schema.Struct({
   ...ItemSchema.fields,
-  verdict: TapVerdictSchema,
+  outcome: RouteOutcomeSchema,
 });
 
-export const continueTap = TapVerdictSchema.cases.ContinueTap.make({});
-export const drainLocation = TapVerdictSchema.cases.DrainLocation.make({});
-export const isDrainLocation = TapVerdictSchema.isAnyOf(["DrainLocation"]);
-
-const SubscriptionSchema = Schema.Literals(["first", "reopen"]);
-
-export const isResubscription = Schema.is(SubscriptionSchema.pick(["reopen"]));
-
-export const StationContextSchema = Schema.Struct({
-  ...StationAddressSchema.fields,
-  subscription: SubscriptionSchema,
-  window: WindowSchema,
-});
+export const continueTap = RouteOutcomeSchema.cases.ContinueTap.make({});
+export const drainLocation = RouteOutcomeSchema.cases.DrainLocation.make({});
+export const isDrainLocation = RouteOutcomeSchema.isAnyOf(["DrainLocation"]);
 
 const Leaf = {};
 
@@ -165,7 +133,6 @@ export const stationStates = {
             states: {
               handling: { schemas: { input: ItemSchema } },
               idle: Leaf,
-              marking: { schemas: { input: SubscriptionItemSchema } },
               opening: Leaf,
             },
           },

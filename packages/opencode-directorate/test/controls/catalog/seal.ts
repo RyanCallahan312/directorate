@@ -4,17 +4,17 @@ export const seal = [
   control({
     edits: [
       {
-        file: "src/seal/session-markers.ts",
+        file: "src/seal/sessions.ts",
         find: "    if ((yield* recordedMarker(sessionID)) !== sealId) {",
         replace: "    if ((yield* recordedMarker(sessionID)) === undefined) {",
       },
     ],
     guards: [
       {
-        failure: "the new review's marker stays",
+        failure: "undefined == true",
         file: "test/plugin-core/binding.test.ts",
         title:
-          "abandoning files the old review without erasing the new review's marker",
+          "abandoning files the prior review and leaves the new marker readable after reload",
       },
     ],
     id: "L5b",
@@ -31,12 +31,6 @@ export const seal = [
       },
     ],
     guards: [
-      {
-        failure: "tool.execute.before returned within 10s",
-        file: "test/plugin-core/hook-bounds.test.ts",
-        title:
-          "the subagent hooks return within 10 seconds when the host never answers: the launch goes as sent, and its result is left to the review's reconciliation",
-      },
       {
         failure: "permission.evaluate returned within 10s",
         file: "test/plugin-core/hook-bounds.test.ts",
@@ -65,10 +59,10 @@ export const seal = [
     ],
     guards: [
       {
-        failure: "no scan of the store without the hint",
-        file: "test/plugin-core/hook-bounds.test.ts",
+        failure: "a hook does not scan past missing hints and markers",
+        file: "test/controls/fixtures/boundaries.test.ts",
         title:
-          "a dispatched session whose Liaison was taken over finds its review on a hook path by its hint, without a scan, even after a restart",
+          "a hook leaves an unhinted dispatch unresolved without scanning Records",
       },
     ],
     id: "H3",

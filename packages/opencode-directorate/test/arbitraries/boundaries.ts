@@ -240,7 +240,7 @@ const storageKey = async ({ checker }: Project, key: Expression) => {
   return literal?.isStringLiteralType() ? literal.value : undefined;
 };
 
-/** Ship's keys are literals/templates, inline or returned by a single-expression key helper. */
+/** Storage keys can be literals/templates, inline or returned by a single-expression key helper. */
 const storageFamily = async (project: Project, call: CallExpression) => {
   const [key] = call.arguments;
 
@@ -264,7 +264,7 @@ const storageFamily = async (project: Project, call: CallExpression) => {
   );
 };
 
-// Public/private wire codec roles, both Ship storage key families, and the two external input readers.
+// Public/private wire codec roles and the two external input readers.
 const classified = [
   "json:LedgerJson",
   "json:SettingsJson",
@@ -274,10 +274,6 @@ const classified = [
   "json:StoredLease",
   "json:PendingCommit",
   "json:SealJson",
-  "json:IntentJson",
-  "json:WriterHandoverText",
-  "storage:ship-attach:*",
-  "storage:ship:*",
 ] as const;
 
 // Resolve aliases by type, including a function held under a different property name.

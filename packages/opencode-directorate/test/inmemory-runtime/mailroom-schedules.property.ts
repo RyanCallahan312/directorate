@@ -28,7 +28,11 @@ import {
   writerCapabilities,
   WriterClaims,
 } from "../../src/platform/claims.ts";
-import { KeyedActorFamily, Mailroom } from "../../src/platform/mailroom.ts";
+import {
+  ClaimContested,
+  KeyedActorFamily,
+  Mailroom,
+} from "../../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import type { Channel } from "../../src/platform/reply-channel.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
@@ -138,7 +142,6 @@ const run = (schedule: typeof Schedule.Type) =>
     const callbackEntered = yield* Latch.make();
     const callbackRelease = yield* Latch.make();
     const afterDrain = yield* Latch.make();
-    const handoverAsked = yield* Latch.make();
     const histories = new Map<string, number[]>();
     const live = new Set<string>();
     const replies: Exit.Exit<number, unknown>[] = [];
@@ -153,20 +156,7 @@ const run = (schedule: typeof Schedule.Type) =>
     const activate = Effect.gen(function* activate() {
       const lifetime = yield* Scope.fork(scope);
 
-      const services = yield* Layer.buildWithScope(
-        Mailroom.layer.pipe(
-          Layer.provide(
-            Layer.succeed(WriterClaims, {
-              ...claims,
-              requestHandover: (key) =>
-                handoverAsked.open.pipe(
-                  Effect.andThen(claims.requestHandover(key))
-                ),
-            })
-          )
-        ),
-        lifetime
-      );
+      const services = yield* Layer.buildWithScope(Mailroom.layer, lifetime);
 
       const mailroom = Context.get(services, Mailroom);
       const channel = yield* mailroom.channel<number, Declined>();
@@ -315,20 +305,9 @@ const run = (schedule: typeof Schedule.Type) =>
         "close cap does not close afterDrain"
       );
 
-      const successor = yield* Effect.forkChild(next.ask(hot, 10_000), {
-        startImmediately: true,
-      });
-
-      yield* handoverAsked.await;
-      assert.equal(
-        (yield* claims.holderOf(keyClaim(hot)))?.epoch,
-        old.mailroom.epoch
-      );
-      assert.equal(
-        successor.pollUnsafe(),
-        undefined,
-        "handover waits for the incumbent's commit"
-      );
+      const contested = yield* next.ask(hot, 10_000).pipe(Effect.flip);
+      assert.ok(contested instanceof ClaimContested);
+      assert.equal(contested.holder, old.mailroom.epoch);
       yield* commitRelease.open;
       yield* callbackEntered.await;
       assert.equal(yield* Fiber.join(firstAsk), amount);
@@ -338,7 +317,6 @@ const run = (schedule: typeof Schedule.Type) =>
         amount + 1110,
         "queued post and tell both precede the last ask"
       );
-      assert.equal(yield* Fiber.join(successor), amount + 11_110);
       assert.equal(
         afterDrain.isOpen(),
         false,
@@ -346,6 +324,7 @@ const run = (schedule: typeof Schedule.Type) =>
       );
       yield* callbackRelease.open;
       yield* afterDrain.await;
+      assert.equal(yield* next.ask(hot, 10_000), amount + 11_110);
       assert.deepEqual(
         replies,
         [Exit.succeed(amount + (postBeforeTell ? 10 : 110))],
@@ -354,7 +333,7 @@ const run = (schedule: typeof Schedule.Type) =>
       assert.deepEqual(
         histories.get(hot),
         [amount, ...(postBeforeTell ? [10, 100] : [100, 10]), 1000, 10_000],
-        "surviving hot-key operations commit in FIFO order across handover"
+        "surviving hot-key operations commit in FIFO order across the writer replacement"
       );
       assert.equal(
         (yield* claims.holderOf(keyClaim(hot)))?.epoch,

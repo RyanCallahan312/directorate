@@ -1,6 +1,5 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Effect, FileSystem, Layer, Option, Stream } from "effect";
@@ -16,9 +15,8 @@ import {
   repo,
   secondsToSettle,
   settled,
-  state,
 } from "../harness.ts";
-import { expectWarnings, runPromise, testSignal } from "../logs.ts";
+import { runPromise, testSignal } from "../logs.ts";
 
 const withClock = (
   body: (
@@ -140,28 +138,15 @@ const bootFs = (fs: FileSystem.FileSystem, trace: string[]) =>
       Effect.gen(function* readForBoot() {
         const current = yield* Effect.option(Effect.currentSpan);
 
-        if (Option.isSome(current)) {
-          const { name, parent } = current.value;
-
-          if (
-            name === "Records.openSeals" &&
-            Option.isSome(parent) &&
-            "name" in parent.value &&
-            parent.value.name === "Review.boot"
-          ) {
-            const first = !trace.includes("review");
-            trace.push("review");
-
-            if (first) {
-              return yield* Effect.die(new Error("held root boot read failed"));
-            }
-          } else if (name === "Records.gc") {
-            trace.push("gc");
-          }
+        if (
+          Option.isSome(current) &&
+          current.value.name === "Records.openSeals"
+        ) {
+          trace.push("open seals");
         }
 
-        if (directory === path.join(state, ".bindings")) {
-          trace.push("binding");
+        if (directory.endsWith("/.bindings")) {
+          trace.push("binding intents");
         }
 
         return yield* fs.readDirectory(directory, options);
@@ -169,14 +154,10 @@ const bootFs = (fs: FileSystem.FileSystem, trace: string[]) =>
   });
 
 test(
-  "a real Bureau boot failure fences tools and skips later boot work until the 15-second retry",
+  "the root serves tools without a review adoption or binding intent scan",
   { timeout: 15_000 },
   () =>
     withClock(async (run, adjust, fs) => {
-      expectWarnings(
-        /the boot scan failed; it runs again in 15 seconds[\s\S]*held root boot read failed/u
-      );
-
       const trace: string[] = [];
       const files = bootFs(fs, trace);
 
@@ -205,35 +186,13 @@ test(
           })
       );
 
-      const fenced = () =>
-        assert.rejects(
-          h.call("directorate_ledger_list", {}),
-          /could not finish adopting/u,
-          "tools stay fenced after the real boot fault"
-        );
-
-      await fenced();
-      assert.deepEqual(
-        trace,
-        ["review"],
-        "later boot slots do not run after Bureau fails"
-      );
-      await adjust("14999 millis");
-      await fenced();
-      assert.deepEqual(
-        trace,
-        ["review"],
-        "there is no retry before the boundary"
-      );
-
-      await adjust("1 millis");
       await settled(adjust, testSignal());
-      await h.call("directorate_ledger_list", {});
-      assert.deepEqual(
-        trace,
-        ["review", "review", "ship", "binding", "gc"],
-        "the retry executes the remaining real boot slots once"
+      const listed = await h.call("directorate_ledger_list", {});
+      assert.equal(
+        listed.content,
+        "No Directorate seals found for this repository."
       );
+      assert.deepEqual(trace, []);
     })
 );
 

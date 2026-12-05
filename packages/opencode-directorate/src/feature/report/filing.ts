@@ -7,7 +7,6 @@ import {
   str,
 } from "../../platform/platform.ts";
 import type { DefineTool, Host } from "../../platform/platform.ts";
-import { currentEpochMillis } from "../../platform/stored.ts";
 import { ReportPublication, sealIdOf } from "../../records/records.ts";
 import { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
@@ -19,7 +18,7 @@ import {
   ReviewDoor,
   ToolCall,
 } from "../../seal/seal.ts";
-import type { Current, ProseSchema } from "../../seal/seal.ts";
+import type { Current, DoorReview, ProseSchema } from "../../seal/seal.ts";
 import { abandoned, AbandonRefused } from "../../workflow/review/custody.ts";
 import { budget } from "../../workflow/review/window.ts";
 import { Liaison } from "../agents/agent.ts";
@@ -31,7 +30,7 @@ import {
   pushedBack,
 } from "./directive.ts";
 import type { Freshness } from "./directive.ts";
-import { heldAfterFreshness, heldBeforeFreshness } from "./gates.ts";
+import { heldBeforeFreshness, heldDrift } from "./gates.ts";
 import { ReportSchema } from "./render.ts";
 
 type CurrentCheck = Result.Result<
@@ -93,22 +92,22 @@ export const finalize = Effect.fn("Directorate.finalize")(function* finalize(
   seal: Seal,
   ledger: Ledger,
   opts: typeof FilingSchema.Type,
-  cur?: CurrentCheck
+  fresh?: Freshness
 ) {
-  const { stale, unverified } = yield* observeFilingFreshness(
-    seal,
-    cur ?? (yield* Effect.result(currentFingerprint(seal)))
-  );
+  const checked =
+    fresh ??
+    (yield* observeFilingFreshness(
+      seal,
+      yield* Effect.result(currentFingerprint(seal))
+    ));
 
-  const assessed = freshnessChecked(seal, { stale, unverified });
+  const assessed = freshnessChecked(seal, checked);
   const { phase } = yield* budget(seal.window);
 
-  const directive = assess(
-    assessed,
-    ledger,
-    { stale, unverified },
-    phase
-  ).forFiling(opts.auto, opts.extraReasons ?? []);
+  const directive = assess(assessed, ledger, checked, phase).forFiling(
+    opts.auto,
+    opts.extraReasons ?? []
+  );
 
   const md = directive.markdown({
     approach: opts.approach,
@@ -127,36 +126,22 @@ export const finalize = Effect.fn("Directorate.finalize")(function* finalize(
   return { md, seal: reported };
 });
 
-interface FilingReview<E> {
+type FilingReview<E> = Pick<DoorReview, "seal"> & {
   readonly ledger: Effect.Effect<Ledger, E>;
-  readonly seal: Seal;
-}
+};
 
-export const fileUnattended = Effect.fn("Directorate.fileUnattended")(
-  function* fileUnattended<E>(
-    review: FilingReview<E>,
-    reason: string,
-    abandonedBy?: SessionId
-  ) {
+export const abandonReview = Effect.fn("Directorate.abandonReview")(
+  function* abandonReview<E>(review: FilingReview<E>, abandonedBy: SessionId) {
     const { seal } = review;
 
-    if (abandonedBy && seal.ownerSession !== abandonedBy) {
+    if (seal.ownerSession !== abandonedBy) {
       return yield* new AbandonRefused({ seal: seal.id });
     }
 
-    if (!abandonedBy) {
-      const now = yield* currentEpochMillis;
-
-      if (!seal.window.filingGraceElapsed(now)) {
-        return { out: undefined };
-      }
-    }
-
-    const directive = yield* finalize(
-      abandonedBy ? abandoned(seal) : seal,
-      yield* review.ledger,
-      { auto: true, extraReasons: [reason] }
-    );
+    const directive = yield* finalize(abandoned(seal), yield* review.ledger, {
+      auto: true,
+      extraReasons: ["abandoned for a new review"],
+    });
 
     return { out: directive, report: directive.md, seal: directive.seal };
   }
@@ -189,7 +174,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
       seal: pushedBack(seal, remembered),
     });
 
-    const held = heldBeforeFreshness(seal, phase);
+    const held = heldBeforeFreshness(seal, ledger, phase);
 
     if (held) {
       return heldRevision(held);
@@ -197,22 +182,25 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
 
     const cur = yield* Effect.result(currentFingerprint(seal));
 
-    const heldAfter = heldAfterFreshness(
-      seal,
-      ledger,
-      phase,
-      Result.isSuccess(cur) ? cur.success : undefined
-    );
+    const fresh = yield* observeFilingFreshness(seal, cur);
 
-    if (heldAfter) {
-      return heldRevision(heldAfter);
+    const drift =
+      Result.isSuccess(cur) && fresh.stale
+        ? heldDrift(seal, {
+            changed: fresh.stale,
+            fingerprint: cur.success.fingerprint,
+          })
+        : undefined;
+
+    if (drift) {
+      return heldRevision(drift);
     }
 
     const reported = yield* finalize(
       seal,
       ledger,
       { approach: prose.approach, synthesis: prose.synthesis },
-      cur
+      fresh
     );
 
     return {
@@ -226,13 +214,8 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
 export const registerReport = Effect.fnUntraced(function* registerReport() {
   const door = yield* ReviewDoor;
 
-  const autoReport = Effect.fn("Directorate.autoReport")(function* autoReport(
-    id: SealId,
-    reason: string,
-    abandonedBy?: SessionId
-  ) {
-    yield* door.autoReport(id, reason, abandonedBy);
-  });
+  const abandon = (id: SealId, abandonedBy: SessionId) =>
+    door.abandon(id, abandonedBy);
 
   const reportTool = (tool: DefineTool<Host>) => {
     tool({
@@ -273,5 +256,5 @@ export const registerReport = Effect.fnUntraced(function* registerReport() {
     });
   };
 
-  return { autoReport, reportTool };
+  return { abandon, reportTool };
 });

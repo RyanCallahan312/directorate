@@ -111,20 +111,35 @@ export class Region extends Schema.Class<
     );
   }
 
-  shown(reader: Reader, next: number, complete: boolean) {
-    const offsets = { ...this.offsets, [reader.key]: next };
+  shown(reader: Reader, offset: number | undefined) {
+    const priorOffset = this.offsets?.[reader.key];
 
-    if (!complete) {
-      return new Region({ ...this, offsets });
+    if (offset !== undefined) {
+      return priorOffset === offset
+        ? this
+        : new Region({
+            ...this,
+            offsets: { ...this.offsets, [reader.key]: offset },
+          });
     }
+
+    const hasReceipt = this.readBy.includes(reader.key);
+
+    if (
+      hasReceipt &&
+      (!reader.owner || this.ownerRead) &&
+      priorOffset === undefined
+    ) {
+      return this;
+    }
+
+    const { [reader.key]: cleared, ...remaining } = this.offsets ?? {};
 
     return new Region({
       ...this,
-      offsets,
+      offsets: cleared === undefined ? this.offsets : remaining,
       ownerRead: reader.owner || this.ownerRead,
-      readBy: this.readBy.includes(reader.key)
-        ? this.readBy
-        : [...this.readBy, reader.key],
+      readBy: hasReceipt ? this.readBy : [...this.readBy, reader.key],
     });
   }
 
@@ -133,7 +148,9 @@ export class Region extends Schema.Class<
   }
 
   disposed(disposition: Disposition, note: string) {
-    return new Region({ ...this, disposition, note });
+    return this.disposition === disposition && this.note === note
+      ? this
+      : new Region({ ...this, disposition, note });
   }
 
   carrying(earlier: Region) {

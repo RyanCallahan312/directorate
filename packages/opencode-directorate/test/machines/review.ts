@@ -4,18 +4,7 @@ import type { LiveMachine } from "./rules.ts";
 
 export const review = {
   excluded: [
-    offeredOnlyIdle([
-      "AUTO_REPORT",
-      "REFRESH",
-      "REPORT",
-      "STORE_CHANGED",
-      "TRANSACT",
-    ]),
-    {
-      events: Object.keys(reviewMachine.schemas?.events ?? {}),
-      when: ({ leaves }) => leaves.includes("restore"),
-      why: "`restore` is eventless: its `always` leaves it in the step that enters it, so no event is processed there",
-    },
+    offeredOnlyIdle(["ABANDON", "REPORT", "STORE_CHANGED", "TRANSACT"]),
   ],
   exported: "reviewMachine",
   machine: reviewMachine,

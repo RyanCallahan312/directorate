@@ -19,14 +19,8 @@ import {
   pastHookDeadline,
 } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
-import type { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
-import {
-  LaunchOrigins,
-  ReviewDoor,
-  ReviewReconciliation,
-  SessionRouting,
-} from "../../seal/seal.ts";
+import { LaunchOrigins, ReviewDoor, SessionRouting } from "../../seal/seal.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
 import {
   decodeAssignment,
@@ -87,9 +81,8 @@ const launchPorts = Effect.gen(function* captureLaunchPorts() {
   const routing = yield* SessionRouting;
   const origins = yield* LaunchOrigins;
   const { post } = yield* ReviewDoor;
-  const { reconcile } = yield* ReviewReconciliation;
 
-  return { origins, post, reconcile, routing };
+  return { origins, post, routing };
 });
 
 type LaunchPorts = Effect.Success<typeof launchPorts>;
@@ -224,10 +217,7 @@ const stopUnowned = Effect.fn("Directorate.stopUnowned")(function* stopUnowned(
       .interrupt(child)
       .pipe(
         beforeHookDeadline(`stopping ${child}`),
-        pastHookDeadline(
-          undefined,
-          "the host may still stop it, or the review's reconciliation does"
-        )
+        pastHookDeadline(undefined, "the child may still be running")
       );
   }
 });
@@ -249,13 +239,7 @@ const locateReturn = Effect.fnUntraced(function* locateReturn(
 
   const found = yield* ports.routing
     .hinted(parent)
-    .pipe(
-      Effect.asSome,
-      pastHookDeadline(
-        Option.none<Seal | undefined>(),
-        "the review the call was launched for settles it from the host's record"
-      )
-    );
+    .pipe(pastHookDeadline(undefined, "the result may remain unrecorded"));
 
   return { found, launchedFor };
 });
@@ -283,17 +267,11 @@ const recordReturn = Effect.fnUntraced(function* recordReturn(
     () => ({ sessionID: undefined, status: undefined })
   );
 
-  const { found, launchedFor } = yield* locateReturn(
+  const { found: seal, launchedFor } = yield* locateReturn(
     ports,
     ev.sessionID,
     ev.id
   );
-
-  if (Option.isNone(found)) {
-    return yield* launchedFor ? ports.reconcile(launchedFor) : Effect.void;
-  }
-
-  const seal = found.value;
 
   if (!seal || (launchedFor && launchedFor !== seal.id)) {
     return yield* stopUnowned(

@@ -32,7 +32,6 @@ import { Host, SessionHints } from "../../src/platform/platform.ts";
 import { ActiveSeal, Records } from "../../src/records/records.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { ReviewReconciliation } from "../../src/seal/seal.ts";
 import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { ReviewCapture } from "../../src/workflow/review/capture.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
@@ -74,7 +73,6 @@ sessionsPortSuite("the Review bureau", reviewOver);
 test("quiescence applies the pending journal before the caller body and releases the writer on interruption", async () => {
   await runPromise(
     Effect.gen(function* quiescedAuthority() {
-      const recovery = yield* ReviewReconciliation;
       const records = yield* Records;
       const active = yield* ActiveSeal;
       const createdAt = yield* DateTime.now;
@@ -90,8 +88,10 @@ test("quiescence applies the pending journal before the caller body and releases
       const journal = path.join(records.root, id, "commit.json");
       const canonical = path.join(records.root, id, "seal.json");
 
-      yield* records.create(id, records.saveBoth(seal, emptyLedger));
-      yield* recovery.hydrateReview(id);
+      yield* records.create(
+        id,
+        records.commit(id, { ledger: emptyLedger, out: undefined, seal })
+      );
 
       writeFileSync(
         journal,

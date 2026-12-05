@@ -1,13 +1,22 @@
-import { deadLetters, sendAndAwait, snapshots } from "@xstate/effect";
+import { deadLetters, snapshots } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
-import { Cause, Effect, Option, Ref, Scope, Stream } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  MutableHashMap,
+  Option,
+  Ref,
+  Scope,
+  Stream,
+} from "effect";
 import type { Context } from "effect";
 import type { AnyActorLogic } from "xstate";
 
-import { ClaimHolder, ClaimResultSchema } from "../claims.ts";
+import { ClaimResultSchema } from "../claims.ts";
 import type { ClaimKey } from "../claims.ts";
 import type { ActivationRuntime } from "../mailroom.ts";
-import { CLOSE_DEADLINE, FLUSH_DEADLINE } from "../mailroom/deadlines.ts";
+import { CLOSE_DEADLINE } from "../mailroom/deadlines.ts";
 import { inspection } from "../mailroom/inspect.ts";
 import type { FamilySpec } from "../mailroom/keyed-actor-family.ts";
 import {
@@ -15,6 +24,7 @@ import {
   MailroomClosed,
 } from "../mailroom/request-failures.ts";
 import type { MailroomError } from "../mailroom/request-failures.ts";
+import type { RequestId } from "../reply-channel.ts";
 import {
   awaitAnswer,
   cancelCommand,
@@ -22,11 +32,30 @@ import {
   refreshWriter,
   settleEnvelopes,
 } from "./delivery.ts";
-import { PumpDesk } from "./desk.ts";
-import { sendToPump, withActor } from "./handle.ts";
+import { send, withActor } from "./handle.ts";
 import type { PumpHandle } from "./handle.ts";
 import { ClaimAttempt } from "./protocol.ts";
-import { closeClaimedWriter } from "./release.ts";
+import type { Settled } from "./protocol.ts";
+
+export const newPumpRegistry = <Handle>() => {
+  const pumps = MutableHashMap.empty<ClaimKey, Handle>();
+
+  const get = (key: ClaimKey) =>
+    Option.getOrUndefined(MutableHashMap.get(pumps, key));
+
+  return {
+    get,
+    install: (key: ClaimKey, handle: Handle) => {
+      MutableHashMap.set(pumps, key, handle);
+    },
+    remove: (key: ClaimKey, handle: Handle) => {
+      if (get(key) === handle) {
+        MutableHashMap.remove(pumps, key);
+      }
+    },
+    values: () => [...MutableHashMap.values(pumps)],
+  };
+};
 
 const watchPublishedWriter = <Logic extends AnyActorLogic>(
   actor: EffectActor<Logic>,
@@ -70,8 +99,6 @@ export interface PumpBindings<TLogic extends AnyActorLogic, K, HE, HR> {
   readonly spec: FamilySpec<TLogic, K, HE, HR>;
   readonly services: Context.Context<Exclude<HR, Scope.Scope>>;
   readonly runtime: ActivationRuntime;
-  readonly stepDown: (claim: ClaimKey, holder: string) => Effect.Effect<void>;
-  readonly forget: () => void;
   readonly liveActor: (
     handle: PumpHandle<TLogic, K, HE>
   ) => Option.Option<EffectActor<TLogic>>;
@@ -81,89 +108,55 @@ export interface PumpBindings<TLogic extends AnyActorLogic, K, HE, HR> {
 const failHydration = <TLogic extends AnyActorLogic, K, HE>(
   handle: PumpHandle<TLogic, K, HE>,
   failure: HE | MailroomError
-) =>
-  Effect.sync(() => {
-    handle.failure = Option.some(Cause.fail(failure));
-  });
+) => Ref.set(handle.failure, Option.some(Cause.fail(failure)));
 
 const takeClaim = <TLogic extends AnyActorLogic, K, HE, HR>(
-  bindings: PumpBindings<TLogic, K, HE, HR>,
-  token: string
+  bindings: PumpBindings<TLogic, K, HE, HR>
 ) => {
-  const { handle, runtime, stepDown } = bindings;
-  const { claim } = handle;
-  const { claims, epoch, refusing, run } = runtime;
-  const thunk = () => run(stepDown(claim, handle.holder));
+  const { handle, runtime } = bindings;
+  const { claim, resource } = handle;
+  const { bulletin, claims, epoch, refusing } = runtime;
 
   return Effect.gen(function* attempt() {
     if (yield* refusing) {
       yield* failHydration(handle, new MailroomClosed({ key: claim }));
 
-      return ClaimAttempt.ActivationRefused;
+      return ClaimAttempt.Fenced;
     }
 
-    const result = yield* claims.claim(
-      claim,
-      ClaimHolder.make({ epoch, holder: token }),
-      thunk
-    );
+    const result = yield* claims.claim(claim, epoch);
 
     return yield* ClaimResultSchema.match(result, {
       Fenced: () =>
         failHydration(handle, new MailroomClosed({ key: claim })).pipe(
-          Effect.as(ClaimAttempt.ActivationRefused)
+          Effect.as(ClaimAttempt.Fenced)
         ),
       Granted: () =>
-        Effect.sync(() => {
-          handle.failure = Option.none();
-
-          return ClaimAttempt.ClaimTaken;
-        }),
+        Scope.addFinalizer(
+          resource,
+          claims
+            .release(claim, epoch)
+            .pipe(
+              Effect.flatMap((released) =>
+                released ? bulletin.announce(claim) : Effect.void
+              )
+            )
+        ).pipe(Effect.as(ClaimAttempt.Granted)),
       HeldBy: (held) =>
         failHydration(
           handle,
           new ClaimContested({ holder: held.holder, key: claim })
         ).pipe(Effect.as(ClaimAttempt.AlreadyHeld)),
     });
-  });
-};
-
-const flushWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
-  bindings: PumpBindings<TLogic, K, HE, HR>,
-  flush: boolean
-) => {
-  const { handle, spec } = bindings;
-  const useWriter = withActor(handle);
-
-  return useWriter(
-    () => Effect.void,
-    (actor) => {
-      const { yielding } = spec;
-
-      if (!flush || !yielding || !spec.running(actor)) {
-        return Effect.void;
-      }
-
-      const sendYieldingAndAwaitActorEnd = sendAndAwait(actor, yielding()).pipe(
-        Effect.ignore,
-        Effect.andThen(snapshots(actor).pipe(Stream.runDrain))
-      );
-
-      return sendYieldingAndAwaitActorEnd.pipe(
-        Effect.timeoutOption(FLUSH_DEADLINE),
-        Effect.asVoid
-      );
-    }
-  );
+  }).pipe(Effect.uninterruptible);
 };
 
 const hydrateWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
-  bindings: PumpBindings<TLogic, K, HE, HR>,
-  token: string
+  bindings: PumpBindings<TLogic, K, HE, HR>
 ) => {
   const { handle, runtime, services, spec } = bindings;
   const { claim } = handle;
-  const { claims, deadLetterCount, refusing } = runtime;
+  const { claims, deadLetterCount, epoch, refusing } = runtime;
 
   return Effect.gen(function* hydrate() {
     const actor = yield* spec
@@ -181,7 +174,7 @@ const hydrateWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
       return false;
     }
 
-    if (kept?.holder !== token) {
+    if (kept?.holder !== epoch) {
       yield* failHydration(
         handle,
         new ClaimContested({ holder: kept?.holder ?? "", key: claim })
@@ -190,7 +183,7 @@ const hydrateWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
       return false;
     }
 
-    handle.aggregate = Option.some(actor);
+    yield* Ref.set(handle.aggregate, Option.some(actor));
 
     yield* watchPublishedWriter(
       actor,
@@ -198,18 +191,20 @@ const hydrateWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
       handle.resource,
       deadLetterCount,
       () => {
-        sendToPump(handle.pump, { type: "END" });
+        send(handle, { type: "END" });
       }
     );
 
     return true;
   }).pipe(
     Effect.catchCause((cause) =>
-      Effect.sync(() => {
-        handle.failure = Option.some(cause);
-
-        return false;
-      })
+      Cause.hasInterrupts(cause)
+        ? Effect.failCause(
+            Cause.fromReasons<never>(
+              cause.reasons.filter(Cause.isInterruptReason)
+            )
+          )
+        : Ref.set(handle.failure, Option.some(cause)).pipe(Effect.as(false))
     )
   );
 };
@@ -231,47 +226,20 @@ const awaitIdleWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
 };
 
 const stopWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
-  bindings: PumpBindings<TLogic, K, HE, HR>,
-  token: string
-) => {
-  const { forget, handle, runtime } = bindings;
-  const { claim } = handle;
-  const { bulletin, claims } = runtime;
-
-  return closeClaimedWriter(
-    handle.resource,
-    claims.release(claim, token),
-    bulletin.announce(claim),
-    forget,
-    handle.stopped
-  );
-};
-
-const awaitHandover = <TLogic extends AnyActorLogic, K, HE, HR>(
   bindings: PumpBindings<TLogic, K, HE, HR>
-) => {
-  const { handle, runtime } = bindings;
-  const { claim } = handle;
-  const { claims } = runtime;
-
-  return claims
-    .requestHandover(claim)
-    .pipe(Effect.timeoutOption(CLOSE_DEADLINE), Effect.asVoid);
-};
+) => Scope.close(bindings.handle.resource, Exit.void);
 
 export const bindPumpDesk = <TLogic extends AnyActorLogic, K, HE, HR>(
   bindings: PumpBindings<TLogic, K, HE, HR>
-) =>
-  PumpDesk.of({
-    answer: (id) => awaitAnswer(bindings, id),
-    attempt: (token) => takeClaim(bindings, token),
-    cancel: (id) => cancelCommand(bindings, id),
-    flush: (flush) => flushWriter(bindings, flush),
-    fresh: (id) => refreshWriter(bindings, id),
-    hydrate: (token) => hydrateWriter(bindings, token),
-    idle: (capped) => awaitIdleWriter(bindings, capped),
-    offer: (id) => offerEnvelope(bindings, id),
-    settle: (ids, outcome) => settleEnvelopes(bindings, ids, outcome),
-    stop: (token) => stopWriter(bindings, token),
-    wait: () => awaitHandover(bindings),
-  });
+) => ({
+  answer: (id: RequestId) => awaitAnswer(bindings, id),
+  attempt: takeClaim(bindings),
+  cancel: (id: RequestId) => cancelCommand(bindings, id),
+  fresh: (id: RequestId) => refreshWriter(bindings, id),
+  hydrate: hydrateWriter(bindings),
+  idle: (capped: boolean) => awaitIdleWriter(bindings, capped),
+  offer: (id: RequestId) => offerEnvelope(bindings, id),
+  settle: (ids: readonly RequestId[], outcome: Settled) =>
+    settleEnvelopes(bindings, ids, outcome),
+  stop: stopWriter(bindings),
+});

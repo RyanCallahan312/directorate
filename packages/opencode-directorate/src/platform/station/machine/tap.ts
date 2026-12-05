@@ -1,4 +1,4 @@
-import { isDrainLocation, isResubscription } from "../protocol.ts";
+import { isDrainLocation } from "../protocol.ts";
 import type { StationSetup } from "./machine.ts";
 
 export const tapRegion = (setup: StationSetup) =>
@@ -22,19 +22,17 @@ export const tapRegion = (setup: StationSetup) =>
                 activation: context.activation,
                 item: input.item,
                 location: context.location,
-                window: context.window,
               }),
               onDone: ({ actions, event, self }, enq) => {
-                enq(actions.settle, { item: event.output.item, self });
-
-                if (isDrainLocation(event.output.verdict)) {
+                if (isDrainLocation(event.output.outcome)) {
                   enq.raise({ type: "SHUTDOWN" });
+
+                  return;
                 }
 
-                return {
-                  context: { window: undefined },
-                  target: "idle",
-                };
+                enq(actions.settle, { item: event.output.item, self });
+
+                return { target: "idle" };
               },
               src: "route",
             },
@@ -48,36 +46,17 @@ export const tapRegion = (setup: StationSetup) =>
               }),
             },
           },
-          marking: {
-            invoke: {
-              input: ({ context, input }) => ({
-                activation: context.activation,
-                item: input.item,
-                location: context.location,
-                resubscribed: input.resubscribed,
-              }),
-              onDone: ({ actions, event, self }, enq) => {
-                enq(actions.settle, { item: event.output.item, self });
-
-                return {
-                  context: { window: event.output.window },
-                  target: "idle",
-                };
-              },
-              src: "mark",
-            },
-            tags: ["busy"],
-          },
           opening: {
             on: {
-              SUBSCRIBED: ({ context, event }) => ({
-                context: { subscription: "reopen" },
-                input: {
+              SUBSCRIBED: ({ actions, context, event, self }, enq) => {
+                enq(actions.openTap, {
+                  ...context,
                   item: event.item,
-                  resubscribed: isResubscription(context.subscription),
-                },
-                target: "marking",
-              }),
+                  self,
+                });
+
+                return { target: "idle" };
+              },
             },
             tags: ["busy"],
           },

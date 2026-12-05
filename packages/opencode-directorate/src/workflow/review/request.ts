@@ -28,8 +28,6 @@ export const ReviewScopeSchema = Schema.Literals([
   "repository",
 ]);
 
-export type ReviewScope = typeof ReviewScopeSchema.Type;
-
 const isReviewScope = Schema.is(ReviewScopeSchema);
 
 export const DEFAULT_REVIEW_SCOPE = ReviewScopeSchema.make("branch");
@@ -43,22 +41,10 @@ export const REVIEW_SCOPE_TARGET = Schema.Record(
   repository: "paths",
 });
 
-const BareRequestSchema = Schema.Literals(["ask", "defaults"]);
-
-type BareRequest = typeof BareRequestSchema.Type;
-
-const BARE_START = Schema.Record(BareRequestSchema, Schema.String).make({
-  ask: "Start a Directorate code review. Before dispatching, use the question tool to offer the mode (configured default, default, code-quality, or full) and panel preference (configured default, single model, or Directorate Seats). If the user cancels, do not start a review.",
-  defaults:
-    "Start a Directorate code review with the configured defaults. Do not ask about mode or panel.",
-});
-
 const SCOPE_FLAG = /^\s*--scope(?=\s|=|$)(?:(?:=|\s+)(?<value>\S+))?/u;
 
 const RECHECK_FLAG =
   /^\s*--recheck(?=\s|=|$)(?:(?:=|\s+)(?<seal>directorate-\S+))?/u;
-
-const RECHECK_START = /^\s*--recheck(?=\s|=|$)/iu;
 
 export const recheckFlag = (text: string) => {
   const flag = RECHECK_FLAG.exec(text);
@@ -70,8 +56,6 @@ export const recheckFlag = (text: string) => {
       }
     : undefined;
 };
-
-export const startsWithRecheck = (text: string) => RECHECK_START.test(text);
 
 export class InvalidRequest extends Schema.TaggedError<
   InvalidRequest,
@@ -86,7 +70,7 @@ class ReviewRequest extends Schema.Class<
   scope: Schema.optional(ReviewScopeSchema),
 }) {}
 
-export const parseRequest = (text: string) => {
+const parseRequest = (text: string) => {
   const flag = SCOPE_FLAG.exec(text);
 
   if (!flag) {
@@ -105,13 +89,15 @@ export const parseRequest = (text: string) => {
 const carryRequest = (hasBody: boolean) =>
   `Start a Directorate code review${hasBody ? " using the <user_request> above" : ""}. Interpret it as natural language and carry through the requested target, scope, mode, model preferences, time limit, and any focus or constraints. Use configured defaults for details the user didn't specify. Ask only if a missing or conflicting detail prevents you from honoring the request. Do not silently drop a constraint or widen the target.`;
 
-export const requestText = (request: ReviewRequest, bare: BareRequest) => {
+const requestText = (request: ReviewRequest) => {
   const { body, scope } = request;
   const hasBody = body.trim().length > 0;
 
   return [
     hasBody ? `<user_request>\n${body}\n</user_request>` : "",
-    scope || hasBody ? carryRequest(hasBody) : BARE_START[bare],
+    scope || hasBody
+      ? carryRequest(hasBody)
+      : "Start a Directorate code review. Before dispatching, use the question tool to offer the mode (configured default, default, code-quality, or full) and panel preference (configured default, single model, or Directorate Seats). If the user cancels, do not start a review.",
     `Dispatch ${Liaison.id} with the user's request and any clarified options. Leave configured defaults unset rather than guessing them. Wait for the Liaison and relay its final Directive verbatim. Do not run the review yourself.`,
     "Reviewing everything in named files or directories uses a whole-file target (kind: paths, with repository-relative paths), including unchanged files. A request for changes only is a diff review, not a whole-file review.",
     scope
@@ -122,8 +108,8 @@ export const requestText = (request: ReviewRequest, bare: BareRequest) => {
     .join("\n\n");
 };
 
-export const reviewRequest = (text: string, bare: BareRequest) =>
+export const reviewRequest = (text: string) =>
   Result.match(parseRequest(text), {
     onFailure: (message) => Effect.fail(new InvalidRequest({ message })),
-    onSuccess: (request) => Effect.succeed(requestText(request, bare)),
+    onSuccess: (request) => Effect.succeed(requestText(request)),
   });

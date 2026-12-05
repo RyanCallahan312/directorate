@@ -1,4 +1,12 @@
-import { Cause, Deferred, Effect, Exit, Function, Option } from "effect";
+import {
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  MutableHashMap,
+  Option,
+} from "effect";
 import type { EventFromLogic } from "xstate";
 
 import type {
@@ -7,7 +15,7 @@ import type {
   RequestId,
 } from "../../platform/platform.ts";
 import { currentEpochMillis } from "../../platform/stored.ts";
-import { Records } from "../../records/records.ts";
+import type { Records } from "../../records/records.ts";
 import type { Quiet, Revision, Writer } from "../../seal/door.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import type {
@@ -15,37 +23,31 @@ import type {
   DoorStepError,
   sessionsBase,
 } from "../../seal/seal.ts";
-import { forgetReviewLatch } from "./cancellation-latches.ts";
-import type { reviewCancellation } from "./cancellation-latches.ts";
-import type { ReviewJobs } from "./door-jobs.ts";
 import type { reviewMachine } from "./machine/machine.ts";
 import { TransactedSchema } from "./protocol.ts";
-import type { Committed, DoorJob, OutcomeSchema } from "./protocol.ts";
+import type { Committed, DoorJob, LineAnswerSchema } from "./protocol.ts";
 
 export const latched =
   (cancel: Deferred.Deferred<true>) =>
   <X, EX>(effect: Effect.Effect<X, EX>) =>
-    Effect.raceFirst(
-      Effect.asSome(effect),
-      Deferred.await(cancel).pipe(Effect.as(Option.none<X>()))
+    Deferred.isDone(cancel).pipe(
+      Effect.flatMap((cancelled) =>
+        cancelled
+          ? Effect.succeedNone
+          : Effect.raceFirst(
+              Effect.asSome(effect),
+              Deferred.await(cancel).pipe(Effect.as(Option.none<X>()))
+            )
+      )
     );
 
 export const commitResult = Effect.fnUntraced(function* commitResult(
-  sealId: SealId,
-  outcome: typeof OutcomeSchema.Type,
   committed?: Committed
 ) {
-  const store = yield* Records;
-
   return TransactedSchema.make({
     at: yield* currentEpochMillis,
-    outcome,
     seal: committed?.seal,
-    version:
-      committed?.version ??
-      (yield* store
-        .version(sealId)
-        .pipe(Effect.orElseSucceed(Function.constUndefined))),
+    version: committed?.version,
   });
 });
 
@@ -73,47 +75,37 @@ interface ReviewSubmission {
 
 export const finished = <A>(
   out: A,
-  outcome: typeof OutcomeSchema.Type,
   committed?: Effect.Success<
     ReturnType<Effect.Success<typeof sessionsBase>["commit"]>
   >
-) => ({ committed, out, outcome });
+) => ({ committed, out });
 
 type Finished<A> = ReturnType<typeof finished<A>>;
 
-export const reviewJob =
-  (store: Records["Service"]) =>
-  <F extends Finished<unknown>, E>(
-    sealId: SealId,
-    whole: boolean,
-    cancel: Deferred.Deferred<true>,
-    answer: (exit: Exit.Exit<F["out"], E>) => Effect.Effect<unknown>,
-    work: (
-      guard: <X, EX>(
-        effect: Effect.Effect<X, EX>
-      ) => Effect.Effect<Option.Option<X>, EX>
-    ) => Effect.Effect<F, E>
-  ): DoorJob =>
-    Effect.uninterruptibleMask((restore) =>
-      work((effect) =>
-        whole ? Effect.asSome(effect) : restore(latched(cancel)(effect))
-      )
-    ).pipe(
+export const reviewJob = <F extends Finished<unknown>, E>(
+  cancel: Deferred.Deferred<true>,
+  answer: (exit: Exit.Exit<F["out"], E>) => Effect.Effect<unknown>,
+  work: (
+    guard: <X, EX>(
+      effect: Effect.Effect<X, EX>
+    ) => Effect.Effect<Option.Option<X>, EX>
+  ) => Effect.Effect<F, E>
+): DoorJob =>
+  Effect.uninterruptibleMask((restore) =>
+    work((effect) => restore(latched(cancel)(effect))).pipe(
       Effect.exit,
       Effect.flatMap((exit) =>
         answer(exit.pipe(Exit.map(({ out }) => out))).pipe(
           Effect.andThen(
             Exit.match(exit, {
-              onFailure: () => commitResult(sealId, "refused"),
-              onSuccess: (done) =>
-                commitResult(sealId, done.outcome, done.committed),
+              onFailure: () => commitResult(),
+              onSuccess: (done) => commitResult(done.committed),
             })
           )
         )
-      ),
-      Effect.uninterruptible,
-      Effect.provideService(Records, store)
-    );
+      )
+    )
+  );
 
 export const reviewDoorWork =
   (base: Effect.Success<typeof sessionsBase>) =>
@@ -131,29 +123,23 @@ export const reviewDoorWork =
       const staged = yield* guard(base.stage(sealId, writer, transition));
 
       if (Option.isNone(staged)) {
-        return finished<T["out"] | undefined>(undefined, "cancelled");
+        return finished<T["out"] | undefined>(undefined);
       }
 
       const committed = yield* base.commit(sealId, staged.value);
       const { revision } = staged.value;
 
-      return finished<T["out"] | undefined>(
-        revision?.out,
-        revision?.report === undefined ? "revised" : "filed",
-        committed
-      );
+      return finished<T["out"] | undefined>(revision?.out, committed);
     });
 
 export const submitReviewCommand = (
   office: ReviewSubmission,
   doors: Channel<true, never>,
   jobs: ReviewJobs["Service"],
-  cancels: ReturnType<typeof reviewCancellation>,
-  jobOf: ReturnType<typeof reviewJob>
+  cancels: ReturnType<typeof reviewCancellation>
 ) =>
   Effect.fn("Review.command")(function* command<A, E>(
     sealId: SealId,
-    whole: boolean,
     work: (
       guard: <X, EX>(
         effect: Effect.Effect<X, EX>
@@ -165,9 +151,7 @@ export const submitReviewCommand = (
     let queuedId: RequestId | undefined;
 
     const job = (requestId: RequestId): DoorJob =>
-      jobOf(
-        sealId,
-        whole,
+      reviewJob(
         cancel,
         (exit) =>
           Deferred.done(reply, exit).pipe(
@@ -225,7 +209,6 @@ export const postReviewCommand =
     doors: Channel<true, never>,
     jobs: ReviewJobs["Service"],
     cancels: ReturnType<typeof reviewCancellation>,
-    jobOf: ReturnType<typeof reviewJob>,
     doorWork: ReturnType<typeof reviewDoorWork>
   ) =>
   <T extends Revision<unknown>, E>(
@@ -266,9 +249,7 @@ export const postReviewCommand =
           cancels.register(requestId, cancel);
           jobs.queue(
             requestId,
-            jobOf(
-              sealId,
-              false,
+            reviewJob(
               cancel,
               (exit) =>
                 Deferred.done(bodyReply, exit).pipe(
@@ -326,6 +307,69 @@ export const answerOf = <A, E, B, F>(
 
 export const gone = Exit.failCause(Cause.interrupt());
 
-export type ReviewLatchLookup = (
-  id: RequestId | undefined
-) => Option.Option<Deferred.Deferred<true>>;
+export const reviewCancellation = () => {
+  const cancellationLatches = MutableHashMap.empty<
+    RequestId,
+    Deferred.Deferred<true>
+  >();
+
+  return {
+    forget: (requestId: RequestId) =>
+      MutableHashMap.remove(cancellationLatches, requestId),
+    latchOf: (requestId: RequestId) =>
+      MutableHashMap.get(cancellationLatches, requestId),
+    register: (requestId: RequestId, latch: Deferred.Deferred<true>) => {
+      MutableHashMap.set(cancellationLatches, requestId, latch);
+    },
+    trip: (requestId: RequestId) =>
+      Effect.suspend(() => {
+        const latch = Option.getOrUndefined(
+          MutableHashMap.get(cancellationLatches, requestId)
+        );
+
+        return latch ? Deferred.succeed(latch, true) : Effect.void;
+      }).pipe(Effect.asVoid),
+  };
+};
+
+export const forgetReviewLatch =
+  (cancels: ReturnType<typeof reviewCancellation>) =>
+  (requestId: RequestId | undefined) =>
+    Effect.sync(() => {
+      if (requestId !== undefined) {
+        cancels.forget(requestId);
+      }
+    });
+
+export const reviewJobs = () => {
+  const door = new Map<RequestId, DoorJob>();
+
+  return {
+    discardQueued: (requestId: RequestId) => door.delete(requestId),
+    queue: (requestId: RequestId, job: DoorJob) => {
+      door.set(requestId, job);
+    },
+    take: (requestId: RequestId) =>
+      Effect.sync(() => {
+        const job = door.get(requestId);
+        door.delete(requestId);
+
+        return Option.fromNullishOr(job);
+      }),
+  };
+};
+
+export class ReviewJobs extends Context.Service<
+  ReviewJobs,
+  ReturnType<typeof reviewJobs>
+>()("directorate/ReviewJobs") {}
+
+export const reviewDesk = (
+  cancels: ReturnType<typeof reviewCancellation>,
+  line: (answer: typeof LineAnswerSchema.Type) => Effect.Effect<void>
+) => ({ cancel: cancels.trip, line });
+
+export class ReviewDesk extends Context.Service<
+  ReviewDesk,
+  ReturnType<typeof reviewDesk>
+>()("directorate/ReviewDesk") {}

@@ -1,20 +1,11 @@
 import { afterEach, test } from "bun:test";
-// The Station over duties a test drives: the tap subscribes before it reconciles the gap, a share that fails or runs past
-// its deadline marks what it touched to reconcile and never holds the next event, an activation a newer one superseded
-// on its Location stops handling events, an event two activations hear is handled once (both shares), the Gate waits
-// with deadlines, a failed boot scan is refused and run again, and a deleted session's parent hint goes.
+// Station admission, subscription lifetime, live event delivery, and process-wide deduplication.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { Location } from "@opencode/schema/location";
-import {
-  createEffectActor,
-  createEffectEventStreamLogic,
-  createEffectLogic,
-  setupEffect,
-  waitFor,
-} from "@xstate/effect";
+import { createEffectActor, setupEffect } from "@xstate/effect";
 import {
   Context,
   Deferred,
@@ -32,14 +23,12 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
-import { claimKey } from "../../src/platform/claims.ts";
+import { claimKey, WriterClaims } from "../../src/platform/claims.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { hostLocationKey } from "../../src/platform/host-record.ts";
 import { KeyedActorFamily, Mailroom } from "../../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import {
-  isShipShare,
   Leased,
   Refused,
   Station,
@@ -47,15 +36,7 @@ import {
   stationDuties,
 } from "../../src/platform/station.ts";
 import type { HostEvent } from "../../src/platform/station.ts";
-import { stationMachine } from "../../src/platform/station/machine/machine.ts";
-import {
-  LeaseTokenSchema,
-  MarkSubscriptionSchema,
-  RouteItemSchema,
-  SHARE_DEADLINE,
-  StationAddressSchema,
-  TAP_BACKOFF,
-} from "../../src/platform/station/protocol.ts";
+import { TAP_BACKOFF } from "../../src/platform/station/protocol.ts";
 import { ActivationAdmission } from "../../src/platform/tool.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 import { readersFor } from "../machine-protocol/family-readers.ts";
@@ -81,12 +62,10 @@ const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 100 }));
 /** What a test's duties do, and what they saw. */
 const makeWorld = Effect.gen(function* makeWorld() {
   const host = yield* PubSub.unbounded<HostEvent>();
-  const heard = yield* Ref.make(Array.of<string>());
   const applied = yield* Ref.make(Array.of<string>());
-  const missed = yield* Ref.make(Array.of<string>());
-  const gaps = yield* Ref.make(0);
+  const subscriptions = yield* Ref.make(0);
 
-  return { applied, gaps, heard, host, missed };
+  return { applied, host, subscriptions };
 });
 
 type World = Effect.Success<typeof makeWorld>;
@@ -113,8 +92,6 @@ const duties = (
   parts: {
     readonly acquire?: Effect.Effect<Leased, never, Scope.Scope>;
     readonly boot?: Effect.Effect<void, unknown>;
-    readonly gap?: (resubscribed: boolean) => Effect.Effect<void>;
-    readonly hear?: (event: HostEvent) => Effect.Effect<void, unknown>;
     readonly apply?: (event: HostEvent) => Effect.Effect<void, unknown>;
     readonly lost?: (token: string) => Effect.Effect<void>;
   } = {}
@@ -123,18 +100,14 @@ const duties = (
     parts.acquire ?? Effect.succeed(Leased.make({ token: "granted" })),
     parts.lost ?? (() => Effect.never),
     parts.boot ?? Effect.void,
-    (resubscribed) =>
-      Ref.update(world.gaps, (n) => n + 1).pipe(
-        Effect.andThen(parts.gap?.(resubscribed) ?? Effect.void)
-      ),
     Stream.unwrap(
-      Effect.map(PubSub.subscribe(world.host), Stream.fromSubscription)
+      PubSub.subscribe(world.host).pipe(
+        Effect.tap(() => Ref.update(world.subscriptions, (n) => n + 1)),
+        Effect.map(Stream.fromSubscription)
+      )
     ),
-    parts.hear ?? ((event) => record(world.heard, event)),
     parts.apply ?? ((event) => record(world.applied, event)),
-    Effect.succeedNone,
-    (share, event) =>
-      Ref.update(world.missed, (seen) => [...seen, `${share}:${idOf(event)}`])
+    Effect.succeedNone
   );
 
 /** One activation of Location `location`: its Mailroom, its Station started with `given`, and its Gate. */
@@ -174,11 +147,11 @@ const scenario = <A, E>(
     )
   );
 
-/** Waits (on the test's fibers) until the activation's gap ran `n` times. */
-const gapsReach = (world: World, n: number) =>
+/** Waits for the expected number of host subscriptions. */
+const subscriptionsReach = (world: World, n: number) =>
   flush.pipe(
-    Effect.andThen(Ref.get(world.gaps)),
-    Effect.repeat({ until: (gaps) => gaps >= n })
+    Effect.andThen(Ref.get(world.subscriptions)),
+    Effect.repeat({ until: (count) => count >= n })
   );
 
 for (const first of ["host", "Mailroom"] as const) {
@@ -197,7 +170,6 @@ for (const first of ["host", "Mailroom"] as const) {
 
         const mailroom = Context.get(services, Mailroom);
         const location = `close-first-${first}`;
-        const opened = yield* Deferred.make<true>();
         const order = yield* Ref.make<string[]>([]);
 
         const note = (step: string) =>
@@ -208,7 +180,6 @@ for (const first of ["host", "Mailroom"] as const) {
             Effect.as(Leased.make({ token: "granted" }))
           ),
           boot: note("host duties"),
-          gap: () => Deferred.succeed(opened, true).pipe(Effect.asVoid),
         });
 
         const supplied = {
@@ -272,7 +243,7 @@ for (const first of ["host", "Mailroom"] as const) {
           Scope.provide(host)
         );
         yield* station.admit;
-        yield* Deferred.await(opened);
+        yield* subscriptionsReach(world, 1);
         assert.equal(tapRegistered(), true);
         assert.equal(yield* station.serving, true);
 
@@ -323,7 +294,7 @@ const checkLazyHearing = () =>
 
       assert.equal(descriptor(), undefined, "import did not install it");
       const a = yield* activate("lazy-live-ring", duties(world));
-      yield* gapsReach(world, 1);
+      yield* subscriptionsReach(world, 1);
       assert.equal(
         descriptor(),
         undefined,
@@ -439,84 +410,15 @@ test("the live heard ring keeps 512 distinct event IDs and does not refresh a du
     })
   ));
 
-test("the two bounded shares consume the original host event and report their own failures in order", () => {
-  expectWarnings(
-    /the ship loop's share of a session\.idle event failed or ran past 30s/u
-  );
-  expectWarnings(
-    /the review's share of a session\.idle event failed or ran past 30s/u
-  );
-
-  return scenario((world) =>
-    Effect.gen(function* shareWindows() {
-      const event = hostEvent("session.idle");
-      const visible = new Array<string>();
-      const receivedEvents = new Array<HostEvent>();
-
-      const share = (label: string, received: HostEvent) =>
-        Effect.sync(() => {
-          receivedEvents.push(received);
-          visible.push(label);
-        }).pipe(Effect.andThen(Effect.never));
-
-      const given = duties(world, {
-        apply: (received) => share("review", received),
-        hear: (received) => share("ship", received),
-      });
-
-      const a = yield* activate("bounded-host-shares", {
-        ...given,
-        missed: (kind, received) =>
-          Effect.sync(() => {
-            receivedEvents.push(received);
-            visible.push(isShipShare(kind) ? "missed ship" : "missed review");
-          }),
-      });
-
-      yield* gapsReach(world, 1);
-      yield* PubSub.publish(world.host, event);
-      yield* flush;
-      assert.deepEqual(visible, ["ship"]);
-      yield* TestClock.adjust("30 seconds");
-      yield* flush;
-      assert.deepEqual(visible.toSorted(), ["missed ship", "review", "ship"]);
-      yield* TestClock.adjust("30 seconds");
-      yield* flush;
-      assert.deepEqual(visible.toSorted(), [
-        "missed review",
-        "missed ship",
-        "review",
-        "ship",
-      ]);
-
-      for (const received of receivedEvents) {
-        assert.equal(
-          received,
-          event,
-          "each callback receives the original host object"
-        );
-      }
-
-      yield* a.close;
-    })
-  );
-});
-
 test("native taps keep first-registration order on a same-Location reopen and remove only the stopped activation", () =>
   scenario((world) =>
     Effect.gen(function* tapOrder() {
       const location = "native-tap-order";
       const end = yield* Deferred.make<true>();
-      const reopened = yield* Deferred.make<true>();
       let opens = 0;
 
       const first = yield* activate(location, {
-        ...duties(world, {
-          gap: (resubscribed) =>
-            resubscribed
-              ? Deferred.succeed(reopened, true).pipe(Effect.asVoid)
-              : Effect.void,
-        }),
+        ...duties(world),
         subscribe: Stream.suspend(() => {
           opens += 1;
 
@@ -526,9 +428,9 @@ test("native taps keep first-registration order on a same-Location reopen and re
         }),
       });
 
-      yield* gapsReach(world, 1);
+      yield* flush;
       const second = yield* activate(location, duties(world));
-      yield* gapsReach(world, 2);
+      yield* subscriptionsReach(world, 1);
 
       const slot = Object.getOwnPropertyDescriptor(
         globalThis,
@@ -560,11 +462,6 @@ test("native taps keep first-registration order on a same-Location reopen and re
         locations.get(location),
         expected,
         "the older tap is not moved to newest"
-      );
-      assert.equal(
-        yield* Deferred.isDone(reopened),
-        false,
-        "superseded reopen skips the gap"
       );
       yield* first.close;
       assert.deepEqual(locations.get(location), [second.mailroom.epoch]);
@@ -598,7 +495,7 @@ test("standby distinguishes the peer server from local lease failure and serves 
       );
       assert.equal(yield* peer.gate.serving(), false);
       assert.equal(yield* unavailable.gate.serving(), false);
-      assert.equal(yield* Ref.get(world.gaps), 0);
+      assert.equal(yield* Ref.get(world.subscriptions), 0);
       yield* peer.close;
       yield* unavailable.close;
     })
@@ -662,9 +559,9 @@ test("the process fence refuses Mailroom admission and a new claim before Statio
             "the still-open Mailroom checks the process fence"
           );
 
-          const key = claimKey("ship", "new-writer-on-closed-activation");
-          yield* claims.claim(key, "late", a.mailroom.epoch, () =>
-            Promise.resolve()
+          const key = claimKey("binding", "new-writer-on-closed-activation");
+          yield* WriterClaims.use((writers) =>
+            writers.claim(key, a.mailroom.epoch)
           );
           assert.equal(
             yield* claims.holderOf(key),
@@ -718,176 +615,7 @@ test("losing a lease with no successor produces the lost-lease standby reason", 
   );
 });
 
-test("a gap worker reports a defect during interruption but does not report plain cancellation", () => {
-  expectWarnings(/could not reconcile after the event stream/u);
-
-  return scenario((world) =>
-    Effect.gen(function* interruptedGap() {
-      const entered = yield* Deferred.make<true>();
-      const cleaned = yield* Ref.make(false);
-
-      const broken = yield* activate(
-        "broken-gap-cleanup",
-        duties(world, {
-          gap: () =>
-            Deferred.succeed(entered, true).pipe(
-              Effect.andThen(Effect.never),
-              Effect.ensuring(
-                Ref.set(cleaned, true).pipe(
-                  Effect.andThen(Effect.die("gap cleanup fixture"))
-                )
-              )
-            ),
-        })
-      );
-
-      yield* Deferred.await(entered);
-      yield* broken.close;
-      assert.equal(yield* Ref.get(cleaned), true);
-
-      const cancelled = yield* activate(
-        "cancelled-gap",
-        duties(world, { gap: () => Effect.never })
-      );
-
-      yield* gapsReach(world, 2);
-      yield* cancelled.close;
-    })
-  );
-});
-
-test("Station counts SUBSCRIBED before marking completes if a replacement stream ends early", () =>
-  runPromise(
-    Effect.gen(function* subscriptionReceipt() {
-      const first = yield* Deferred.make<boolean>();
-      const next = yield* Deferred.make<boolean>();
-      const end = yield* Deferred.make<true>();
-      let subscriptions = 0;
-
-      const machine = stationMachine.provide({
-        actions: { settle: () => Effect.void, standby: () => Effect.void },
-        actors: {
-          acquire: createEffectLogic(
-            Effect.succeed(Leased.make({ token: "" }))
-          ),
-          boot: createEffectLogic(Effect.void),
-          depose: createEffectLogic({
-            effect: Effect.never,
-            schemas: { input: StationAddressSchema },
-          }),
-          drain: createEffectLogic({
-            effect: Effect.void,
-            schemas: { input: StationAddressSchema },
-          }),
-          events: createEffectEventStreamLogic(
-            Stream.suspend(() => {
-              subscriptions += 1;
-
-              const marker = Stream.make({
-                item: subscriptions,
-                type: "SUBSCRIBED" as const,
-              });
-
-              return marker.pipe(
-                Stream.concat(
-                  subscriptions === 1
-                    ? Stream.fromEffect(Deferred.await(end)).pipe(Stream.drain)
-                    : Stream.never
-                )
-              );
-            })
-          ),
-          guard: createEffectLogic({
-            effect: Effect.never,
-            schemas: { input: LeaseTokenSchema },
-          }),
-          mark: createEffectLogic({
-            effect: ({ input }) =>
-              Deferred.succeed(
-                subscriptions === 1 ? first : next,
-                input.resubscribed
-              ).pipe(Effect.andThen(Effect.never)),
-            schemas: { input: MarkSubscriptionSchema },
-          }),
-          route: createEffectLogic({
-            effect: Effect.never,
-            schemas: { input: RouteItemSchema },
-          }),
-        },
-      });
-
-      const actor = yield* createEffectActor(machine, {
-        input: {
-          activation: ActivationIdSchema.make("early-terminal"),
-          location: "early-terminal",
-        },
-      });
-
-      assert.equal(yield* Deferred.await(first), false);
-      yield* Deferred.succeed(end, true);
-      yield* waitFor(actor, (snapshot) =>
-        snapshot.matches({ active: { tap: "backoff" } })
-      );
-      yield* TestClock.adjust(TAP_BACKOFF);
-      assert.equal(
-        yield* Deferred.await(next),
-        true,
-        "the next marker is a reopen"
-      );
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
-  ));
-
-test("the real tap holds even a failed first pull behind its marking gate", () => {
-  expectWarnings(/the host's event stream failed/u);
-
-  return scenario((world) =>
-    Effect.gen(function* gatedFailure() {
-      const failed = yield* Deferred.make<true>();
-      const marked = yield* Deferred.make<true>();
-      const release = yield* Deferred.make<true>();
-      const reopened = yield* Deferred.make<boolean>();
-      let subscriptions = 0;
-
-      const given = duties(world, {
-        gap: (resubscribed) =>
-          resubscribed
-            ? Deferred.succeed(reopened, resubscribed).pipe(Effect.asVoid)
-            : Deferred.succeed(marked, true).pipe(
-                Effect.andThen(Deferred.await(release)),
-                Effect.asVoid
-              ),
-      });
-
-      const activation = yield* activate("held-first-pull", {
-        ...given,
-        subscribe: Stream.suspend(() => {
-          subscriptions += 1;
-
-          return subscriptions === 1
-            ? Stream.fromEffect(
-                Deferred.succeed(failed, true).pipe(
-                  Effect.andThen(Effect.fail("the first host pull failed"))
-                )
-              )
-            : Stream.never;
-        }),
-      });
-
-      yield* Deferred.await(failed);
-      yield* Deferred.await(marked);
-      yield* TestClock.adjust(TAP_BACKOFF);
-      assert.equal(subscriptions, 1, "failure does not bypass the marker gate");
-      yield* Deferred.succeed(release, true);
-      yield* flush;
-      yield* TestClock.adjust(TAP_BACKOFF);
-      assert.equal(yield* Deferred.await(reopened), true);
-      assert.equal(subscriptions, 2);
-      yield* activation.close;
-    })
-  );
-});
-
-test("a named shutdown addresses the whole Location and neither foreign nor local shutdown reaches a share", () =>
+test("a named shutdown addresses the whole Location and neither foreign nor local shutdown reaches the event handler", () =>
   scenario((world) =>
     Effect.gen(function* addressedShutdown() {
       const location = Schema.decodeUnknownEffect(Location.Ref);
@@ -901,14 +629,13 @@ test("a named shutdown addresses the whole Location and neither foreign nor loca
       const live = hostEvent("session.idle");
       const a = yield* activate(hostLocationKey(here), duties(world));
 
-      yield* gapsReach(world, 1);
+      yield* subscriptionsReach(world, 1);
       yield* PubSub.publish(
         world.host,
         Object.assign(hostEvent("location.shutdown"), { location: foreign })
       );
       yield* PubSub.publish(world.host, live);
       yield* flush;
-      assert.deepEqual(yield* Ref.get(world.heard), [idOf(live)]);
       assert.deepEqual(yield* Ref.get(world.applied), [idOf(live)]);
 
       yield* PubSub.publish(
@@ -917,108 +644,46 @@ test("a named shutdown addresses the whole Location and neither foreign nor loca
       );
       yield* flush;
       assert.equal(yield* a.mailroom.opened, false);
-      assert.deepEqual(yield* Ref.get(world.heard), [idOf(live)]);
       assert.deepEqual(yield* Ref.get(world.applied), [idOf(live)]);
       yield* a.close;
     })
   ));
 
-test("the tap subscribes before it reconciles the gap: an event the host sends meanwhile is heard", () =>
-  scenario((world) =>
-    Effect.gen(function* subscribeFirst() {
-      const during = hostEvent("session.idle", { sessionID: "ses_gap" });
-
-      const a = yield* activate(
-        `loc-gap-${(unique += 1)}`,
-        duties(world, {
-          gap: () => PubSub.publish(world.host, during).pipe(Effect.asVoid),
-        })
-      );
-
-      yield* gapsReach(world, 1);
-      yield* flush;
-
-      assert.deepEqual(
-        yield* Ref.get(world.heard),
-        [idOf(during)],
-        "the event the host sent while the gap was reconciled is heard"
-      );
-      assert.deepEqual(yield* Ref.get(world.applied), [idOf(during)]);
-      yield* a.close;
-    })
-  ));
-
-test("a share that fails marks the event to reconcile, and the next event is still heard", () => {
-  expectWarnings(/the ship loop's share of a session\.idle event failed/u);
+test("a handler that exceeds the event deadline is interrupted and the next event is delivered", () => {
+  expectWarnings(/could not handle session\.idle event[\s\S]*TimeoutError/u);
 
   return scenario((world) =>
-    Effect.gen(function* failedShare() {
-      const bad = hostEvent("session.idle", { sessionID: "ses_bad" });
-      const good = hostEvent("session.idle", { sessionID: "ses_good" });
+    Effect.gen(function* eventDeadline() {
+      const stuck = hostEvent("session.idle");
+      const next = hostEvent("session.idle");
+      const entered = yield* Deferred.make<true>();
+      const interrupted = yield* Deferred.make<true>();
+      const delivered = yield* Deferred.make<HostEvent>();
 
       const a = yield* activate(
-        `loc-fail-${(unique += 1)}`,
+        "event-deadline",
         duties(world, {
-          hear: (event) =>
-            idOf(event) === idOf(bad)
-              ? Effect.fail("the ship loop could not take it")
-              : record(world.heard, event),
+          apply: (event) =>
+            event === stuck
+              ? Deferred.succeed(entered, true).pipe(
+                  Effect.andThen(Effect.never),
+                  Effect.onInterrupt(() => Deferred.succeed(interrupted, true))
+                )
+              : Deferred.succeed(delivered, event).pipe(Effect.asVoid),
         })
       );
 
-      yield* gapsReach(world, 1);
-      yield* PubSub.publish(world.host, bad);
-      yield* PubSub.publish(world.host, good);
-      yield* flush;
-
-      assert.deepEqual(
-        yield* Ref.get(world.missed),
-        [`ship:${idOf(bad)}`],
-        "the failed share's event is marked to reconcile, never dropped"
-      );
-      assert.deepEqual(yield* Ref.get(world.heard), [idOf(good)]);
-      assert.deepEqual(yield* Ref.get(world.applied), [idOf(bad), idOf(good)]);
-      yield* a.close;
-    })
-  );
-});
-
-test("a share that runs past its deadline is cancelled and marked to reconcile; the tap moves on", () => {
-  expectWarnings(
-    /the ship loop's share of a session\.idle event failed or ran past/u
-  );
-
-  return scenario((world) =>
-    Effect.gen(function* overrun() {
-      const stuck = hostEvent("session.idle", { sessionID: "ses_stuck" });
-      const next = hostEvent("session.idle", { sessionID: "ses_next" });
-
-      const a = yield* activate(
-        `loc-slow-${(unique += 1)}`,
-        duties(world, {
-          hear: (event) =>
-            idOf(event) === idOf(stuck)
-              ? Effect.never
-              : record(world.heard, event),
-        })
-      );
-
-      yield* gapsReach(world, 1);
+      yield* subscriptionsReach(world, 1);
       yield* PubSub.publish(world.host, stuck);
+      yield* Deferred.await(entered);
       yield* PubSub.publish(world.host, next);
-      yield* flush;
+      yield* TestClock.adjust("29999 millis");
+      assert.equal(yield* Deferred.isDone(interrupted), false);
+      assert.equal(yield* Deferred.isDone(delivered), false);
 
-      assert.deepEqual(yield* Ref.get(world.heard), [], "the tap is held");
-
-      yield* TestClock.adjust(SHARE_DEADLINE);
-      yield* flush;
-
-      assert.deepEqual(
-        yield* Ref.get(world.missed),
-        [`ship:${idOf(stuck)}`],
-        "the overdue share's event is marked to reconcile"
-      );
-      assert.deepEqual(yield* Ref.get(world.heard), [idOf(next)]);
+      yield* TestClock.adjust("1 millis");
+      assert.equal(yield* Deferred.await(interrupted), true);
+      assert.equal(yield* Deferred.await(delivered), next);
       yield* a.close;
     })
   );
@@ -1029,17 +694,16 @@ test("an activation a newer one superseded on its Location handles none of its e
     Effect.gen(function* overlap() {
       const location = `loc-overlap-${(unique += 1)}`;
       const old = yield* activate(location, duties(world));
-      yield* gapsReach(world, 1);
+      yield* subscriptionsReach(world, 1);
 
       const newer = yield* activate(location, duties(world));
-      yield* gapsReach(world, 2);
+      yield* subscriptionsReach(world, 2);
 
       const event = hostEvent("session.idle", { sessionID: "ses_both" });
       yield* PubSub.publish(world.host, event);
       yield* flush;
 
       // Both heard it from the host; the newer one handled it, wholly and once.
-      assert.deepEqual(yield* Ref.get(world.heard), [idOf(event)]);
       assert.deepEqual(yield* Ref.get(world.applied), [idOf(event)]);
 
       // Once the newer one closes, the older one hears its Location again.
@@ -1049,28 +713,30 @@ test("an activation a newer one superseded on its Location handles none of its e
       yield* PubSub.publish(world.host, later);
       yield* flush;
 
-      assert.deepEqual(yield* Ref.get(world.heard), [idOf(event), idOf(later)]);
+      assert.deepEqual(yield* Ref.get(world.applied), [
+        idOf(event),
+        idOf(later),
+      ]);
       yield* old.close;
     })
   ));
 
-test("an event two Locations both hear is handled by the first, both shares, never by the second", () =>
+test("an event two Locations both hear is applied only once", () =>
   scenario((world) =>
     Effect.gen(function* twoLocations() {
       const a = yield* activate(`loc-a-${(unique += 1)}`, duties(world));
       const b = yield* activate(`loc-b-${(unique += 1)}`, duties(world));
-      yield* gapsReach(world, 2);
+      yield* subscriptionsReach(world, 2);
 
       const event = hostEvent("session.idle", { sessionID: "ses_shared" });
       yield* PubSub.publish(world.host, event);
       yield* flush;
 
       assert.deepEqual(
-        yield* Ref.get(world.heard),
+        yield* Ref.get(world.applied),
         [idOf(event)],
         "the second Location's tap never handled the event the first heard"
       );
-      assert.deepEqual(yield* Ref.get(world.applied), [idOf(event)]);
       yield* a.close;
       yield* b.close;
     })
@@ -1141,7 +807,7 @@ test("a boot scan that fails is not ready: tools are refused, naming it, and the
 
       const refused = yield* Effect.flip(a.gate.admit());
 
-      assert.match(refused.message, /could not finish adopting/u);
+      assert.match(refused.message, /could not finish checking saved reviews/u);
 
       yield* TestClock.adjust("14 seconds");
       yield* flush;
@@ -1159,13 +825,13 @@ test("a boot scan that fails is not ready: tools are refused, naming it, and the
   );
 });
 
-test("a deleted session's parent hint goes once both shares heard it", () =>
+test("a deleted session's parent hint is removed", () =>
   scenario((world) =>
     Effect.gen(function* parentHint() {
       const child = SessionIdSchema.make(`ses_child-${(unique += 1)}`);
       const parent = SessionIdSchema.make(`ses_parent-${(unique += 1)}`);
       const a = yield* activate(`loc-hint-${(unique += 1)}`, duties(world));
-      yield* gapsReach(world, 1);
+      yield* subscriptionsReach(world, 1);
 
       const hint = useProcessClaims((claims) => claims.parentHint(child)).pipe(
         Effect.provide(writerCapabilities)
@@ -1215,7 +881,7 @@ const officeOf = (
         () => false
       ),
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
-      claim: (key: string) => claimKey("ship", key),
+      claim: (key: string) => claimKey("binding", key),
       hydrate: () =>
         Effect.addFinalizer(() => landed).pipe(
           Effect.andThen(createEffectActor(still))
@@ -1362,7 +1028,7 @@ test("a boot waiting for a stand-down that never finishes gives up after 30 seco
 
       assert.match(
         refused.message,
-        /could not finish adopting/u,
+        /could not finish checking saved reviews/u,
         "at 30 seconds the boot gave up, and tools are refused as not ready"
       );
       assert.equal(yield* Ref.get(boots), 1, "no boot ran meanwhile");
@@ -1374,35 +1040,6 @@ test("a boot waiting for a stand-down that never finishes gives up after 30 seco
       yield* flush;
       yield* a.gate.admit();
       assert.equal(yield* Ref.get(boots), 2);
-      yield* a.close;
-    })
-  );
-});
-
-test("reconciling a gap that runs past the share deadline holds new events no longer than that", () => {
-  expectWarnings(/reconciling after the event stream ran past 30s/u);
-
-  return scenario((world) =>
-    Effect.gen(function* boundedGap() {
-      const next = hostEvent("session.idle", { sessionID: "ses_after-gap" });
-
-      const a = yield* activate(
-        `loc-gap-wedged-${(unique += 1)}`,
-        duties(world, { gap: () => Effect.never })
-      );
-
-      yield* gapsReach(world, 1);
-      yield* PubSub.publish(world.host, next);
-      yield* flush;
-      assert.deepEqual(yield* Ref.get(world.heard), [], "new events wait");
-
-      yield* TestClock.adjust(SHARE_DEADLINE);
-      yield* flush;
-      assert.deepEqual(
-        yield* Ref.get(world.heard),
-        [idOf(next)],
-        "the gap held the tap past the share deadline"
-      );
       yield* a.close;
     })
   );

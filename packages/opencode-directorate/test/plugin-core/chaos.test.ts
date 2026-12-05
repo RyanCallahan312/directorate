@@ -1,22 +1,14 @@
 import { afterEach, test } from "bun:test";
-// Closing an activation, or losing its lease, in the middle of a pair commit (seal.json and ledger.json through commit.json): the close waits
-// for the commit, which is never torn; what was committed is on disk for the next activation, settled. The server lease
+// Closing an activation or losing its lease while review receipts are being saved: the close waits
+// for the commit, which is on disk for the next activation. The server lease
 // is given up only after that commit, and past the close's 30-second cap the old writer keeps its review until it lands.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import {
-  Deferred,
-  Effect,
-  Exit,
-  FileSystem,
-  Layer,
-  Schema,
-  Scope,
-} from "effect";
+import { Deferred, Effect, Exit, FileSystem, Layer, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -38,6 +30,7 @@ import {
   stateConfig,
 } from "../harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
+import { sealJson } from "../plugin-support.ts";
 import {
   isLeaseHeldElsewhere,
   leaseFileAt,
@@ -49,7 +42,7 @@ import {
 
 afterEach(verifyLogs);
 
-/** A filesystem that, once armed, holds the next rename onto a commit.json until released. */
+/** A filesystem that, once armed, holds the next rename onto seal.json until released. */
 const holdingCommits = () => {
   let armed = false;
   const entered = Deferred.makeUnsafe<true>();
@@ -60,7 +53,7 @@ const holdingCommits = () => {
     Effect.map(Effect.service(FileSystem.FileSystem), (fs) => ({
       ...fs,
       rename: (from: string, to: string) =>
-        armed && path.basename(to) === "commit.json"
+        armed && path.basename(to) === "seal.json"
           ? Effect.sync(() => {
               armed = false;
             }).pipe(
@@ -82,11 +75,10 @@ const holdingCommits = () => {
   };
 };
 
-const RefreshesSchema = Schema.fromJsonString(
-  Schema.Struct({ refreshes: Schema.optional(Schema.Finite) })
-);
+const reviewDiff = (h: Awaited<ReturnType<typeof harness>>, seal: string) =>
+  h.call("directorate_diff", { seal });
 
-test("closing an activation mid pair commit waits for it: the commit lands whole, and the next activation reads it settled", async () => {
+test("closing an activation mid receipt commit waits for it, and the next activation reads it settled", async () => {
   const fs = holdingCommits();
   const dir = repo();
 
@@ -106,11 +98,8 @@ test("closing an activation mid pair commit waits for it: the commit lands whole
 
   const seal = sealOf(sealed.content);
 
-  // The code moved: re-containing it writes the seal and the ledger together.
-  writeFileSync(path.join(dir, "src/b.ts"), "export const b = 3\n");
-
   fs.arm();
-  const refreshing = h.call("directorate_refresh", { seal });
+  const diffing = reviewDiff(h, seal);
   await fs.entered();
 
   const closing = runPromise(Scope.close(h.scope, Exit.void));
@@ -126,26 +115,20 @@ test("closing an activation mid pair commit waits for it: the commit lands whole
 
   await fs.release();
   await closing;
-  const refreshed = await refreshing;
-  assert.match(refreshed.content, /Re-contained/u);
-
-  const stored = Schema.decodeSync(RefreshesSchema)(
-    readFileSync(path.join(state, seal, "seal.json"), "utf-8")
-  );
-
-  assert.equal(stored.refreshes, 1, "the committed seal is on disk");
+  const diff = await diffing;
+  assert.match(diff.content, /export const b = 2/u);
+  const stored = sealJson(seal);
+  assert.ok(stored.regions.every((region) => region.ownerRead));
   assert.equal(
     existsSync(path.join(state, seal, "commit.json")),
     false,
     "the pair is settled"
   );
 
-  // The next activation reads the committed review: a second re-containment is refused.
   const reloaded = await reload(h);
-  await assert.rejects(
-    reloaded.call("directorate_refresh", { seal }),
-    /already re-contained once/u
-  );
+  assert.deepEqual(sealJson(seal), stored);
+  await reviewDiff(reloaded, seal);
+  assert.deepEqual(sealJson(seal), stored);
 });
 
 /** Another OpenCode server process on this host, sharing this file's state root: it judges this process alive. */
@@ -196,10 +179,8 @@ test("closing the last activation mid commit keeps the server lease until the co
 
   const seal = sealOf(sealed.content);
 
-  writeFileSync(path.join(dir, "src/b.ts"), "export const b = 4\n");
-
   fs.arm();
-  const refreshing = h.call("directorate_refresh", { seal });
+  const diffing = reviewDiff(h, seal);
   await fs.entered();
 
   const closing = runPromise(Scope.close(h.scope, Exit.void));
@@ -221,8 +202,8 @@ test("closing the last activation mid commit keeps the server lease until the co
 
   await fs.release();
   await closing;
-  const refreshed = await refreshing;
-  assert.match(refreshed.content, /Re-contained/u);
+  const diff = await diffing;
+  assert.match(diff.content, /export const b = 2/u);
   assert.equal(
     existsSync(leaseFile),
     false,
@@ -266,10 +247,8 @@ test("past the close's 30-second cap a replacement activation cannot become the 
 
         const seal = sealOf(sealed.content);
 
-        writeFileSync(path.join(dir, "src/b.ts"), "export const b = 5\n");
-
         fs.arm();
-        const refreshing = h.call("directorate_refresh", { seal });
+        const diffing = reviewDiff(h, seal);
         await fs.entered();
 
         const before = await reviewHolder(seal);
@@ -286,7 +265,6 @@ test("past the close's 30-second cap a replacement activation cannot become the 
           "the old writer keeps the review past the cap"
         );
 
-        // The replacement boots and adopts the review: it waits for the old writer to step down.
         const successor = await harness(
           dir,
           "over-cap",
@@ -296,22 +274,17 @@ test("past the close's 30-second cap a replacement activation cannot become the 
           fs.layer
         );
 
-        const diffing = successor.call("directorate_diff", { seal });
-
-        assert.equal(
-          await Promise.race([
-            diffing.then(() => "ran"),
-            delay(15, "waiting", { ref: false }),
-          ]),
-          "waiting",
-          "no second writer while the old commit is in flight"
+        await assert.rejects(
+          successor.call("directorate_diff", { seal }),
+          /writer|claim|held/iu
         );
         assert.deepEqual(await reviewHolder(seal), before);
 
         await fs.release();
-        const refreshed = await refreshing;
-        assert.match(refreshed.content, /Re-contained/u);
-        await diffing;
+        const diff = await diffing;
+        assert.match(diff.content, /export const b = 2/u);
+        await settled(adjust);
+        await successor.call("directorate_diff", { seal });
 
         const after = await reviewHolder(seal);
 
@@ -362,10 +335,8 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
 
         const seal = sealOf(sealed.content);
 
-        writeFileSync(path.join(dir, "src/b.ts"), "export const b = 6\n");
-
         fs.arm();
-        const refreshing = h.call("directorate_refresh", { seal });
+        const diffing = reviewDiff(h, seal);
         await fs.entered();
 
         const writer = await reviewHolder(seal);
@@ -413,9 +384,9 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
 
         try {
           await fs.release();
-          const refreshed = await refreshing;
-          assert.match(refreshed.content, /Re-contained/u);
-          // The refresh's answer is not the Pump's claim release.
+          const diff = await diffing;
+          assert.match(diff.content, /export const b = 2/u);
+          // The command's answer is not the Pump's claim release.
           await releasable(released.promise);
           assert.equal(await reviewHolder(seal), undefined, "then it lets go");
         } finally {

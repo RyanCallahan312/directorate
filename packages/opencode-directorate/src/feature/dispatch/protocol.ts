@@ -1,54 +1,43 @@
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 
 import {
   CallIdSchema,
   MessageIdSchema,
   SessionIdSchema,
 } from "../../platform/host-id.ts";
+import type { SessionId } from "../../platform/host-id.ts";
 import {
   Dispatch,
   ReturnStatusSchema,
   TerminalStatusSchema,
 } from "./lifecycle.ts";
 
-const SightingSchema = Schema.Struct({
-  busy: Schema.optional(Schema.DateTimeUtc),
-  ended: Schema.Boolean,
-  idle: Schema.optional(Schema.DateTimeUtc),
-  last: Schema.optional(Schema.String),
-});
-
-const RereadSchema = Schema.Struct({
-  again: Schema.optional(SightingSchema),
-  orphaned: Schema.Boolean,
-  read: SightingSchema,
-});
-
-export type Reread = typeof RereadSchema.Type;
-
-export const RunEndSchema = Schema.Struct({
+const RunEndSchema = Schema.Struct({
   endedAt: Schema.DateTimeUtc,
   status: TerminalStatusSchema,
 });
 
-const endFields = {
-  ...RunEndSchema.fields,
-  seen: Schema.optional(RereadSchema),
-};
-
 const EndEvidenceSchema = Schema.TaggedUnion({
-  Execution: endFields,
-  Idle: endFields,
-  Record: { ...RunEndSchema.fields, seen: RereadSchema },
+  Execution: RunEndSchema.fields,
+  Idle: RunEndSchema.fields,
 });
 
 export const EndEvidenceCases = EndEvidenceSchema.cases;
 
 export type EndEvidence = typeof EndEvidenceSchema.Type;
 
-export const isExecutionEnd = EndEvidenceSchema.isAnyOf(["Execution"]);
+const isExecutionEnd = EndEvidenceSchema.isAnyOf(["Execution"]);
 
-export const isRecordEnd = EndEvidenceSchema.isAnyOf(["Record"]);
+export const endsRun = (
+  run: Dispatch,
+  session: SessionId,
+  evidence: EndEvidence
+) =>
+  run.session === session &&
+  (run.followUp
+    ? isExecutionEnd(evidence) && run.followUp.delivered === true
+    : DateTime.toEpochMillis(run.startedAt) <=
+      DateTime.toEpochMillis(evidence.endedAt));
 
 const InboxSchema = Schema.Struct({
   inbox: MessageIdSchema,
@@ -74,11 +63,6 @@ export const SettlementEventSchemas = {
   enqueue: InboxSchema.mapFields((fields) => ({
     ...fields,
     text: Schema.String,
-  })),
-  recover: InboxSchema.mapFields((fields) => ({
-    ...fields,
-    ended: Schema.optional(RunEndSchema),
-    seen: RereadSchema,
   })),
   resume: Schema.Struct({
     latest: Schema.Boolean,

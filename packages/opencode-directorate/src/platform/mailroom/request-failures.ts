@@ -8,7 +8,6 @@ const READ_AGAIN = Schema.Record(ClaimFamilySchema, Schema.String).make({
     "the session may hold a new review now: check with directorate_wait before starting another",
   review:
     "read the review again (directorate_wait or directorate_ledger_list) before retrying",
-  ship: "run /directorate-ship status before retrying",
 });
 
 export class AskTimedOut extends Schema.TaggedError<
@@ -60,7 +59,7 @@ export class ClaimContested extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ClaimContested", { holder: Schema.String, key: Schema.String }) {
   override get message() {
-    return `${this.key} is held by another Directorate instance (${this.holder}) that did not hand it over. Try again.`;
+    return `${this.key} is already held by a Directorate writer (${this.holder}). Try again after it stops.`;
   }
 }
 

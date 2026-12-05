@@ -1,10 +1,3 @@
 import "./harness.ts";
 import "./ship-lifecycle/dispatch-event-boundary.test.ts";
-import "./ship-lifecycle/owed-events.test.ts";
-import "./ship-lifecycle/ship-bounds.test.ts";
-import "./ship-lifecycle/ship-handover.test.ts";
-import "./ship-lifecycle/ship-inbox.test.ts";
-import "./ship-lifecycle/ship-landed.test.ts";
-import "./ship-lifecycle/ship-yield.test.ts";
 import "./ship-lifecycle/station.test.ts";
-import "./ship-lifecycle/tap-shares.test.ts";

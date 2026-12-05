@@ -1,5 +1,4 @@
-import type { SessionMessage } from "@opencode/schema/session-message";
-import { Context, Effect, Schema } from "effect";
+import { Context, Effect, Predicate, Schema } from "effect";
 import type { Exit, Stream } from "effect";
 
 import { budgetLine, Liaison } from "../feature/agents/agent.ts";
@@ -15,8 +14,14 @@ import type {
 import { RecordDiscovery, Records } from "../records/records.ts";
 import type { ReportPublication } from "../records/records.ts";
 import type { AbandonRefused } from "../workflow/review/custody.ts";
-import { PhaseSchema } from "../workflow/review/window.ts";
-import { doorSteps } from "./door-steps.ts";
+import { budget, PhaseSchema } from "../workflow/review/window.ts";
+import {
+  admit,
+  AdmissionFactsSchema,
+  isToolCall,
+  runsAndCommits,
+  skipsBody,
+} from "./door.ts";
 import type {
   ProseSchema,
   ProtocolHold,
@@ -26,13 +31,147 @@ import type {
   Writer,
 } from "./door.ts";
 import { Seal } from "./record.ts";
+import { sealIdIn } from "./seal-id.ts";
 import type { SealId } from "./seal-id.ts";
-import { sessionMarkers } from "./session-markers.ts";
 import { sessionRouting } from "./session-routing.ts";
 
 export { takesPart } from "./session-routing.ts";
 
 export const ObservedSchema = Schema.Struct({ phase: PhaseSchema, seal: Seal });
+
+const SealEntryKey = Schema.Literal("directorate-seal");
+
+const isSealEntryKey = Schema.is(SealEntryKey);
+
+const sessionMarkers = (host: Host["Service"]) => {
+  const recordedMarker = Effect.fnUntraced(function* recordedMarker(
+    sessionID: SessionId
+  ) {
+    const entries = yield* host.session.instructions.entry
+      .list({ sessionID })
+      .pipe(Effect.orElseSucceed(() => []));
+
+    const value = entries.find((e) => isSealEntryKey(e.key))?.value;
+
+    return Predicate.isString(value) ? sealIdIn(value) : undefined;
+  });
+
+  const putMarker = (sessionID: SessionId, seal: Seal) =>
+    host.session.instructions.entry.put({
+      key: SealEntryKey.literal,
+      sessionID,
+      value: `Active Directorate containment seal ${seal.id} (${seal.mode}): ${seal.description}. Pass this seal id to every directorate_* tool and assignment.`,
+    });
+
+  const removeMarkerIf = Effect.fnUntraced(function* removeMarkerIf(
+    sessionID: SessionId,
+    sealId: SealId
+  ) {
+    if ((yield* recordedMarker(sessionID)) !== sealId) {
+      return;
+    }
+
+    yield* host.session.instructions.entry
+      .remove({ key: SealEntryKey.literal, sessionID })
+      .pipe(ignore("could not clear seal instructions"));
+  });
+
+  return { putMarker, recordedMarker, removeMarkerIf };
+};
+
+type DoorRecords = Pick<Records["Service"], "commit" | "load" | "loadLedger">;
+
+type Attend = (sessionID: SessionId, seal: Seal) => Effect.Effect<Seal>;
+
+const reviewOf = (
+  store: Pick<DoorRecords, "loadLedger">,
+  seal: Seal,
+  save: (
+    revision: Revision<undefined>
+  ) => Effect.Effect<unknown, Effect.Error<ReturnType<DoorRecords["commit"]>>>
+) => ({
+  checkpoint: (next: Seal) =>
+    save({ out: undefined, seal: next }).pipe(Effect.asVoid),
+  ledger: store.loadLedger(seal.id),
+  seal,
+});
+
+export type DoorReview = ReturnType<typeof reviewOf>;
+
+const doorSteps = (
+  store: DoorRecords,
+  catalog: Pick<ToolCatalog["Service"], "keeps">,
+  attend: Attend
+) => {
+  const sealFor = Effect.fn("ReviewDoor.sealFor")(function* sealFor(
+    sessionID: SessionId,
+    sealId: SealId
+  ) {
+    return yield* attend(sessionID, yield* store.load(sealId));
+  });
+
+  const loaded = (sealId: SealId, writer: Writer) =>
+    isToolCall(writer)
+      ? sealFor(writer.actor.session, sealId)
+      : store.load(sealId);
+
+  const admitted = Effect.fnUntraced(function* admitted(
+    seal: Seal,
+    writer: Writer
+  ) {
+    const facts = AdmissionFactsSchema.make({
+      keeps: isToolCall(writer)
+        ? yield* catalog.keeps(writer.actor.agent, writer.tool)
+        : true,
+      phase: (yield* budget(seal.window)).phase,
+    });
+
+    return yield* Effect.fromResult(admit(seal, writer, facts));
+  });
+
+  const persist = (sealId: SealId, revision: Revision<unknown>) =>
+    store.commit(sealId, revision);
+
+  const stage = Effect.fnUntraced(function* stage<
+    T extends Revision<unknown>,
+    E,
+    R,
+  >(
+    sealId: SealId,
+    writer: Writer,
+    transition: (review: DoorReview) => Effect.Effect<T, E, R>
+  ) {
+    const seal = yield* loaded(sealId, writer);
+    const admission = yield* admitted(seal, writer);
+
+    if (skipsBody(admission)) {
+      return { admission, revision: undefined, seal };
+    }
+
+    const revision = yield* transition(
+      reviewOf(store, seal, (r) =>
+        runsAndCommits(admission) ? persist(sealId, r) : Effect.void
+      )
+    );
+
+    return { admission, revision, seal };
+  });
+
+  const commit = (
+    sealId: SealId,
+    staged: Effect.Success<ReturnType<typeof stage>>
+  ) =>
+    staged.revision && runsAndCommits(staged.admission)
+      ? persist(sealId, staged.revision).pipe(
+          Effect.map((version) => ({
+            seal: staged.revision?.seal ?? staged.seal,
+            version,
+          }))
+        )
+      : Effect.succeed({ seal: staged.seal, version: undefined });
+
+  return { admitted, commit, loaded, persist, sealFor, stage };
+};
 
 export const sessionsBase = Effect.gen(function* sessionsBase() {
   const host = yield* Host;
@@ -53,23 +192,9 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     ...markers,
     ...routing,
     ...doorSteps(store, catalog, routing.attend),
-    notify: (seal: Seal, text: string, id?: SessionMessage.ID) =>
-      seal.ownerSession
-        ? host.session
-            .synthetic(
-              id === undefined
-                ? { resume: false, sessionID: seal.ownerSession, text }
-                : { id, resume: false, sessionID: seal.ownerSession, text }
-            )
-            .pipe(ignore(`could not notify the owner of ${seal.id}`, "Warn"))
-        : Effect.void,
     store,
   };
 });
-
-export type DoorReview = Parameters<
-  Parameters<Effect.Success<typeof sessionsBase>["stage"]>[2]
->[0];
 
 export type DoorStepError =
   | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["loaded"]>>
@@ -89,14 +214,14 @@ type DoorError = DoorStepError | MailroomError;
 interface Mutate {
   <T extends Revision<unknown>, E, R>(
     sealId: SealId,
-    writer: Quiet,
+    writer: ToolCall,
     transition: (review: DoorReview) => Effect.Effect<T, E, R>
-  ): Effect.Effect<T["out"] | undefined, DoorError | E, R>;
+  ): Effect.Effect<T["out"], DoorError | E, R>;
   <T extends Revision<unknown>, E, R>(
     sealId: SealId,
     writer: Writer,
     transition: (review: DoorReview) => Effect.Effect<T, E, R>
-  ): Effect.Effect<T["out"], DoorError | E, R>;
+  ): Effect.Effect<T["out"] | undefined, DoorError | E, R>;
 }
 
 type FilingReadError =
@@ -104,10 +229,9 @@ type FilingReadError =
   | Effect.Error<ReturnType<ReportPublication["Service"]["readReport"]>>;
 
 interface ReviewDoorService extends Record<"mutate", Mutate> {
-  readonly autoReport: (
+  readonly abandon: (
     sealId: SealId,
-    reason: string,
-    abandonedBy?: SessionId
+    abandonedBy: SessionId
   ) => Effect.Effect<void, DoorError | AbandonRefused | FilingReadError>;
   readonly report: (
     sealId: SealId,
@@ -162,18 +286,6 @@ interface ReviewObservationService {
   >;
 }
 
-interface ReviewReconciliationService extends Readonly<
-  Record<"isHome", Effect.Effect<(seal: Seal) => boolean>>
-> {
-  readonly hydrateReview: (
-    sealId: SealId
-  ) => Effect.Effect<
-    void,
-    MailroomError | Effect.Error<ReturnType<Store["open"]>>
-  >;
-  readonly reconcile: (sealId: SealId) => Effect.Effect<void>;
-}
-
 interface SessionMarkersService {
   readonly clearWith: (
     clear: (session: SessionId, sealId: SealId) => Effect.Effect<void>
@@ -214,15 +326,6 @@ interface SessionRoutingService extends Record<
   hintedSeal: (sessionID: SessionId) => Effect.Effect<SealId | undefined>;
   info: (sessionID: SessionId) => Effect.Effect<HostSession | undefined>;
   interrupt: (sessionID: SessionId) => Effect.Effect<void>;
-  moveBinding: (
-    seal: Seal,
-    previousOwner: SessionId | undefined
-  ) => Effect.Effect<void>;
-  notify: (
-    seal: Seal,
-    text: string,
-    id?: SessionMessage.ID
-  ) => Effect.Effect<void>;
 }
 
 export class ReviewDoor extends Context.Service<
@@ -234,11 +337,6 @@ export class ReviewObservation extends Context.Service<
   ReviewObservation,
   ReviewObservationService
 >()("directorate/ReviewObservation") {}
-
-export class ReviewReconciliation extends Context.Service<
-  ReviewReconciliation,
-  ReviewReconciliationService
->()("directorate/ReviewReconciliation") {}
 
 export class LaunchOrigins extends Context.Service<
   LaunchOrigins,

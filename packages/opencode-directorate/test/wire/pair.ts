@@ -15,21 +15,22 @@ import {
 } from "effect";
 import { badArgument } from "effect/PlatformError";
 
-import * as bindings from "./bindings.ts";
+import {
+  LedgerJson,
+  platformLayer,
+  Records,
+  ReportPublication,
+  SealJson,
+} from "./bindings.ts";
 import type { PairChange } from "./protocol.ts";
 
 const { join } = nodePath;
-const { LedgerJson, platformLayer, Records, SealJson } = bindings;
-
-// The frozen binding only exports Records.
-export const RecordWrites = bindings.RecordWrites ?? Records;
-const ReportPublication = bindings.ReportPublication ?? Records;
 
 const decodeSeal = Schema.decodeSync(SealJson);
 const decodeLedger = Schema.decodeSync(LedgerJson);
 const encodeSeal = Schema.encodeSync(SealJson);
 const encodeLedger = Schema.encodeSync(LedgerJson);
-const report = "# Wire filing\n";
+export const report = "# Wire filing\n";
 
 export const atState = (root: string) =>
   platformLayer.pipe(
@@ -60,9 +61,14 @@ export const reopenPair = (change: PairChange) =>
       const records = yield* Records;
       const { id } = decodeSeal(change.seal);
       const { ledger, seal } = yield* records.open(id);
+      const publication = yield* ReportPublication;
 
       return {
         ledger: encodeLedger(ledger),
+        report:
+          change.stop === "none"
+            ? yield* publication.readReport(id)
+            : undefined,
         seal: encodeSeal(seal),
       };
     }).pipe(Effect.provide(atState(change.root)))
@@ -76,16 +82,16 @@ export const writePair = (change: PairChange) => {
   return Effect.runPromise(
     Effect.gen(function* commitWithFault() {
       const records = yield* Records;
-      const writes = yield* RecordWrites;
       const seal = decodeSeal(change.seal);
       const ledger = decodeLedger(change.ledger);
       const source = join(change.root, seal.id);
       yield* records.create(
         seal.id,
-        writes.saveBoth(
-          decodeSeal(change.oldSeal),
-          decodeLedger(change.oldLedger)
-        )
+        records.commit(seal.id, {
+          ledger: decodeLedger(change.oldLedger),
+          out: undefined,
+          seal: decodeSeal(change.oldSeal),
+        })
       );
 
       const real = yield* FileSystem.FileSystem;
@@ -132,8 +138,7 @@ export const writePair = (change: PairChange) => {
         .pipe(Effect.result);
 
       if (change.stop === "none") {
-        const publication = yield* ReportPublication;
-        yield* publication.publish(seal, report);
+        yield* records.commit(seal.id, { out: undefined, report, seal });
       }
 
       assert.deepEqual(
@@ -174,7 +179,6 @@ export const readPair = (change: PairChange) =>
   Effect.runPromise(
     Effect.gen(function* readAndRepair() {
       const records = yield* Records;
-      const writes = yield* RecordWrites;
       const { id } = decodeSeal(change.seal);
       const source = join(change.root, id);
       const before = bytesAt(source);
@@ -187,17 +191,12 @@ export const readPair = (change: PairChange) =>
         before,
         "reading a pending pair must not settle it"
       );
-      yield* writes.save(record);
+      yield* records.settle(id);
       const settled = bytesAt(source);
 
       if (change.stop === "none") {
-        const marker = join(source, "epilogue.owed");
-        assert.equal(readFileSync(join(source, "report.md"), "utf-8"), report);
-        assert.equal(readFileSync(marker).length, 0);
         const publication = yield* ReportPublication;
-        assert.deepEqual(yield* publication.owedEpilogues, [id]);
-        yield* publication.epilogueDone(id);
-        assert.equal(existsSync(marker), false);
+        assert.equal(yield* publication.readReport(id), report);
       }
 
       return { ledger, seal, settled };

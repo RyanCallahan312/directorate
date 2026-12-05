@@ -13,8 +13,11 @@ import type { Duration } from "effect";
 import type { AnyActorLogic } from "xstate";
 
 import { ActivationIdSchema } from "./activation-id.ts";
-import { ActivationDesk, activationDesk } from "./activation/desk.ts";
-import { activationMachine } from "./activation/machine/machine.ts";
+import {
+  ActivationDesk,
+  activationDesk,
+  activationMachine,
+} from "./activation/machine/machine.ts";
 import {
   isActivationActive,
   isActivationDrained,
@@ -50,15 +53,13 @@ export type { MailroomError } from "./mailroom/request-failures.ts";
 const makeActivationScopes = Effect.gen(function* activationScopes() {
   const claims = yield* WriterClaims;
   const bulletin = yield* ChangeBulletin;
-  const context = yield* Effect.context<never>();
-  const run = Effect.runPromiseWith(context);
   const epoch = ActivationIdSchema.make(crypto.randomUUID());
   const root = yield* Scope.make();
   const afterDrain = yield* Scope.make();
   const lifetime = yield* Scope.make();
   const deadLetterCount = yield* Ref.make(0);
-  const registration = activationRegistration();
-  const postedWork = postedWorkIn(root);
+  const registration = yield* activationRegistration;
+  const postedWork = yield* postedWorkIn(root);
 
   let count = 0;
   const nextId = () => RequestIdSchema.make(`${epoch}:${(count += 1)}`);
@@ -74,7 +75,6 @@ const makeActivationScopes = Effect.gen(function* activationScopes() {
     postedWork,
     registration,
     root,
-    run,
   };
 });
 
@@ -158,7 +158,7 @@ const closeActivation = (
 
     const { drained, fence } = control;
 
-    yield* registration.closeIngress();
+    yield* registration.closeIngress;
     yield* fence;
 
     const finishing = yield* drained.pipe(

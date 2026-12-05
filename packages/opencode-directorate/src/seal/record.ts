@@ -5,8 +5,6 @@ import { Gates, Protocol } from "../feature/report/directive.ts";
 import { Count, sortedFields } from "../platform/stored.ts";
 import { Custody } from "../workflow/review/custody.ts";
 import { ModeSchema } from "../workflow/review/request.ts";
-import { ShipIdSchema } from "../workflow/review/ship-link.ts";
-import type { ShipId } from "../workflow/review/ship-link.ts";
 import {
   StoredWindow,
   Window,
@@ -54,20 +52,6 @@ class Containment extends Schema.Class<
     refreshes: Count,
   })
 ) {
-  repinned(
-    ends: Pick<
-      typeof Pins.Type,
-      "baseSha" | "baseTip" | "description" | "headSha"
-    >
-  ) {
-    return Containment.make({
-      ...this,
-      ...ends,
-      gen: this.gen + 1,
-      refreshes: this.refreshes + 1,
-    });
-  }
-
   captured(capture: typeof Captured.Type) {
     return Containment.make({ ...this, ...capture });
   }
@@ -87,7 +71,7 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
       ...Custody.fields,
       ...Protocol.fields,
       children: list(Dispatch),
-      ship: opt(ShipIdSchema),
+      ship: opt(Schema.String),
     })
   ).check(windowCheck)
 ) {
@@ -152,10 +136,6 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
 
   withDispatches(children: readonly Dispatch[]) {
     return new Seal({ ...this, children });
-  }
-
-  withShip(ship: ShipId) {
-    return new Seal({ ...this, ship });
   }
 }
 

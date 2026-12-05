@@ -108,7 +108,11 @@ test("a launch's origin can be taken only once and disappears from the parent lo
       // An origin is the review's own: the seal is stored.
       yield* store.create(
         seal,
-        store.saveBoth(bareSeal({ id: seal, ownerSession: LEAD }), emptyLedger)
+        store.commit(seal, {
+          ledger: emptyLedger,
+          out: undefined,
+          seal: bareSeal({ id: seal, ownerSession: LEAD }),
+        })
       );
 
       // A launch is recorded once the registration's write ran on its review, which then runs here.

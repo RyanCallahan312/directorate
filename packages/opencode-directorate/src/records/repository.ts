@@ -4,12 +4,11 @@ import type { Revision } from "../seal/door.ts";
 import type { SealId } from "../seal/seal-id.ts";
 import { CaptureArtifacts, captureArtifactsOf } from "./artifacts.ts";
 import { RecordDiscovery, discoveryOf } from "./discovery.ts";
-import { journalFile, journalOf } from "./journal.ts";
+import { journalFile, journalOf, verifySealId } from "./journal.ts";
 import { ReportPublication, reportPublicationOf } from "./publication.ts";
 import { readsOf } from "./reads.ts";
 import { openRecordFiles } from "./record-files.ts";
 import type { RecordFiles } from "./record-files.ts";
-import { RecordWrites, writesOf } from "./writes.ts";
 
 export { diffName, generationOf, snapshotName } from "./artifacts.ts";
 
@@ -56,9 +55,8 @@ const make = Effect.gen(function* make() {
   const fs = yield* FileSystem.FileSystem;
   const files = yield* openRecordFiles;
   const journal = journalOf(fs, files);
-  const writes = writesOf(files, journal);
-  const publication = yield* reportPublicationOf(files, writes);
-  const reads = yield* readsOf(files, journal);
+  const publication = reportPublicationOf(fs, files, journal);
+  const reads = readsOf(fs, files, journal);
   const discovery = yield* discoveryOf(files, reads);
   const artifacts = yield* captureArtifactsOf(files);
 
@@ -66,14 +64,18 @@ const make = Effect.gen(function* make() {
     id: SealId,
     revision: Revision<unknown>
   ) {
+    if (revision.seal) {
+      yield* verifySealId(id, revision.seal);
+    }
+
     if (revision.report !== undefined) {
       yield* publication.publish(revision.seal, revision.report);
     } else if (revision.seal && revision.ledger) {
-      yield* writes.saveBoth(revision.seal, revision.ledger);
+      yield* journal.saveBoth(revision.seal, revision.ledger);
     } else if (revision.ledger) {
-      yield* writes.saveLedger(id, revision.ledger);
+      yield* journal.saveLedger(id, revision.ledger);
     } else if (revision.seal) {
-      yield* writes.save(revision.seal);
+      yield* journal.save(revision.seal);
     }
 
     const versionAfterRevision = yield* reads.version(id);
@@ -86,13 +88,10 @@ const make = Effect.gen(function* make() {
     commit,
     create: createReview(fs, files),
     root: files.root,
-    save: writes.save,
-    saveBoth: writes.saveBoth,
-    saveLedger: writes.saveLedger,
-    settle: writes.applyPendingJournal,
+    settle: journal.applyPendingJournal,
   };
 
-  return { artifacts, discovery, publication, records, writes };
+  return { artifacts, discovery, publication, records };
 });
 
 export class Records extends Context.Service<
@@ -101,12 +100,11 @@ export class Records extends Context.Service<
 >()("directorate/Records") {
   static readonly layer = Layer.effectContext(
     make.pipe(
-      Effect.map(({ artifacts, discovery, publication, records, writes }) =>
+      Effect.map(({ artifacts, discovery, publication, records }) =>
         Context.make(Records, records).pipe(
           Context.add(CaptureArtifacts, artifacts),
           Context.add(RecordDiscovery, discovery),
-          Context.add(ReportPublication, publication),
-          Context.add(RecordWrites, writes)
+          Context.add(ReportPublication, publication)
         )
       )
     )

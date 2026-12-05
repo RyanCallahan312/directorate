@@ -176,7 +176,7 @@ const scenario = Effect.gen(function* scenario() {
 
               return controls.holdClaim(claimsStarted)
                 ? Queue.offer(claiming, claimsStarted).pipe(
-                    Effect.andThen(Effect.never)
+                    Effect.andThen(Effect.interruptible(Effect.never))
                   )
                 : claims.claim(...args);
             }),

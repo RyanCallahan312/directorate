@@ -3,78 +3,41 @@ import assert from "node:assert/strict";
 
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Deferred, Effect } from "effect";
-import { TestClock } from "effect/testing";
 
-import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
-import { ClaimHolder } from "../../src/platform/claims.ts";
 import {
   LocatedSchema,
-  RemoteInputSchema,
-} from "../../src/workflow/review/observer/definition.ts";
-import { observerMachine } from "../../src/workflow/review/observer/machine/machine.ts";
+  observerMachine,
+} from "../../src/workflow/review/observer/machine.ts";
 import { runPromise } from "../logs.ts";
 import { coverage, observe } from "../machine-routing.ts";
 
-test("routing: observer follows a local writer, a remote holder, then adopts after grace", () =>
+test("routing: observer locates again after a writer moves and ends when no work remains", () =>
   runPromise(
     Effect.gen(function* observerRouting() {
       const witness = coverage(observerMachine);
       const local = yield* Deferred.make<"moved">();
       const remote = yield* Deferred.make<"moved">();
-      const adopt = yield* Deferred.make<"over">();
-      const localFollowed = yield* Deferred.make<undefined>();
-      const remoteFollowed = yield* Deferred.make<undefined>();
-      const adoptionStarted = yield* Deferred.make<undefined>();
+      const ended = yield* Deferred.make<undefined>();
 
-      const holder = ClaimHolder.make({
-        epoch: ActivationIdSchema.make("observer-routing"),
-        holder: "elsewhere",
-      });
-
-      const located = [
+      const looks = [
         LocatedSchema.cases.Local.make({}),
-        LocatedSchema.cases.Remote.make({ holder }),
-        LocatedSchema.cases.Unheld.make({}),
+        LocatedSchema.cases.Remote.make({}),
+        LocatedSchema.cases.Done.make({}),
       ];
 
-      const looks = [...located];
-
       const machine = observerMachine.provide({
-        actions: { end: () => Effect.void },
+        actions: { end: () => Deferred.succeed(ended, undefined) },
         actors: {
-          adopt: createEffectLogic(
-            Deferred.succeed(adoptionStarted, undefined).pipe(
-              Effect.andThen(Deferred.await(adopt))
-            )
-          ),
-          announced: createEffectLogic(Effect.never),
-          local: createEffectLogic(
-            Deferred.succeed(localFollowed, undefined).pipe(
-              Effect.andThen(Deferred.await(local))
-            )
-          ),
+          local: createEffectLogic(Deferred.await(local)),
           locate: createEffectLogic(
-            Effect.suspend(() => {
+            Effect.sync(() => {
               const place = looks.shift();
               assert.ok(place, "unexpected location lookup");
 
-              return Effect.succeed(place);
+              return place;
             })
           ),
-          remote: createEffectLogic({
-            effect: ({ input }) => {
-              assert.equal(
-                input.holder,
-                holder,
-                "remote invoke must use the exact located holder"
-              );
-
-              return Deferred.succeed(remoteFollowed, undefined).pipe(
-                Effect.andThen(Deferred.await(remote))
-              );
-            },
-            schemas: { input: RemoteInputSchema },
-          }),
+          remote: createEffectLogic(Deferred.await(remote)),
         },
       });
 
@@ -82,18 +45,14 @@ test("routing: observer follows a local writer, a remote holder, then adopts aft
       const trace = observe(actor, witness);
       yield* Effect.addFinalizer(() => Effect.sync(trace.close));
 
-      yield* Deferred.await(localFollowed);
+      yield* waitFor(actor, (s) => s.matches({ following: "local" }));
       yield* Deferred.succeed(local, "moved");
-      yield* Deferred.await(remoteFollowed);
+      yield* waitFor(actor, (s) => s.matches({ following: "remote" }));
       yield* Deferred.succeed(remote, "moved");
-      yield* TestClock.adjust("999 millis");
-      assert.equal(yield* Deferred.isDone(adoptionStarted), false);
-      yield* TestClock.adjust("1 millis");
-      yield* Deferred.await(adoptionStarted);
-      yield* Deferred.succeed(adopt, "over");
-      yield* waitFor(actor, (snapshot) => snapshot.status === "done");
+      yield* waitFor(actor, (s) => s.matches("ended"));
+      yield* Deferred.await(ended);
       assert.deepEqual(looks, []);
       trace.assertNoRejections();
       witness.assertComplete();
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    }).pipe(Effect.scoped)
   ));

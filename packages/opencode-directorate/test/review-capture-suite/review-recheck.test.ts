@@ -15,20 +15,14 @@ import {
 } from "../../src/feature/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host } from "../../src/platform/host.ts";
-import { hostLocationKey } from "../../src/platform/platform.ts";
 import { Records } from "../../src/records/records.ts";
 import { readable } from "../../src/seal/content.ts";
 import { coverageSummary } from "../../src/seal/coverage.ts";
-import { currentFingerprint } from "../../src/seal/ends.ts";
+import { currentFingerprint } from "../../src/seal/freshness.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { SessionMarkers } from "../../src/seal/sessions.ts";
 import { history } from "../../src/seal/views.ts";
-import { bindings } from "../../src/workflow/review/binding.ts";
-import {
-  BindingIntent,
-  bindingIntents,
-} from "../../src/workflow/review/binding/intent.ts";
 import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { recheckSeal } from "../capture-fixtures.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
@@ -210,7 +204,13 @@ test("re-check: keeps the base and unchanged reads, carries verified findings an
     reportedAt: T0,
   });
 
-  await run(store.pipe(Effect.flatMap((st) => st.saveBoth(prior, ledger))));
+  await run(
+    store.pipe(
+      Effect.flatMap((st) =>
+        st.commit(prior.id, { ledger, seal: prior, out: undefined })
+      )
+    )
+  );
 
   await assert.rejects(
     run(recheckSeal({ ledger, owner: lead, prior: sealed })),
@@ -306,7 +306,13 @@ test("re-check: reopens a confirmed finding whose verdict cites an installed dep
   });
 
   const prior = Seal.make({ ...sealed, reportedAt: T0 });
-  await run(store.pipe(Effect.flatMap((st) => st.saveBoth(prior, ledger))));
+  await run(
+    store.pipe(
+      Effect.flatMap((st) =>
+        st.commit(prior.id, { ledger, seal: prior, out: undefined })
+      )
+    )
+  );
 
   // Only the installed dependency changes: Git sees nothing.
   write(dir, "node_modules/lib/index.js", "module.exports = 2\n");
@@ -424,14 +430,7 @@ test("closing a reported seal keeps the record of a review its Liaison started w
     Effect.gen(function* closeRace() {
       const sessionMarkers = yield* SessionMarkers;
       const records = yield* Records;
-      const pending = yield* bindingIntents;
-
-      const binding = yield* bindings(
-        () => Effect.void,
-        () => Effect.void
-      );
-
-      // The old activation left this durable marker; all writes during the race go through Binding.
+      // The old review still owns the marker when cleanup starts.
       recorded.set(
         LEAD,
         new Map([
@@ -444,18 +443,15 @@ test("closing a reported seal keeps the record of a review its Liaison started w
 
       const closing = yield* Effect.forkChild(sessionMarkers.close(reported));
       yield* Deferred.await(stopping);
-      yield* records.create(next.id, records.saveBoth(next, emptyLedger));
-      yield* pending.save(
-        BindingIntent.make({
-          kind: "repair",
-          link: "none",
-          location: hostLocationKey(host.location),
-          proposed: next.id,
-          session: LEAD,
-          version: 1,
+      yield* records.create(
+        next.id,
+        records.commit(next.id, {
+          ledger: emptyLedger,
+          seal: next,
+          out: undefined,
         })
       );
-      yield* binding.repairPendingIntents;
+      yield* sessionMarkers.putMarker(LEAD, next);
       yield* Deferred.succeed(release, true);
       yield* Fiber.join(closing);
       const afterRace = yield* recordedBy(LEAD);

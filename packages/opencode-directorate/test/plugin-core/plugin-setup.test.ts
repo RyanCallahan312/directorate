@@ -3,6 +3,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  cpSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -18,7 +19,7 @@ import type { Types } from "effect";
 import { Yaml, Zip } from "effect/encoding";
 
 import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
-import { CallIdSchema } from "../../src/platform/host-id.ts";
+import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { PAGE_SIZE as EXPORT_PAGE_SIZE } from "../../src/records/export-list.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
@@ -86,7 +87,9 @@ const readArchive = (archive: string) =>
   );
 
 test("registers review, export, and settings tools, four hooks, and the settings RPC; tools assert permission; auto target", async () => {
-  const { tools, hooks, call, asserted, rpcs } = await harness(repo());
+  const { tools, hooks, call, asserted, commands, rpcs } =
+    await harness(repo());
+
   assert.ok(rpcs.has("directorate"));
 
   for (const name of [
@@ -103,7 +106,6 @@ test("registers review, export, and settings tools, four hooks, and the settings
     "directorate_ls",
     "directorate_note",
     "directorate_read",
-    "directorate_refresh",
     "directorate_report",
     "directorate_seal",
     "directorate_wait",
@@ -117,6 +119,8 @@ test("registers review, export, and settings tools, four hooks, and the settings
       hooks["tool.execute.before"] &&
       hooks["tool.execute.after"]
   );
+  assert.equal(tools.has("directorate_refresh"), false);
+  assert.equal(commands.has("directorate-ship"), false);
 
   for (const [name, tool] of tools) {
     assert.doesNotMatch(
@@ -332,21 +336,20 @@ test("directorate_export archives every generation and available session trace f
 
   const id = sealOf(content);
   const reviewDir = path.join(state, id);
-  const oldOwner = S("lead");
-  await call(
-    "directorate_seal",
-    { resume: id },
-    "directorate_liaison",
-    "new-lead"
+  const oldOwner = SessionIdSchema.make(S("old-lead"));
+  // A legacy review can still contain artifacts from several generations.
+  cpSync(
+    path.join(reviewDir, "diff.patch"),
+    path.join(reviewDir, "diff.g1.patch")
   );
-  assert.deepEqual(sealJson(id).previousOwnerSessions, [oldOwner]);
-
-  writeFileSync(path.join(dir, "src/a.ts"), "export const a = 3\n");
-  await call(
-    "directorate_refresh",
-    { seal: id },
-    "directorate_liaison",
-    "new-lead"
+  cpSync(
+    path.join(reviewDir, "snapshot"),
+    path.join(reviewDir, "snapshot.g1"),
+    { recursive: true }
+  );
+  writeFileSync(
+    path.join(reviewDir, "snapshot.g1", "src/a.ts"),
+    "export const a = 3\n"
   );
   const child = S("seat");
   const absent = S("missing");
@@ -379,6 +382,8 @@ test("directorate_export archives every generation and available session trace f
             status: "completed",
           }),
         ],
+        gen: 1,
+        previousOwnerSessions: [oldOwner],
         reportedAt: s.createdAt,
       })
     )
@@ -416,7 +421,7 @@ test("directorate_export archives every generation and available session trace f
   assert.deepEqual(manifest.missingArtifacts, []);
   assert.deepEqual(
     manifest.sessions.map((session: { id: string }) => session.id),
-    [S("new-lead"), oldOwner, child, absent]
+    [S("lead"), oldOwner, child, absent]
   );
   assert.match(
     manifest.sessions.at(-1).error,

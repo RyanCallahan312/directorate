@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 // The Bun smoke: one real activation over the fake host, run by Bun as OpenCode runs the plugin. The Station takes the
 // lease in a temporary state root and boots; a tool call reaches the Review actor (seal a tiny repository and read it
-// back), a ship command reaches the Ship actor, and closing the activation gives the lease up.
+// back), and closing the activation gives the lease up.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -29,7 +29,7 @@ const leases = [
   path.join(state, LEASE_FILE),
 ];
 
-test("the plugin's actors run under Bun: one activation leases, serves a review and a ship, and gives the lease up", async () => {
+test("the plugin's actors run under Bun: one activation leases, serves a review, and gives the lease up", async () => {
   const h = await harness(
     repo(),
     "bun-smoke",
@@ -55,12 +55,6 @@ test("the plugin's actors run under Bun: one activation leases, serves a review 
   const read = await h.call("directorate_read", { path: "src/b.ts", seal });
 
   assert.match(read.content, /export const b = 2/u, "the review reads it back");
-
-  // The Ship actor answers: this session has no ship.
-  await assert.rejects(
-    h.ship("status"),
-    /No Directorate ship in this session/u
-  );
 
   await runPromise(Scope.close(h.scope, Exit.void));
   await settled();

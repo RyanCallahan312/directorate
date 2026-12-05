@@ -4,10 +4,6 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { DateTime, Effect, Exit, Scope } from "effect";
-import { TestClock } from "effect/testing";
-
-import { Seal } from "../../src/seal/record.ts";
 import {
   harness,
   permissionEvent,
@@ -25,8 +21,8 @@ import type {
   SessionHookEvent,
   ToolBeforeEvent,
 } from "../harness.ts";
-import { runPromise, testSignal } from "../logs.ts";
-import { onVirtualTime, reviseSeal, sealJson } from "../plugin-support.ts";
+import { testSignal } from "../logs.ts";
+import { onVirtualTime, sealJson } from "../plugin-support.ts";
 
 test("only the Liaison runs a review: other agents cannot dispatch its subagents or call its tools, and do not see them", async () => {
   const { hooks } = await harness(repo());
@@ -302,6 +298,7 @@ test("parallel launches with the same description link even when the second laun
       },
       type: "session.created",
     });
+    await settled(undefined, testSignal());
   };
 
   const returned = (id: string, child: string) =>
@@ -329,6 +326,7 @@ test("parallel launches with the same description link even when the second laun
   await bus.emit({ data: { sessionID: S("a") }, type: "session.idle" });
   await returned("c1", "a");
   await bus.emit({ data: { sessionID: S("b") }, type: "session.idle" });
+  await settled(undefined, testSignal());
   assert.deepEqual(
     sealJson(seal).children.map((c) => c.status),
     ["completed", "completed"]
@@ -347,16 +345,18 @@ test("after a plugin reload, a child's events reach its review through the paren
   const seal = h1.sealOf(contentResult42.content);
 
   await h1.launch("c1", "directorate_auditor", "question: q1", "a", "running");
-  const h2 = await harness(dir, "kids");
+  await settled(undefined, testSignal());
+  const h2 = await reload(h1);
   await h2.bus.emit({
     data: { error: { message: "execution failed" }, sessionID: h2.S("a") },
     type: "session.execution.failed",
   });
+  await settled(undefined, testSignal());
   assert.equal(present(sealJson(seal).children[0]).status, "failed");
 });
 
-test("a child still reports completion after a Liaison takeover and plugin reload", async () => {
-  const first = await harness(repo(), "takeover");
+test("a linked child can complete after a clean plugin reload", async () => {
+  const first = await harness(repo(), "child-return");
 
   const { content } = await first.call("directorate_seal", {
     target: { kind: "local" },
@@ -367,7 +367,7 @@ test("a child still reports completion after a Liaison takeover and plugin reloa
 
   assert.equal(first.world.entries.get(lead)?.has("directorate-seal"), true);
 
-  const returned = await first.launch(
+  await first.launch(
     "c1",
     "directorate_auditor",
     "question: q1",
@@ -375,21 +375,7 @@ test("a child still reports completion after a Liaison takeover and plugin reloa
     "running"
   );
 
-  await returned();
-  await first.call(
-    "directorate_seal",
-    { resume: seal },
-    "directorate_liaison",
-    "next"
-  );
-  // The takeover can reply before the former owner's Binding clears its marker.
   await settled(undefined, testSignal());
-
-  assert.equal(
-    first.world.entries.get(lead)?.has("directorate-seal"),
-    false,
-    "the former Liaison's seal marker was cleared"
-  );
   assert.equal(present(sealJson(seal).children[0]).status, "running");
 
   const reloaded = await reload(first);
@@ -397,6 +383,7 @@ test("a child still reports completion after a Liaison takeover and plugin reloa
     data: { sessionID: first.S("a") },
     type: "session.execution.succeeded",
   });
+  await settled(undefined, testSignal());
   assert.equal(present(sealJson(seal).children[0]).status, "completed");
 });
 
@@ -440,6 +427,7 @@ test("a launch the Directive was filed before it linked is stopped when its chil
     },
     type: "session.created",
   });
+  await settled(undefined, testSignal());
   assert.deepEqual(interrupted, [S("late")]);
 });
 
@@ -490,6 +478,7 @@ test("a launch the Directive was filed before it linked is stopped, not adopted,
     },
     type: "session.created",
   });
+  await settled(undefined, testSignal());
   // A child whose session.created was missed: only the subagent tool's result names it.
   await present(hooks["tool.execute.after"])({
     id: "missed",
@@ -535,105 +524,6 @@ test("a subagent launch rejected before it runs (a drain denial) leaves no faile
     });
     assert.deepEqual(sealJson(seal).children, []);
   }));
-
-test(
-  "the deadline filing reads a reported seal once and still files an overdue one",
-  { timeout: 10_000 },
-  async () => {
-    const dir = repo();
-    const start = Date.now();
-
-    /** Moves a seal's window (start and deadline) back to the start; `reopen` drops its report too, as no reported seal could. */
-    const overdue = (id: string, reopen = false) => {
-      reviseSeal(id, (s) =>
-        Seal.make({
-          ...s,
-          createdAt: DateTime.makeUnsafe(start),
-          deadline: DateTime.makeUnsafe(start),
-          reportedAt: reopen ? undefined : s.reportedAt,
-        })
-      );
-    };
-
-    await runPromise(
-      Effect.gen(function* deadlineTest() {
-        yield* TestClock.setTime(start);
-        const run = Effect.runPromiseWith(yield* Effect.context());
-        const h = yield* Effect.tryPromise(() => harness(dir, "reread", run));
-
-        // A second apart, so the newest-first sweep meets them in reverse.
-        const sealIn = (session: string, minutes: number) =>
-          Effect.tryPromise(() =>
-            h.call(
-              "directorate_seal",
-              { budget_minutes: minutes, target: { kind: "local" } },
-              "directorate_liaison",
-              session
-            )
-          ).pipe(
-            Effect.map((r) => h.sealOf(r.content)),
-            Effect.tap(() => TestClock.adjust("1 second"))
-          );
-
-        const first = yield* sealIn("first", 2);
-        const second = yield* sealIn("second", 60);
-        const done = yield* sealIn("lead", 60);
-
-        // Each gate pushes back once.
-        for (let i = 0; i < 3; i += 1) {
-          yield* Effect.tryPromise(() =>
-            h.call("directorate_report", { seal: done })
-          ).pipe(Effect.ignore);
-        }
-
-        assert.ok(sealJson(done).reportedAt);
-        yield* Scope.close(h.scope, Exit.void);
-        yield* TestClock.adjust("5 minutes");
-
-        const reloaded = yield* Effect.tryPromise(() =>
-          harness(dir, "reread", run)
-        );
-
-        // Advancing past the tap's opening gap would time out real filesystem work unrelated to the filing.
-        const afterSweep = Effect.promise((signal) =>
-          settled(undefined, signal)
-        );
-
-        yield* afterSweep;
-
-        const notices = (
-          count: number,
-          tries = 50
-        ): Effect.Effect<readonly string[]> =>
-          reloaded.notices.length >= count || tries === 0
-            ? Effect.succeed(reloaded.notices)
-            : TestClock.adjust("30 seconds").pipe(
-                Effect.andThen(afterSweep),
-                Effect.andThen(Effect.suspend(() => notices(count, tries - 1)))
-              );
-
-        assert.match(
-          (yield* notices(1)).join("\n"),
-          new RegExp(`the directive for ${first}`, "u")
-        );
-
-        // A sweep that read the reported seal again would now file it, before the second.
-        overdue(done, true);
-        overdue(second);
-
-        const seen = yield* notices(2);
-        assert.equal(seen.length, 2);
-        assert.match(
-          present(seen[1]),
-          new RegExp(`the directive for ${second}`, "u")
-        );
-        assert.equal(sealJson(done).reportedAt, undefined);
-        yield* Scope.close(reloaded.scope, Exit.void);
-      }).pipe(Effect.provide(TestClock.layer())),
-      { signal: testSignal() }
-    );
-  }
-);
 
 test("hooks write the seal only for changes: unrelated subagents and running auditors' tool calls leave it alone", async () => {
   const { S, call, launch, hooks, bus } = await harness(repo());

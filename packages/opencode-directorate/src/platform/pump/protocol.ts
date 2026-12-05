@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
-import { ClaimKeySchema } from "../claims.ts";
 import { RequestIdSchema } from "../reply-channel.ts";
+import type { RequestId } from "../reply-channel.ts";
 
 export const KindSchema = Schema.Literals(["ask", "tell", "watch"]);
 
@@ -14,23 +14,29 @@ export class Queued extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Queued", { id: RequestIdSchema, kind: KindSchema }) {}
 
-export class StepDown extends Schema.TaggedClass<
-  StepDown,
-  { readonly brand: unique symbol }
->()("StepDown", {}) {}
-
 export class Close extends Schema.TaggedClass<
   Close,
   { readonly brand: unique symbol }
->()("Close", { flush: Schema.Boolean }) {}
+>()("Close", {}) {}
 
-export const EntrySchema = Schema.Union([Queued, StepDown, Close]).pipe(
+export const EntrySchema = Schema.Union([Queued, Close]).pipe(
   Schema.toTaggedUnion("_tag")
 );
 
 export type Entry = typeof EntrySchema.Type;
 
 export const isQueued = EntrySchema.isAnyOf(["Queued"]);
+
+export const queuedIds = (queue: readonly Entry[]) =>
+  queue.flatMap((entry) => (isQueued(entry) ? [entry.id] : []));
+
+export const queues = (context: PumpContext, id: RequestId) =>
+  context.queue.some((entry) => isQueued(entry) && entry.id === id);
+
+export const withoutQueued = (context: PumpContext, id: RequestId) => ({
+  ...context,
+  queue: context.queue.filter((entry) => !isQueued(entry) || entry.id !== id),
+});
 
 export const SettledSchema = Schema.TaggedUnion({
   Answered: {},
@@ -122,29 +128,23 @@ export const isBusy = OfferSchema.isAnyOf(["WriterBusy"]);
 export const isStoppedOffer = OfferSchema.isAnyOf(["StoppedBeforeAdmission"]);
 
 export const AttemptSchema = Schema.TaggedUnion({
-  ActivationRefused: {},
   AlreadyHeld: {},
-  ClaimTaken: {},
+  Fenced: {},
+  Granted: {},
 });
 
 export const ClaimAttempt = {
-  ActivationRefused: AttemptSchema.cases.ActivationRefused.make({}),
   AlreadyHeld: AttemptSchema.cases.AlreadyHeld.make({}),
-  ClaimTaken: AttemptSchema.cases.ClaimTaken.make({}),
+  Fenced: AttemptSchema.cases.Fenced.make({}),
+  Granted: AttemptSchema.cases.Granted.make({}),
 };
 
-export const isGrantedAttempt = AttemptSchema.isAnyOf(["ClaimTaken"]);
-
-export const isHeld = AttemptSchema.isAnyOf(["AlreadyHeld"]);
+export const isGrantedAttempt = AttemptSchema.isAnyOf(["Granted"]);
 
 export const PumpContextSchema = Schema.Struct({
-  cancelled: Schema.Boolean,
-  claim: ClaimKeySchema,
-  ended: Schema.Boolean,
-  holder: Schema.String,
+  cancelled: Schema.UndefinedOr(RequestIdSchema),
   offers: Schema.Finite,
   queue: Schema.Array(EntrySchema),
-  tries: Schema.Finite,
 });
 
 export type PumpContext = typeof PumpContextSchema.Type;
@@ -176,17 +176,20 @@ export const IdleInputSchema = Schema.Struct({
   capped: Schema.Boolean,
 });
 
-export const HolderSchema = Schema.Struct({ holder: Schema.String });
-
-const FlushInput = Schema.Struct({ flush: Schema.Boolean });
-
 export const SettleSchema = Schema.Struct({
   ids: Schema.Array(RequestIdSchema),
   outcome: SettledSchema,
 });
 
+const StopInputSchema = Schema.Struct({
+  outcome: Schema.Union([
+    SettledSchema.cases.Failed,
+    SettledSchema.cases.Requeue,
+  ]),
+});
+
 export const PumpStates = {
-  claiming: { states: { asking: {}, waiting: {} } },
+  claiming: {},
   hydrating: { id: "pump.hydrating", schemas: {} },
   live: {
     id: "pump.live",
@@ -205,6 +208,5 @@ export const PumpStates = {
     },
   },
   stopped: {},
-  stopping: { id: "pump.stopping", schemas: {} },
-  yielding: { id: "pump.yielding", schemas: { input: FlushInput } },
+  stopping: { id: "pump.stopping", schemas: { input: StopInputSchema } },
 } as const;

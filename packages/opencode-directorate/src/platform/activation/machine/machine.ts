@@ -1,13 +1,27 @@
-import { setupEffect } from "@xstate/effect";
+import { createEffectLogic, setupEffect } from "@xstate/effect";
+import { Context } from "effect";
+import type { Effect } from "effect";
 
-import { drainLogic } from "../effect/drain.ts";
 import {
   ActivationContext,
   ActivationEvents,
   ActivationInternalEvents,
   ActivationStates,
+  DrainOutput,
 } from "../protocol.ts";
 import { standingDown } from "./standing-down.ts";
+
+export const activationDesk = (drain: Effect.Effect<void>) => ({ drain });
+
+export class ActivationDesk extends Context.Service<
+  ActivationDesk,
+  ReturnType<typeof activationDesk>
+>()("directorate/ActivationDesk") {}
+
+const drainLogic = createEffectLogic({
+  effect: ActivationDesk.use((desk) => desk.drain),
+  schemas: { output: DrainOutput },
+});
 
 const setup = setupEffect({
   actors: { drain: drainLogic },

@@ -4,28 +4,6 @@ export const host = [
   control({
     edits: [
       {
-        file: "src/platform/host-record.ts",
-        find: "    if (Option.isNone(quiet)) {",
-        replace: "    if (false) {",
-      },
-    ],
-    guards: [
-      {
-        failure:
-          "(sweep write), run c3: expected running @ses_b, saved failed @ses_b",
-        file: "test/dispatch-settlement.property.test.ts",
-        title:
-          "generated traces: every saved run changes only with evidence that belongs to it, and settles once it has that evidence",
-      },
-    ],
-    id: "P3b",
-    mutation:
-      "`readHostSessionActivity` ignores the host's answer that the session still executes and classifies it from its times alone, as before the same-millisecond fix (061461c)",
-    rule: "a turn that began in the millisecond two others ended is still running (plan §7 control 3, seed 20261127)",
-  }),
-  control({
-    edits: [
-      {
         file: "src/index.ts",
         find: "    waitTool(tool);",
         replace: "    waitTool(tool);\n    waitTool(tool);",

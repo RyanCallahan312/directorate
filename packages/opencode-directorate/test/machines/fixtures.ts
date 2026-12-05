@@ -6,7 +6,6 @@ import { observer } from "./observer.ts";
 import { pump } from "./pump.ts";
 import { review } from "./review.ts";
 import type { LiveMachine } from "./rules.ts";
-import { ship } from "./ship.ts";
 import { station } from "./station.ts";
 
 export const machines: readonly LiveMachine[] = [
@@ -16,7 +15,6 @@ export const machines: readonly LiveMachine[] = [
   holding,
   review,
   binding,
-  ship,
   observer,
 ];
 

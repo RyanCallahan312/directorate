@@ -5,8 +5,6 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { DateTime } from "effect";
-
 import { harness, present, repo, sealOf, state } from "../harness.ts";
 import type {
   PermissionHookEvent,
@@ -47,88 +45,34 @@ test("a whole-file directory target includes unchanged files but excludes files 
   assert.match(diff.content, /export const keep = 1/u);
 });
 
-test("one review per session; abandon saves and notifies; resume checks the session's own review and extends a spent budget", () =>
-  onVirtualTime(async ({ adjust, load, now }) => {
-    const { call, notices } = await load(repo());
+test("one review per session; explicit abandon files the prior review", async () => {
+  const { call, notices } = await harness(repo());
 
-    const contentResult44 = await call("directorate_seal", {
-      mode: "default",
-      target: { kind: "local" },
-    });
+  const contentResult44 = await call("directorate_seal", {
+    mode: "default",
+    target: { kind: "local" },
+  });
 
-    const first = sealOf(contentResult44.content);
+  const first = sealOf(contentResult44.content);
 
-    await assert.rejects(
-      call("directorate_seal", { mode: "default", target: { kind: "local" } }),
-      /already holds an active containment seal/u
-    );
+  await assert.rejects(
+    call("directorate_seal", { mode: "default", target: { kind: "local" } }),
+    /already holds an active containment seal/u
+  );
 
-    const contentResult45 = await call("directorate_seal", {
-      abandon: true,
-      mode: "default",
-      target: { kind: "local" },
-    });
+  const contentResult45 = await call("directorate_seal", {
+    abandon: true,
+    mode: "default",
+    target: { kind: "local" },
+  });
 
-    const second = sealOf(contentResult45.content);
+  const second = sealOf(contentResult45.content);
+  assert.notEqual(first, second);
 
-    assert.ok(
-      sealJson(first).reportedAt &&
-        sealJson(first).autoReported &&
-        sealJson(first).abandoned
-    );
-    const [notice] = notices;
-    assert.ok(notice);
-    assert.match(notice, /abandoned for a new review/u);
-    assert.doesNotMatch(notice, /time budget ran out/u);
-
-    const contentResult46 = await call(
-      "directorate_seal",
-      { mode: "default", target: { kind: "local" } },
-      "directorate_liaison",
-      "lead2"
-    );
-
-    const third = sealOf(contentResult46.content);
-
-    await assert.rejects(
-      call(
-        "directorate_seal",
-        { resume: second },
-        "directorate_liaison",
-        "lead2"
-      ),
-      new RegExp(`already holds an active containment seal ${third}`, "u")
-    );
-    await adjust("19 minutes");
-    const before = sealJson(second);
-    await call("directorate_seal", { resume: second });
-    const afterResume = sealJson(second);
-    assert.deepEqual(afterResume.createdAt, before.createdAt);
-    assert.deepEqual(afterResume.deadline, before.deadline);
-    // A minute past the deadline: spent, and still inside the deadline filing's grace period.
-    await adjust("2 minutes");
-
-    const contentResult47 = await call(
-      "directorate_seal",
-      { resume: second },
-      "directorate_liaison",
-      "lead3"
-    );
-
-    const resumed = contentResult47.content;
-
-    assert.match(resumed, /Resumed containment `directorate-/u);
-    const s = sealJson(second);
-    assert.equal(s.ownerSession?.startsWith("ses_lead3"), true);
-    assert.ok(
-      DateTime.toEpochMillis(s.deadline) > (await now()) + 4 * 60_000,
-      "a spent budget gets more time on resume"
-    );
-    await assert.rejects(
-      call("directorate_report", { seal: second }),
-      /Only the session that sealed/u
-    );
-  }));
+  assert.ok(sealJson(first).reportedAt && sealJson(first).abandoned);
+  assert.equal(sealJson(second).reportedAt, undefined);
+  assert.deepEqual(notices, []);
+});
 
 test("simultaneous starts in one session seal one review; abandon keeps the active review when the new target fails", async () => {
   const { call } = await harness(repo());
@@ -175,7 +119,7 @@ test("simultaneous starts in one session seal one review; abandon keeps the acti
   assert.equal(sealJson(winner).reportedAt, undefined);
 });
 
-test("freshness: gate, refresh, reopened entries need re-anchoring, a second edit is stale", async () => {
+test("recheck reopens a finding whose anchor moved and lets Compliance refute it", async () => {
   const dir = repo();
   const { call } = await harness(dir);
 
@@ -208,10 +152,11 @@ test("freshness: gate, refresh, reopened entries need re-anchoring, a second edi
     call("directorate_report", { seal }),
     /Protocol hold \(Containment Drift\)/u
   );
-  const contentResult49 = await call("directorate_refresh", { seal });
-  const r = contentResult49.content;
-  assert.match(r, /Changed: src\/a.ts/u);
-  assert.match(r, /Reopened for re-verification: F1/u);
+  await call("directorate_report", { seal });
+  const { content } = await call("directorate_seal", { recheck: seal });
+  const rechecked = sealOf(content);
+  assert.match(content, /Changed since the earlier review: src\/a.ts/u);
+  assert.match(content, /Reopened for re-decision/u);
   await assert.rejects(
     call(
       "directorate_ledger_verdict",
@@ -219,7 +164,7 @@ test("freshness: gate, refresh, reopened entries need re-anchoring, a second edi
         evidence: ["src/a.ts:3"],
         id: "F1",
         rationale: "r",
-        seal,
+        seal: rechecked,
         verdict: "confirmed",
       },
       "directorate_compliance",
@@ -233,22 +178,18 @@ test("freshness: gate, refresh, reopened entries need re-anchoring, a second edi
       evidence: ["src/a.ts:3"],
       id: "F1",
       rationale: "guarded now",
-      seal,
+      seal: rechecked,
       verdict: "refuted",
     },
     "directorate_compliance",
     "ref"
   );
-  await call("directorate_diff", { seal });
-  writeFileSync(path.join(dir, "src/b.ts"), "export const b = 3\n");
-  const contentResult50 = await call("directorate_report", { seal });
-  const md = contentResult50.content;
-  assert.match(md, /status: \*\*stale\*\*/u);
-  assert.match(
-    md,
-    /Containment drift \(changed after sealing and not re-verified\): `src\/b.ts`/u
-  );
-  assert.doesNotMatch(md, /### Verified Findings/u);
+
+  const { content: ledger } = await call("directorate_ledger_list", {
+    seal: rechecked,
+  });
+
+  assert.match(ledger, /refuted/u);
 });
 
 test("coverage: 'reviewed' needs a real reader; auditors keep their own read offsets", async () => {
@@ -443,40 +384,6 @@ test("budget: drain denies auditors not compliance; lock strips tools; role-spec
     const e3 = ev("directorate_auditor");
     await present(hooks["permission.evaluate"])(e3);
     assert.equal(e3.effect, "allow");
-  }));
-
-test("a refresh from a model step that began before lockdown does not run after it", () =>
-  onVirtualTime(async ({ adjust, load }) => {
-    const dir = repo();
-    const { S, call, hooks } = await load(dir);
-
-    const { content } = await call("directorate_seal", {
-      budget_minutes: 10,
-      target: { kind: "local" },
-    });
-
-    const seal = sealOf(content);
-    await adjust("7 minutes");
-
-    const drain: SessionHookEvent = {
-      agent: "directorate_liaison",
-      sessionID: S("lead"),
-      system: [],
-      tools: { directorate_refresh: {}, directorate_report: {} },
-    };
-
-    await present(hooks["session.context"])(drain);
-    assert.ok("directorate_refresh" in drain.tools, "offered during drain");
-
-    // The step's call runs against that request's tools, after the budget locked.
-    writeFileSync(path.join(dir, "src/b.ts"), "export const b = 3\n");
-    await adjust("4 minutes");
-    await assert.rejects(
-      call("directorate_refresh", { seal }),
-      /Directorate lockdown: .* directorate_refresh no longer runs\. Call directorate_report now/u
-    );
-    assert.equal(sealJson(seal).gen, 0);
-    assert.equal(sealJson(seal).refreshes, 0);
   }));
 
 test("a diff read from a model step that began before lockdown records no coverage after it", () =>

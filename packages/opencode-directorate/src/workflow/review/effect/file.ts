@@ -2,11 +2,10 @@ import { createEffectLogic } from "@xstate/effect";
 import { Context, Effect, Exit, Function, Option, Result } from "effect";
 
 import {
-  fileUnattended,
+  abandonReview,
   issueDirective,
 } from "../../../feature/report/report.ts";
-import type { Channel, RequestId } from "../../../platform/platform.ts";
-import { Records } from "../../../records/records.ts";
+import type { Channel } from "../../../platform/platform.ts";
 import type { ProseSchema } from "../../../seal/door.ts";
 import type { SealId } from "../../../seal/seal-id.ts";
 import { BackgroundWrite } from "../../../seal/seal.ts";
@@ -15,9 +14,8 @@ import type {
   DoorStepError,
   ProtocolHold,
 } from "../../../seal/seal.ts";
-import type { forgetReviewLatch } from "../cancellation-latches.ts";
-import { answerOf, commitResult, gone } from "../door.ts";
-import type { reviewJob, reviewDoorWork, ReviewLatchLookup } from "../door.ts";
+import { answerOf, commitResult, gone, reviewJob } from "../door.ts";
+import type { reviewDoorWork, reviewCancellation } from "../door.ts";
 import {
   FilingInputSchema,
   FilingRequestSchema,
@@ -30,14 +28,16 @@ export class ReviewFiling extends Context.Service<
   {
     readonly file: (
       id: SealId,
-      request: FilingRequest | undefined
+      request: FilingRequest
     ) => Effect.Effect<Transacted>;
   }
 >()("directorate/ReviewFiling") {}
 
+export const fileRequest = (input: typeof FilingInputSchema.Type) =>
+  ReviewFiling.use(({ file }) => file(input.id, input.filing));
+
 export const fileLogic = createEffectLogic({
-  effect: ({ input }) =>
-    ReviewFiling.use(({ file }) => file(input.id, input.filing)),
+  effect: ({ input }) => fileRequest(input),
   schemas: { input: FilingInputSchema, output: TransactedSchema },
 });
 
@@ -48,9 +48,9 @@ export type ReportError =
   | ProtocolHold
   | Effect.Error<ReturnType<typeof issueDirective<LedgerError>>>;
 
-export type AutoReportError =
+export type AbandonError =
   | DoorStepError
-  | Effect.Error<ReturnType<typeof fileUnattended<LedgerError>>>;
+  | Effect.Error<ReturnType<typeof abandonReview<LedgerError>>>;
 
 const fileLiaison = (
   review: DoorReview,
@@ -73,69 +73,40 @@ const reportMarkdown = (
   });
 };
 
-const answerUnattended = (
-  replies: Channel<undefined, AutoReportError>,
-  sealId: SealId,
-  requestId: RequestId | undefined,
-  exit: Exit.Exit<unknown, AutoReportError>
-) => {
-  if (requestId !== undefined) {
-    return replies.reply(
-      requestId,
-      answerOf(exit, () => Exit.succeed(Function.constUndefined()))
-    );
-  }
-
-  return Exit.match(exit, {
-    onFailure: (cause) =>
-      Effect.logWarning(
-        `[directorate] could not save the deadline report for ${sealId}`,
-        cause
-      ),
-    onSuccess: () => Effect.void,
-  });
-};
-
 export const reviewFiling =
   (
-    store: Records["Service"],
-    armed: Effect.Effect<boolean>,
-    latchOf: ReviewLatchLookup,
-    forgetLatch: ReturnType<typeof forgetReviewLatch>,
-    jobOf: ReturnType<typeof reviewJob>,
+    cancels: ReturnType<typeof reviewCancellation>,
     doorWork: ReturnType<typeof reviewDoorWork>,
     reports: Channel<string, ReportError>,
-    autoReports: Channel<undefined, AutoReportError>,
+    abandons: Channel<undefined, AbandonError>,
     services: Context.Context<
       | Effect.Services<ReturnType<typeof issueDirective<LedgerError>>>
-      | Effect.Services<ReturnType<typeof fileUnattended<LedgerError>>>
+      | Effect.Services<ReturnType<typeof abandonReview<LedgerError>>>
     >
   ) =>
-  (sealId: SealId, request: FilingRequest | undefined) =>
+  (sealId: SealId, request: FilingRequest) =>
     Effect.gen(function* filing() {
-      const latch = latchOf(request?.requestId);
+      const latch = cancels.latchOf(request.requestId);
 
-      const unarmed = request?.requestId === undefined && !(yield* armed);
-
-      if (request === undefined || Option.isNone(latch) || unarmed) {
-        return yield* commitResult(sealId, "cancelled").pipe(
-          Effect.provideService(Records, store)
-        );
+      if (Option.isNone(latch)) {
+        return yield* commitResult();
       }
 
       return yield* FilingRequestSchema.match(request, {
-        AutoReport: ({ abandonedBy, reason, requestId }) => {
+        Abandon: ({ abandonedBy, requestId }) => {
           const work = doorWork(sealId, BackgroundWrite.make({}), (review) =>
-            fileUnattended(review, reason, abandonedBy).pipe(
+            abandonReview(review, abandonedBy).pipe(
               Effect.provideContext(services)
             )
           );
 
-          return jobOf(
-            sealId,
-            false,
+          return reviewJob(
             latch.value,
-            (exit) => answerUnattended(autoReports, sealId, requestId, exit),
+            (exit) =>
+              abandons.reply(
+                requestId,
+                exit.pipe(Exit.map(Function.constUndefined))
+              ),
             work
           );
         },
@@ -144,13 +115,11 @@ export const reviewFiling =
             fileLiaison(review, prose, services)
           );
 
-          return jobOf(
-            sealId,
-            false,
+          return reviewJob(
             latch.value,
             (exit) => reports.reply(requestId, answerOf(exit, reportMarkdown)),
             work
           );
         },
       });
-    }).pipe(Effect.ensuring(forgetLatch(request?.requestId)));
+    });

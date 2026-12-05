@@ -42,8 +42,8 @@ import {
   onOldSide,
   patchLine,
 } from "../../src/seal/diff.ts";
-import { Current } from "../../src/seal/ends.ts";
 import { depsOf } from "../../src/seal/evidence.ts";
+import { Current } from "../../src/seal/freshness.ts";
 import {
   OUTPUT_MAX_BYTES,
   OUTPUT_MAX_LINES,
@@ -95,7 +95,7 @@ test("coverage keeps reader receipts separate from owner obligations and coerces
   assert.deepEqual(
     scouted.regions.map((r) => [r.readBy, r.offsets, r.ownerRead]),
     [
-      [[scoutSession], { [scoutSession]: 0 }, undefined],
+      [[scoutSession], undefined, undefined],
       [[], { [scoutSession]: 4 }, undefined],
       [[], undefined, undefined],
     ]
@@ -112,6 +112,14 @@ test("coverage keeps reader receipts separate from owner obligations and coerces
   const disposed = dispose(scouted, ["b", "a", "c"], "reviewed", "assessed");
 
   assert.deepEqual(disposed.coerced, ["b", "c"]);
+  assert.equal(
+    dispose(disposed.seal, ["b", "a", "c"], "reviewed", "assessed").seal,
+    disposed.seal
+  );
+  assert.equal(
+    dispose(disposed.seal, [], "reviewed", "assessed").seal,
+    disposed.seal
+  );
   assert.deepEqual(
     disposed.seal.regions.map((r) => [r.disposition, r.note]),
     [
@@ -129,11 +137,9 @@ test("coverage keeps reader receipts separate from owner obligations and coerces
 
   const ownerPage = [Shown.make({ complete: true, id: "a", next: 0 })];
 
-  const owned = markShown(
-    markShown(scouted, ownerPage, owner),
-    ownerPage,
-    owner
-  );
+  const owned = markShown(scouted, ownerPage, owner);
+  assert.equal(markShown(owned, ownerPage, owner), owned);
+  assert.equal(markShown(owned, [], owner), owned);
 
   assert.deepEqual(
     owned.regions.map((r) => [r.isRead, r.readBy]),
@@ -825,7 +831,7 @@ test("a page gives no receipt for missing, partial, or undisplayed regions", () 
   assert.deepEqual(
     updated.regions.map((r) => [r.offsets?.owner, r.readBy]),
     [
-      [0, ["owner"]],
+      [undefined, ["owner"]],
       [undefined, []],
       [1, []],
       [undefined, []],

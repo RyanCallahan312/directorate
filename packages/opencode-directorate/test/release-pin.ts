@@ -7,12 +7,19 @@ type PromiseName = "downgrade" | "export" | "hotOverlap" | "upgrade";
 
 type Compatibility = Record<PromiseName, true | Replacement>;
 
-/** Released layout used by wire and hot-overlap adapters, not by changed-test selection. */
+/** Released layout used by wire and restart tests, not by changed-test selection. */
 export const releasePin = {
   compatibility: {
     downgrade: true,
     export: true,
-    hotOverlap: true,
+    hotOverlap: {
+      title:
+        "upgrade requires restart; prior filed reviews remain readable and exportable",
+      verify: async () => {
+        const { verifyUpgradeRestart } = await import("./overlap/restart.ts");
+        await verifyUpgradeRestart();
+      },
+    },
     upgrade: true,
   } satisfies Compatibility,
   opencode: "2.4.4",

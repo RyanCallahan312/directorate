@@ -1,89 +1,66 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Execution } from "@opencode/schema/session-event";
-import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { tapWrite } from "../../src/feature/dispatch/post.ts";
-import { SessionIdSchema } from "../../src/platform/host-id.ts";
-import {
-  ClaimContested,
-  reviewClaim,
-  TappedAt,
-  WriterCarryover,
-} from "../../src/platform/platform.ts";
+import { reviewClaim } from "../../src/platform/claims.ts";
+import { ClaimContested } from "../../src/platform/mailroom.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import type { ReviewDoor, ReviewReconciliation } from "../../src/seal/seal.ts";
-import { runPromise, verifyLogs } from "../logs.ts";
+import type { ReviewDoor } from "../../src/seal/seal.ts";
+import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
 
 const seal = SealIdSchema.make("directorate-20261128100000-d17abc");
-const key = reviewClaim(seal);
-const child = SessionIdSchema.make("ses_post-proof");
 
-const event = Schema.decodeSync(Execution.Succeeded)({
-  created: 0,
-  data: { sessionID: child },
-  durable: { aggregateID: child, seq: 1, version: 1 },
-  id: "evt_post_proof",
-  type: "session.execution.succeeded",
-});
+test("a timed-out tap releases delivery, and the posted callback logs its later refusal once", () => {
+  expectWarnings(/probe:[\s\S]*ClaimContested/u);
 
-test("a tap deadline cannot take failure ownership back from the posted callback", () =>
-  runPromise(
-    Effect.gen(function* callbackWins() {
-      const carryover = yield* WriterCarryover;
-      const failure = new ClaimContested({ holder: "elsewhere", key });
-      const callbackHeard = yield* Deferred.make<true>();
-      const allowReceipt = yield* Deferred.make<true>();
-      const receipt = yield* Deferred.make<never, ClaimContested>();
+  return runPromise(
+    Effect.gen(function* postedRefusal() {
+      const failure = new ClaimContested({
+        holder: "elsewhere",
+        key: reviewClaim(seal),
+      });
 
-      yield* Effect.addFinalizer(() => carryover.takeReconcile(key));
+      const release = yield* Deferred.make<true>();
+      const heard = yield* Deferred.make<true>();
+      const posted = yield* Deferred.make<true>();
+      const scope = yield* Effect.scope;
 
       const ports = {
         post: (_seal, _writer, _transition, then) =>
-          Effect.gen(function* posted() {
-            yield* then(Exit.fail(failure)).pipe(
-              Effect.andThen(Deferred.succeed(callbackHeard, true)),
-              Effect.andThen(Deferred.await(allowReceipt)),
-              Effect.andThen(Deferred.fail(receipt, failure)),
-              Effect.forkChild
+          Effect.gen(function* acceptPost() {
+            yield* Deferred.await(release).pipe(
+              Effect.andThen(then(Exit.fail(failure))),
+              Effect.andThen(Deferred.succeed(heard, true)),
+              Effect.forkScoped,
+              Scope.provide(scope)
             );
+            yield* Deferred.succeed(posted, true);
 
-            const afterHandled = Deferred.await(receipt);
-
-            return { afterHandled };
+            return {
+              afterHandled: Deferred.await(heard).pipe(
+                Effect.andThen(Effect.fail(failure))
+              ),
+            };
           }),
-        reconcile: () =>
-          Effect.die("a late callback must not own this failure"),
-      } satisfies Pick<ReviewDoor["Service"], "post"> &
-        Pick<ReviewReconciliation["Service"], "reconcile">;
+      } satisfies Pick<ReviewDoor["Service"], "post">;
 
-      const share = yield* tapWrite(ports, event, seal, "probe", () =>
+      const tap = yield* tapWrite(ports, seal, "probe", () =>
         Effect.succeed({ out: undefined })
-      ).pipe(Effect.exit, Effect.forkChild);
+      ).pipe(Effect.forkChild);
 
-      yield* Deferred.await(callbackHeard);
-      yield* TestClock.adjust("10 seconds");
-      assert.equal(
-        share.pollUnsafe(),
-        undefined,
-        "the callback won, so the tap is still waiting for its receipt"
-      );
-
-      yield* Deferred.succeed(allowReceipt, true);
-      const out = yield* Fiber.join(share);
-
-      assert.ok(Exit.isFailure(out));
-      assert.match(
-        String(out.cause),
-        /TapWriteFailed: probe:.*ClaimContested/su
-      );
-    }).pipe(
-      Effect.scoped,
-      Effect.provideService(TappedAt, Option.none()),
-      Effect.provide(Layer.merge(WriterCarryover.layer, TestClock.layer()))
-    )
-  ));
+      yield* Deferred.await(posted);
+      yield* TestClock.adjust("9999 millis");
+      assert.equal(tap.pollUnsafe(), undefined);
+      yield* TestClock.adjust("1 millis");
+      yield* Fiber.join(tap);
+      assert.equal(yield* Deferred.isDone(heard), false);
+      yield* Deferred.succeed(release, true);
+      yield* Deferred.await(heard);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  );
+});

@@ -65,7 +65,7 @@ export const waitTool = (
 
       if (seal.reportedAt) {
         return {
-          content: `The deadline passed and The Directorate filed the Directive. Output it verbatim:\n\n${yield* ReportPublication.use((reports) => reports.readReport(seal.id))}`,
+          content: `This review has a filed Directive. Output it verbatim:\n\n${yield* ReportPublication.use((reports) => reports.readReport(seal.id))}`,
         };
       }
 

@@ -7,23 +7,17 @@ import { TestClock } from "effect/testing";
 
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
-import { bindingMachine } from "../../src/workflow/review/binding/machine/machine.ts";
-import { writerReaders } from "../../src/workflow/review/binding/machine/selectors.ts";
 import {
-  BindingInputSchema,
-  BindingRecoveredSchema,
+  bindingMachine,
+  writerReaders,
+} from "../../src/workflow/review/binding/machine.ts";
+import {
+  BindingWorkSchema,
   ClearedPrefixSchema,
   ClearInputSchema,
-  CommittedBindingSchema,
   CommittedInputSchema,
-  FinishInputSchema,
-  MarkerWrittenSchema,
-  NoOutputSchema,
   OpenedBindingSchema,
   OpenInputSchema,
-  OpenOutputSchema,
-  ReservedBindingSchema,
-  ReserveInputSchema,
   RetireInputSchema,
   StartInputSchema,
   ValidatedBindingSchema,
@@ -38,7 +32,7 @@ import {
   waitUntilQuiet,
 } from "../machine-routing.ts";
 
-test("routing: Binding admits START only when idle, correlates cancel, and clears before yielding", () =>
+test("routing: Binding correlates cancel, completes the commit, and drains queued clears before release", () =>
   runPromise(
     Effect.gen(function* bindingRouting() {
       const witness = coverage(bindingMachine);
@@ -74,25 +68,22 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
         prior: undefined,
       });
 
-      const reserved = ReservedBindingSchema.make({ plan, proposed: seal.id });
-
-      const opened = OpenedBindingSchema.cases.CapturedBinding.make({
+      const opened = OpenedBindingSchema.make({
         seal,
         text: "opened",
       });
 
-      const committed = OpenOutputSchema.make({
+      const committed = BindingWorkSchema.cases.Committed.make({
         opened,
-        plan,
+        prior: plan.prior,
         requestId,
-        start: startInput.start,
       });
 
       const commits: SealId[] = [];
       const clearBatches = yield* Queue.unbounded<readonly SealId[]>();
       const clearing = yield* Queue.unbounded<true>();
 
-      const acquire = Effect.fnUntraced(function* acquire(conflict: boolean) {
+      const acquire = Effect.fnUntraced(function* acquire() {
         const committing = yield* Deferred.make<true>();
         const commit = yield* Deferred.make<true>();
         const interrupted = yield* Deferred.make<true>();
@@ -126,50 +117,35 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
               finish: createEffectLogic({
                 effect: ({ input }) =>
                   Effect.gen(function* finish() {
-                    assert.ok(
-                      CommittedBindingSchema.isAnyOf(["LiveCommit"])(
-                        input.commit
-                      )
-                    );
                     assert.equal(
-                      input.commit.opened.seal.id,
+                      input.opened.seal.id,
                       seal.id,
                       "Binding must finish the committed seal"
                     );
                     assert.equal(input.session, session);
-                    assert.equal(input.marked, true);
-                    yield* Deferred.succeed(reply, input.commit.requestId);
+                    yield* Deferred.succeed(reply, input.requestId);
                   }),
-                schemas: { input: FinishInputSchema, output: NoOutputSchema },
+                schemas: { input: CommittedInputSchema },
               }),
-              link: createEffectLogic({
+              mark: createEffectLogic({
                 effect: ({ input }) => {
-                  assert.deepEqual(input, { commit: committed, session });
+                  assert.equal(input.opened, opened);
+                  assert.equal(input.requestId, requestId);
+                  assert.equal(input.session, session);
 
                   return Effect.void;
                 },
                 schemas: {
                   input: CommittedInputSchema,
-                  output: NoOutputSchema,
-                },
-              }),
-              mark: createEffectLogic({
-                effect: ({ input }) => {
-                  assert.deepEqual(input, { commit: committed, session });
-
-                  return Effect.succeed(true);
-                },
-                schemas: {
-                  input: CommittedInputSchema,
-                  output: MarkerWrittenSchema,
                 },
               }),
               open: createEffectLogic({
                 effect: ({ input }) =>
                   Effect.gen(function* openOrTake() {
                     assert.equal(input.requestId, requestId);
-                    assert.equal(input.proposed, seal.id);
-                    assert.deepEqual(input, { ...startInput, ...reserved });
+                    assert.equal(input.plan, plan);
+                    assert.equal(input.session, session);
+                    assert.deepEqual(input.start, startInput.start);
                     yield* Deferred.succeed(committing, true);
                     yield* Deferred.await(commit);
                     commits.push(seal.id);
@@ -180,52 +156,26 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
                       Deferred.succeed(interrupted, true)
                     )
                   ),
-                schemas: { input: OpenInputSchema, output: OpenOutputSchema },
-              }),
-              recover: createEffectLogic({
-                effect: ({ input }) => {
-                  assert.equal(input.session, session);
-
-                  return Effect.succeed(
-                    conflict
-                      ? BindingRecoveredSchema.cases.RetainedIntentConflict.make(
-                          {}
-                        )
-                      : BindingRecoveredSchema.cases.NoPendingBinding.make({})
-                  );
-                },
                 schemas: {
-                  input: BindingInputSchema,
-                  output: BindingRecoveredSchema,
-                },
-              }),
-              reserve: createEffectLogic({
-                effect: ({ input }) => {
-                  assert.deepEqual(input, { ...startInput, plan });
-
-                  return Effect.succeed(reserved);
-                },
-                schemas: {
-                  input: ReserveInputSchema,
-                  output: ReservedBindingSchema,
+                  input: OpenInputSchema,
+                  output: BindingWorkSchema.cases.Committed,
                 },
               }),
               retire: createEffectLogic({
                 effect: ({ input }) => {
-                  assert.deepEqual(input, {
-                    prior: plan.prior,
-                    requestId,
-                    session,
-                  });
+                  assert.equal(input.prior, plan.prior);
+                  assert.equal(input.requestId, requestId);
+                  assert.equal(input.session, session);
 
                   return Effect.void;
                 },
-                schemas: { input: RetireInputSchema, output: NoOutputSchema },
+                schemas: { input: RetireInputSchema },
               }),
               validate: createEffectLogic({
                 effect: ({ input }) => {
                   assert.equal(input.requestId, requestId);
-                  assert.deepEqual(input, startInput);
+                  assert.equal(input.session, session);
+                  assert.deepEqual(input.start, startInput.start);
 
                   return Effect.succeed(plan);
                 },
@@ -255,15 +205,9 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
       });
 
       checkInput(bindingMachine, spawnInput);
-      const { actor: first, trace: conflict } = yield* acquire(true);
-      yield* TestClock.adjust("29 seconds");
-      assert.equal(first.getSnapshot().status, "active");
-      yield* TestClock.adjust("1 second");
-      yield* waitFor(first, (s) => s.status === "done");
-      conflict.assertNoRejections();
 
       const { actor, commit, committing, released, reply, trace, tripped } =
-        yield* acquire(false);
+        yield* acquire();
 
       yield* waitUntilQuiet(actor);
 
@@ -307,26 +251,22 @@ test("routing: Binding admits START only when idle, correlates cancel, and clear
       );
       assert.equal(yield* Deferred.await(reply), requestId);
       assert.equal(yield* Deferred.await(released), requestId);
-      assert.equal(
-        (yield* trace.send({ type: "YIELD" })).status,
-        "active",
-        "Binding must finish the marker clear before yielding"
-      );
 
       for (const sealId of tail) {
         yield* trace.send({ sealId, type: "CLEAR_MARKER_IF" });
       }
 
       yield* Queue.offer(clearing, true);
+      assert.deepEqual(yield* Queue.take(clearBatches), tail);
+      yield* Queue.offer(clearing, true);
+      yield* waitUntilQuiet(actor);
+      yield* TestClock.adjust("29 seconds");
+      assert.equal(actor.getSnapshot().status, "active");
+      yield* TestClock.adjust("1 second");
       yield* waitFor(actor, (s) => s.status === "done");
-      assert.equal(
-        yield* Queue.size(clearBatches),
-        0,
-        "yield must not restart or start another clear"
-      );
       trace.assertNoRejections();
 
-      const stopped = yield* acquire(false);
+      const stopped = yield* acquire();
       yield* waitUntilQuiet(stopped.actor);
       yield* stopped.trace.send(event);
       yield* Deferred.await(stopped.committing);

@@ -1,4 +1,4 @@
-import { Duration, Function, Schema, Struct } from "effect";
+import { Duration, Schema, Struct } from "effect";
 
 import { Actor } from "../../../feature/agents/agent.ts";
 import { ModelRef } from "../../../feature/dispatch/seat.ts";
@@ -10,7 +10,6 @@ import { RepoScope } from "../../../seal/seal.ts";
 import { TargetKindSchema } from "../../../seal/target.ts";
 import { ModeSchema, ReviewScopeSchema } from "../request.ts";
 import { BudgetMinutesSchema } from "../window.ts";
-import { PendingChangeSchema } from "./intent.ts";
 
 export const SealInputSchema = Schema.Struct({
   abandon: optional(
@@ -54,19 +53,7 @@ export const SealInputSchema = Schema.Struct({
       description: "Repository directory; defaults to the session's directory.",
     })
   ),
-  resume: optional(
-    str.annotate({
-      description:
-        "Seal id of an unreported review to take over instead of sealing a new one.",
-    })
-  ),
   scope: optional(ReviewScopeSchema),
-  ship: optional(
-    str.annotate({
-      description:
-        "Only for an initial /directorate-ship review: copy the ship ID from the calling session. Omit on other reviews and re-checks.",
-    })
-  ),
   target: optional(
     Schema.Struct({
       base: optional(str),
@@ -117,89 +104,39 @@ const PriorFields = { prior: Schema.UndefinedOr(DecodedSeal) };
 export const ValidatedBindingSchema = Schema.TaggedUnion({
   FreshBinding: PriorFields,
   RecheckBinding: { ...PriorFields, earlier: DecodedSeal },
-  ResumeBinding: { ...PriorFields, resume: DecodedSealId },
-});
-
-export const ReserveInputSchema = Schema.Struct({
-  ...StartInputSchema.fields,
-  plan: ValidatedBindingSchema,
-});
-
-export const ReservedBindingSchema = Schema.Struct({
-  plan: ValidatedBindingSchema,
-  proposed: DecodedSealId,
 });
 
 export const OpenInputSchema = Schema.Struct({
   ...StartInputSchema.fields,
-  ...ReservedBindingSchema.fields,
-});
-
-const OpenedFields = { seal: DecodedSeal };
-const LiveSummaryFields = { ...OpenedFields, text: Schema.String };
-
-export const OpenedBindingSchema = Schema.TaggedUnion({
-  CapturedBinding: LiveSummaryFields,
-  ResumedBinding: {
-    ...LiveSummaryFields,
-    previousOwner: Schema.UndefinedOr(DecodedSession),
-  },
-});
-
-const LiveCommitFields = {
-  opened: OpenedBindingSchema,
   plan: ValidatedBindingSchema,
-  requestId: DecodedRequestId,
-  start: StartSchema,
-};
-
-const RecoveredCommitFields = {
-  ...OpenedFields,
-  change: Schema.toType(PendingChangeSchema),
-  prior: Schema.UndefinedOr(DecodedSeal),
-};
-
-export const BindingRecoveredSchema = Schema.TaggedUnion({
-  ClearReportedMarker: { sealId: DecodedSealId },
-  NoPendingBinding: {},
-  RecoveredCommit: RecoveredCommitFields,
-  RetainedIntentConflict: {},
 });
 
-export const CommittedBindingSchema = Schema.TaggedUnion({
-  LiveCommit: LiveCommitFields,
-  RecoveredCommit: RecoveredCommitFields,
-});
-
-export const OpenOutputSchema = CommittedBindingSchema.cases.LiveCommit;
-
-export const RetireInputSchema = Schema.Struct({
-  ...BindingInputSchema.fields,
-  prior: Schema.UndefinedOr(DecodedSeal),
-  requestId: Schema.UndefinedOr(DecodedRequestId),
+export const OpenedBindingSchema = Schema.Struct({
+  seal: DecodedSeal,
+  text: Schema.String,
 });
 
 export const CommittedInputSchema = Schema.Struct({
   ...BindingInputSchema.fields,
-  commit: CommittedBindingSchema,
+  ...RequestSchema.fields,
+  opened: OpenedBindingSchema,
 });
 
-export const FinishInputSchema = Schema.Struct({
-  ...CommittedInputSchema.fields,
-  marked: Schema.Boolean,
+export const RetireInputSchema = Schema.Struct({
+  ...BindingInputSchema.fields,
+  ...RequestSchema.fields,
+  prior: Schema.UndefinedOr(DecodedSeal),
 });
 
-const ServingCases = {
-  AfterMarker: { commit: CommittedBindingSchema, marked: Schema.Boolean },
-  AwaitingCommit: {
+export const BindingWorkSchema = Schema.TaggedUnion({
+  AwaitingCommit: { requestId: DecodedRequestId, start: StartSchema },
+  Committed: {
+    opened: OpenedBindingSchema,
+    prior: Schema.UndefinedOr(DecodedSeal),
     requestId: DecodedRequestId,
-    start: StartSchema,
   },
-  BeforeMarker: { commit: CommittedBindingSchema },
   NoChange: {},
-};
-
-export const BindingWorkSchema = Schema.TaggedUnion(ServingCases);
+});
 
 const BindingRootFields = {
   ...BindingInputSchema.fields,
@@ -217,14 +154,9 @@ const StartingContextSchema = Schema.Struct({
   work: BindingWorkSchema.cases.AwaitingCommit,
 });
 
-const MarkingContextSchema = Schema.Struct({
+const CommittedContextSchema = Schema.Struct({
   ...BindingRootFields,
-  work: BindingWorkSchema.cases.BeforeMarker,
-});
-
-const PublishingContextSchema = Schema.Struct({
-  ...BindingRootFields,
-  work: BindingWorkSchema.cases.AfterMarker,
+  work: BindingWorkSchema.cases.Committed,
 });
 
 export const ClearInputSchema = Schema.Struct({
@@ -236,47 +168,7 @@ export const ClearedPrefixSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0)
 );
 
-export const MarkerWrittenSchema = Schema.Boolean;
-export const NoOutputSchema = Schema.Void;
-
-type BindingContext = typeof BindingContextSchema.Type;
-
 export const markerTimeout = Duration.seconds(10);
-
-export const resetBindingChange = (
-  context: BindingContext
-): BindingContext => ({
-  ...context,
-  work: BindingWorkSchema.cases.NoChange.make({}),
-});
-
-const liveRequest = (commit: typeof CommittedBindingSchema.Type) =>
-  CommittedBindingSchema.match(commit, {
-    LiveCommit: ({ requestId }) => requestId,
-    RecoveredCommit: Function.constUndefined,
-  });
-
-export const servingRequest = (work: typeof BindingWorkSchema.Type) =>
-  BindingWorkSchema.match(work, {
-    AfterMarker: ({ commit }) => liveRequest(commit),
-    AwaitingCommit: ({ requestId }) => requestId,
-    BeforeMarker: ({ commit }) => liveRequest(commit),
-    NoChange: Function.constUndefined,
-  });
-
-export const retiring = (
-  session: (typeof BindingInputSchema.Type)["session"],
-  commit: typeof CommittedBindingSchema.Type
-) =>
-  CommittedBindingSchema.match(commit, {
-    LiveCommit: ({ plan, requestId }) => ({
-      prior: plan.prior,
-      requestId,
-      session,
-    }),
-    RecoveredCommit: ({ prior }) => ({ prior, requestId: undefined, session }),
-  });
-
 export const bindingIdleDelay = Duration.seconds(30);
 
 const AwaitingCommitReceipt = BindingWorkSchema.cases.AwaitingCommit.mapFields(
@@ -284,9 +176,9 @@ const AwaitingCommitReceipt = BindingWorkSchema.cases.AwaitingCommit.mapFields(
 );
 
 export const admitStart = (
-  context: BindingContext,
+  context: typeof BindingContextSchema.Type,
   event: typeof StartEventSchema.Type
-): BindingContext => ({
+) => ({
   ...context,
   accepted: event.requestId,
   work: {
@@ -298,36 +190,19 @@ export const admitStart = (
 export const bindingStates = {
   changing: {
     states: {
-      finish: { schemas: { context: PublishingContextSchema } },
-      link: { schemas: { context: PublishingContextSchema } },
-      mark: { schemas: { context: MarkingContextSchema } },
-      openOrTake: {
-        schemas: {
-          context: StartingContextSchema,
-          input: ReservedBindingSchema,
-        },
-      },
-      reserve: {
+      finish: { schemas: { context: CommittedContextSchema } },
+      mark: { schemas: { context: CommittedContextSchema } },
+      open: {
         schemas: {
           context: StartingContextSchema,
           input: ValidatedBindingSchema,
         },
       },
-      retirePrior: {
-        id: "binding.changing.retirePrior",
-        schemas: { context: MarkingContextSchema },
-      },
+      retirePrior: { schemas: { context: CommittedContextSchema } },
       validate: { schemas: { context: StartingContextSchema } },
     },
   },
-  clearing: {
-    states: {
-      draining: {},
-      yielding: {},
-    },
-  },
-  conflict: {},
+  clearing: {},
   idle: { id: "binding.idle", schemas: {} },
-  recovering: {},
-  released: { id: "binding.released", schemas: {} },
+  released: {},
 } as const;

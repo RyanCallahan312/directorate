@@ -14,6 +14,7 @@ import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
+import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import {
   ConfigProvider,
   Deferred,
@@ -30,21 +31,76 @@ import type { EventObject, EventRejection, SnapshotFrom } from "xstate";
 import { nodeProcessIdentity } from "../../src/platform/process-identity.ts";
 import { ServerLease } from "../../src/records/lease.ts";
 import { LEASE_FILE } from "../../src/records/lease/file.ts";
-import { holdingMachine } from "../../src/records/lease/machine/machine.ts";
+import { holdingMachine } from "../../src/records/lease/machine.ts";
 import {
+  BeatOutputSchema,
   LeaseGranted,
+  LeaseInputSchema,
   HeldElsewhere,
   LeaseUnplaced,
+  PlaceOutputSchema,
+  Placed,
 } from "../../src/records/lease/protocol.ts";
 import { StateRoot } from "../../src/records/state-root.ts";
 import { runPromise } from "../logs.ts";
-import { checkInput, coverage } from "../machine-routing.ts";
+import { checkInput, coverage, observe } from "../machine-routing.ts";
 
 const AT = 1_800_000_000_000;
 const HEARTBEAT_MS = 15_000;
 const { join } = path;
 
 type Snapshot = SnapshotFrom<typeof holdingMachine>;
+
+test("routing: releasing during placement vacates a late grant before stopping", () =>
+  runPromise(
+    Effect.gen(function* releaseWhilePlacing() {
+      const witness = coverage(holdingMachine);
+      const placement = yield* Deferred.make<Placed>();
+      const vacating = yield* Deferred.make<undefined>();
+      const vacated = yield* Deferred.make<undefined>();
+      const input = { root: "/routing", token: "late-grant" };
+
+      const machine = holdingMachine.provide({
+        actions: {
+          lose: () => Effect.die("release must not signal lease loss"),
+        },
+        actors: {
+          beat: createEffectLogic({
+            effect: Effect.die(
+              "a late grant must be vacated before any heartbeat"
+            ),
+            schemas: { input: LeaseInputSchema, output: BeatOutputSchema },
+          }),
+          place: createEffectLogic({
+            effect: Deferred.await(placement),
+            schemas: { input: LeaseInputSchema, output: PlaceOutputSchema },
+          }),
+          vacate: createEffectLogic({
+            effect: Deferred.succeed(vacating, undefined).pipe(
+              Effect.andThen(Deferred.await(vacated))
+            ),
+            schemas: { input: LeaseInputSchema },
+          }),
+        },
+      });
+
+      checkInput(holdingMachine, input);
+      const actor = yield* createEffectActor(machine, { input });
+      const trace = observe(actor, witness);
+      yield* Effect.addFinalizer(() => Effect.sync(trace.close));
+
+      assert.ok(actor.getSnapshot().matches({ placing: "awaiting" }));
+      const after = yield* trace.send({ type: "RELEASE" });
+      assert.ok(after.matches({ placing: "releasing" }));
+      yield* Deferred.succeed(placement, Placed.make({}));
+      yield* Deferred.await(vacating);
+      assert.ok(actor.getSnapshot().matches("releasing"));
+      yield* Deferred.succeed(vacated, undefined);
+      yield* waitFor(actor, (snapshot) => snapshot.matches("released"));
+      trace.assertNoRejections();
+      witness.assertComplete();
+    }).pipe(Effect.scoped)
+  ));
 
 const server = (root: string) =>
   Effect.service(ServerLease).pipe(

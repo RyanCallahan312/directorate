@@ -71,7 +71,11 @@ const saved = (state: string, id: SealId) => {
   mkdirSync(join(state, id), { recursive: true });
 
   return Records.use((st) =>
-    st.saveBoth(bareSeal({ gen: 0, id, postImage: "worktree" }), emptyLedger)
+    st.commit(id, {
+      ledger: emptyLedger,
+      seal: bareSeal({ gen: 0, id, postImage: "worktree" }),
+      out: undefined,
+    })
   );
 };
 
@@ -117,7 +121,11 @@ test("required absence, malformed data and an unreadable record keep distinct da
       Records.use((st) => st.loadLedger(GOOD, { required }).pipe(Effect.flip))
     );
 
-  await run(Records.use((st) => st.create(GOOD, st.save(seal))));
+  await run(
+    Records.use((st) =>
+      st.create(GOOD, st.commit(seal.id, { seal, out: undefined }))
+    )
+  );
   assert.deepEqual(
     await run(Records.use((st) => st.loadLedger(GOOD))),
     emptyLedger
@@ -179,7 +187,10 @@ test("discovery orders newest first, filters repository before limit, and quietl
         bareSeal({ id: reported, reportedAt: DateTime.makeUnsafe(0) }),
         bareSeal({ id: unreadable }),
       ]) {
-        yield* store.create(seal.id, store.save(seal));
+        yield* store.create(
+          seal.id,
+          store.commit(seal.id, { seal, out: undefined })
+        );
       }
 
       assert.deepEqual(ids(yield* discovery.list()), [

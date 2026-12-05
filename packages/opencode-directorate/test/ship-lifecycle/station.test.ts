@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -14,6 +15,7 @@ import { hostname } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { Session } from "@opencode/schema/session";
 import { Effect, Exit, Schema, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
@@ -27,7 +29,6 @@ import {
   harness,
   permissionEvent,
   present,
-  reload,
   repo,
   sealOf,
   settled,
@@ -119,7 +120,7 @@ const onTestClock = (
 
 /** Resolves once `done` holds, looking every 5 ms of real time, for at most five seconds. */
 const eventually = async (
-  done: () => Promise<boolean>,
+  done: () => boolean | Promise<boolean>,
   tries = 1000
 ): Promise<void> => {
   if (await done()) {
@@ -141,7 +142,7 @@ const decide = async (h: Harness, agent: string, target: string) => {
 };
 
 test("a second server's activation stands by: hooks are inert, a tool and a command name the holder, and it takes over within 15 seconds once the holder goes", () =>
-  onTestClock(async ({ adjust, load }) => {
+  onTestClock(async ({ adjust, load, run }) => {
     plantForeign(Date.now());
 
     const h = await load(repo());
@@ -153,7 +154,17 @@ test("a second server's activation stands by: hooks are inert, a tool and a comm
       }),
       elsewhere
     );
-    await assert.rejects(h.ship("status"), elsewhere);
+    const review = present(h.commands.get("directorate-review"));
+    await assert.rejects(
+      run(
+        review.execute({
+          delivery: "queue",
+          prompt: { text: "" },
+          sessionID: Session.ID.make(h.S("lead")),
+        })
+      ),
+      elsewhere
+    );
     assert.equal(
       await decide(h, "build", "directorate_auditor"),
       "allow",
@@ -270,7 +281,7 @@ const childrenOf = (seal: string) =>
     )
   )(readFileSync(path.join(state, seal, "seal.json"), "utf-8")).children;
 
-test("a dropped subscription resubscribes after 5 seconds and settles the runs the gap hid, from the host's record", () =>
+test("a dropped subscription resumes live delivery after 5 seconds without settling from the gap", () =>
   onTestClock(async ({ adjust, load }) => {
     expectWarnings(/the host's event stream failed/u);
 
@@ -299,9 +310,13 @@ test("a dropped subscription resubscribes after 5 seconds and settles the runs t
     h.projectOutcome("succeeded", "a");
     assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "running" }]);
 
-    // Before the review's own watch would: the tap subscribes again and reconciles what it may have missed.
+    // Resubscribing does not turn a host record into live settlement evidence.
     await adjust("5 seconds");
     await settled(adjust);
+    assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "running" }]);
+    await h.execution("succeeded", "a");
+    // The bus acknowledges a pull; the Station's queued handler writes the record afterward.
+    await eventually(() => childrenOf(seal)[0]?.status === "completed");
     assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "completed" }]);
   }));
 
@@ -326,6 +341,60 @@ const openReview = async (h: Harness) => {
   return seal;
 };
 
+const overlap = (h: Harness) => {
+  const { commandsLayer, deny, dir, existing, ids, run } = h.built;
+
+  return harness(
+    dir,
+    ids,
+    run,
+    deny,
+    existing,
+    commandsLayer,
+    undefined,
+    h.world
+  );
+};
+
+test("repeating an explicit diff read or coverage disposition does not rewrite the seal", async () => {
+  const h = await harness(repo());
+
+  const opened = await h.call("directorate_seal", {
+    mode: "default",
+    target: { kind: "local" },
+  });
+
+  const seal = sealOf(opened.content);
+  const filename = path.join(state, seal, "seal.json");
+
+  const stamp = () => {
+    const { ino, mtimeNs } = statSync(filename, { bigint: true });
+
+    return { ino, mtimeNs };
+  };
+
+  const diff = { regions: ["R1"], seal };
+  const beforeDiff = stamp();
+  await h.call("directorate_diff", diff);
+  const afterDiff = stamp();
+  assert.notDeepEqual(afterDiff, beforeDiff);
+  await h.call("directorate_diff", diff);
+  assert.deepEqual(stamp(), afterDiff);
+
+  const coverage = {
+    disposition: "skipped",
+    note: "Out of scope",
+    regions: ["R2"],
+    seal,
+  };
+
+  await h.call("directorate_coverage", coverage);
+  const afterCoverage = stamp();
+  assert.notDeepEqual(afterCoverage, afterDiff);
+  await h.call("directorate_coverage", coverage);
+  assert.deepEqual(stamp(), afterCoverage);
+});
+
 test("the host's location.shutdown drains the activation: its writers stop and release their claims, and it takes no new command", async () => {
   const h = await harness(repo());
   const seal = await openReview(h);
@@ -337,7 +406,7 @@ test("the host's location.shutdown drains the activation: its writers stop and r
   await assert.rejects(h.call("directorate_ledger_list", {}), /reloading/u);
 });
 
-test("during an overlapping reload, an event both activations hear is the new one's: the old one never takes the review back", async () => {
+test("the successor handles live Dispatch events after the previous writer closes", async () => {
   const h = await harness(repo(), "overlap-tap");
   const seal = await openReview(h);
 
@@ -349,14 +418,16 @@ test("during an overlapping reload, an event both activations hear is the new on
     "running"
   );
 
-  // The successor is built while the old activation still runs, as `reload(h, true)` builds it, and adopts the review.
-  const { commandsLayer, deny, dir, existing, ids, run } = h.built;
-  const successor = await harness(dir, ids, run, deny, existing, commandsLayer);
+  const previous = present(await reviewHolder(seal));
+  const successor = await overlap(h);
   await settled();
 
-  const adopted = present(await reviewHolder(seal));
+  assert.deepEqual(await reviewHolder(seal), previous);
+  await h.built.run(Scope.close(h.scope, Exit.void));
+  await successor.call("directorate_diff", { seal });
+  const currentHolder = present(await reviewHolder(seal));
+  assert.notEqual(currentHolder.epoch, previous.epoch);
 
-  // The host routes the Location's events to both; the old activation hears this one first.
   const finished = {
     created: Date.now(),
     data: { sessionID: h.S("a") },
@@ -365,34 +436,29 @@ test("during an overlapping reload, an event both activations hear is the new on
   };
 
   h.projectOutcome("succeeded", "a");
-  await h.bus.emit(finished);
   await successor.bus.emit(finished);
   await settled();
 
-  assert.deepEqual(
-    await reviewHolder(seal),
-    adopted,
-    "no writer passed back and forth"
-  );
+  assert.deepEqual(await reviewHolder(seal), currentHolder);
   assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "completed" }]);
-  await run(Scope.close(h.scope, Exit.void));
-  await successor.call("directorate_diff", { seal });
-  assert.deepEqual(await reviewHolder(seal), adopted);
 });
 
-test("an overlapping reload hands an open review to the new activation, one writer at a time, and fences the old one", async () => {
+test("an overlapping activation refuses a contested review without disturbing its writer", async () => {
   const h = await harness(repo(), "overlap-review");
   const seal = await openReview(h);
   const before = present(await reviewHolder(seal));
 
-  // The new activation is built while the old one still runs, then the old one closes, as a location reload does.
-  const successor = await reload(h, true);
+  const successor = await overlap(h);
   await settled();
 
-  const after = present(await reviewHolder(seal));
-  assert.notEqual(after.epoch, before.epoch, "the new activation adopted it");
-  await assert.rejects(h.call("directorate_ledger_list", {}), /reloading/u);
+  await assert.rejects(
+    successor.call("directorate_diff", { seal }),
+    /already held by a Directorate writer/u
+  );
+  assert.deepEqual(await reviewHolder(seal), before);
 
+  await h.call("directorate_diff", { seal });
+  await h.built.run(Scope.close(h.scope, Exit.void));
   await successor.call("directorate_diff", { seal });
-  assert.deepEqual(await reviewHolder(seal), after, "and keeps writing it");
+  assert.notEqual(present(await reviewHolder(seal)).epoch, before.epoch);
 });

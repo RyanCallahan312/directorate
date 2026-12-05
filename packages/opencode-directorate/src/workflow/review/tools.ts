@@ -1,18 +1,13 @@
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
-import { actorFromToolContext, str } from "../../platform/platform.ts";
+import { actorFromToolContext } from "../../platform/platform.ts";
 import type { DefineTool } from "../../platform/platform.ts";
-import { sealIdOf } from "../../records/records.ts";
-import { ToolCall } from "../../seal/seal.ts";
-import { bindings, SealInputSchema } from "./binding.ts";
-import type { AutoReporter, Sealed } from "./binding.ts";
-import { ReviewDoorRefresh } from "./filing-channels.ts";
-import type { refreshSeal } from "./lifecycle.ts";
+import { bindings } from "./binding.ts";
+import type { Abandon } from "./binding/effects.ts";
+import { SealInputSchema } from "./binding/protocol.ts";
 import { InvalidRequest } from "./request.ts";
 
 const RECHECK_DISALLOWED_OPTIONS = [
-  "resume",
-  "ship",
   "scope",
   "target",
   "mode",
@@ -21,10 +16,8 @@ const RECHECK_DISALLOWED_OPTIONS = [
   "repo",
 ] as const;
 
-type SealServices = Effect.Services<ReturnType<typeof refreshSeal>>;
-
 const invalidSealRequest = (input: typeof SealInputSchema.Type) => {
-  if (!input.resume && input.scope && input.target) {
+  if (input.scope && input.target) {
     return new InvalidRequest({
       message: "Pass either scope or target, not both.",
     });
@@ -42,17 +35,14 @@ const invalidSealRequest = (input: typeof SealInputSchema.Type) => {
 };
 
 export const reviewTools = Effect.fnUntraced(function* reviewTools(
-  autoReport: AutoReporter,
-  sealed: Sealed
+  abandon: Abandon
 ) {
-  const door = yield* ReviewDoorRefresh;
+  const sessionBindings = yield* bindings(abandon);
 
-  const sessionBindings = yield* bindings(autoReport, sealed);
-
-  const tools = (tool: DefineTool<SealServices>) => {
+  const tools = (tool: DefineTool<never>) => {
     tool({
       description:
-        "Start a Directorate review: pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). target.kind auto = local changes plus any commits on this branch beyond the default branch. Also: local, commit, range (base may be @default), pr, paths (no paths = whole repository). Returns the seal id every other directorate_* tool needs. resume takes over an interrupted review. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
+        "Start a Directorate review: pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). target.kind auto = local changes plus any commits on this branch beyond the default branch. Also: local, commit, range (base may be @default), pr, paths (no paths = whole repository). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
       *execute(input, c) {
         const invalid = invalidSealRequest(input);
 
@@ -67,24 +57,7 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
       input: SealInputSchema,
       name: "directorate_seal",
     });
-
-    tool({
-      description:
-        "After directorate_report's freshness gate (Containment Drift): re-pin the target once and re-capture it (diff, snapshot, regions); regions whose content is unchanged keep their read receipts, and entries whose anchor or evidence changed reopen for re-verification.",
-      *execute(input, c, name) {
-        return yield* door.refresh(
-          yield* sealIdOf(input.seal, "door"),
-          ToolCall.make({
-            actor: actorFromToolContext(c),
-            callers: "owner",
-            tool: name,
-          })
-        );
-      },
-      input: Schema.Struct({ seal: str }),
-      name: "directorate_refresh",
-    });
   };
 
-  return { repairPendingIntents: sessionBindings.repairPendingIntents, tools };
+  return { tools };
 });

@@ -99,7 +99,7 @@ const wireDirection = async (
   for (const row of wireCases) {
     const { format, id } = row;
     const override = row.directions?.[direction];
-    const { expected, rejected, signedZero = [] } = override?.writer ?? row;
+    const { expected, rejected } = override?.writer ?? row;
 
     const writerExpected =
       override?.writer === undefined && expected !== undefined
@@ -117,16 +117,6 @@ const wireDirection = async (
       json(result.text),
       json(writerExpected),
       `${direction}: writer JSON value for ${id}`
-    );
-    assert.deepEqual(
-      result.decodedNegativeZeros,
-      signedZero,
-      `${direction}: ${id} raw decoder lost sign of zero`
-    );
-    assert.deepEqual(
-      result.negativeZeros,
-      signedZero,
-      `${direction}: ${id} raw writer lost sign of zero`
     );
 
     if (result.text !== undefined) {
@@ -167,16 +157,6 @@ const wireDirection = async (
       json(output.text),
       json(readerExpected.get(id)),
       `${direction}: reader JSON value for ${id}`
-    );
-    assert.deepEqual(
-      output.decodedNegativeZeros,
-      [],
-      `${id}: physical JSON must not contain -0`
-    );
-    assert.deepEqual(
-      output.negativeZeros,
-      [],
-      `${id}: writer must not recreate -0 from 0`
     );
   }
 };
@@ -263,7 +243,7 @@ const journalDirection = async (
       `${label}: opposite reader must see the authoritative pair`
     );
 
-    // The follow-up save rewrites the seal and leaves the committed ledger on disk.
+    // Settlement leaves both committed records on disk and retires the journal.
     assert.deepEqual(
       {
         journal: read.settled.journal,
@@ -271,7 +251,7 @@ const journalDirection = async (
         seal: json(read.settled.seal),
       },
       { journal: null, ledger: json(committedLedger), seal: opened.seal },
-      `${label}: following save restores the pair and retires the journal`
+      `${label}: settlement restores the pair and retires the journal`
     );
     assert.deepEqual(
       { ledger: json(again.ledger), seal: json(again.seal) },

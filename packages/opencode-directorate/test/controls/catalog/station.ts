@@ -5,30 +5,27 @@ export const station = [
     edits: [
       {
         file: "src/platform/claims.ts",
-        find: "    return Effect.promise(() => handover);",
-        replace:
-          '    return Effect.promise(() => handover).pipe(Effect.onInterrupt(() => Effect.sync(() => releaseUnsafe(table, key, table.holders.get(key) ?? ""))));',
+        find: "if (table.holders.get(key) !== holder) {",
+        replace: "if (!table.holders.has(key)) {",
       },
     ],
     guards: [
       {
-        failure: "the holder keeps its claim until it has stepped down",
+        failure: "Expected values to be strictly equal:",
         file: "test/pure-platform/claims.ts",
-        title:
-          "an asker that stops waiting leaves the claim with its holder: the handover is the holder's, and the next asker joins it",
+        title: "claims are exclusive and only their holder may release them",
       },
     ],
     id: "D1",
-    mutation:
-      "an asker interrupted while waiting for a handover releases the holder's claim",
+    mutation: "a non-holder can release the incumbent holder's claim",
     rule: "a claim is released only by its holder, after its writer has stopped (Directive 1)",
   }),
   control({
     edits: [
       {
         file: "src/platform/station.ts",
-        find: "    const holding = leaseScopeUnder(mailroom.afterDrain);",
-        replace: "    const holding = leaseScopeUnder(stationScope);",
+        find: "    const holding = yield* leaseScopeUnder(mailroom.afterDrain);",
+        replace: "    const holding = yield* leaseScopeUnder(stationScope);",
       },
     ],
     guards: [
@@ -43,57 +40,6 @@ export const station = [
     mutation:
       "the lease's scope forks from the Station's own scope, which closes before the Mailroom drains",
     rule: "the server lease is given up only after every writer has stopped (Directive 4)",
-  }),
-  control({
-    edits: [
-      {
-        file: "src/platform/station/tap-shares.ts",
-        find: "        ).pipe(Effect.andThen(missed(share, event)))",
-        replace: "        )",
-      },
-    ],
-    guards: [
-      {
-        failure: "the failed share's event is marked to reconcile",
-        file: "test/inmemory-runtime/station-tap.ts",
-        title:
-          "a share that fails marks the event to reconcile, and the next event is still heard",
-      },
-      {
-        failure: "the overdue share's event is marked to reconcile",
-        file: "test/inmemory-runtime/station-tap.ts",
-        title:
-          "a share that runs past its deadline is cancelled and marked to reconcile; the tap moves on",
-      },
-    ],
-    id: "A2",
-    mutation:
-      "a share that fails or overruns is logged and dropped, never marked `missed`",
-    rule: "an event a share could not take is reconciled from the host's record, never lost (audit N2)",
-  }),
-  control({
-    edits: [
-      {
-        file: "src/platform/station/events-effect.ts",
-        find: `let first = Option.some(
-          yield* readChunk.pipe(Effect.forkIn(scope, { startImmediately: true }))
-        );`,
-        replace: "let first = Option.none();",
-      },
-    ],
-    guards: [
-      {
-        failure:
-          "the event the host sent while the gap was reconciled is heard",
-        file: "test/inmemory-runtime/station-tap.ts",
-        title:
-          "the tap subscribes before it reconciles the gap: an event the host sends meanwhile is heard",
-      },
-    ],
-    id: "A4",
-    mutation:
-      "the tap opens the host's subscription only on its first pull, after the gap is reconciled",
-    rule: "the tap subscribes before it reconciles the gap, so nothing sent meanwhile is missed (audit N9)",
   }),
   control({
     edits: [
@@ -173,10 +119,9 @@ export const station = [
     ],
     guards: [
       {
-        failure: "no writer passed back and forth",
-        file: "test/ship-lifecycle/station.test.ts",
-        title:
-          "during an overlapping reload, an event both activations hear is the new one's: the old one never takes the review back",
+        failure: "the superseded tap never handles the event",
+        file: "test/controls/fixtures/boundaries.test.ts",
+        title: "the superseded Station tap never applies a same-Location event",
       },
     ],
     id: "N7",
@@ -188,8 +133,8 @@ export const station = [
     edits: [
       {
         file: "src/platform/station/route-effect.ts",
-        find: "      if (Option.isSome(id) && !firstHearing(id.value.id)) {",
-        replace: "      if (false) {",
+        find: "Option.exists(decodeId(event), ({ id }) => !firstHearing(id))",
+        replace: "false",
       },
     ],
     guards: [
@@ -197,65 +142,13 @@ export const station = [
         failure:
           "the second Location's tap never handled the event the first heard",
         file: "test/inmemory-runtime/station-tap.ts",
-        title:
-          "an event two Locations both hear is handled by the first, both shares, never by the second",
+        title: "an event two Locations both hear is applied only once",
       },
     ],
     id: "N7b",
     mutation:
       "an event two activations of the process both hear (two Locations) is handled by each: the process-wide first-hearing ring is not consulted",
     rule: "an event two activations of the process hear is handled once, by the first (conformance audit N7)",
-  }),
-  control({
-    edits: [
-      {
-        file: "src/platform/owed-events.ts",
-        find: "    owed.entries = kept.filter((entry) => entry.location !== location);\n\n    return kept.filter((entry) => entry.location === location);",
-        replace: "    owed.entries = [];\n\n    return kept;",
-      },
-    ],
-    guards: [
-      {
-        failure:
-          "another Location's tap never applies the event it does not owe",
-        file: "test/ship-lifecycle/owed-events.test.ts",
-        title:
-          "an event one Location's tap owes is applied again only by that Location's tap: another Location's tap neither applies nor takes it",
-      },
-      {
-        failure: "the second Location's tap never claimed the first's review",
-        file: "test/ship-lifecycle/owed-events.test.ts",
-        title:
-          "end to end, two Locations: an event owed for a review of the first is never applied by the second's tap, which never claims that review; the first's next activation applies it",
-      },
-    ],
-    id: "Q1",
-    mutation:
-      "any Location's tap takes every owed event in the process, whichever Location's tap owed it",
-    rule: "an incoming event auto-claims only this Location's aggregates: an owed event is applied again only by its own Location's tap (plan R2; acceptance audit defect 1)",
-  }),
-  control({
-    edits: [
-      {
-        file: "src/platform/station/mark-effect.ts",
-        find: "    const until = openReplayWindowAt(yield* DateTime.now);",
-        replace:
-          "    const until = DateTime.addDuration(yield* DateTime.now, Duration.times(SHARE_DEADLINE, 2));",
-      },
-    ],
-    guards: [
-      {
-        failure:
-          "a new event waited 60s for the replay and the gap: no more than 30s",
-        file: "test/ship-lifecycle/owed-events.test.ts",
-        title:
-          "the gap and the replay share one SHARE_DEADLINE: the gap runs first, a new event waits for them 30 seconds at most, and what the replay had no time for stays owed for the next event",
-      },
-    ],
-    id: "Q2",
-    mutation:
-      "the gap and the replay as the tap subscribes get twice the share deadline before the first event",
-    rule: "a new event waits for the replay and the gap together SHARE_DEADLINE (30 s) at most (acceptance audit defect 2)",
   }),
   control({
     edits: [
@@ -268,7 +161,7 @@ export const station = [
     ],
     guards: [
       {
-        failure: "at 30 seconds the boot gave up waiting for the stand-down",
+        failure: "at 30 seconds the boot gave up",
         file: "test/inmemory-runtime/station-tap.ts",
         title:
           "a boot waiting for a stand-down that never finishes gives up after 30 seconds: tools are refused as not ready, and the scan runs again 15 seconds later, once the activation takes commands",
@@ -282,111 +175,41 @@ export const station = [
   regression({
     edits: [
       {
-        file: "src/platform/claims.ts",
-        find: "  table.yields.delete(key);\n  table.yielding.delete(key);\n",
-        replace: "  table.yields.delete(key);\n",
+        file: "src/platform/session-hints.ts",
+        find: "      retainNewest(table.launches, call, { seal, session });",
+        replace: "      table.launches.set(call, { seal, session });",
       },
     ],
     guards: [
       {
-        failure: "the key's next holder was asked through its own thunk",
+        failure: "false == true",
         file: "test/pure-platform/claims.ts",
         title:
-          "a handover that never settles is forgotten once its holder releases the claim: the key's next holder is asked through its own thunk",
-      },
-    ],
-    id: "Q9",
-    mutation:
-      "a released claim keeps the handover asked of its old holder, which a later holder's askers then wait on",
-    rule: "a handover belongs to its holder: once that holder released the claim, the key's next holder is asked through its own thunk (found by the test-isolation check)",
-  }),
-  regression({
-    edits: [
-      {
-        file: "src/platform/owed-events.ts",
-        find: "const OWED_KEPT = 512;",
-        replace: "const OWED_KEPT = 1024;",
-      },
-    ],
-    guards: [
-      {
-        failure: "the 513th owed event evicted the oldest",
-        file: "test/ship-lifecycle/tap-shares.test.ts",
-        title:
-          "the process keeps 512 owed events: the 513th evicts the oldest, and the review whose event went is still owed a reconciliation",
-      },
-    ],
-    id: "V1",
-    mutation: "the process keeps 1024 owed events instead of 512",
-    rule: "the owed events are kept 512 at most across the process, the oldest going first, and a review whose event went is still owed a reconciliation (docs truth pass)",
-  }),
-  regression({
-    edits: [
-      {
-        file: "src/platform/writer-carryover.ts",
-        find: "      retainNewest(owed.launches, call, seal);",
-        replace: "      owed.launches.set(call, seal);",
-      },
-    ],
-    guards: [
-      {
-        failure: "the 4097th launch hint evicted the oldest",
-        file: "test/pure-platform/claims.ts",
-        title:
-          "launch hints stay bounded: past 4096 the oldest goes, and its call's hook finds no hint",
+          "launch hints retain the session and seal, consume once, and evict the oldest past 4096",
       },
     ],
     id: "V2",
     mutation: "launch hints are never evicted",
     rule: "the launch hints are a few thousand at most: past 4096 the oldest goes (docs truth pass)",
   }),
-  regression({
-    edits: [
-      {
-        file: "src/platform/station/mark-effect.ts",
-        find: "    const gap = yield* duties\n      .gap(input.resubscribed)\n      .pipe(",
-        replace:
-          "    yield* replay(input.location, until);\n\n    const gap = yield* (remainingReplay(until, yield* DateTime.now) <= 0\n      ? Effect.void\n      : duties.gap(input.resubscribed)\n    ).pipe(",
-      },
-    ],
-    guards: [
-      {
-        failure: "the gap ran once, at once, before the replay used the window",
-        file: "test/ship-lifecycle/owed-events.test.ts",
-        title:
-          "the gap is never starved: three owed events whose writes use the whole window (each waits 12 seconds behind a long filing) still leave the gap run, first, as the tap subscribes",
-      },
-    ],
-    id: "W1",
-    mutation:
-      "the owed events are replayed before the gap, which is skipped when the replay used the whole window",
-    rule: "on every (re)subscription the gap is reconciled first and never skipped; the replay gets what is left of the window (acceptance audit 2, defect 1)",
-  }),
   control({
     edits: [
       {
-        file: "src/platform/station/replay.ts",
-        find: "\n        handled += 1;\n",
-        replace: "",
-      },
-      {
-        file: "src/platform/station/replay.ts",
-        find: '        yield* shared(\n          "review",\n          entry.event,',
-        replace:
-          '        handled += 1;\n\n        yield* shared(\n          "review",\n          entry.event,',
+        file: "src/platform/stored.ts",
+        find: 'Schema.Finite.pipe(Schema.brand("EpochMillis"))',
+        replace: 'Schema.Int.pipe(Schema.brand("EpochMillis"))',
       },
     ],
     guards: [
       {
-        failure: "the event in hand is owed again, ahead of the one after it",
-        file: "test/ship-lifecycle/owed-events.test.ts",
+        failure: "accept legacy finite epoch",
+        file: "test/arbitraries.test.ts",
         title:
-          "an owed event whose replay a stop interrupts before its write is posted stays owed, with those after it",
+          "the epoch codec round-trips every legacy finite edge without projecting through Date",
       },
     ],
-    id: "W2",
-    mutation:
-      "the replay counts an owed event done before its share returns, so a stop in its write drops it",
-    rule: "an owed event the replay had in hand when a stop interrupted it stays owed (acceptance audit 2, defect 2)",
+    id: "KEPOCH",
+    mutation: "reject fractional and unsafe stored epochs",
+    rule: "the epoch brand preserves the legacy finite domain, not just integers",
   }),
 ];

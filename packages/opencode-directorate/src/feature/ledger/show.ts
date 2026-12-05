@@ -1,14 +1,32 @@
-import { DateTime } from "effect";
+import { DateTime, Schema } from "effect";
 
 import { coverageSummary } from "../../seal/coverage.ts";
 import type { Seal } from "../../seal/record.ts";
+import { isLocked } from "../../workflow/review/window.ts";
 import { actorName } from "../dispatch/run.ts";
 import { currentSeverity } from "./decide.ts";
-import type { Entry, Ledger } from "./entry.ts";
+import { Entry } from "./entry.ts";
+import type { Ledger } from "./entry.ts";
 
 const SEALS_LISTED = 10;
 
-export const sealIndex = (seals: readonly Seal[]) => {
+const sealStatus = (seal: Seal, now: DateTime.Utc) => {
+  if (seal.reportedAt) {
+    return seal.abandoned ? "reported (abandoned)" : "reported";
+  }
+
+  if (seal.abandoned) {
+    return "abandoned";
+  }
+
+  if (seal.halted) {
+    return "interrupted";
+  }
+
+  return isLocked(seal.window.phaseAt(now)) ? "expired" : "open";
+};
+
+export const sealIndex = (seals: readonly Seal[], now: DateTime.Utc) => {
   const recent = seals.slice(0, SEALS_LISTED);
 
   if (!recent.length) {
@@ -30,7 +48,7 @@ export const sealIndex = (seals: readonly Seal[]) => {
     "",
     ...recent.map(
       (s) =>
-        `- \`${s.id}\` ${s.mode} · ${s.description} · created ${DateTime.formatIso(s.createdAt)}${s.reportedAt ? ` · reported${s.autoReported ? " automatically" : ""}` : " · unreported"}`
+        `- \`${s.id}\` ${s.mode} · ${s.description} · created ${DateTime.formatIso(s.createdAt)} · ${sealStatus(s, now)}`
     ),
   ].join("\n");
 };
@@ -62,16 +80,21 @@ export const entryRow = (seal: Seal, e: Entry, brief: boolean) =>
         .filter(Boolean)
         .join("\n");
 
-export const sealHeader = (seal: Seal, ledger: Ledger) => {
+export const sealHeader = (seal: Seal, ledger: Ledger, now: DateTime.Utc) => {
   const cov = coverageSummary(seal);
 
-  return `seal ${seal.id} · ${seal.mode} · base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree"} · read ${cov.read}/${cov.total} · notes ${ledger.notes.length}${seal.reportedAt ? " · REPORTED" : ""}`;
+  return `seal ${seal.id} · ${seal.mode} · base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree"} · read ${cov.read}/${cov.total} · notes ${ledger.notes.length} · ${sealStatus(seal, now)}`;
 };
+
+const LedgerDisplaySchema = Schema.Struct({
+  brief: Schema.Boolean,
+  now: Schema.DateTimeUtc,
+  picked: Schema.Array(Entry),
+});
 
 export const ledgerShown = (
   seal: Seal,
   ledger: Ledger,
-  picked: readonly Entry[],
-  brief: boolean
+  { brief, now, picked }: typeof LedgerDisplaySchema.Type
 ) =>
-  `${sealHeader(seal, ledger)}\n\n${picked.map((e) => entryRow(seal, e, brief)).join(brief ? "\n" : "\n\n") || "No entries."}`;
+  `${sealHeader(seal, ledger, now)}\n\n${picked.map((e) => entryRow(seal, e, brief)).join(brief ? "\n" : "\n\n") || "No entries."}`;

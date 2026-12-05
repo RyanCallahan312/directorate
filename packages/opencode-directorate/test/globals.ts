@@ -183,7 +183,7 @@ export const leaseReleases = () => {
   });
 };
 
-const LIVE_CLAIMS = ["holders", "epochs", "yields", "yielding", "fenced"];
+const LIVE_CLAIMS = ["holders", "epochs", "fenced"];
 
 /** What only a live writer or activation may hold in the process-wide tables now, by table. */
 const liveEntries = () => ({
@@ -213,9 +213,7 @@ export const verifyGlobals = () => {
   empty("permits@1", ["tails", "users"]);
   empty("taps@1", ["locations"]);
 
-  empty("claims@1", ["seals", "parents"]);
-  empty("owed@1", ["launches", "left", "reconcile"]);
-  empty("owed-events@2", ["entries"]);
+  empty("claims@1", ["seals", "parents", "launches"]);
   empty("heard@1", ["ids", "order"]);
 
   assert.deepEqual(

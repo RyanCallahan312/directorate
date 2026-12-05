@@ -4,28 +4,6 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/decision.ts",
-        find: "  seen.read.last === seen.again.last &&\n",
-        replace: "",
-      },
-    ],
-    guards: [
-      {
-        failure:
-          "a run whose history moved on within the same millisecond stays running",
-        file: "test/pure-platform/dispatch-stands.ts",
-        title:
-          "a recovery read whose history moved on within the same millisecond leaves the run running, though the times match",
-      },
-    ],
-    id: "P3a",
-    mutation:
-      "`stands` no longer requires the history's last message to be the one the recovery read saw",
-    rule: "a recovery read settles a run only while it is still the session's latest word (plan §7 control 3)",
-  }),
-  control({
-    edits: [
-      {
         file: "src/feature/dispatch/post.ts",
         find: '    Effect.asSome,\n    beforeHookDeadline("the review"),\n    Effect.orElseSucceed(() => Option.none<A>())',
         replace:
@@ -49,27 +27,6 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/post.ts",
-        find: "      : (undelivered(cause) ? owe : Effect.void).pipe(",
-        replace: "      : Effect.void.pipe(",
-      },
-    ],
-    guards: [
-      {
-        failure: "the owed event was applied again",
-        file: "test/ship-lifecycle/tap-shares.test.ts",
-        title:
-          "a review write the tap stopped waiting for that never reached its review owes its event: the tap applies it again before the next one",
-      },
-    ],
-    id: "F3b",
-    mutation:
-      "a tap write that never reached its review (the activation closed first) is only logged: its event is not owed, so no tap applies it again",
-    rule: "a share is done only once its event is committed, or on its way and recoverable: an undelivered review write owes its event to its Location's next tap (final audit defect 3)",
-  }),
-  control({
-    edits: [
-      {
         file: "src/feature/agents/access.ts",
         find: `beforeHookDeadline(\`the record of \${sessionID}\`),`,
         replace: "",
@@ -88,26 +45,6 @@ export const dispatchAgents = [
     mutation:
       "permission.evaluate reads the session's record (for a request that names no agent) with no bound",
     rule: "permission.evaluate answers within 10 seconds, and fails closed (refuses) a caller whose record the host did not hand over in time (plan R6)",
-  }),
-  control({
-    edits: [
-      {
-        file: "src/feature/dispatch/post.ts",
-        find: "    Cause.hasInterruptsOnly(cause)\n      ? owe\n",
-        replace: "    Cause.hasInterruptsOnly(cause)\n      ? Effect.void\n",
-      },
-    ],
-    guards: [
-      {
-        failure: "its event is owed again to its Location's tap",
-        file: "test/ship-lifecycle/tap-shares.test.ts",
-        title:
-          "a review write interrupted before it was answered (its activation closed first) owes its event to its Location's tap, and its review a reconciliation",
-      },
-    ],
-    id: "Q6b",
-    mutation: "a tap write interrupted before it was answered owes nothing",
-    rule: "a tap write that may never have run owes its event, even when only an interruption says so (acceptance audit defect 6)",
   }),
   control({
     edits: [

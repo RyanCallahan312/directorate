@@ -44,26 +44,6 @@ export const PlacementSchema = Schema.Union([
   LeaseUnplaced,
 ]).pipe(Schema.toTaggedUnion("_tag"));
 
-export class AwaitingPlacement extends Schema.TaggedClass<
-  AwaitingPlacement,
-  { readonly brand: unique symbol }
->()("AwaitingPlacement", {}) {}
-
-export class ReleaseAfterPlacement extends Schema.TaggedClass<
-  ReleaseAfterPlacement,
-  { readonly brand: unique symbol }
->()("ReleaseAfterPlacement", {}) {}
-
-export const PlacementEvidence = Schema.Union([
-  AwaitingPlacement,
-  ReleaseAfterPlacement,
-  ...PlacementSchema.members,
-]).pipe(Schema.toTaggedUnion("_tag"));
-
-export const releaseQueued = PlacementEvidence.isAnyOf([
-  "ReleaseAfterPlacement",
-]);
-
 export const LeaseInputSchema = Schema.Struct({
   root: Schema.String,
   token: Schema.String,
@@ -71,7 +51,7 @@ export const LeaseInputSchema = Schema.Struct({
 
 export const HoldingContextSchema = Schema.Struct({
   ...LeaseInputSchema.fields,
-  placement: Schema.toType(PlacementEvidence),
+  placement: Schema.optionalKey(Schema.toType(PlacementSchema)),
 });
 
 export const PlaceOutputSchema = Schema.toType(PlacementSchema);

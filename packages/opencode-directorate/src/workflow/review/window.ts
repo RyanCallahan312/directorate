@@ -1,7 +1,6 @@
 import { DateTime, Duration, Effect, Schema } from "effect";
 
 import { EpochMillis, Time } from "../../platform/stored.ts";
-import type { Seal } from "../../seal/record.ts";
 
 export const PhaseSchema = Schema.Literals(["normal", "drain", "locked"]);
 
@@ -9,7 +8,9 @@ export type Phase = typeof PhaseSchema.Type;
 
 export const isLocked = Schema.is(PhaseSchema.pick(["locked"]));
 
-export const isDraining = Schema.is(PhaseSchema.pick(["drain"]));
+export const isDrain = Schema.is(PhaseSchema.pick(["drain"]));
+
+export { isDrain as isDraining };
 
 export const isNormal = Schema.is(PhaseSchema.pick(["normal"]));
 
@@ -21,12 +22,6 @@ export const BudgetMinutesSchema = Schema.Finite.check(
 );
 
 export const isBudgetMinutes = Schema.is(BudgetMinutesSchema);
-
-const REVIEW_FILING_GRACE = Duration.minutes(2);
-
-const filingGraceMillis = Duration.toMillis(REVIEW_FILING_GRACE);
-
-const TAKEOVER_MIN_MINUTES = 5;
 
 const DRAIN_FRACTION = 0.2;
 const MAX_DRAIN_FLOOR_FRACTION = 0.5;
@@ -78,13 +73,6 @@ export class Window extends Schema.Class<
     });
   }
 
-  takeover(now: DateTime.Utc) {
-    return Window.open(
-      now,
-      Math.max(TAKEOVER_MIN_MINUTES, Math.round(this.budgetMinutes / 2))
-    );
-  }
-
   get drainsAt() {
     const end = DateTime.toEpochMillis(this.deadline);
     const total = Math.max(1, end - DateTime.toEpochMillis(this.createdAt));
@@ -95,16 +83,6 @@ export class Window extends Schema.Class<
     );
 
     return EpochMillis.make(end - drainSpanMillis);
-  }
-
-  get filingStartsAt() {
-    return EpochMillis.make(
-      DateTime.toEpochMillis(this.deadline) + filingGraceMillis
-    );
-  }
-
-  filingGraceElapsed(at: typeof EpochMillis.Type) {
-    return at >= this.filingStartsAt;
   }
 
   phaseAt(now: DateTime.Utc) {
@@ -127,9 +105,6 @@ export class Window extends Schema.Class<
     );
   }
 }
-
-export const restarted = (seal: Seal, window: Window) =>
-  seal.withWindow(window);
 
 const BudgetSchema = Schema.Struct({
   minutesLeft: Schema.Finite,

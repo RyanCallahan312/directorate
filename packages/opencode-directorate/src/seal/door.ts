@@ -26,7 +26,7 @@ export class NotOwner extends Schema.TaggedError<
   tool: Schema.String,
 }) {
   override get message() {
-    return `Only the session that sealed ${this.seal} may call ${this.tool}. To take over an interrupted review, call directorate_seal with resume: "${this.seal}".`;
+    return `Only the session that sealed ${this.seal} may call ${this.tool}.`;
   }
 }
 
@@ -105,36 +105,15 @@ export class BackgroundWrite extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("BackgroundWrite", {}) {}
 
-export class RecoveryWake extends Schema.TaggedClass<
-  RecoveryWake,
-  { readonly brand: unique symbol }
->()("RecoveryWake", {}) {}
-
-export class ShipLink extends Schema.TaggedClass<
-  ShipLink,
-  { readonly brand: unique symbol }
->()("ShipLink", {}) {}
-
-export class Takeover extends Schema.TaggedClass<
-  Takeover,
-  { readonly brand: unique symbol }
->()("Takeover", {}) {}
-
-const WriterSchema = Schema.Union([
-  ToolCall,
-  BackgroundWrite,
-  RecoveryWake,
-  ShipLink,
-  Takeover,
-]).pipe(Schema.toTaggedUnion("_tag"));
+export const WriterSchema = Schema.Union([ToolCall, BackgroundWrite]).pipe(
+  Schema.toTaggedUnion("_tag")
+);
 
 export type Writer = typeof WriterSchema.Type;
 
 export const isToolCall = WriterSchema.isAnyOf(["ToolCall"]);
 
-export const isRecoveryWake = WriterSchema.isAnyOf(["RecoveryWake"]);
-
-export type Quiet = BackgroundWrite | RecoveryWake;
+export type Quiet = BackgroundWrite;
 
 const RevisedSchema = Schema.Struct({
   ledger: Schema.optional(Ledger),
@@ -233,10 +212,5 @@ export const admit = (
   WriterSchema.match(writer, {
     BackgroundWrite: () =>
       Result.succeed(seal.reportedAt ? skipBody : runAndCommit),
-    RecoveryWake: () =>
-      Result.succeed(seal.reportedAt ? skipBody : runAndCommit),
-    ShipLink: () => Result.succeed(runAndCommit),
-    Takeover: () =>
-      Result.succeed(seal.reportedAt ? runReadOnly : runAndCommit),
     ToolCall: (call) => decideToolAdmission(seal, call, facts),
   });

@@ -73,17 +73,16 @@ test("withholding uses both raw paths and keeps original counts before laying ou
     { code: "M", lines: visible, path: "live" },
   ]);
 
-  assert.equal(
-    redacted.text,
-    [
-      'diff --git "a/folder with space/.env" b/public',
-      "# directorate: content withheld ([REDACTED] secret-like path: content withheld)",
-      binaryHeader,
-      "# directorate: content withheld (binary)",
-      ...visible,
-      "",
-    ].join("\n")
-  );
+  const kept = [
+    'diff --git "a/folder with space/.env" b/public',
+    "# directorate: content withheld ([REDACTED] secret-like path: content withheld)",
+    binaryHeader,
+    "# directorate: content withheld (binary)",
+    ...visible,
+  ];
+
+  assert.deepEqual(redacted.lines, kept);
+  assert.equal(redacted.text, [...kept, ""].join("\n"));
   assert.deepEqual(
     redacted.files.map((file) => [
       file.entry.status,
@@ -110,7 +109,7 @@ test("withholding uses both raw paths and keeps original counts before laying ou
     ]),
     [["R1", "live", 5, 6, 7]]
   );
-  assert.deepEqual(assemble([]), { files: [], text: "" });
+  assert.deepEqual(assemble([]), { files: [], lines: [], text: "" });
 });
 
 test("region keys omit hunk index IDs, isolate section headers, and hash the full metadata body", async () => {

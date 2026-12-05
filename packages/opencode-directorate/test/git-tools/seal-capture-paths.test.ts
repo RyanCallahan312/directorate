@@ -5,9 +5,7 @@ import { createHash } from "node:crypto";
 import { Effect } from "effect";
 
 import { Worktree } from "../../src/platform/worktree.ts";
-import { refreshSeal } from "../../src/workflow/review/lifecycle.ts";
 import { createSeal } from "../capture-fixtures.ts";
-import { emptyLedger } from "../fixtures.ts";
 import {
   diffFile,
   g,
@@ -114,7 +112,7 @@ test("paths capture enumerates scoped files, numbers chunks in file order, and l
   assert.equal(readFileSync(await run(diffFile(seal)), "utf-8"), "");
 });
 
-test("range capture keeps the resolved commit during capture and repins an empty refresh", async () => {
+test("range capture keeps the resolved commit when the branch moves during capture", async () => {
   const dir = repo({ "a.ts": "base\n" });
   const base = g(dir, "rev-parse", "HEAD").trim();
   g(dir, "checkout", "-qb", "topic");
@@ -147,14 +145,5 @@ test("range capture keeps the resolved commit during capture and repins an empty
     /^\+pinned$/mu
   );
 
-  const moved = g(dir, "rev-parse", "HEAD").trim();
-  g(dir, "branch", "-f", "main", "topic");
-
-  const { seal: refreshed } = await run(refreshSeal(seal, emptyLedger));
-  assert.deepEqual(
-    [refreshed.baseSha, refreshed.headSha, refreshed.gen, refreshed.refreshes],
-    [moved, moved, 1, 1]
-  );
-  assert.deepEqual(refreshed.files, []);
-  assert.deepEqual(refreshed.regions, []);
+  assert.notEqual(g(dir, "rev-parse", "HEAD").trim(), seal.headSha);
 });

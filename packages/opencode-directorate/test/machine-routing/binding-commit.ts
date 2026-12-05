@@ -8,8 +8,7 @@ import { Deferred, Effect, FileSystem, Schema } from "effect";
 import type { SnapshotFrom } from "xstate";
 
 import { SealJson } from "../../src/seal/record.ts";
-import { bindingMachine } from "../../src/workflow/review/binding/machine/machine.ts";
-import { bindingQuiet } from "../../src/workflow/review/binding/machine/selectors.ts";
+import { bindingMachine } from "../../src/workflow/review/binding/machine.ts";
 import { harness, repo, settled, state, testWorld } from "../harness.ts";
 import { runPromise, testSignal } from "../logs.ts";
 
@@ -116,13 +115,13 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
     });
 
     assert.equal(
-      bindingQuiet(before),
-      false,
+      before.hasTag("busy"),
+      true,
       "caller cancellation reaches a busy writer"
     );
     assert.equal(
-      bindingQuiet(after),
-      false,
+      after.hasTag("busy"),
+      true,
       "cancellation cannot release the writer before the commit finishes"
     );
     assert.deepEqual(journals, [], "no publish before release");

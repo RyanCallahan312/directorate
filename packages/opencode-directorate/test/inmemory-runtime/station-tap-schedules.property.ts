@@ -13,7 +13,6 @@ import {
   Fiber,
   Latch,
   Layer,
-  Option,
   Queue,
   Schema,
   Scope,
@@ -23,13 +22,11 @@ import { TestClock } from "effect/testing";
 
 import { writerCapabilities } from "../../src/platform/claims.ts";
 import { Mailroom } from "../../src/platform/mailroom.ts";
-import { oweEvent } from "../../src/platform/owed-events.ts";
 import {
   Leased,
   Station,
   StationDuties,
   stationDuties,
-  TappedAt,
 } from "../../src/platform/station.ts";
 import type { HostEvent } from "../../src/platform/station.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
@@ -37,7 +34,7 @@ import { check } from "../property.ts";
 
 afterEach(verifyLogs);
 
-class ShareFailed extends Data.TaggedError("ScheduleShareFailed") {}
+class ApplyFailed extends Data.TaggedError("ScheduleApplyFailed") {}
 
 class StreamLost extends Data.TaggedError("ScheduleStreamLost") {}
 
@@ -58,7 +55,9 @@ const hostEvent = (name: string): HostEvent =>
 
 const run = (schedule: typeof Schedule.Type) =>
   Effect.gen(function* runSchedule() {
-    expectWarnings(/review's share .* event failed/u);
+    expectWarnings(
+      /could not handle session\.idle event[\s\S]*ScheduleApplyFailed/u
+    );
 
     if (!schedule.end) {
       expectWarnings(/host's event stream failed/u);
@@ -69,7 +68,7 @@ const run = (schedule: typeof Schedule.Type) =>
     const shared = hostEvent("shared");
     const other = hostEvent("other");
     const after = hostEvent("after");
-    const missed = yield* Latch.make();
+    const failed = yield* Latch.make();
     const processedOther = yield* Latch.make();
     const processedAfter = yield* Latch.make();
     const namespace = randomUUID();
@@ -81,7 +80,7 @@ const run = (schedule: typeof Schedule.Type) =>
         log.push(message);
       });
 
-    const start = (label: "owing" | "foreign") =>
+    const start = (label: "origin" | "foreign") =>
       Effect.gen(function* startTap() {
         const scope = yield* Scope.fork(parent);
         const location = `${namespace}:${label}`;
@@ -129,15 +128,13 @@ const run = (schedule: typeof Schedule.Type) =>
 
         const apply = (event: HostEvent) =>
           Effect.gen(function* applyShare() {
-            yield* record(`${label}:review:${event.id}`);
+            yield* record(`${label}:event:${event.id}`);
 
-            if (label === "owing" && event === shared && failOnce) {
+            if (label === "origin" && event === shared && failOnce) {
               failOnce = false;
-              const tapped = yield* TappedAt;
-              assert.equal(Option.getOrUndefined(tapped), location);
-              yield* oweEvent(Option.getOrThrow(tapped), event);
+              yield* failed.open;
 
-              return yield* new ShareFailed();
+              return yield* new ApplyFailed();
             }
 
             if (event === other) {
@@ -153,16 +150,9 @@ const run = (schedule: typeof Schedule.Type) =>
           Effect.succeed(Leased.make({ token: label })),
           () => Effect.never,
           Effect.void,
-          (resubscribed) => record(`${label}:gap:${resubscribed}`),
           subscribe,
-          (event) => record(`${label}:ship:${event.id}`),
           apply,
-          Effect.succeedNone,
-          (share, event) =>
-            record(`${label}:missed:${share}:${event.id}`).pipe(
-              Effect.andThen(missed.open),
-              Effect.asVoid
-            )
+          Effect.succeedNone
         );
 
         yield* Context.get(services, Station).start.pipe(
@@ -174,60 +164,48 @@ const run = (schedule: typeof Schedule.Type) =>
         return { backingOff, queue: yield* Queue.take(streams), streams };
       });
 
-    const first = yield* start(schedule.reverse ? "foreign" : "owing");
-    const second = yield* start(schedule.reverse ? "owing" : "foreign");
+    const first = yield* start(schedule.reverse ? "foreign" : "origin");
+    const second = yield* start(schedule.reverse ? "origin" : "foreign");
 
-    const [owing, foreign] = schedule.reverse
+    const [origin, foreign] = schedule.reverse
       ? [second, first]
       : [first, second];
 
-    yield* Queue.offer(owing.queue, shared);
-    yield* missed.await;
+    yield* Queue.offer(origin.queue, shared);
+    yield* failed.await;
     yield* Queue.offerAll(foreign.queue, [
       ...Array.from({ length: schedule.foreignCopies }, () => shared),
       other,
     ]);
     yield* processedOther.await;
     assert.ok(
-      !log.includes(`foreign:ship:${shared.id}`),
-      "foreign tap skips already-heard live ID"
-    );
-    assert.ok(
-      !log.includes(`foreign:review:${shared.id}`),
-      "foreign tap cannot replay owed payload"
+      !log.includes(`foreign:event:${shared.id}`),
+      "dedupe spans Locations"
     );
 
     yield* schedule.end
-      ? Queue.end(owing.queue)
-      : Queue.fail(owing.queue, new StreamLost());
+      ? Queue.end(origin.queue)
+      : Queue.fail(origin.queue, new StreamLost());
 
-    yield* owing.backingOff.await;
+    yield* origin.backingOff.await;
     yield* TestClock.adjust(4999);
     assert.equal(
-      yield* Queue.size(owing.streams),
+      yield* Queue.size(origin.streams),
       0,
       "backoff not yet elapsed"
     );
     yield* TestClock.adjust(1);
-    const next = yield* Queue.take(owing.streams);
-    yield* Queue.offer(next, after);
+    const next = yield* Queue.take(origin.streams);
+    yield* Queue.offerAll(next, [shared, after]);
     yield* processedAfter.await;
     assert.deepEqual(
-      log.filter((entry) => entry.endsWith(`:${shared.id}`)),
+      log,
       [
-        `owing:ship:${shared.id}`,
-        `owing:review:${shared.id}`,
-        `owing:missed:review:${shared.id}`,
-        `owing:review:${shared.id}`,
+        `origin:event:${shared.id}`,
+        `foreign:event:${other.id}`,
+        `origin:event:${after.id}`,
       ],
-      "replay is Review-only and bypasses live ID dedupe"
-    );
-    const gap = log.indexOf("owing:gap:true");
-    const replay = log.lastIndexOf(`owing:review:${shared.id}`);
-    assert.ok(
-      gap !== -1 &&
-        gap < replay &&
-        replay < log.indexOf(`owing:ship:${after.id}`)
+      "the failed event is not replayed and remains deduplicated after resubscription"
     );
 
     return true;
@@ -236,7 +214,7 @@ const run = (schedule: typeof Schedule.Type) =>
     Effect.provide([writerCapabilities, TestClock.layer()])
   );
 
-test("Station schedules scope live dedupe to the process and owed replay to the Location", () =>
+test("Station schedules preserve process-wide live dedupe across resubscription", () =>
   runPromise(
     Effect.gen(function* cases() {
       yield* run({ end: false, foreignCopies: 1, reverse: true });

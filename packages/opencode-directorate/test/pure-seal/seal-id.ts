@@ -8,7 +8,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { sealIdOf } from "../../src/records/records.ts";
 import { isSealId, SealIdSchema, sealIdIn } from "../../src/seal/seal-id.ts";
-import { sealId } from "../../src/workflow/review/lifecycle.ts";
+import { sealId } from "../../src/workflow/review/lifecycle/capture.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);

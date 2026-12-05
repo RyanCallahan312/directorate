@@ -4,7 +4,7 @@ import type { Scope } from "effect";
 import { reviewClaim } from "../../platform/platform.ts";
 import type { WriterClaims } from "../../platform/platform.ts";
 import { ActiveSeal, SealUnavailable } from "../../records/records.ts";
-import type { RecordWrites } from "../../records/records.ts";
+import type { Records } from "../../records/records.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import type { sessionsBase } from "../../seal/seal.ts";
 import { finished } from "./door.ts";
@@ -19,7 +19,7 @@ export const reviewActiveSeal = (
     "active" | "directory" | "hintedSeals"
   >,
   claims: Pick<WriterClaims["Service"], "holderOf">,
-  recordWrites: Pick<RecordWrites["Service"], "applyPendingJournal">,
+  records: Pick<Records["Service"], "settle">,
   command: ReturnType<typeof submitReviewCommand>,
   localWriter: (sealId: SealId) => Effect.Effect<Option.Option<boolean>>
 ) => {
@@ -27,19 +27,15 @@ export const reviewActiveSeal = (
     Effect.gen(function* quiesce() {
       const caller = yield* Effect.context<Exclude<R, Scope.Scope>>();
 
-      const held = yield* command(sealId, false, (guard) =>
+      const held = yield* command(sealId, (guard) =>
         guard(
           Effect.exit(
-            recordWrites.applyPendingJournal(sealId).pipe(
+            records.settle(sealId).pipe(
               Effect.mapError(({ message }) => unavailable(sealId, message)),
               Effect.andThen(Effect.provideContext(Effect.scoped(body), caller))
             )
           )
-        ).pipe(
-          Effect.map((exit) =>
-            finished(exit, Option.isSome(exit) ? "unchanged" : "cancelled")
-          )
-        )
+        ).pipe(Effect.map((exit) => finished(exit)))
       ).pipe(Effect.mapError(({ message }) => unavailable(sealId, message)));
 
       return yield* Option.match(held, {

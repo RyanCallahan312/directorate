@@ -11,18 +11,14 @@ import {
   EntryIdSchema,
   Ledger,
 } from "../../src/feature/ledger/entry.ts";
-import {
-  driftCleared,
-  Gates,
-  pushedBack,
-} from "../../src/feature/report/directive.ts";
+import { Gates, pushedBack } from "../../src/feature/report/directive.ts";
 import { issueDirective } from "../../src/feature/report/filing.ts";
 import {
   coverageGate,
   dossierGate,
   driftGate,
-  heldAfterFreshness,
   heldBeforeFreshness,
+  heldDrift,
   Hold,
   personnelGate,
   pushesBack,
@@ -138,24 +134,12 @@ test("a reported seal returns stored Markdown without loading the ledger or runn
   });
 });
 
-test("refresh resets gate memory and stale paths without claiming a second freshness verification", () => {
-  const seal = bareSeal({
-    freshnessUnverified: "missing PR head",
-    gates: Gates.make({ coverage: ["R1"], freshness: "held" }),
-    staleFiles: ["src/a.ts"],
-  });
-
-  const refreshed = driftCleared(seal);
-  assert.deepEqual(refreshed.gates, Gates.make({}));
-  assert.equal(refreshed.staleFiles, undefined);
-  assert.equal(refreshed.freshnessUnverified, "missing PR head");
-});
-
-test("gates refire for unseen gap IDs or a different drift fingerprint; drift precedes the Dossier", () => {
+test("gates refire for unseen gap IDs or a different drift fingerprint", () => {
   let seal = bareSeal({});
 
   for (const fingerprint of ["A", "B", "A"]) {
-    const held = heldAfterFreshness(seal, openLedger, "normal", {
+    const held = heldDrift(seal, {
+      changed: [],
       fingerprint,
     });
 
@@ -166,27 +150,76 @@ test("gates refire for unseen gap IDs or a different drift fingerprint; drift pr
   }
 
   assert.deepEqual(
-    heldAfterFreshness(seal, openLedger, "normal", { fingerprint: "A" })
-      ?.remembered,
-    { open: ["F1:open:0:0"] }
+    heldDrift(seal, { changed: [], fingerprint: "A" }),
+    undefined
   );
 
   const unread = bareSeal({ regions: [region("R1")] });
-  const firstGap = heldBeforeFreshness(unread, "normal");
+  const firstGap = heldBeforeFreshness(unread, emptyLedger, "normal");
   assert.deepEqual(firstGap?.remembered, { coverage: ["R1"] });
   assert.ok(firstGap);
 
   const remembered = pushedBack(unread, firstGap.remembered);
-  assert.equal(heldBeforeFreshness(remembered, "normal"), undefined);
+  assert.equal(
+    heldBeforeFreshness(remembered, emptyLedger, "normal"),
+    undefined
+  );
   assert.deepEqual(
     heldBeforeFreshness(
       bareSeal({
         gates: remembered.gates,
         regions: [region("R1"), region("R2")],
       }),
+      emptyLedger,
       "normal"
     )?.remembered,
     { coverage: ["R1", "R2"] }
+  );
+});
+
+test("the drift gate names changed files and guides the Liaison to a stale Directive and recheck", () => {
+  const seal = bareSeal({ refreshes: 1 });
+  const message = driftGate(seal, "moved", ["src/a.ts", "src/b.ts"]);
+
+  assert.match(message ?? "", /Changes: `src\/a\.ts`, `src\/b\.ts`/u);
+  assert.match(
+    message ?? "",
+    /directorate_report again to file a stale Directive/u
+  );
+  assert.match(message ?? "", /start a new seal with recheck/u);
+  assert.equal(driftGate(seal, seal.fingerprint, []), undefined);
+});
+
+test("Coverage, Seats, Active Personnel, and the Dossier are considered in order before freshness", () => {
+  const everything = bareSeal({
+    children: [running],
+    panel: ["openai/gpt"],
+    regions: [region("R1")],
+  });
+
+  const order: string[] = [];
+  let seal = everything;
+
+  for (;;) {
+    const held = heldBeforeFreshness(seal, openLedger, "normal");
+
+    if (!held) {
+      break;
+    }
+
+    order.push(held.message.slice(0, held.message.indexOf(")") + 1));
+    seal = pushedBack(seal, held.remembered);
+  }
+
+  assert.deepEqual(order, [
+    "Protocol hold (Coverage)",
+    "Protocol hold (Seats)",
+    "Protocol hold (Active Personnel)",
+    "Protocol hold (Unverified Dossier)",
+  ]);
+  assert.equal(
+    heldBeforeFreshness(everything, openLedger, "locked"),
+    undefined
   );
 });
 
@@ -225,44 +258,6 @@ test("pushesBack: locked never pushes back; only newly seen ids push", () => {
       name
     );
   }
-});
-
-test("driftGate: holds only for a new fingerprint, before the one refresh, unless remembered or locked", () => {
-  const cases = [
-    { name: "all terms hold", phase: "normal", seal: bareSeal({}), want: true },
-    {
-      fingerprint: "f",
-      name: "fingerprint unchanged",
-      phase: "normal",
-      seal: bareSeal({}),
-      want: false,
-    },
-    {
-      name: "already refreshed once",
-      phase: "normal",
-      seal: bareSeal({ refreshes: 1 }),
-      want: false,
-    },
-    {
-      name: "this fingerprint already pushed back",
-      phase: "normal",
-      seal: bareSeal({ gates: Gates.make({ freshness: "g" }) }),
-      want: false,
-    },
-    { name: "locked", phase: "locked", seal: bareSeal({}), want: false },
-  ] as const;
-
-  for (const c of cases) {
-    const fingerprint = "fingerprint" in c ? c.fingerprint : "g";
-    const out = driftGate(c.seal, c.phase, fingerprint, "");
-
-    assert.equal(out !== undefined, c.want, c.name);
-  }
-
-  assert.match(
-    driftGate(bareSeal({}), "normal", "g", "head moved") ?? "",
-    /^Protocol hold \(Containment Drift\): the artifact changed after sealing \(head moved\)\./u
-  );
 });
 
 test("each gap gate reads its own protocol hold, and holds nothing when there is no gap", () => {
@@ -318,63 +313,5 @@ test("each gap gate reads its own protocol hold, and holds nothing when there is
       "drain"
     )?.message ?? "",
     /Seats can no longer be launched or continued during drain\./u
-  );
-});
-
-test("gate order: Coverage, Seats, Active Personnel before the fingerprint check; Containment Drift, then the Dossier, after it", () => {
-  const everything = bareSeal({
-    children: [running],
-    panel: ["openai/gpt"],
-    regions: [region("R1")],
-  });
-
-  const order: string[] = [];
-  let seal = everything;
-
-  for (;;) {
-    const held = heldBeforeFreshness(seal, "normal");
-
-    if (!held) {
-      break;
-    }
-
-    order.push(held.message.slice(0, held.message.indexOf(")") + 1));
-    seal = bareSeal({
-      ...seal,
-      gates: seal.gates.remembering(held.remembered),
-    });
-  }
-
-  assert.deepEqual(order, [
-    "Protocol hold (Coverage)",
-    "Protocol hold (Seats)",
-    "Protocol hold (Active Personnel)",
-  ]);
-
-  const drift = heldAfterFreshness(seal, openLedger, "normal", {
-    fingerprint: "g",
-  });
-
-  assert.match(drift?.message ?? "", /^Protocol hold \(Containment Drift\)/u);
-  assert.deepEqual(drift?.remembered, { freshness: "g" });
-
-  // The freshness check could not tell the fingerprint, or Containment Drift already pushed back: the Dossier is next.
-  for (const current of [undefined, { fingerprint: "f" }]) {
-    const held = heldAfterFreshness(seal, openLedger, "normal", current);
-
-    assert.match(held?.message ?? "", /^Protocol hold \(Unverified Dossier\)/u);
-    assert.deepEqual(held?.remembered, { open: ["F1:open:0:0"] });
-  }
-
-  assert.equal(
-    heldAfterFreshness(seal, emptyLedger, "normal", { fingerprint: "f" }),
-    undefined
-  );
-
-  // Locked budgets pass every gate.
-  assert.equal(heldBeforeFreshness(everything, "locked"), undefined);
-  assert.equal(
-    heldAfterFreshness(everything, openLedger, "locked", { fingerprint: "g" }),
-    undefined
   );
 });

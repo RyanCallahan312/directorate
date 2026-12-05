@@ -47,7 +47,7 @@ export const records = [
   regression({
     edits: [
       {
-        file: "src/records/lease/machine/machine.ts",
+        file: "src/records/lease/machine.ts",
         find: "  delays: { heartbeat: () => Duration.toMillis(leaseBeatInterval) },",
         replace:
           "  delays: { heartbeat: () => 2 * Duration.toMillis(leaseBeatInterval) },",

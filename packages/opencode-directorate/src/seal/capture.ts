@@ -13,12 +13,12 @@ import {
 import { CaptureArtifacts } from "../records/records.ts";
 import { captureWholeFiles } from "./capture-paths.ts";
 import { assemble, buildRegions } from "./diff.ts";
-import { endsFingerprint } from "./ends.ts";
-import type { Current } from "./ends.ts";
+import type { Current } from "./freshness.ts";
 import { RawDiff } from "./raw-diff.ts";
 import type { Piece } from "./raw-diff.ts";
 import type { Seal } from "./record.ts";
 import { Changes } from "./region.ts";
+import { endsFingerprint } from "./resolved-ends.ts";
 import { untrackedPiece, unwatchedPiece } from "./version-patch.ts";
 
 const RAW_DIFF = [
@@ -145,7 +145,7 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
     { concurrency: IO_CONCURRENCY }
   );
 
-  const { text, files } = assemble([
+  const { text, files, lines } = assemble([
     ...tracked.filter(
       (p) => replacements.get(p.path) !== p && !rediffNames.has(p.path)
     ),
@@ -153,7 +153,7 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
     ...rediffed.filter(Predicate.isNotUndefined),
   ]);
 
-  const regions = yield* buildRegions(files, text);
+  const regions = yield* buildRegions(files, lines);
 
   return {
     files: files.map((f) => f.entry),
@@ -161,11 +161,6 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
     text,
   };
 });
-
-export const repinned = (
-  seal: Seal,
-  ends: Pick<Seal, "baseSha" | "baseTip" | "description" | "headSha">
-) => seal.withContainment(seal.containment.repinned(ends));
 
 const signAndSnapshot = (
   store: typeof CaptureArtifacts.Service,

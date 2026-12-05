@@ -1,25 +1,17 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Ref as LocationRef } from "@opencode/schema/location";
 import * as SessionEvent from "@opencode/schema/session-event";
 import { Schema } from "effect";
 
-import { hostLocationKey, oweEvent } from "../../src/platform/platform.ts";
-import type { HostEvent } from "../../src/platform/station.ts";
 import { harness, repo } from "../harness.ts";
-import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
+import { expectWarnings, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
 
-test("Dispatch ignores an owed raw move without data and a shutdown with an invalid epoch", async () => {
+test("Dispatch ignores a live shutdown interruption with an invalid epoch", async () => {
   const h = await harness(repo());
 
-  // SAFETY: The owed table forwards the object unchanged; this deliberately violates the host packet type.
-  const moved = { type: "session.moved" } as HostEvent;
-
-  const at = Schema.decodeSync(LocationRef)({ directory: h.built.dir });
-  await runPromise(oweEvent(hostLocationKey(at), moved));
   await h.bus.emit({
     created: Number.NaN,
     data: { reason: "shutdown", sessionID: h.S("unbound") },
@@ -29,7 +21,7 @@ test("Dispatch ignores an owed raw move without data and a shutdown with an inva
 
 test("Dispatch converts a delivery epoch before an unbound routing miss", async () => {
   expectWarnings(
-    /the review's share of a session\.inbox\.delivered event failed[\s\S]*Invalid date/u
+    /could not handle session\.inbox\.delivered event[\s\S]*Invalid date/u
   );
 
   const h = await harness(repo());

@@ -10,8 +10,10 @@ import {
 import { Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
 
-import { holdingMachine } from "../../src/records/lease/machine/machine.ts";
-import { placementEvidence } from "../../src/records/lease/machine/selectors.ts";
+import {
+  holdingMachine,
+  placementEvidence,
+} from "../../src/records/lease/machine.ts";
 import {
   BeatOutputSchema,
   LeaseInputSchema,
@@ -119,7 +121,7 @@ test("a release queued during placement does not preempt it and vacates once", (
       yield* Deferred.await(started);
       yield* sendAndAwait(actor, { type: "RELEASE" });
       assert.ok(
-        actor.getSnapshot().matches("placing"),
+        actor.getSnapshot().matches({ placing: "releasing" }),
         "release must not leave the active placement"
       );
 

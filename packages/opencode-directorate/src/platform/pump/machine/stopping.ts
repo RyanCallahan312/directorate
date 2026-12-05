@@ -1,13 +1,12 @@
-import { Settlement } from "../protocol.ts";
+import { queuedIds } from "../protocol.ts";
 import type { PumpSetup } from "./machine.ts";
-import { queuedIds } from "./queue.ts";
 
 export const stopping = (setup: PumpSetup) =>
   setup.createStateConfig("stopping", {
-    entry: ({ actions, context, self }, enq) => {
+    entry: ({ actions, context, input, self }, enq) => {
       enq(actions.settle, {
         ids: queuedIds(context.queue),
-        outcome: Settlement.Requeue,
+        outcome: input.outcome,
         self,
       });
 
@@ -15,7 +14,6 @@ export const stopping = (setup: PumpSetup) =>
     },
     id: "pump.stopping",
     invoke: {
-      input: ({ context }) => ({ holder: context.holder }),
       onDone: { target: "stopped" },
       onError: { target: "stopped" },
       src: "stop",
@@ -24,14 +22,13 @@ export const stopping = (setup: PumpSetup) =>
       CANCEL: {},
       CLOSE: {},
       END: {},
-      ENVELOPE: ({ actions, event, self }, enq) => {
+      ENVELOPE: ({ actions, event, input, self }, enq) => {
         enq(actions.settle, {
           ids: [event.id],
-          outcome: Settlement.Requeue,
+          outcome: input.outcome,
           self,
         });
       },
-      STEP_DOWN: {},
     },
     tags: ["busy"],
   });

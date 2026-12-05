@@ -1,6 +1,6 @@
 import type { EffectActor } from "@xstate/effect";
-import { Deferred, Option } from "effect";
-import type { Cause, Effect, Scope } from "effect";
+import { Deferred, Effect, Option, Ref } from "effect";
+import type { Cause, Scope } from "effect";
 import type { AnyActorLogic, EventFromLogic } from "xstate";
 
 import type { ClaimKey } from "../claims.ts";
@@ -12,17 +12,15 @@ import { isPumpActive, isPumpLive } from "./machine/selectors.ts";
 export const newPumpHandle = <TLogic extends AnyActorLogic, K, HE>(
   key: K,
   claim: ClaimKey,
-  holder: string,
   resource: Scope.Closeable,
   running: (actor: EffectActor<TLogic>) => boolean
 ) => ({
-  aggregate: Option.none<EffectActor<TLogic>>(),
+  aggregate: Ref.makeUnsafe(Option.none<EffectActor<TLogic>>()),
   claim,
   envelopes: newEnvelopeTable<EventFromLogic<TLogic>, HE>(),
-  failure: Option.none<Cause.Cause<HE | MailroomError>>(),
-  holder,
+  failure: Ref.makeUnsafe(Option.none<Cause.Cause<HE | MailroomError>>()),
   key,
-  pump: Option.none<PumpActor>(),
+  pump: Ref.makeUnsafe(Option.none<PumpActor>()),
   resource,
   running,
   stopped: Deferred.makeUnsafe<true>(),
@@ -32,34 +30,29 @@ export type PumpHandle<TLogic extends AnyActorLogic, K, HE> = ReturnType<
   typeof newPumpHandle<TLogic, K, HE>
 >;
 
-export const sendToPump = (
-  pump: Option.Option<PumpActor>,
-  event: PumpEvent
-) => {
-  for (const actor of Option.toArray(pump)) {
-    if (isPumpActive(actor)) {
-      actor.send(event);
-    }
-  }
-};
-
 export const withActor =
   <TLogic extends AnyActorLogic, K, HE>(handle: PumpHandle<TLogic, K, HE>) =>
   <A>(
     onNone: () => Effect.Effect<A>,
     onSome: (actor: EffectActor<TLogic>) => Effect.Effect<A>
   ) =>
-    Option.match(handle.aggregate, { onNone, onSome });
+    Effect.flatMap(Ref.get(handle.aggregate), Option.match({ onNone, onSome }));
 
 export const liveActor = <TLogic extends AnyActorLogic, K, HE>(
   handle: PumpHandle<TLogic, K, HE>
-) => handle.aggregate.pipe(Option.filter(handle.running));
+) => Ref.getUnsafe(handle.aggregate).pipe(Option.filter(handle.running));
 
 export const isLive = <TLogic extends AnyActorLogic, K, HE>(
   handle: PumpHandle<TLogic, K, HE>
-) => Option.exists(handle.pump, isPumpLive);
+) => Option.exists(Ref.getUnsafe(handle.pump), isPumpLive);
 
 export const send = <TLogic extends AnyActorLogic, K, HE>(
   handle: PumpHandle<TLogic, K, HE>,
   event: PumpEvent
-) => sendToPump(handle.pump, event);
+) => {
+  const pump = Ref.getUnsafe(handle.pump);
+
+  if (Option.isSome(pump) && isPumpActive(pump.value)) {
+    pump.value.send(event);
+  }
+};

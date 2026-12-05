@@ -52,7 +52,7 @@ export const localFamily = <TLogic extends AnyActorLogic, K, HE>(
           return Effect.void;
         }
 
-        send(handle, { flush: false, type: "CLOSE" });
+        send(handle, { type: "CLOSE" });
 
         return Deferred.await(handle.stopped).pipe(Effect.asVoid);
       }),

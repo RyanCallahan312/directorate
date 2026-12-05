@@ -85,7 +85,7 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
       ).pipe(plugin.provide);
       yield* plugin.record(LEAD, SEAL);
 
-      // A long command holds the review (as a refresh's capture would): it changes the description when released.
+      // A long command holds the review until it commits the new description.
       const entered = yield* Deferred.make<true>();
       const release = yield* Deferred.make<true>();
 

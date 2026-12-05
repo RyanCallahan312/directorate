@@ -11,7 +11,7 @@ export const station = {
     {
       events: ["ITEM"],
       when: ({ leaves }) => !leaves.includes("active.tap.subscribing.idle"),
-      why: "only the `events` stream invoked in active.tap.subscribing sends it, and its gate lets the next item out only once the one before it settled (marking's and handling's onDone), which lands in `idle`; outside subscribing the stream is stopped",
+      why: "only the `events` stream invoked in active.tap.subscribing sends it, and its gate lets the next item out only once handling the previous item returns the tap to `idle`; outside subscribing the stream is stopped",
     },
   ],
   exported: "stationMachine",

@@ -7,7 +7,7 @@ import {
   createEffectLogic,
   waitFor,
 } from "@xstate/effect";
-import { Arbitrary, DateTime, Deferred, Effect, Schema, Stream } from "effect";
+import { Arbitrary, Deferred, Effect, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { types } from "xstate";
 
@@ -21,13 +21,12 @@ import {
 import {
   continueTap,
   drainLocation,
-  MarkSubscriptionSchema,
   RouteItemSchema,
   STANDBY_RECHECK,
   StationAddressSchema,
   TAP_BACKOFF,
 } from "../../src/platform/station/protocol.ts";
-import { machineSchemaRoots, stationSubscription } from "../arbitraries.ts";
+import { stationSubscription } from "../arbitraries.ts";
 import { runPromise } from "../logs.ts";
 import { checkInput, coverage, observe } from "../machine-routing.ts";
 
@@ -49,9 +48,7 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       const witness = coverage(stationMachine);
       const lease = yield* Deferred.make<undefined>();
       const loss = yield* Deferred.make<undefined>();
-      const marking = yield* Deferred.make<undefined>();
       const handling = yield* Deferred.make<undefined>();
-      const markingStarted = yield* Deferred.make<undefined>();
       const handlingStarted = yield* Deferred.make<undefined>();
 
       const [batch] = yield* Arbitrary.sampleEffect(stationSubscription, {
@@ -97,7 +94,7 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       const emitted: number[] = [];
       const settled: number[] = [];
       const routes: number[] = [];
-      const marks: (number | undefined)[] = [];
+      const openings: number[] = [];
       let subscriptions = 0;
       let claims = 0;
       let boots = 0;
@@ -134,22 +131,24 @@ test("routing: Station gates subscription items, retries, deposes and then drain
           })
         );
 
-      const markOutput = machineSchemaRoots(stationMachine).find(
-        ({ name }) => name === "station.logic.mark.output"
-      );
-
-      assert.ok(markOutput);
+      const settle = (item: number) =>
+        Effect.gen(function* settleItem() {
+          assert.equal(item, events[settled.length]?.item);
+          settled.push(item);
+          const gate = gates.get(item);
+          assert.ok(gate);
+          yield* Deferred.completeWith(gate, Effect.undefined);
+        });
 
       const machine = stationMachine.provide({
         actions: {
-          settle: ({ item }) =>
-            Effect.gen(function* settle() {
-              assert.equal(item, events[settled.length]?.item);
-              settled.push(item);
-              const gate = gates.get(item);
-              assert.ok(gate);
-              yield* Deferred.completeWith(gate, Effect.undefined);
-            }),
+          openTap: ({ item, activation, location }) =>
+            Effect.sync(() => {
+              assert.equal(activation, input.activation);
+              assert.equal(location, input.location);
+              openings.push(item);
+            }).pipe(Effect.andThen(settle(item))),
+          settle: ({ item }) => settle(item),
           standby: () => Effect.void,
         },
         actors: {
@@ -205,48 +204,10 @@ test("routing: Station gates subscription items, retries, deposes and then drain
               input.lease === "lease-2" ? Deferred.await(loss) : Effect.never,
             schemas: { input: types<{ lease: string }>() },
           }),
-          mark: createEffectLogic({
-            effect: ({ input }) =>
-              Effect.gen(function* mark() {
-                if (!input.resubscribed) {
-                  yield* Deferred.succeed(markingStarted, undefined);
-                  yield* Deferred.await(marking);
-                }
-
-                let result: number | undefined = 456;
-
-                if (input.resubscribed) {
-                  result = marks.length === 1 ? undefined : 789;
-                }
-
-                const receipt = {
-                  item: input.item,
-                  window:
-                    result === undefined
-                      ? undefined
-                      : DateTime.makeUnsafe(result),
-                };
-
-                assert.ok(
-                  Schema.is(Schema.toType(markOutput.schema))(receipt),
-                  "Station mark output matches its declared schema"
-                );
-                marks.push(result);
-
-                return receipt;
-              }),
-            schemas: { input: MarkSubscriptionSchema },
-          }),
           route: createEffectLogic({
             effect: ({ input }) =>
               Effect.gen(function* route() {
                 routes.push(input.item);
-                assert.equal(
-                  input.window && DateTime.toEpochMillis(input.window),
-                  input.item === firstItem.item || input.item === shutdown.item
-                    ? 456
-                    : undefined
-                );
 
                 if (input.item === firstItem.item) {
                   yield* Deferred.succeed(handlingStarted, undefined);
@@ -255,7 +216,7 @@ test("routing: Station gates subscription items, retries, deposes and then drain
 
                 return {
                   item: input.item,
-                  verdict:
+                  outcome:
                     input.item === shutdown.item ? drainLocation : continueTap,
                 };
               }),
@@ -283,9 +244,7 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       yield* Deferred.completeWith(lease, Effect.undefined);
       yield* standby;
       yield* TestClock.adjust(STANDBY_RECHECK);
-      yield* Deferred.await(markingStarted);
-      assert.deepEqual(emitted, [batch.opened.item]);
-      yield* Deferred.completeWith(marking, Effect.undefined);
+      yield* trace.awaitHandled("SUBSCRIBED");
       yield* trace.awaitHandled("ITEM");
       yield* Deferred.await(handlingStarted);
       assert.deepEqual(emitted, [batch.opened.item, firstItem.item]);
@@ -302,23 +261,11 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       const retried = gates.get(reopened.item);
       assert.ok(retried);
       yield* Deferred.await(retried);
-      assert.deepEqual(
-        marks,
-        [456, undefined],
-        "the first retry can mark with no window"
-      );
       yield* TestClock.adjust(TAP_BACKOFF);
       yield* trace.awaitHandled("SUBSCRIBED", 2);
       const restarted = gates.get(afterFailure.item);
       assert.ok(restarted);
       yield* Deferred.await(restarted);
-      const { window } = actor.getSnapshot().context;
-      assert.ok(Schema.is(Schema.DateTimeUtc)(window));
-      assert.equal(
-        DateTime.toEpochMillis(window),
-        789,
-        "Station must recognize a resubscription after stream failure"
-      );
       yield* Deferred.completeWith(loss, Effect.undefined);
       yield* standby;
       yield* TestClock.adjust(STANDBY_RECHECK);
@@ -327,8 +274,13 @@ test("routing: Station gates subscription items, retries, deposes and then drain
         emitted,
         events.map(({ item }) => item)
       );
-      assert.deepEqual(settled, emitted);
-      assert.deepEqual(marks, [456, undefined, 789, 456]);
+      assert.deepEqual(settled, emitted.slice(0, -1));
+      assert.deepEqual(openings, [
+        batch.opened.item,
+        reopened.item,
+        afterFailure.item,
+        afterLoss.item,
+      ]);
       assert.deepEqual(
         routes,
         [...batch.items, shutdown].map(({ item }) => item)

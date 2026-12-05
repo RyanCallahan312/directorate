@@ -1,7 +1,8 @@
 import { Location } from "@opencode/schema/location";
 import { createEffectLogic } from "@xstate/effect";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
+import { warnUnlessInterrupted } from "../error.ts";
 import { firstHearing } from "../heard.ts";
 import { SessionIdSchema } from "../host-id.ts";
 import { hostLocationKey } from "../host-record.ts";
@@ -12,10 +13,9 @@ import {
   drainLocation,
   RoutedItemSchema,
   RouteItemSchema,
+  SHARE_DEADLINE,
 } from "./protocol.ts";
-import { replay, replayUntil } from "./replay.ts";
 import { StreamItems } from "./stream-items.ts";
-import { applyReviewShare, shared } from "./tap-shares.ts";
 import { superseded } from "./taps.ts";
 
 const decodeCreated = Schema.decodeUnknownOption(
@@ -35,15 +35,15 @@ const decodeDeleted = Schema.decodeUnknownOption(
   })
 );
 
+const decodeId = Schema.decodeUnknownOption(
+  Schema.Struct({ id: Schema.String })
+);
+
 const decodeShutdown = Schema.decodeUnknownOption(
   Schema.Struct({
     location: Schema.optional(Location.Ref),
     type: Schema.Literal("location.shutdown"),
   })
-);
-
-const decodeId = Schema.decodeUnknownOption(
-  Schema.Struct({ id: Schema.String })
 );
 
 export const routeLogic = createEffectLogic({
@@ -53,13 +53,35 @@ export const routeLogic = createEffectLogic({
       const hints = yield* SessionHints;
       const items = yield* StreamItems;
 
-      const found = items.eventAt(input.item);
+      if (superseded(input.location, input.activation)) {
+        return continueTap;
+      }
+
+      const found = yield* items.eventAt(input.item);
 
       if (Option.isNone(found)) {
         return continueTap;
       }
 
       const event = found.value;
+      const shutdown = decodeShutdown(event);
+
+      if (
+        Option.exists(
+          shutdown,
+          ({ location }) =>
+            location !== undefined &&
+            hostLocationKey(location) !== input.location
+        ) ||
+        Option.exists(decodeId(event), ({ id }) => !firstHearing(id))
+      ) {
+        return continueTap;
+      }
+
+      if (Option.isSome(shutdown)) {
+        return drainLocation;
+      }
+
       const created = decodeCreated(event);
 
       if (Option.isSome(created)) {
@@ -69,49 +91,18 @@ export const routeLogic = createEffectLogic({
         );
       }
 
-      const shutdown = decodeShutdown(event);
-
-      if (Option.isSome(shutdown)) {
-        const named = shutdown.value.location;
-
-        return named === undefined || hostLocationKey(named) === input.location
-          ? drainLocation
-          : continueTap;
-      }
-
-      if (superseded(input.location, input.activation)) {
-        return continueTap;
-      }
-
-      yield* replay(
-        input.location,
-        replayUntil(input.window, yield* DateTime.now)
-      );
-
-      const id = decodeId(event);
-
-      if (Option.isSome(id) && !firstHearing(id.value.id)) {
-        return continueTap;
-      }
-
-      yield* shared("ship", event, duties.hear(event));
-      yield* shared("review", event, applyReviewShare(event, input.location));
-
       const deleted = decodeDeleted(event);
 
       if (Option.isSome(deleted)) {
         yield* hints.dropParentHint(deleted.value.data.sessionID);
       }
 
+      yield* Effect.suspend(() => duties.applyEvent(event)).pipe(
+        Effect.timeout(SHARE_DEADLINE),
+        warnUnlessInterrupted(`could not handle ${event.type} event`)
+      );
+
       return continueTap;
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning(
-          "[directorate] could not handle a session event",
-          cause
-        ).pipe(Effect.as(continueTap))
-      ),
-      Effect.map((verdict) => ({ item: input.item, verdict }))
-    ),
+    }).pipe(Effect.map((outcome) => ({ item: input.item, outcome }))),
   schemas: { input: RouteItemSchema, output: RoutedItemSchema },
 });

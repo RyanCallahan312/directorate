@@ -4,29 +4,6 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom/keyed-actor-family.ts",
-        find: "if (!handle || handle.holder !== holder) {",
-        replace:
-          'if (!handle || handle.holder !== holder || !Option.exists(handle.pump, (pump) => pump.getSnapshot().matches("live"))) {',
-      },
-    ],
-    guards: [
-      {
-        failure:
-          "A keeps the key while it hydrates: B's handover waits, so one writer lives",
-        file: "test/inmemory-runtime/mailroom.ts",
-        title:
-          "a handover asked while the holder is still hydrating waits for it: one live actor, and the holder's own command is answered or fails cleanly",
-      },
-    ],
-    id: "D2",
-    mutation:
-      "a step-down asked while the holder hydrates releases its claim at once",
-    rule: "one live writer per key: a handover waits for the holder's hydration (Directive 2)",
-  }),
-  control({
-    edits: [
-      {
         file: "src/platform/mailroom.ts",
         find: "if (Option.isNone(finished)) {",
         replace:
@@ -109,7 +86,7 @@ export const mailroom = [
         failure: "direct reaches no one when nothing runs the key",
         file: "test/inmemory-runtime/mailroom.ts",
         title:
-          "direct reaches the served actor at once, past the job in flight, and never hydrates, claims, or queues; after a handover the old activation reaches no one",
+          "direct reaches the served actor at once, past the job in flight, and never hydrates, claims, or queues; after release the old activation reaches no one",
       },
     ],
     id: "I2",
@@ -120,9 +97,10 @@ export const mailroom = [
   regression({
     edits: [
       {
-        file: "src/platform/pump/release.ts",
-        find: "Effect.andThen(announce),",
-        replace: "Effect.andThen(Effect.asVoid(Effect.succeed(announce))),",
+        file: "src/platform/pump/runtime.ts",
+        find: "released ? bulletin.announce(claim) : Effect.void",
+        replace:
+          "released ? Effect.asVoid(Effect.succeed(bulletin.announce(claim))) : Effect.void",
       },
     ],
     guards: [
@@ -157,67 +135,30 @@ export const mailroom = [
     id: "Q6",
     mutation:
       "closing shuts the activation's root scope as soon as its Pumps have stopped, without waiting for posted commands to be heard",
-    rule: "a posted command is heard (answered, failed, or owed) before its activation's root scope closes (acceptance audit defect 6)",
-  }),
-  regression({
-    edits: [
-      {
-        file: "src/platform/mailroom/deadlines.ts",
-        find: "export const FLUSH_DEADLINE = Duration.seconds(10);",
-        replace: "export const FLUSH_DEADLINE = Duration.seconds(30);",
-      },
-    ],
-    guards: [
-      {
-        failure:
-          "an actor still flushing is stopped at 10 seconds, not at the close's 30-second cap",
-        file: "test/inmemory-runtime/mailroom.ts",
-        title:
-          "an actor told it is being stopped gets FLUSH_DEADLINE (10 seconds) to finish what it queued: one still flushing is stopped at 10 seconds, not before; one that finishes sooner is stopped at once",
-      },
-    ],
-    id: "V3",
-    mutation: "an actor told it is being stopped gets 30 seconds to flush",
-    rule: "an actor told it is being stopped gets 10 seconds to finish what it queued, and is stopped at once when it finishes sooner (docs truth pass)",
+    rule: "a posted command's outcome callback finishes before its activation's root scope closes (acceptance audit defect 6)",
   }),
   control({
     edits: [
       {
-        file: "src/platform/mailroom/deadlines.ts",
-        find: "export const CLOSE_DEADLINE = Duration.seconds(30);",
-        replace: "export const CLOSE_DEADLINE = Duration.seconds(60);",
+        file: "src/platform/mailroom.ts",
+        find: `const finished = yield* Fiber.join(finishing).pipe(
+          Effect.timeoutOption(CLOSE_DEADLINE)
+        );`,
+        replace: `const finished = yield* Fiber.join(finishing).pipe(
+          Effect.timeoutOption("29 seconds")
+        );`,
       },
     ],
     guards: [
       {
-        failure: "closing returned at its 30-second cap, not before or after",
-        file: "test/ship-lifecycle/ship-landed.test.ts",
+        failure: "close still joined at 29,999 ms",
+        file: "test/inmemory-runtime/mailroom-schedules.property.ts",
         title:
-          "a plugin-storage write the host holds keeps the ship's claim and the server lease past the job's deadline and the close's cap, and both go once it lands",
+          "Mailroom schedules preserve FIFO, one writer and the close join cap",
       },
     ],
     id: "W4",
-    mutation: "closing an activation waits 60 seconds at most",
+    mutation: "closing an activation returns after 29 seconds instead of 30",
     rule: "closing an activation returns at its 30-second cap while a held write drains (acceptance audit 2, weak test 2)",
-  }),
-  control({
-    edits: [
-      {
-        file: "src/platform/hook-deadline.ts",
-        find: "export const HOOK_DEADLINE = Duration.seconds(10);",
-        replace: "export const HOOK_DEADLINE = Duration.seconds(20);",
-      },
-    ],
-    guards: [
-      {
-        failure: "the tap moved on at the hook's 10-second deadline",
-        file: "test/ship-lifecycle/tap-shares.test.ts",
-        title:
-          "a host event whose ship cannot be brought up within the hook deadline fails the ship loop's share, and that ship reconciles from the host's record once it can: the event is not lost",
-      },
-    ],
-    id: "W5",
-    mutation: "a hook's deadline is 20 seconds",
-    rule: "a host event hook moves on at its 10-second deadline when it cannot bring up the ship (acceptance audit 2, weak test 2)",
   }),
 ];

@@ -168,7 +168,6 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
     [
       "test/stored/ledger.json",
       "test/contracts.test.ts",
-      "test/dispatch-services/ship-transitions.test.ts",
       "test/records-store/records-fixes.test.ts",
       "test/records-store/records-journal.test.ts",
     ],
@@ -185,7 +184,7 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
       "test/machines-inventory.test.ts",
     ],
     ["test/wire/worker.ts", "test/wire-compatibility.test.ts"],
-    ["test/overlap/run.ts", "test/reload-overlap.test.ts"],
+    ["test/overlap/restart.ts", "test/reload-overlap.test.ts"],
     [
       "vite.config.ts",
       "test/package-contract.test.ts",

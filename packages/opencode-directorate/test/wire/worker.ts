@@ -8,7 +8,8 @@ import type { Request } from "./protocol.ts";
 
 const run = (request: Request) => {
   switch (request.op) {
-    case "archive": {
+    case "archive":
+    case "archive-existing": {
       return exportArchive(request);
     }
 

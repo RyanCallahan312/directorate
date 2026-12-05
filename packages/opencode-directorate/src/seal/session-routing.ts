@@ -74,7 +74,7 @@ const sessionLookup =
   <E, F>(
     sessionID: SessionId,
     read: RoutingRead<E>,
-    takenOver?: Effect.Effect<Seal | undefined, F>
+    childAssignment?: Effect.Effect<Seal | undefined, F>
   ) =>
     Effect.gen(function* lookingUp() {
       const cached = yield* claims.sealHint(sessionID);
@@ -96,10 +96,15 @@ const sessionLookup =
       );
 
       if (!seal) {
-        const parentID =
-          (yield* claims.parentHint(sessionID)) ??
-          (yield* read(`the record of ${sessionID}`, info(sessionID)))
-            ?.parentID;
+        const readInfo = () =>
+          read(`the record of ${sessionID}`, info(sessionID));
+
+        const parentHint = yield* claims.parentHint(sessionID);
+
+        const session =
+          parentHint === undefined ? yield* readInfo() : undefined;
+
+        const parentID = parentHint ?? session?.parentID;
 
         if (parentID) {
           seal =
@@ -108,15 +113,13 @@ const sessionLookup =
               yield* read(`the marker of ${parentID}`, recordedMarker(parentID))
             ));
 
-          if (
-            !seal &&
-            takenOver &&
-            dispatchableNamed(
-              (yield* read(`the record of ${sessionID}`, info(sessionID)))
-                ?.agent
-            )
-          ) {
-            seal = yield* takenOver;
+          if (!seal && childAssignment) {
+            const child =
+              parentHint === undefined ? session : yield* readInfo();
+
+            if (dispatchableNamed(child?.agent)) {
+              seal = yield* childAssignment;
+            }
           }
         }
       }
@@ -206,20 +209,6 @@ const sessionBindings = (
     hintedSeals: claims.sealHints.pipe(
       Effect.map((hints) => new Set(hints.values()))
     ),
-    moveBinding: Effect.fnUntraced(function* moveBinding(
-      seal: Seal,
-      previousOwner: SessionId | undefined
-    ) {
-      if (!seal.ownerSession) {
-        return;
-      }
-
-      if (previousOwner) {
-        yield* claims.dropSealHint(previousOwner, seal.id);
-      }
-
-      yield* claims.hintSeal(seal.ownerSession, seal.id);
-    }),
     release,
   };
 };

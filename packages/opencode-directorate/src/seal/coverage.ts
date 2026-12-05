@@ -99,6 +99,11 @@ export const nextRegions = (
   };
 };
 
+const withChangedRegions = (seal: Seal, regions: readonly Region[]) =>
+  regions.every((region, index) => region === seal.regions[index])
+    ? seal
+    : seal.withContainment(seal.containment.withRegions(regions));
+
 export const markShown = (
   seal: Seal,
   shown: readonly Shown[],
@@ -108,13 +113,17 @@ export const markShown = (
     shown.flatMap((s) => (s.canRecordProgress ? [[s.id, s] as const] : []))
   );
 
+  if (!byId.size) {
+    return seal;
+  }
+
   const regions = seal.regions.map((r) => {
     const s = byId.get(r.id);
 
-    return s ? r.shown(reader, s.next, s.complete) : r;
+    return s ? r.shown(reader, s.complete ? undefined : s.next) : r;
   });
 
-  return seal.withContainment(seal.containment.withRegions(regions));
+  return withChangedRegions(seal, regions);
 };
 
 export const dispose = (
@@ -124,6 +133,10 @@ export const dispose = (
   note: string
 ) => {
   const coerced: string[] = [];
+
+  if (!ids.length) {
+    return { coerced, seal };
+  }
 
   const regions = seal.regions.map((r) => {
     if (!ids.includes(r.id)) {
@@ -141,7 +154,7 @@ export const dispose = (
 
   return {
     coerced,
-    seal: seal.withContainment(seal.containment.withRegions(regions)),
+    seal: withChangedRegions(seal, regions),
   };
 };
 

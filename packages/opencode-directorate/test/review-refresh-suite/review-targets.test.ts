@@ -23,22 +23,16 @@ import { finalize } from "../../src/feature/report/filing.ts";
 import { Host, Worktree } from "../../src/platform/platform.ts";
 import { Records } from "../../src/records/records.ts";
 import { readable, sealedFile } from "../../src/seal/content.ts";
+import { BackgroundWrite, Lockdown, ToolCall } from "../../src/seal/door.ts";
 import {
-  BackgroundWrite,
-  Lockdown,
-  ShipLink,
-  Takeover,
-  ToolCall,
-} from "../../src/seal/door.ts";
-import { currentFingerprint, FreshnessUnchecked } from "../../src/seal/ends.ts";
-import { Seal } from "../../src/seal/record.ts";
+  currentFingerprint,
+  FreshnessUnchecked,
+} from "../../src/seal/freshness.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { changesSinceSeal } from "../../src/seal/seal.ts";
 import { ReviewDoor, sessionsBase } from "../../src/seal/sessions.ts";
 import { history, renderRegions } from "../../src/seal/views.ts";
 import { reviewLayer } from "../../src/workflow/review/bureau.ts";
-import { shipStamp } from "../../src/workflow/review/review.ts";
-import { ShipIdSchema } from "../../src/workflow/review/ship-link.ts";
 import { createSeal } from "../capture-fixtures.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { initFixtureRepo } from "../git-fixture.ts";
@@ -107,7 +101,7 @@ test("freshness stays pending before 20 seconds and reports its exact timeout at
   );
 });
 
-test("the reported door skips quiet bodies, runs takeover without saves, and commits a ship writer's empty revision", async () => {
+test("the reported door skips background writes and keeps the stored seal unchanged", async () => {
   // SAFETY: hydrating this reported review only needs the location and its marker lookup during the epilogue.
   const host = Object.assign(Object.create(null) as Plugin.Context, {
     location: { directory: "/test" },
@@ -125,7 +119,10 @@ test("the reported door skips quiet bodies, runs takeover without saves, and com
         reportedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
       });
 
-      yield* store.create(seal.id, store.saveBoth(seal, emptyLedger));
+      yield* store.create(
+        seal.id,
+        store.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
+      );
       const seen: string[] = [];
 
       const quiet = yield* door.stage(seal.id, BackgroundWrite.make({}), () =>
@@ -140,70 +137,8 @@ test("the reported door skips quiet bodies, runs takeover without saves, and com
         seal,
         version: undefined,
       });
-
-      const takeover = yield* door.stage(seal.id, Takeover.make({}), (review) =>
-        Effect.gen(function* readWithoutSaving() {
-          seen.push("takeover body");
-          yield* review.checkpoint(
-            Seal.make({ ...seal, description: "checkpoint" })
-          );
-          assert.deepEqual(yield* store.load(seal.id), seal);
-
-          return {
-            out: "takeover",
-            seal: Seal.make({ ...seal, description: "final" }),
-          };
-        })
-      );
-
-      assert.deepEqual(yield* door.commit(seal.id, takeover), {
-        seal,
-        version: undefined,
-      });
+      assert.deepEqual(seen, []);
       assert.deepEqual(yield* store.load(seal.id), seal);
-
-      const ship = yield* door.stage(seal.id, ShipLink.make({}), () =>
-        Effect.sync(() => {
-          seen.push("ship body");
-
-          return { out: "ship" };
-        })
-      );
-
-      const committed = yield* door.commit(seal.id, ship);
-      assert.ok(committed.version);
-      assert.deepEqual(committed.seal, seal);
-      assert.deepEqual(seen, ["takeover body", "ship body"]);
-
-      const stamp = yield* shipStamp;
-      const first = ShipIdSchema.make("11111111-1111-4111-8111-111111111111");
-      const second = ShipIdSchema.make("22222222-2222-4222-8222-222222222222");
-
-      assert.equal(yield* stamp(seal.id, first), first);
-      const firstSaved = yield* store.load(seal.id);
-      assert.equal(
-        firstSaved.ship,
-        first,
-        "first stamp must persist on a reported seal"
-      );
-      assert.deepEqual(firstSaved.reportedAt, seal.reportedAt);
-      const firstVersion = yield* store.version(seal.id);
-
-      assert.equal(
-        yield* stamp(seal.id, second),
-        first,
-        "competing stamp must return the first Ship ID"
-      );
-      assert.deepEqual(
-        yield* store.load(seal.id),
-        firstSaved,
-        "competing stamp must not change the stored seal"
-      );
-      assert.deepEqual(
-        yield* store.version(seal.id),
-        firstVersion,
-        "competing stamp must not rewrite the stored seal"
-      );
     }).pipe(
       Effect.provide(Layer.fresh(reviewLayer)),
       Effect.provideService(Host, host)
@@ -231,7 +166,10 @@ test("a tool queued before lockdown is refused at admission after its deadline",
       });
 
       yield* TestClock.setTime(DateTime.toEpochMillis(start));
-      yield* store.create(seal.id, store.saveBoth(seal, emptyLedger));
+      yield* store.create(
+        seal.id,
+        store.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
+      );
 
       const tool = "directorate_diff";
       const call = ToolCall.make({ actor: lead, tool });

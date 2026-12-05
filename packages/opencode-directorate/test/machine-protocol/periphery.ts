@@ -38,7 +38,6 @@ import { Records } from "../../src/records/records.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { ReviewReconciliation } from "../../src/seal/seal.ts";
 import type { ObservedSchema } from "../../src/seal/sessions.ts";
 import { ReviewDoor, ReviewObservation } from "../../src/seal/sessions.ts";
 import { reviewLayer } from "../../src/workflow/review/bureau.ts";
@@ -75,10 +74,10 @@ const stationEvent = (id: string) =>
   });
 
 test(
-  "Station protocol: a held share gates the next host pull; a failure is marked without stopping the tap",
+  "Station protocol: a held handler gates delivery of the next buffered event and a failure does not stop the tap",
   { timeout: 5000 },
   () => {
-    expectWarnings(/station injected share failure/u);
+    expectWarnings(/station injected handler failure/u);
 
     return runProtocol(
       Effect.gen(function* stationScenario() {
@@ -95,7 +94,6 @@ test(
         const first = stationEvent("ses_protocol-first");
         const second = stationEvent("ses_protocol-second");
         const source = yield* Queue.unbounded<HostEvent>();
-        const missed = yield* Deferred.make<true>();
         const seen: string[] = [];
 
         const add = (point: string) =>
@@ -107,7 +105,6 @@ test(
           Effect.succeed(Leased.make({ token: "protocol-station" })),
           () => Effect.never,
           Effect.void,
-          () => Effect.void,
           Stream.fromEffectRepeat(
             Queue.take(source).pipe(
               Effect.tap((event) =>
@@ -118,24 +115,12 @@ test(
           (event) =>
             event === first
               ? gate.wait.pipe(
-                  Effect.andThen(Effect.fail("station injected share failure"))
+                  Effect.andThen(
+                    Effect.fail("station injected handler failure")
+                  )
                 )
-              : add("ship two"),
-          (event) =>
-            add(event === first ? "review one" : "review two").pipe(
-              Effect.tap(() =>
-                event === second ? trace.store("routed") : Effect.void
-              )
-            ),
-          Effect.succeedNone,
-          (share, event) =>
-            Effect.sync(() => {
-              assert.equal(event, first);
-              assert.equal(share, "ship");
-            }).pipe(
-              Effect.andThen(Deferred.succeed(missed, true)),
-              Effect.asVoid
-            )
+              : add("handled two").pipe(Effect.andThen(trace.store("routed"))),
+          Effect.succeedNone
         );
 
         yield* station.start.pipe(
@@ -145,21 +130,10 @@ test(
         yield* Effect.gen(function* routeItems() {
           yield* gate.entered;
           yield* TestClock.adjust(1);
-          assert.deepEqual(seen, ["pull one"]);
+          assert.deepEqual(seen, ["pull one", "pull two"]);
           yield* gate.letGo;
           yield* trace.until((event) => event.kind === "store");
-          assert.deepEqual(seen, [
-            "pull one",
-            "review one",
-            "pull two",
-            "ship two",
-            "review two",
-          ]);
-          yield* TestClock.adjust(1);
-          assert.ok(
-            yield* Deferred.isDone(missed),
-            "the failed share is marked for reconciliation"
-          );
+          assert.deepEqual(seen, ["pull one", "pull two", "handled two"]);
         }).pipe(Effect.ensuring(gate.letGo));
       })
     );
@@ -295,7 +269,6 @@ test(
             reviewLayer.pipe(Layer.provide(Layer.succeedContext(base)))
           );
 
-        const old = yield* build(a);
         const records = Context.get(a, Records);
         const claims = Context.get(a, WriterClaims);
         const start = DateTime.makeUnsafe(0);
@@ -337,15 +310,19 @@ test(
           )
         );
 
-        yield* records.create(seal.id, records.saveBoth(seal, emptyLedger));
-        yield* Context.get(old, ReviewReconciliation).hydrateReview(seal.id);
+        yield* records.create(
+          seal.id,
+          records.commit(seal.id, { ledger: emptyLedger, out: undefined, seal })
+        );
         const seen = yield* Queue.unbounded<typeof ObservedSchema.Type>();
         const observation = Context.get(newer, ReviewObservation);
         const door = Context.get(newer, ReviewDoor);
 
         const observing = yield* observation.observe(seal.id).pipe(
           Stream.tap((value) => Queue.offer(seen, value)),
-          Stream.take(3),
+          Stream.takeUntil(
+            ({ seal: observed }) => observed.description === "new writer"
+          ),
           Stream.runDrain,
           Effect.forkChild
         );
@@ -353,10 +330,7 @@ test(
         const first = yield* Queue.take(seen);
         assert.equal(first.phase, "normal");
         const claim = reviewClaim(seal.id);
-        assert.equal(
-          (yield* claims.holderOf(claim))?.epoch,
-          Context.get(a, Mailroom).epoch
-        );
+        assert.equal(yield* claims.holderOf(claim), undefined);
         yield* TestClock.adjust(seal.window.drainsAt);
         yield* Deferred.await(readAtDrain);
         yield* TestClock.adjust(1);
@@ -383,9 +357,10 @@ test(
 
         yield* Fiber.join(writing);
         yield* Fiber.join(observing);
-        const third = yield* Queue.poll(seen);
-        assert.ok(Option.isSome(third), "observation ended at a writer change");
-        assert.equal(third.value.seal.id, seal.id);
+        const latest = (yield* Queue.takeAll(seen)).at(-1);
+        assert.ok(latest, "observation ended at a writer change");
+        assert.equal(latest.seal.id, seal.id);
+        assert.equal(latest.seal.description, "new writer");
         assert.equal(
           (yield* claims.holderOf(claim))?.epoch,
           Context.get(b, Mailroom).epoch

@@ -2,18 +2,9 @@ import { setupEffect } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { Schema } from "effect";
 
-import { ClaimKeySchema } from "../../claims.ts";
 import { RequestIdSchema } from "../../reply-channel.ts";
 import { PumpDesk } from "../desk.ts";
-import { answerLogic } from "../effect/answer.ts";
-import { attemptLogic } from "../effect/attempt.ts";
-import { flushLogic } from "../effect/flush.ts";
-import { checkFreshness } from "../effect/fresh.ts";
-import { hydrateLogic } from "../effect/hydrate.ts";
-import { idleLogic } from "../effect/idle.ts";
-import { offerLogic } from "../effect/offer.ts";
-import { stopLogic } from "../effect/stop.ts";
-import { waitLogic } from "../effect/wait.ts";
+import { pumpEffects } from "../effects.ts";
 import {
   Settlement,
   Close,
@@ -21,16 +12,15 @@ import {
   KindSchema,
   PumpContextSchema,
   PumpStates,
+  queues,
   Queued,
   SettleSchema,
-  StepDown,
+  withoutQueued,
 } from "../protocol.ts";
 import { claiming } from "./claiming.ts";
 import { hydrating } from "./hydrating.ts";
 import { live } from "./live.ts";
-import { queues, withoutQueued } from "./queue.ts";
 import { stopping } from "./stopping.ts";
-import { yielding } from "./yielding.ts";
 
 const setup = setupEffect({
   actions: {
@@ -38,17 +28,7 @@ const setup = setupEffect({
     settle: ({ ids, outcome }) =>
       PumpDesk.use((desk) => desk.settle(ids, outcome)),
   },
-  actors: {
-    answer: answerLogic,
-    attempt: attemptLogic,
-    flush: flushLogic,
-    fresh: checkFreshness,
-    hydrate: hydrateLogic,
-    idle: idleLogic,
-    offer: offerLogic,
-    stop: stopLogic,
-    wait: waitLogic,
-  },
+  actors: pumpEffects,
   schemas: {
     actions: {
       cancel: { params: IdSchema },
@@ -57,12 +37,10 @@ const setup = setupEffect({
     context: PumpContextSchema,
     events: {
       CANCEL: IdSchema,
-      CLOSE: Schema.Struct({ flush: Schema.Boolean }),
+      CLOSE: Schema.Struct({}),
       END: Schema.Struct({}),
       ENVELOPE: Schema.Struct({ id: RequestIdSchema, kind: KindSchema }),
-      STEP_DOWN: Schema.Struct({}),
     },
-    input: Schema.Struct({ claim: ClaimKeySchema, holder: Schema.String }),
   },
   states: PumpStates,
 });
@@ -70,15 +48,11 @@ const setup = setupEffect({
 export type PumpSetup = typeof setup;
 
 export const pumpMachine = setup.createMachine({
-  context: ({ input }) => ({
-    cancelled: false,
-    claim: input.claim,
-    ended: false,
-    holder: input.holder,
+  context: {
+    cancelled: undefined,
     offers: 0,
     queue: [],
-    tries: 0,
-  }),
+  },
   id: "pump",
   initial: "claiming",
   on: {
@@ -95,13 +69,15 @@ export const pumpMachine = setup.createMachine({
 
       return { context: withoutQueued(context, event.id) };
     },
-    CLOSE: ({ context, event }) => ({
+    CLOSE: ({ context }) => ({
       context: {
         ...context,
-        queue: [...context.queue, Close.make({ flush: event.flush })],
+        queue: [...context.queue, Close.make({})],
       },
     }),
-    END: ({ context }) => ({ context: { ...context, ended: true } }),
+    END: ({ context }) => ({
+      context: { ...context, queue: [Close.make({}), ...context.queue] },
+    }),
     ENVELOPE: ({ context, event }) => ({
       context: {
         ...context,
@@ -111,9 +87,6 @@ export const pumpMachine = setup.createMachine({
         ],
       },
     }),
-    STEP_DOWN: ({ context }) => ({
-      context: { ...context, queue: [...context.queue, StepDown.make({})] },
-    }),
   },
   states: {
     claiming: claiming(setup),
@@ -121,7 +94,6 @@ export const pumpMachine = setup.createMachine({
     live: live(setup),
     stopped: { type: "final" },
     stopping: stopping(setup),
-    yielding: yielding(setup),
   },
 });
 

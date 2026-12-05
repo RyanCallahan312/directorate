@@ -9,7 +9,6 @@ import {
 } from "../src/feature/dispatch/seat.ts";
 import { LedgerJson } from "../src/feature/ledger/entry.ts";
 import { SettingsJson, SettingsSchema } from "../src/feature/settings/file.ts";
-import { bindingClaim } from "../src/platform/claims.ts";
 import { MessageIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import type { pumpMachine } from "../src/platform/pump/machine/machine.ts";
 import { RequestIdSchema } from "../src/platform/reply-channel.ts";
@@ -19,30 +18,10 @@ import { StoreVersion } from "../src/records/records.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { SealInputSchema } from "../src/workflow/review/binding.ts";
-import { BindingIntent } from "../src/workflow/review/binding/intent.ts";
-import type { bindingMachine } from "../src/workflow/review/binding/machine/machine.ts";
+import type { bindingMachine } from "../src/workflow/review/binding/machine.ts";
+import { SealInputSchema } from "../src/workflow/review/binding/protocol.ts";
 import type { reviewMachine } from "../src/workflow/review/machine/machine.ts";
-import {
-  ForeignOutcomeSchema,
-  ForeignTurnSchema,
-  ReviewRecoveryTurnSchema,
-  TransactedSchema,
-} from "../src/workflow/review/protocol.ts";
 import { Window } from "../src/workflow/review/window.ts";
-import { InboxKindSchema } from "../src/workflow/ship/handoff.ts";
-import {
-  DeletedTrigger,
-  EnqueuedTrigger,
-  IdleTrigger,
-  JobSchema,
-  MovedTrigger,
-  SettledTrigger,
-  TerminalTrigger,
-} from "../src/workflow/ship/job.ts";
-import { HandoverSchema } from "../src/workflow/ship/protocol.ts";
-import { ShipState, StepSchema } from "../src/workflow/ship/state.ts";
-import { AttachIntent } from "../src/workflow/ship/storage.ts";
 
 export { machineSchemaRoots } from "./arbitraries/machines.ts";
 
@@ -173,55 +152,11 @@ export const ids = {
   session: Arbitrary.schema(SessionIdSchema),
 };
 
-export const shipStep = Arbitrary.schema(StepSchema);
-
-/** Only triggers produced with kind `hook` can survive the Ship's process handover. */
-const hookTrigger = Arbitrary.schema(
-  Schema.Union([DeletedTrigger, MovedTrigger, TerminalTrigger])
-);
-
-export const shipHandover = Arbitrary.all({
-  at: clockMillis,
-  child: ids.session,
-  delivered: Arbitrary.schema(Schema.Boolean),
-  id: ids.message,
-  kind: Arbitrary.schema(InboxKindSchema),
-  tail: Arbitrary.array(hookTrigger, { maxLength: 3 }),
-}).pipe(
-  Arbitrary.map(({ at, child, delivered, id, kind, tail }) =>
-    HandoverSchema.make({
-      inbox: [
-        IdleTrigger.make({ seen: { [child]: EpochMillis.make(at) } }),
-        EnqueuedTrigger.make({ id, kind }),
-        SettledTrigger.make({ at: EpochMillis.make(at + 1), delivered, id }),
-        ...tail,
-      ].map((trigger) =>
-        JobSchema.make({
-          inquired: false,
-          kind: "hook",
-          label: "Ship hook",
-          trigger,
-        })
-      ),
-      kinds: { [id]: kind },
-    })
-  )
-);
-
-/** Public stored roots pair the real codec with a decoded generator. Ship storage writes a JSON value, not text. */
+/** Public stored roots pair the real codec with a decoded generator. */
 export const storedArbitraries = {
-  attachIntent: {
-    arbitrary: Arbitrary.schema(AttachIntent),
-    schema: AttachIntent,
-  },
-  bindingIntent: {
-    arbitrary: Arbitrary.schema(BindingIntent),
-    schema: Schema.fromJsonString(BindingIntent),
-  },
   ledger: { arbitrary: Arbitrary.schema(LedgerJson), schema: LedgerJson },
   seal: { arbitrary: Arbitrary.schema(SealJson), schema: SealJson },
   settings: { arbitrary: settings, schema: SettingsJson },
-  ship: { arbitrary: Arbitrary.schema(ShipState), schema: ShipState },
 };
 
 type BindingStart = Extract<
@@ -249,82 +184,26 @@ export const bindingStart = Arbitrary.all({
 /** Two valid startup modes, with one shared clock and one seal identity per case. */
 export const reviewStart = Arbitrary.all({
   clock: clockMillis.pipe(Arbitrary.map(EpochMillis.make)),
-  epoch: segment,
   requestId: ids.request,
   seal: storedArbitraries.seal.arbitrary,
   window,
 }).pipe(
-  Arbitrary.map(({ clock, epoch, requestId, seal, window: heldWindow }) => ({
+  Arbitrary.map(({ clock, requestId, seal, window: heldWindow }) => ({
     capture: {
       at: clock,
       capture: requestId,
-      holder: RequestIdSchema.make(`${epoch}:recovery-holder:1`),
       id: seal.id,
-      loadedAt: clock,
-      owed: false,
-      quiet: false,
       seal: undefined,
       version: undefined,
     } satisfies InputFrom<typeof reviewMachine>,
     held: {
       at: EpochMillis.make(DateTime.toEpochMillis(heldWindow.createdAt)),
       capture: undefined,
-      holder: RequestIdSchema.make(`${epoch}:recovery-holder:2`),
       id: seal.id,
-      loadedAt: clock,
-      owed: false,
-      quiet: false,
       seal: seal.withWindow(heldWindow),
       version: StoreVersion.make({ commit: null, ledger: null, seal: null }),
     } satisfies InputFrom<typeof reviewMachine>,
   }))
-);
-
-export const reviewRecoveryTurn = Arbitrary.schema(
-  ReviewRecoveryTurnSchema.check(Schema.isGreaterThan(0))
-);
-
-const reviewForeign = Arbitrary.all({
-  held: reviewStart.pipe(Arbitrary.map(({ held }) => held)),
-  id: ids.seal,
-  turn: reviewRecoveryTurn,
-  version: Arbitrary.schema(StoreVersion),
-}).pipe(Arbitrary.filter(({ held, id }) => id !== held.seal.id));
-
-export const reviewForeignTurn = reviewForeign.pipe(
-  Arbitrary.map(({ held, id, turn, version }) =>
-    ForeignTurnSchema.make({
-      holder: held.holder,
-      id,
-      seal: held.seal,
-      turn,
-      version,
-    })
-  )
-);
-
-export const reviewForeignOutcome = Arbitrary.all({
-  reserved: reviewForeign,
-  result: Arbitrary.schema(
-    Schema.Literals(["failed", "version-only", "revised"])
-  ),
-}).pipe(
-  Arbitrary.map(({ reserved: { held, turn, version }, result }) =>
-    ForeignOutcomeSchema.make({
-      holder: held.holder,
-      result:
-        result === "failed"
-          ? undefined
-          : TransactedSchema.make({
-              at: held.at,
-              outcome: result === "revised" ? "revised" : "unchanged",
-              seal: result === "revised" ? held.seal : undefined,
-              version: held.version,
-            }),
-      turn,
-      version,
-    })
-  )
 );
 
 type PumpEvent = EventFromLogic<typeof pumpMachine>;
@@ -332,12 +211,8 @@ type PumpEvent = EventFromLogic<typeof pumpMachine>;
 type StationEvent = EventFromLogic<typeof stationMachine>;
 
 /** A command's envelope and its caller cancellation carry one request ID. */
-export const pumpAsk = Arbitrary.all({
-  holder: segment,
-  id: ids.request,
-  session: ids.session,
-}).pipe(
-  Arbitrary.map(({ holder, id, session }) => ({
+export const pumpAsk = ids.request.pipe(
+  Arbitrary.map((id) => ({
     cancel: { id, type: "CANCEL" } satisfies Extract<
       PumpEvent,
       { type: "CANCEL" }
@@ -346,10 +221,6 @@ export const pumpAsk = Arbitrary.all({
       PumpEvent,
       { type: "ENVELOPE" }
     >,
-    input: { claim: bindingClaim(session), holder } satisfies InputFrom<
-      typeof pumpMachine
-    >,
-    session,
   }))
 );
 

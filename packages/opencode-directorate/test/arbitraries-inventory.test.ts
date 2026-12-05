@@ -26,7 +26,7 @@ void codec;
     "records/boundary-probe.tsx": `import type { Plugin } from "@opencode/plugin/effect";
 export const store = ({ storage }: Plugin.Context) => {
 const { set: put } = storage;
- return put("ship-checkpoint:sample", null);
+ return put("review-probe:sample", null);
  };
  `,
     "records/moved-lease.mts": `import { fromJsonString as fromText, String } from "effect/Schema";
@@ -48,10 +48,10 @@ const { set: put } = storage;
     "json:StoredLease",
     "json:added",
     "json:legacy",
-    "storage:ship-checkpoint:sample",
+    "storage:review-probe:sample",
   ]);
 
-  const original = "storage:ship-attach:*";
+  const original = "json:SealJson";
   assert.throws(
     () => assertRegisteredCodecs([...baseline, ...overridden].toSorted()),
     /Stored boundary inventory changed/u
@@ -61,7 +61,7 @@ const { set: put } = storage;
       assertRegisteredCodecs(
         baseline
           .map((identity) =>
-            identity === original ? "storage:ship-checkpoint:sample" : identity
+            identity === original ? "storage:review-probe:sample" : identity
           )
           .toSorted()
       ),

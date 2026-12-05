@@ -9,13 +9,6 @@ export const historicalWireInputs = [
   "directorate.json",
   "directorate.sparse.json",
   "directorate.empty-sections.json",
-  "ship.json",
-  "ship.waiting.json",
-  "ship.paused.json",
-  "ship.complete.json",
-  "ship-attach.json",
-  "binding-intent.json",
-  "binding-intent.legacy.json",
 ] as const;
 
 export const fixture = (name: string) =>
@@ -67,7 +60,6 @@ export const expectedOutput = (
 
 interface WriterExpectation {
   readonly expected?: string;
-  readonly signedZero?: readonly string[];
   readonly rejected?: true;
 }
 
@@ -96,60 +88,6 @@ const stored = (
   text: fixture(name),
 });
 
-const ship = JSON.parse(fixture("ship.json"));
-const { awaiting: _awaiting, wokeAt: _wokeAt, ...shipWithoutEpochs } = ship;
-const { inbox } = ship;
-const { deliveredAt: _deliveredAt, ...undelivered } = inbox;
-
-const shipRecheckEmpty = JSON.stringify({
-  ...ship,
-  step: "recheck:directorate-20260102000000-bbbbbb:",
-});
-
-const shipRecheckMultiline = JSON.stringify({
-  ...ship,
-  step: "recheck:directorate-20260102000000-bbbbbb:a\nb:c",
-});
-
-const shipAt = (token: string) =>
-  JSON.stringify({
-    ...ship,
-    awaiting: { ses_child1: "WIRE_NUMBER", ses_child2: 13.5 },
-    inbox: { ...inbox, deliveredAt: "WIRE_NUMBER" },
-    startedAt: "WIRE_NUMBER",
-    wokeAt: "WIRE_NUMBER",
-  }).replaceAll('"WIRE_NUMBER"', token);
-
-const handoverAt = (token: string) =>
-  '{"inbox":[' +
-  `{"inquired":false,"kind":"hook","label":"terminal","trigger":{"_tag":"Terminal","at":${token}}},` +
-  `{"inquired":false,"kind":"hook","label":"settled","trigger":{"_tag":"Settled","at":${token},"delivered":true,"id":"msg_inb1"}},` +
-  `{"inquired":false,"kind":"hook","label":"idle","trigger":{"_tag":"Idle","seen":{"ses_child1":${token},"ses_child2":13.5}}}` +
-  '],"kinds":{}}';
-
-const numeric = (
-  format: WireFormat,
-  build: (token: string) => string,
-  signedZero: readonly string[]
-): ExpectedCase[] => [
-  ...epochs.map((token) => {
-    const text = build(token);
-
-    // JSON serialization does not persist the sign of zero; raw observations still check it.
-    const expected = JSON.stringify(JSON.parse(text));
-
-    const row = { expected, format, id: `${format} ${token}`, text };
-
-    return token === "-0" ? { ...row, signedZero } : row;
-  }),
-  ...invalidEpochs.map((token) => ({
-    format,
-    id: `${format} invalid ${token}`,
-    rejected: true as const,
-    text: build(token),
-  })),
-];
-
 export const wireCases: readonly ExpectedCase[] = [
   stored("seal", "seal.json"),
   stored("ledger", "ledger.json"),
@@ -175,67 +113,4 @@ export const wireCases: readonly ExpectedCase[] = [
     rejected: true,
     text: '{"panel":{"enabeld":true}}',
   },
-  stored("ship", "ship.json"),
-  stored("ship", "ship.waiting.json"),
-  stored("ship", "ship.paused.json"),
-  stored("ship", "ship.complete.json"),
-  {
-    expected: shipRecheckEmpty,
-    format: "ship",
-    id: "ship recheck empty fingerprint",
-    text: shipRecheckEmpty,
-  },
-  {
-    expected: shipRecheckMultiline,
-    format: "ship",
-    id: "ship recheck newline and colon in fingerprint",
-    text: shipRecheckMultiline,
-  },
-  stored("attach", "ship-attach.json"),
-  stored("binding", "binding-intent.json"),
-  stored("binding", "binding-intent.legacy.json"),
-  {
-    expected: fixture("binding-intent.json"),
-    format: "binding",
-    id: "unknown input binding field is dropped",
-    text: JSON.stringify({
-      ...JSON.parse(fixture("binding-intent.json")),
-      unexpected: true,
-    }),
-  },
-  {
-    expected: fixture("ship-attach.json"),
-    format: "attach",
-    id: "unknown input attach field is dropped",
-    text: JSON.stringify({
-      ...JSON.parse(fixture("ship-attach.json")),
-      unexpected: true,
-    }),
-  },
-  {
-    format: "binding",
-    id: "unsupported binding version",
-    rejected: true,
-    text: JSON.stringify({
-      ...JSON.parse(fixture("binding-intent.json")),
-      version: 2,
-    }),
-  },
-  {
-    expected: JSON.stringify({ ...shipWithoutEpochs, inbox: undelivered }),
-    format: "ship",
-    id: "optional epochs absent",
-    text: JSON.stringify({ ...shipWithoutEpochs, inbox: undelivered }),
-  },
-  ...numeric("ship", shipAt, [
-    "/awaiting/ses_child1",
-    "/inbox/deliveredAt",
-    "/startedAt",
-    "/wokeAt",
-  ]),
-  ...numeric("handover", handoverAt, [
-    "/inbox/0/trigger/at",
-    "/inbox/1/trigger/at",
-    "/inbox/2/trigger/seen/ses_child1",
-  ]),
 ];

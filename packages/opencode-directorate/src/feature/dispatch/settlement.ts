@@ -1,11 +1,9 @@
-import type { SessionMessage } from "@opencode/schema/session-message";
 import { Match, Schema } from "effect";
 import type { DateTime } from "effect";
 import { initialTransition } from "xstate";
 
 import type { CallId, MessageId, SessionId } from "../../platform/host-id.ts";
 import type { Seal } from "../../seal/record.ts";
-import { endsRun, promotedInput } from "./decision.ts";
 import type {
   Dispatch,
   ReturnStatusSchema,
@@ -14,12 +12,10 @@ import type {
 import { settlement } from "./machine/machine.ts";
 import { isRestoredLaunch, stepRun } from "./machine/selectors.ts";
 import type { SettlementEvent } from "./machine/selectors.ts";
-import { EndEvidenceCases } from "./protocol.ts";
-import type { EndEvidence, Reread } from "./protocol.ts";
+import { EndEvidenceCases, endsRun } from "./protocol.ts";
+import type { EndEvidence } from "./protocol.ts";
 
-export { sighted } from "./decision.ts";
-
-const EndMarkerSchema = Schema.Literals(["idle", "execution", "record"]);
+const EndMarkerSchema = Schema.Literals(["idle", "execution"]);
 
 type EndMarker = typeof EndMarkerSchema.Type;
 
@@ -113,33 +109,22 @@ export const finished = (
   session: SessionId,
   status: TerminalStatus,
   endedAt: DateTime.Utc,
-  marker: EndMarker,
-  seen?: Reread
+  marker: EndMarker
 ) =>
   Match.value(marker).pipe(
     Match.when("execution", () =>
       finishedFrom(
         seal,
         session,
-        EndEvidenceCases.Execution.make({ endedAt, seen, status })
+        EndEvidenceCases.Execution.make({ endedAt, status })
       )
     ),
     Match.when("idle", () =>
       finishedFrom(
         seal,
         session,
-        EndEvidenceCases.Idle.make({ endedAt, seen, status })
+        EndEvidenceCases.Idle.make({ endedAt, status })
       )
-    ),
-    Match.when(
-      "record",
-      () =>
-        seen &&
-        finishedFrom(
-          seal,
-          session,
-          EndEvidenceCases.Record.make({ endedAt, seen, status })
-        )
     ),
     Match.exhaustive
   );
@@ -175,27 +160,4 @@ export const returned = (
     child: (next ?? seal).children.find((c) => c.call === call)?.session,
     seal: next,
   };
-};
-
-export const reconciled = (
-  seal: Seal,
-  session: SessionId,
-  messages: readonly SessionMessage.Info[],
-  status: TerminalStatus,
-  endedAt: DateTime.Utc,
-  seen: Reread
-) => {
-  const followed = settle(seal, (run) => {
-    const promoted = run.followUp && promotedInput(run, messages);
-
-    return promoted && { ...promoted, seen, session, type: "recover" };
-  });
-
-  return (
-    finishedFrom(
-      followed ?? seal,
-      session,
-      EndEvidenceCases.Record.make({ endedAt, seen, status })
-    ) ?? followed
-  );
 };

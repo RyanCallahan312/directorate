@@ -35,7 +35,6 @@ import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import {
   BackgroundWrite,
   ReviewDoor,
-  ReviewReconciliation,
   SessionRouting,
 } from "../../src/seal/seal.ts";
 import { reviewLayer } from "../../src/workflow/review/bureau.ts";
@@ -162,9 +161,16 @@ const prefixed = <A, E>(
         repo: root,
       });
 
-      yield* records.create(id, records.saveBoth(seal, emptyLedger));
+      yield* records.create(
+        id,
+        records.commit(id, { ledger: emptyLedger, out: undefined, seal })
+      );
       yield* SessionRouting.use((routing) => routing.hintSession(LEAD, id));
-      yield* ReviewReconciliation.use((review) => review.hydrateReview(id));
+      yield* ReviewDoor.use((door) =>
+        door.mutate(id, BackgroundWrite.make({}), () =>
+          Effect.succeed({ out: undefined })
+        )
+      );
 
       const hook = hooks.get("context");
       assert.ok(hook);

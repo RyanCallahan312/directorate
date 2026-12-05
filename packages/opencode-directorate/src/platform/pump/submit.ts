@@ -1,5 +1,4 @@
-import { Deferred, Effect } from "effect";
-import type { Option } from "effect";
+import { Deferred, Effect, Option, Ref } from "effect";
 import type { AnyActorLogic, EventFromLogic } from "xstate";
 
 import { WriterStopped } from "../mailroom/request-failures.ts";
@@ -8,40 +7,44 @@ import type {
   MailroomClosed,
 } from "../mailroom/request-failures.ts";
 import type { RequestId } from "../reply-channel.ts";
+import { settleOne } from "./delivery.ts";
 import { envelopeOf } from "./envelopes.ts";
-import { sendToPump } from "./handle.ts";
+import { send } from "./handle.ts";
 import type { PumpHandle } from "./handle.ts";
 import {
   isResubmit,
   isResubmitted,
   Resubmit,
   resubmission,
+  Settlement,
 } from "./protocol.ts";
 import type { KindSchema, Settled } from "./protocol.ts";
 
 const REQUEUES = 3;
 
 const retryUnserved = <A, E>(attempt: Effect.Effect<A, E | Resubmit>) =>
-  Effect.suspend(() => {
-    const left = { rehydrate: 1, requeue: REQUEUES };
-
-    return attempt.pipe(
-      Effect.retry({
-        while: (error) => {
-          if (!isResubmit(error) || left[error.reason] === 0) {
-            return false;
-          }
-
-          left[error.reason] -= 1;
-
-          return true;
-        },
-      }),
-      Effect.catchIf(isResubmit, ({ key: claim }) =>
-        Effect.fail(new WriterStopped({ key: claim }))
+  Ref.make({ rehydrate: 1, requeue: REQUEUES }).pipe(
+    Effect.flatMap((budget) =>
+      attempt.pipe(
+        Effect.retry({
+          while: (error) =>
+            isResubmit(error)
+              ? Ref.modify(budget, (left) =>
+                  left[error.reason] > 0
+                    ? [
+                        true,
+                        { ...left, [error.reason]: left[error.reason] - 1 },
+                      ]
+                    : [false, left]
+                )
+              : Effect.succeed(false),
+        }),
+        Effect.catchIf(isResubmit, ({ key: claim }) =>
+          Effect.fail(new WriterStopped({ key: claim }))
+        )
       )
-    );
-  });
+    )
+  );
 
 export const submitOnPump = <TLogic extends AnyActorLogic, K, HE>(
   pumpFor: (key: K) => Effect.Effect<PumpHandle<TLogic, K, HE>, MailroomClosed>,
@@ -71,12 +74,28 @@ export const submitOnPump = <TLogic extends AnyActorLogic, K, HE>(
           );
 
           handle.envelopes.set(requestId, envelope);
-          sendToPump(handle.pump, { id: requestId, kind, type: "ENVELOPE" });
+          send(handle, { id: requestId, kind, type: "ENVELOPE" });
 
-          return Deferred.await(envelope.done).pipe(
+          const settled = Deferred.await(envelope.done);
+
+          const afterStop = Deferred.await(handle.stopped).pipe(
+            Effect.andThen(Ref.get(handle.failure)),
+            Effect.flatMap((failure) =>
+              settleOne(
+                handle,
+                requestId,
+                Option.isSome(failure)
+                  ? Settlement.Failed
+                  : Settlement.WriterStopped
+              )
+            ),
+            Effect.andThen(settled)
+          );
+
+          return Effect.raceFirst(settled, afterStop).pipe(
             Effect.onInterrupt(() =>
               Effect.sync(() => {
-                sendToPump(handle.pump, { id: requestId, type: "CANCEL" });
+                send(handle, { id: requestId, type: "CANCEL" });
               })
             ),
             Effect.flatMap((outcome) =>

@@ -1,20 +1,13 @@
 import type { Plugin } from "@opencode/plugin/effect";
-import { Effect, Match, Option, Predicate, Schema } from "effect";
+import { Effect, Match, Schema } from "effect";
 import type { Stream } from "effect";
 
-import { ignore } from "../../platform/error.ts";
-import { SessionIdSchema } from "../../platform/host-id.ts";
 import type { SessionId } from "../../platform/host-id.ts";
 import { SessionHints } from "../../platform/platform.ts";
 import type { HostEvent } from "../../platform/platform.ts";
 import { Records } from "../../records/records.ts";
 import type { Seal } from "../../seal/record.ts";
-import {
-  LaunchOrigins,
-  ReviewDoor,
-  ReviewReconciliation,
-  SessionRouting,
-} from "../../seal/seal.ts";
+import { LaunchOrigins, ReviewDoor, SessionRouting } from "../../seal/seal.ts";
 import { halted } from "../../workflow/review/custody.ts";
 import { dispatchableNamed } from "../agents/agent.ts";
 import { tapWrite } from "./post.ts";
@@ -59,7 +52,6 @@ export const onSessionEvent =
     isSessionEvent(event) ? apply(event) : Effect.void;
 
 const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
-  event: SessionEvent,
   sessionID: SessionId,
   parentID: SessionId,
   agent: string,
@@ -93,11 +85,8 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
   }
 
   const { post } = yield* ReviewDoor;
-  const { reconcile } = yield* ReviewReconciliation;
-
   yield* tapWrite(
-    { post, reconcile },
-    event,
+    { post },
     seal.id,
     `could not link ${agent} ${sessionID} to ${seal.id}`,
     ({ seal: s }) => {
@@ -138,11 +127,8 @@ const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
   }
 
   const { post } = yield* ReviewDoor;
-  const { reconcile } = yield* ReviewReconciliation;
-
   yield* tapWrite(
-    { post, reconcile },
-    event,
+    { post },
     id,
     `could not update ${sessionID} in ${id}`,
     ({ seal }) =>
@@ -169,7 +155,7 @@ export const applySessionEvent = (event: SessionEvent) => {
           inboxSettled(seal, sessionID, inbox, false, at)
         ),
       ChildCreated: ({ agent, parent, title }) =>
-        claimChild(event, event.data.sessionID, parent, agent, title),
+        claimChild(event.data.sessionID, parent, agent, title),
       Deleted: () => forgetDeletedSession(event.data.sessionID),
       Delivered: ({ at, inbox }) =>
         childEvent(event, (seal, sessionID) =>
@@ -213,47 +199,3 @@ export const applySessionEvent = (event: SessionEvent) => {
 
   return apply(sessionEvidence(event));
 };
-
-const decodeNamed = Schema.decodeUnknownOption(
-  Schema.Struct({
-    data: Schema.Struct({
-      parentID: Schema.optional(SessionIdSchema),
-      sessionID: SessionIdSchema,
-    }),
-  })
-);
-
-export const sealsTouched = Effect.fn("Directorate.sealsTouched")(
-  function* sealsTouched(event: HostEvent) {
-    const routing = yield* SessionRouting;
-
-    const named = Option.match(decodeNamed(event), {
-      onNone: () => [],
-      onSome: ({ data }) =>
-        data.parentID === undefined
-          ? [data.sessionID]
-          : [data.sessionID, data.parentID],
-    });
-
-    const seals = yield* Effect.forEach(
-      named,
-      (sessionID) => reviewForSession(routing, sessionID),
-      { concurrency: "unbounded" }
-    );
-
-    return [...new Set(seals.filter(Predicate.isNotUndefined))];
-  }
-);
-
-export const reconcileTouchedReviews = (
-  event: HostEvent,
-  routing: SessionRouting["Service"],
-  recovery: ReviewReconciliation["Service"]
-) =>
-  sealsTouched(event).pipe(
-    Effect.flatMap((seals) =>
-      Effect.forEach(seals, recovery.reconcile, { discard: true })
-    ),
-    Effect.provideService(SessionRouting, routing),
-    ignore("could not mark a review to reconcile", "Warn")
-  );

@@ -123,7 +123,10 @@ const storeSeal = (at: DateTime.Utc, minutes: number) =>
       ownerSession: LEAD,
     });
 
-    yield* store.create(id, store.saveBoth(seal, emptyLedger));
+    yield* store.create(
+      id,
+      store.commit(id, { ledger: emptyLedger, out: undefined, seal })
+    );
 
     return seal;
   });

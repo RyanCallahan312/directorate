@@ -91,8 +91,7 @@ const post = <TLogic extends AnyActorLogic, K, HE, A, E>(
     );
 
     const delivered = withPostCallback(answer, then).pipe(
-      Effect.ensuring(channel.forget(requestId)),
-      Effect.flatten
+      Effect.ensuring(channel.forget(requestId))
     );
 
     if (yield* refusing) {

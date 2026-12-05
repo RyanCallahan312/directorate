@@ -1,7 +1,6 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { SessionMessage } from "@opencode/schema/session-message";
 import { Schema } from "effect";
 
 import {
@@ -9,18 +8,15 @@ import {
   followUpPrompt,
   launchTitle,
 } from "../../../src/feature/dispatch/lifecycle.ts";
-import type { Reread } from "../../../src/feature/dispatch/protocol.ts";
 import {
   claimed,
   enqueued,
   finished,
   inboxSettled,
   launched,
-  reconciled,
   resumed,
   returned,
 } from "../../../src/feature/dispatch/settlement.ts";
-import type { Seal } from "../../../src/seal/record.ts";
 import { bareSeal } from "../../fixtures.ts";
 import { at, call, message, session, validSeal } from "./fixtures.ts";
 
@@ -53,13 +49,6 @@ const encodeDispatch = Schema.encodeSync(Dispatch);
 
 const storedDispatch = (dispatch: Dispatch) =>
   JSON.stringify(encodeDispatch(dispatch));
-
-const observation = {
-  busy: start,
-  ended: true,
-  idle: end,
-  last: message(10),
-};
 
 test("D1: launch and claim require exact correlation and only one child takes the session", () => {
   const neighbor = Dispatch.make({ ...run, call: call(2) });
@@ -135,7 +124,7 @@ test("D3: errored return withdraws a launch but fails a running child", () => {
   validSeal(revision.seal);
 });
 
-test("D3: records cannot rewrite a completed run; terminal return and resume preserve status rules", () => {
+test("D3: stale ends, terminal returns and resume preserve status rules", () => {
   const sealed = only(completed);
   const failedLater = at(3);
   assert.deepEqual(
@@ -160,13 +149,9 @@ test("D3: records cannot rewrite a completed run; terminal return and resume pre
     "D3 changed child uses the new running result"
   );
   assert.equal(
-    finished(sealed, child, "failed", failedLater, "record", {
-      again: observation,
-      orphaned: false,
-      read: observation,
-    }),
+    finished(sealed, child, "failed", at(-1), "idle"),
     undefined,
-    "D3 record failure cannot rewrite completion"
+    "D3 an end before the launch cannot rewrite completion"
   );
   const live = finished(sealed, child, "failed", failedLater, "execution");
   assert.ok(live);
@@ -216,87 +201,6 @@ test("D3: records cannot rewrite a completed run; terminal return and resume pre
 
   for (const revision of [swapped, live, lateReturn, resumedLatest]) {
     validSeal(revision);
-  }
-});
-
-test("D4: recovery requires a credible unchanged reread", () => {
-  const withoutEnd = { busy: start, ended: false, last: message(9) };
-
-  const rows = [
-    [
-      "D4 matching terminal reread settles",
-      { again: observation, orphaned: false, read: observation },
-      "completed",
-    ],
-    [
-      "D4 matching orphan without terminal settles",
-      { again: withoutEnd, orphaned: true, read: withoutEnd },
-      "failed",
-    ],
-    [
-      "D4 no terminal or orphan has no revision",
-      { again: withoutEnd, orphaned: false, read: withoutEnd },
-      undefined,
-    ],
-    [
-      "D4 missing reread has no revision",
-      { orphaned: true, read: withoutEnd },
-      undefined,
-    ],
-    [
-      "D4 same times are insufficient when last message changes",
-      {
-        again: { ...observation, last: message(11) },
-        orphaned: false,
-        read: observation,
-      },
-      undefined,
-    ],
-    [
-      "D4 changed busy has no revision",
-      {
-        again: { ...observation, busy: at(1) },
-        orphaned: false,
-        read: observation,
-      },
-      undefined,
-    ],
-    [
-      "D4 changed idle has no revision",
-      {
-        again: { ...observation, idle: at(3) },
-        orphaned: false,
-        read: observation,
-      },
-      undefined,
-    ],
-  ] as const satisfies readonly (readonly [
-    string,
-    Reread,
-    "completed" | "failed" | undefined,
-  ])[];
-
-  for (const [name, seen, settles] of rows) {
-    const next = reconciled(
-      only(running),
-      child,
-      [],
-      seen.orphaned ? "failed" : "completed",
-      end,
-      seen
-    );
-
-    if (settles) {
-      assert.ok(next, name);
-      assert.deepEqual(
-        next.children,
-        [settles === "completed" ? completed : failed],
-        name
-      );
-      validSeal(next);
-    } else {
-      assert.equal(next, undefined, name);
-    }
   }
 });
 
@@ -427,112 +331,4 @@ test("D2: execution settles multiple delivered follow-ups but not queued, foreig
     "D2 an ordinary run is eligible at its exact start"
   );
   validSeal(done);
-});
-
-const user = (id: typeof inbox, text: string, offset: number) =>
-  SessionMessage.User.make({
-    id,
-    text,
-    time: { created: at(offset) },
-    type: "user",
-  });
-
-const turn = (
-  id: typeof inbox,
-  outcome: SessionMessage.Idle["outcome"],
-  offset: number
-) =>
-  SessionMessage.Idle.make({
-    id,
-    outcome,
-    time: { created: at(offset) },
-    type: "idle",
-  });
-
-const reconcileHistory = (
-  seal: Seal,
-  messages: readonly SessionMessage.Info[],
-  orphaned = false
-) => {
-  const last = messages.at(-1);
-  const ended = last?.type === "idle";
-
-  const read = {
-    busy: start,
-    ended,
-    idle: ended ? last.time.created : undefined,
-    last: last?.id,
-  };
-
-  return reconciled(
-    seal,
-    child,
-    messages,
-    orphaned ? "failed" : "completed",
-    at(4),
-    {
-      again: read,
-      orphaned,
-      read,
-    }
-  );
-};
-
-test("D4: promoted follow-up needs exact inbox ID or exact prompt at or after start", () => {
-  const queued = only(Dispatch.make({ ...follow, followUp: { inbox } }));
-  const unqueued = only(follow);
-  const ended = turn(message(11), "succeeded", 4);
-  const text = followUpPrompt(follow);
-
-  const rows = [
-    [
-      queued,
-      user(second, text, 0),
-      "D4 queued follow-up cannot fall back to text",
-    ],
-    [
-      unqueued,
-      user(inbox, follow.prompt, 0),
-      "D4 unqueued follow-up needs the exact marked prompt",
-    ],
-    [
-      unqueued,
-      user(inbox, text, -1),
-      "D4 promoted text before start has no revision",
-    ],
-  ] as const;
-
-  for (const [seal, item, name] of rows) {
-    assert.equal(reconcileHistory(seal, [item, ended]), undefined, name);
-  }
-
-  const input = user(inbox, text, 0);
-  const delivered = reconcileHistory(unqueued, [input], true);
-  assert.ok(delivered);
-  assert.deepEqual(
-    delivered.children,
-    [
-      Dispatch.make({
-        ...running,
-        followUp: { delivered: true, inbox },
-      }),
-    ],
-    "D4 promotion without its own turn stays running"
-  );
-  const firstTurn = turn(message(10), "failed", 2);
-  const exactInbox = user(inbox, "not the original text", 1);
-  const endedRun = reconcileHistory(queued, [exactInbox, firstTurn, ended]);
-  assert.ok(endedRun);
-  assert.deepEqual(
-    endedRun.children,
-    [
-      Dispatch.make({
-        ...failed,
-        followUp: { delivered: true, inbox },
-      }),
-    ],
-    "D4 exact inbox uses its first later turn, not the last session outcome"
-  );
-  validSeal(delivered);
-  validSeal(endedRun);
 });

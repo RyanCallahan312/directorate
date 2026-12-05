@@ -1,9 +1,6 @@
 import "./harness.ts";
 import "./plugin-lifecycle/git-fixture.test.ts";
-import "./plugin-lifecycle/home-adoption.test.ts";
-import "./plugin-lifecycle/plugin-gap.test.ts";
 import "./plugin-lifecycle/plugin-root-lifecycle.test.ts";
-import "./plugin-lifecycle/plugin-root-review-missed.test.ts";
 import "./plugin-lifecycle/plugin-root.test.ts";
 import "./plugin-lifecycle/review-actor-handover.test.ts";
 import "./plugin-lifecycle/review-closing.test.ts";

@@ -14,9 +14,7 @@ export {
   ClaimHolder,
   reviewClaim,
   SessionHints,
-  shipClaim,
   writerCapabilities,
-  WriterCarryover,
   WriterClaims,
 } from "./claims.ts";
 
@@ -82,13 +80,16 @@ export {
   KeyedActorFamily,
   Mailroom,
   MailroomClosed,
+  MailroomTelemetry,
   NotAdmitted,
   WriterStopped,
 } from "./mailroom.ts";
 
 export type { MailroomError } from "./mailroom.ts";
 
-export { oweEvent } from "./owed-events.ts";
+export type { FamilySpec } from "./mailroom/keyed-actor-family.ts";
+
+export { LaunchHint } from "./session-hints.ts";
 
 export { RequestIdSchema } from "./reply-channel.ts";
 
@@ -99,12 +100,10 @@ export { ProcessIdentity } from "./process-identity.ts";
 export {
   Leased,
   Refused,
-  isShipShare,
   ServerElsewhere,
   Station,
   StationDuties,
   stationDuties,
-  TappedAt,
 } from "./station.ts";
 
 export type { HostEvent } from "./station.ts";

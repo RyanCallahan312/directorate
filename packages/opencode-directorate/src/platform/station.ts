@@ -28,18 +28,12 @@ import {
 } from "./station/machine/selectors.ts";
 import type { StationSnapshot } from "./station/machine/selectors.ts";
 import { StreamItems } from "./station/stream-items.ts";
-import { TapScope } from "./station/tap-shares.ts";
 import { untapping } from "./station/taps.ts";
 import { ActivationAdmission } from "./tool.ts";
 
-export { stationDuties, StationDuties, TappedAt } from "./station/duties.ts";
+export { stationDuties, StationDuties } from "./station/duties.ts";
 
-export {
-  isShipShare,
-  Leased,
-  Refused,
-  ServerElsewhere,
-} from "./station/protocol.ts";
+export { Leased, Refused, ServerElsewhere } from "./station/protocol.ts";
 
 export type { HostEvent } from "./station/protocol.ts";
 
@@ -55,7 +49,7 @@ const installStation = (
     const duties = yield* StationDuties;
     const mailroom = Context.get(services, Mailroom);
     const stationScope = yield* Scope.fork(activationScope, "sequential");
-    const holding = leaseScopeUnder(mailroom.afterDrain);
+    const holding = yield* leaseScopeUnder(mailroom.afterDrain);
 
     const actor = yield* createEffectActor(stationMachine, {
       input: { activation: mailroom.epoch, location },
@@ -65,7 +59,6 @@ const installStation = (
       Effect.provideService(StationLease, duties),
       Effect.provideService(StationTap, duties),
       Effect.provide(StreamItems.layer),
-      Effect.provideService(TapScope, stationScope),
       Effect.provideContext(services),
       Scope.provide(stationScope)
     );

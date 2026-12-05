@@ -1,0 +1,365 @@
+import { createEffectLogic } from "@xstate/effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  MutableHashMap,
+  Option,
+  Schema,
+} from "effect";
+
+import type { registerReport } from "../../../feature/report/report.ts";
+import { resolve } from "../../../feature/settings/file.ts";
+import { SettingsStore } from "../../../feature/settings/settings.ts";
+import { ignore } from "../../../platform/error.ts";
+import { Host, SessionHints } from "../../../platform/platform.ts";
+import type { Channel, RequestId } from "../../../platform/platform.ts";
+import {
+  RecordDiscovery,
+  Records,
+  sealIdOf,
+} from "../../../records/records.ts";
+import type { Seal } from "../../../seal/record.ts";
+import {
+  SessionMarkers,
+  SessionRouting,
+  withBudgetFooter,
+} from "../../../seal/seal.ts";
+import { ReviewCapture } from "../capture.ts";
+import { AbandonRefused } from "../custody.ts";
+import { prepareFreshCapture } from "../lifecycle/capture.ts";
+import {
+  prepareRecheckCapture,
+  recheckable,
+  ReviewConflict,
+} from "../lifecycle/recheck.ts";
+import { DEFAULT_REVIEW_SCOPE, REVIEW_SCOPE_TARGET } from "../request.ts";
+import {
+  ClearInputSchema,
+  ClearedPrefixSchema,
+  BindingWorkSchema,
+  CommittedInputSchema,
+  markerTimeout,
+  OpenedBindingSchema,
+  OpenInputSchema,
+  RetireInputSchema,
+  StartInputSchema,
+  ValidatedBindingSchema,
+} from "./protocol.ts";
+import { recheckSummary, sealSummary } from "./summary.ts";
+
+export type Abandon = Effect.Success<
+  ReturnType<typeof registerReport>
+>["abandon"];
+
+export class BindingReplies extends Context.Service<
+  BindingReplies,
+  Channel<string, Error>
+>()("directorate/BindingReplies") {}
+
+export class RetireReplacedReview extends Context.Service<
+  RetireReplacedReview,
+  Abandon
+>()("directorate/RetireReplacedReview") {}
+
+const answerStart = (requestId: RequestId, exit: Exit.Exit<string, Error>) =>
+  BindingReplies.use((starts) => starts.reply(requestId, exit)).pipe(
+    Effect.asVoid
+  );
+
+const answering = <A, E extends Error, R>(
+  requestId: RequestId,
+  step: Effect.Effect<A, E, R>
+) =>
+  step.pipe(
+    Effect.tapError((failure) => answerStart(requestId, Exit.fail(failure)))
+  );
+
+class StartCancelled extends Schema.TaggedError<
+  StartCancelled,
+  { readonly brand: unique symbol }
+>()("StartCancelled", { message: Schema.String }) {}
+
+const makeBindingCancellationLatches = () => {
+  const cancellationLatches = MutableHashMap.empty<
+    RequestId,
+    Deferred.Deferred<true>
+  >();
+
+  const latch = (requestId: RequestId) => {
+    const existingLatch = Option.getOrUndefined(
+      MutableHashMap.get(cancellationLatches, requestId)
+    );
+
+    if (existingLatch) {
+      return existingLatch;
+    }
+
+    const firstUseLatch = Deferred.makeUnsafe<true>();
+    MutableHashMap.set(cancellationLatches, requestId, firstUseLatch);
+
+    return firstUseLatch;
+  };
+
+  return {
+    checkCancelled: (requestId: RequestId) =>
+      Deferred.isDone(latch(requestId)).pipe(
+        Effect.flatMap((cancelled) =>
+          cancelled
+            ? Effect.fail(
+                new StartCancelled({
+                  message:
+                    "The review was not started: its caller cancelled it before it committed.",
+                })
+              )
+            : Effect.void
+        )
+      ),
+    latch,
+    release: (requestId: RequestId) =>
+      Effect.sync(() => {
+        MutableHashMap.remove(cancellationLatches, requestId);
+      }),
+    trip: (requestId: RequestId) =>
+      Deferred.succeed(latch(requestId), true).pipe(Effect.asVoid),
+  };
+};
+
+export class BindingCancellationLatches extends Context.Service<
+  BindingCancellationLatches,
+  ReturnType<typeof makeBindingCancellationLatches>
+>()("directorate/BindingCancellationLatches") {}
+
+export const activationLatches = Effect.sync(makeBindingCancellationLatches);
+
+export const validateLogic = createEffectLogic({
+  effect: ({ input }) =>
+    answering(
+      input.requestId,
+      Effect.gen(function* validate() {
+        const store = yield* Records;
+        const routing = yield* SessionRouting;
+        const { actor, request } = input.start;
+
+        const earlier = request.recheck
+          ? yield* store.load(yield* sealIdOf(request.recheck, "lookup"))
+          : undefined;
+
+        if (earlier) {
+          yield* recheckable(earlier);
+        }
+
+        const replaced = yield* routing.active(actor.session);
+
+        if (replaced) {
+          if (!request.abandon) {
+            return yield* new ReviewConflict({
+              message: `This session already holds an active containment seal ${replaced.id}. Close it with directorate_report, or pass abandon: true to file its partial directive and start over.`,
+            });
+          }
+
+          if (replaced.ownerSession !== actor.session) {
+            return yield* new AbandonRefused({ seal: replaced.id });
+          }
+        }
+
+        yield* (yield* BindingCancellationLatches).checkCancelled(
+          input.requestId
+        );
+
+        const { cases } = ValidatedBindingSchema;
+
+        if (earlier) {
+          return cases.RecheckBinding.make({ earlier, prior: replaced });
+        }
+
+        return cases.FreshBinding.make({ prior: replaced });
+      })
+    ),
+  schemas: { input: StartInputSchema, output: ValidatedBindingSchema },
+});
+
+type OpenInput = typeof OpenInputSchema.Type;
+
+type CaptureLatch = ReturnType<BindingCancellationLatches["Service"]["latch"]>;
+
+const captureRecheck = Effect.fnUntraced(function* captureRecheck(
+  input: OpenInput,
+  earlier: Seal,
+  latch: CaptureLatch
+) {
+  const { actor: a, request } = input.start;
+  const capture = yield* ReviewCapture;
+  const store = yield* Records;
+
+  const { attempt, id } = yield* prepareRecheckCapture({
+    budgetMinutes: request.budget_minutes,
+    ledger: yield* store.loadLedger(earlier.id),
+    owner: a,
+    prior: earlier,
+    question: request.question,
+  });
+
+  const r = yield* capture.capture(id, attempt, latch);
+
+  return OpenedBindingSchema.make({
+    seal: r.seal,
+    text: recheckSummary(earlier, r),
+  });
+});
+
+const captureFresh = Effect.fnUntraced(function* captureFresh(
+  input: OpenInput,
+  latch: CaptureLatch
+) {
+  const { actor: a, request } = input.start;
+  const host = yield* Host;
+  const capture = yield* ReviewCapture;
+  const routing = yield* SessionRouting;
+  const settings = yield* SettingsStore;
+  const desk = yield* BindingCancellationLatches;
+
+  const repo =
+    request.repo ||
+    (yield* routing.directory(a.session)) ||
+    host.location.directory;
+
+  yield* RecordDiscovery.use((discovery) => discovery.gc()).pipe(
+    ignore("old seal cleanup failed", "Warn")
+  );
+  yield* desk.checkCancelled(input.requestId);
+  const configured = (yield* settings.load(repo)).effective;
+
+  const { mode, panel, budgetMinutes, lensesOff } = resolve(configured, {
+    budgetMinutes: request.budget_minutes,
+    mode: request.mode,
+    panel: request.panel,
+    panelModels: request.panel_models,
+  });
+
+  const { attempt, id } = yield* prepareFreshCapture({
+    budgetMinutes,
+    lensesOff,
+    mode,
+    owner: a,
+    panel,
+    question: request.question,
+    repo,
+    target: request.target ?? {
+      kind: REVIEW_SCOPE_TARGET[
+        request.scope ?? configured.default_scope ?? DEFAULT_REVIEW_SCOPE
+      ],
+    },
+  });
+
+  const seal = yield* capture.capture(id, attempt, latch);
+
+  return OpenedBindingSchema.make({
+    seal,
+    text: sealSummary(seal),
+  });
+});
+
+const opening = Effect.fnUntraced(function* opening(input: OpenInput) {
+  const desk = yield* BindingCancellationLatches;
+  yield* desk.checkCancelled(input.requestId);
+  const latch = desk.latch(input.requestId);
+
+  return yield* ValidatedBindingSchema.match(input.plan, {
+    FreshBinding: () => captureFresh(input, latch),
+    RecheckBinding: ({ earlier }) => captureRecheck(input, earlier, latch),
+  });
+});
+
+export const openLogic = createEffectLogic({
+  effect: ({ input }) =>
+    answering(input.requestId, opening(input)).pipe(
+      Effect.map((opened) =>
+        BindingWorkSchema.cases.Committed.make({
+          opened,
+          prior: input.plan.prior,
+          requestId: input.requestId,
+        })
+      )
+    ),
+  schemas: {
+    input: OpenInputSchema,
+    output: BindingWorkSchema.cases.Committed,
+  },
+});
+
+export const retireLogic = createEffectLogic({
+  effect: ({ input }) =>
+    answering(
+      input.requestId,
+      Effect.gen(function* retire() {
+        if (input.prior) {
+          const abandon = yield* RetireReplacedReview;
+
+          yield* abandon(input.prior.id, input.session);
+        }
+      })
+    ),
+  schemas: { input: RetireInputSchema, output: Schema.Void },
+});
+
+export const markBindingLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* mark() {
+      const hints = yield* SessionHints;
+      const routing = yield* SessionRouting;
+      const markers = yield* SessionMarkers;
+
+      const {
+        session,
+        opened: { seal },
+      } = input;
+
+      yield* routing.hintSession(session, seal.id);
+      yield* hints.hintSeal(session, seal.id);
+      yield* markers
+        .putMarker(session, seal)
+        .pipe(
+          Effect.timeoutOption(markerTimeout),
+          ignore(`could not set the seal marker of ${session}`, "Warn")
+        );
+    }).pipe(Effect.uninterruptible),
+  schemas: { input: CommittedInputSchema, output: Schema.Void },
+});
+
+export const finishLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* finish() {
+      const { seal, text } = input.opened;
+      const { content } = yield* withBudgetFooter(seal, text);
+      yield* answerStart(input.requestId, Exit.succeed(content));
+    }),
+  schemas: { input: CommittedInputSchema, output: Schema.Void },
+});
+
+export const clearLogic = createEffectLogic({
+  effect: ({ input }) =>
+    Effect.gen(function* clear() {
+      const markers = yield* SessionMarkers;
+      const hints = yield* SessionHints;
+
+      yield* Effect.forEach(
+        input.clears,
+        (seal) =>
+          hints
+            .dropSealHint(input.session, seal)
+            .pipe(
+              Effect.andThen(
+                markers
+                  .removeMarkerIf(input.session, seal)
+                  .pipe(Effect.timeoutOption(markerTimeout))
+              )
+            ),
+        { discard: true }
+      );
+
+      return input.clears.length;
+    }).pipe(Effect.uninterruptible),
+  schemas: { input: ClearInputSchema, output: ClearedPrefixSchema },
+});

@@ -11,16 +11,9 @@ import {
   Stream,
 } from "effect";
 import type { Cause } from "effect";
-import type { SnapshotFrom } from "xstate";
 
 import { reviewClaim } from "../../platform/platform.ts";
-import type {
-  ClaimHolder,
-  ClaimKey,
-  ChangeBulletin,
-  MailroomError,
-  WriterClaims,
-} from "../../platform/platform.ts";
+import type { ChangeBulletin } from "../../platform/platform.ts";
 import { currentEpochMillis } from "../../platform/stored.ts";
 import { sameVersion, StoreVersion } from "../../records/records.ts";
 import type { Records } from "../../records/records.ts";
@@ -28,35 +21,19 @@ import { Seal } from "../../seal/record.ts";
 import type { SealId } from "../../seal/seal-id.ts";
 import { ObservedSchema } from "../../seal/seal.ts";
 import type { ReviewObservation } from "../../seal/seal.ts";
-import type { reviewMachine } from "./machine/machine.ts";
 import { committedSeal } from "./machine/selectors.ts";
 import {
   LocatedSchema,
   ObserverDesk,
-  observerDeskOf,
-} from "./observer/definition.ts";
-import { observerMachine } from "./observer/machine/machine.ts";
-import type { reviewReading } from "./observer/reading.ts";
+  observerMachine,
+} from "./observer/machine.ts";
 import { budget, PhaseSchema } from "./window.ts";
 import type { reviewWriterViews } from "./writer-office.ts";
 
 const samePhase = Schema.toEquivalence(PhaseSchema);
+const sameSeal = Schema.toEquivalence(Seal);
 
 const SeenSchema = Schema.Struct({ seal: Seal, version: StoreVersion });
-
-interface ReviewViews {
-  readonly hasLocal: (id: SealId) => Effect.Effect<boolean>;
-  readonly localSeals: (
-    id: SealId
-  ) => Effect.Effect<Stream.Stream<Seal> | undefined>;
-  readonly adoptedSeals: (
-    id: SealId,
-    unmark: Effect.Effect<boolean>
-  ) => Stream.Stream<
-    Seal,
-    MailroomError | Effect.Error<ReturnType<Records["Service"]["open"]>>
-  >;
-}
 
 const nextBoundary = (seal: Seal) =>
   currentEpochMillis.pipe(
@@ -111,11 +88,9 @@ const readCommittedUnlessUnchanged = (
 
 const elsewhere = (
   store: Records["Service"],
-  claims: WriterClaims["Service"],
   bulletin: ChangeBulletin["Service"],
-  hasLocal: ReviewViews["hasLocal"],
-  sealId: SealId,
-  holder: ClaimHolder
+  hasLocal: Effect.Effect<boolean>,
+  sealId: SealId
 ) =>
   Stream.unwrap(
     Effect.gen(function* subscribed() {
@@ -134,12 +109,10 @@ const elsewhere = (
           if (Option.isSome(last)) {
             const bound = yield* nextBoundary(last.value.seal);
             yield* announcedOr(heard, bound);
+          }
 
-            const still = yield* claims.holderOf(key);
-
-            if (still?.holder !== holder.holder || (yield* hasLocal(sealId))) {
-              return;
-            }
+          if (yield* hasLocal) {
+            return;
           }
 
           return yield* readCommittedUnlessUnchanged(store, sealId, last);
@@ -148,7 +121,7 @@ const elsewhere = (
     })
   );
 
-type ObserveError = Stream.Error<ReturnType<typeof elsewhere>> | MailroomError;
+type ObserveError = Stream.Error<ReturnType<typeof elsewhere>>;
 
 const forwardSealsOrFail =
   (sink: Queue.Queue<Seal, ObserveError | Cause.Done>) =>
@@ -160,82 +133,61 @@ const forwardSealsOrFail =
         (_, seal) =>
           Queue.offer(sink, seal).pipe(Effect.as(seal.reportedAt !== undefined))
       ),
-      Effect.map((reported) =>
-        reported ? ("over" as const) : ("moved" as const)
-      ),
-      Effect.catchCause((cause) =>
-        Queue.failCause(sink, cause).pipe(Effect.as("over" as const))
-      )
+      Effect.matchEffect({
+        onFailure: (error) =>
+          Queue.fail(sink, error).pipe(Effect.as("done" as const)),
+        onSuccess: (reported) =>
+          Effect.succeed(reported ? ("done" as const) : ("moved" as const)),
+      })
     );
-
-const waitForAnnouncement = (
-  bulletin: ChangeBulletin["Service"],
-  key: ClaimKey
-) =>
-  Effect.gen(function* announced() {
-    const heard = yield* Queue.sliding<true>(1);
-
-    const unsubscribe = yield* bulletin.subscribe(key, () => {
-      Queue.offerUnsafe(heard, true);
-    });
-
-    yield* Queue.take(heard).pipe(Effect.ensuring(Effect.sync(unsubscribe)));
-  });
 
 const followObservation = (
   store: Records["Service"],
-  claims: WriterClaims["Service"],
   bulletin: ChangeBulletin["Service"],
-  reading: ReturnType<typeof reviewReading>,
-  views: ReviewViews,
+  running: ReturnType<typeof reviewWriterViews>["running"],
   sealId: SealId
 ) =>
   Effect.gen(function* observing() {
-    const key = reviewClaim(sealId);
     const sink = yield* Queue.unbounded<Seal, ObserveError | Cause.Done>();
     const send = forwardSealsOrFail(sink);
+    const localWriter = running(sealId);
+    const hasLocal = localWriter.pipe(Effect.map(Predicate.isNotUndefined));
 
-    const following = observerDeskOf(
-      Effect.gen(function* locate() {
-        if (yield* views.hasLocal(sealId)) {
+    const following = ObserverDesk.of({
+      end: Queue.end(sink).pipe(Effect.asVoid),
+      local: Effect.gen(function* local() {
+        const actor = yield* localWriter;
+
+        return actor === undefined
+          ? ("moved" as const)
+          : yield* send(
+              snapshots(actor).pipe(
+                Stream.map(committedSeal),
+                Stream.filter(Predicate.isNotUndefined)
+              )
+            );
+      }),
+      locate: Effect.gen(function* locate() {
+        if (yield* hasLocal) {
           return LocatedSchema.cases.Local.make({});
         }
 
-        const held = yield* claims.holderOf(key);
+        const seal = yield* store.find(sealId);
 
-        return held === undefined
-          ? LocatedSchema.cases.Unheld.make({})
-          : LocatedSchema.cases.Remote.make({ holder: held });
-      }),
-      Effect.suspend(() =>
-        views
-          .localSeals(sealId)
-          .pipe(
-            Effect.flatMap((local) =>
-              local === undefined
-                ? Effect.succeed("moved" as const)
-                : send(local)
-            )
-          )
-      ),
-      (holder) =>
-        send(
-          elsewhere(store, claims, bulletin, views.hasLocal, sealId, holder)
-        ),
-      Effect.gen(function* adopting() {
-        if ((yield* claims.holderOf(key)) !== undefined) {
-          return "moved" as const;
+        if (seal === undefined) {
+          return LocatedSchema.cases.Done.make({});
         }
 
-        reading.add(sealId);
+        if (seal.reportedAt !== undefined) {
+          yield* Queue.offer(sink, seal);
 
-        const unmark = Effect.sync(() => reading.delete(sealId));
+          return LocatedSchema.cases.Done.make({});
+        }
 
-        return yield* send(views.adoptedSeals(sealId, unmark));
+        return LocatedSchema.cases.Remote.make({});
       }),
-      waitForAnnouncement(bulletin, key),
-      Queue.end(sink).pipe(Effect.asVoid)
-    );
+      remote: send(elsewhere(store, bulletin, hasLocal, sealId)),
+    });
 
     yield* createEffectActor(observerMachine).pipe(
       Effect.provideService(ObserverDesk, following)
@@ -244,67 +196,24 @@ const followObservation = (
     return Stream.fromQueue(sink);
   });
 
-const reviewObservation = (
+export const observeReviewWriter = (
   store: Records["Service"],
-  claims: WriterClaims["Service"],
   bulletin: ChangeBulletin["Service"],
-  reading: ReturnType<typeof reviewReading>,
-  views: ReviewViews,
-  states: ReviewObservation["Service"]["states"]
-) => ({
+  { running, states }: ReturnType<typeof reviewWriterViews>
+): ReviewObservation["Service"] => ({
   observe: (sealId: SealId) =>
-    Stream.unwrap(
-      followObservation(store, claims, bulletin, reading, views, sealId)
-    ).pipe(
+    Stream.unwrap(followObservation(store, bulletin, running, sealId)).pipe(
       Stream.mapEffect((seal) =>
         budget(seal.window).pipe(
           Effect.map(({ phase }) => ObservedSchema.make({ phase, seal }))
         )
       ),
       Stream.changesWith(
-        (a, b) => a.seal === b.seal && samePhase(a.phase, b.phase)
+        (a, b) =>
+          (a.seal === b.seal || sameSeal(a.seal, b.seal)) &&
+          samePhase(a.phase, b.phase)
       ),
       Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
     ),
   states,
 });
-
-const sealsOf = <E>(
-  stream: Stream.Stream<SnapshotFrom<typeof reviewMachine>, E>
-) =>
-  stream.pipe(
-    Stream.map(committedSeal),
-    Stream.filter(Predicate.isNotUndefined)
-  );
-
-export const observeReviewWriter = (
-  store: Records["Service"],
-  claims: WriterClaims["Service"],
-  bulletin: ChangeBulletin["Service"],
-  reading: ReturnType<typeof reviewReading>,
-  office: Parameters<typeof reviewWriterViews>[0],
-  { running, states }: ReturnType<typeof reviewWriterViews>
-) =>
-  reviewObservation(
-    store,
-    claims,
-    bulletin,
-    reading,
-    {
-      adoptedSeals: (id, unmark) =>
-        sealsOf(
-          office.observe(id).pipe(
-            Stream.tap(() => unmark),
-            Stream.ensuring(unmark)
-          )
-        ),
-      hasLocal: (id) => running(id).pipe(Effect.map(Predicate.isNotUndefined)),
-      localSeals: (id) =>
-        running(id).pipe(
-          Effect.map((actor) =>
-            actor === undefined ? undefined : sealsOf(snapshots(actor))
-          )
-        ),
-    },
-    states
-  );

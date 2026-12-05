@@ -1,5 +1,5 @@
 import { sendAndAwait, waitFor } from "@xstate/effect";
-import { Cause, Deferred, Effect, Option } from "effect";
+import { Cause, Deferred, Effect, Option, Ref } from "effect";
 import type { AnyActorLogic } from "xstate";
 
 import {
@@ -20,7 +20,7 @@ import {
 import type { Offer, Settled } from "./protocol.ts";
 import type { PumpBindings } from "./runtime.ts";
 
-const settleOne = <TLogic extends AnyActorLogic, K, HE>(
+export const settleOne = <TLogic extends AnyActorLogic, K, HE>(
   handle: PumpHandle<TLogic, K, HE>,
   id: RequestId,
   outcome: Settled
@@ -42,7 +42,7 @@ const settleOne = <TLogic extends AnyActorLogic, K, HE>(
       Failed: () =>
         Deferred.failCause(
           done,
-          Option.getOrElse(handle.failure, () =>
+          Option.getOrElse(Ref.getUnsafe(handle.failure), () =>
             Cause.fail(new MailroomClosed({ key: claim }))
           )
         ),
@@ -53,7 +53,7 @@ const settleOne = <TLogic extends AnyActorLogic, K, HE>(
       WriterStopped: () =>
         Deferred.fail(done, new WriterStopped({ key: claim })),
     });
-  });
+  }).pipe(Effect.uninterruptible);
 
 export const awaitAnswer = <TLogic extends AnyActorLogic, K, HE, HR>(
   bindings: PumpBindings<TLogic, K, HE, HR>,
