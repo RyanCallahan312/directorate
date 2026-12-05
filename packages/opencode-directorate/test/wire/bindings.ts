@@ -1,8 +1,8 @@
 export { platformLayer } from "../../src/composition.ts";
 
-export { LedgerJson } from "../../src/feature/ledger/entry.ts";
+export { LedgerJson } from "../../src/ledger/entry.ts";
 
-export { SettingsStore } from "../../src/feature/settings/settings.ts";
+export { SettingsStore } from "../../src/settings/settings.ts";
 
 export { Host } from "../../src/platform/platform.ts";
 

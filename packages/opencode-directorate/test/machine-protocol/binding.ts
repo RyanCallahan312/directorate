@@ -5,14 +5,14 @@ import { Location } from "@opencode/schema/location";
 import { Context, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Actor, Liaison } from "../../src/feature/agents/agent.ts";
-import { registerReport } from "../../src/feature/report/filing.ts";
+import { Actor, Liaison } from "../../src/agents/agent.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host } from "../../src/platform/host.ts";
 import { AskTimedOut, WriterStopped } from "../../src/platform/mailroom.ts";
 import { Records } from "../../src/records/records.ts";
-import { bindings } from "../../src/workflow/review/binding.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
+import { registerReport } from "../../src/report/filing.ts";
+import { bindings } from "../../src/review/binding.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
 import { repo } from "../harness.ts";
 import {
   expectFailure,

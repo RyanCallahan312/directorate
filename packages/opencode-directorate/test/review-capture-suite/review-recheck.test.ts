@@ -6,24 +6,24 @@ import { createHash } from "node:crypto";
 import type { Plugin } from "@opencode/plugin/effect";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
-import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
+import { Dispatch } from "../../src/dispatch/lifecycle.ts";
 import {
   EntryIdSchema,
   Ledger,
   Note,
   Verdict,
-} from "../../src/feature/ledger/entry.ts";
+} from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host } from "../../src/platform/host.ts";
 import { Records } from "../../src/records/records.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
+import { SessionMarkers } from "../../src/review/session-ports.ts";
 import { readable } from "../../src/seal/content.ts";
 import { coverageSummary } from "../../src/seal/coverage.ts";
 import { currentFingerprint } from "../../src/seal/freshness.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { SessionMarkers } from "../../src/seal/sessions.ts";
 import { history } from "../../src/seal/views.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { recheckSeal } from "../capture-fixtures.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import {

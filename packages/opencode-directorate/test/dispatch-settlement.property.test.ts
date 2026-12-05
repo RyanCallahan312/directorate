@@ -16,7 +16,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Ledger } from "../src/feature/ledger/entry.ts";
+import { Ledger } from "../src/ledger/entry.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { openReview } from "../src/seal/seal.ts";

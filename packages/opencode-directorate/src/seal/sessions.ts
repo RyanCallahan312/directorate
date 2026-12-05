@@ -1,11 +1,11 @@
 import { Context, Effect, Predicate, Schema } from "effect";
-import type { Exit, Stream } from "effect";
+import type { Exit } from "effect";
 
-import { budgetLine, Liaison } from "../feature/agents/agent.ts";
-import type { Actor } from "../feature/agents/agent.ts";
-import { Ledger } from "../feature/ledger/entry.ts";
+import { budgetLine, Liaison } from "../agents/agent.ts";
+import type { Actor } from "../agents/agent.ts";
+import { Ledger } from "../ledger/entry.ts";
 import { ignore } from "../platform/error.ts";
-import type { CallId, SessionId } from "../platform/host-id.ts";
+import type { SessionId } from "../platform/host-id.ts";
 import { Host, SessionHints, ToolCatalog } from "../platform/platform.ts";
 import type {
   HookDeadlinePassed,
@@ -13,8 +13,8 @@ import type {
 } from "../platform/platform.ts";
 import { RecordDiscovery, Records } from "../records/records.ts";
 import type { ReportPublication } from "../records/records.ts";
-import type { AbandonRefused } from "../workflow/review/custody.ts";
-import { budget, PhaseSchema } from "../workflow/review/window.ts";
+import type { AbandonRefused } from "../review/custody.ts";
+import { budget } from "../review/window.ts";
 import {
   admit,
   AdmissionFactsSchema,
@@ -36,8 +36,6 @@ import type { SealId } from "./seal-id.ts";
 import { sessionRouting } from "./session-routing.ts";
 
 export { takesPart } from "./session-routing.ts";
-
-export const ObservedSchema = Schema.Struct({ phase: PhaseSchema, seal: Seal });
 
 const SealEntryKey = Schema.Literal("directorate-seal");
 
@@ -265,40 +263,6 @@ interface ReviewDoorService extends Record<"mutate", Mutate> {
   }>;
 }
 
-interface LaunchOriginsService {
-  readonly launch: (
-    call: CallId,
-    seal: SealId,
-    parent: SessionId
-  ) => Effect.Effect<void>;
-  readonly launchesBy: (parent: SessionId) => Effect.Effect<Set<SealId>>;
-  readonly lingering: (sealId: SealId) => Effect.Effect<boolean>;
-  readonly takeOrigin: (call: CallId) => Effect.Effect<SealId | undefined>;
-}
-
-interface ReviewObservationService {
-  readonly states: (sealId: SealId) => Stream.Stream<string[]>;
-  readonly observe: (
-    sealId: SealId
-  ) => Stream.Stream<
-    typeof ObservedSchema.Type,
-    Effect.Error<ReturnType<Store["open"]>> | MailroomError
-  >;
-}
-
-interface SessionMarkersService {
-  readonly clearWith: (
-    clear: (session: SessionId, sealId: SealId) => Effect.Effect<void>
-  ) => Effect.Effect<void>;
-  readonly close: (seal: Seal) => Effect.Effect<void>;
-  putMarker: (
-    sessionID: SessionId,
-    seal: Seal
-  ) => ReturnType<Host["Service"]["session"]["instructions"]["entry"]["put"]>;
-  recordedMarker: (sessionID: SessionId) => Effect.Effect<SealId | undefined>;
-  removeMarkerIf: (sessionID: SessionId, sealId: SealId) => Effect.Effect<void>;
-}
-
 interface SessionRoutingService extends Record<
   "hintedSeals",
   Effect.Effect<Set<SealId>>
@@ -333,25 +297,10 @@ export class ReviewDoor extends Context.Service<
   ReviewDoorService
 >()("directorate/ReviewDoor") {}
 
-export class ReviewObservation extends Context.Service<
-  ReviewObservation,
-  ReviewObservationService
->()("directorate/ReviewObservation") {}
-
-export class LaunchOrigins extends Context.Service<
-  LaunchOrigins,
-  LaunchOriginsService
->()("directorate/LaunchOrigins") {}
-
 export class SessionRouting extends Context.Service<
   SessionRouting,
   SessionRoutingService
 >()("directorate/SessionRouting") {}
-
-export class SessionMarkers extends Context.Service<
-  SessionMarkers,
-  SessionMarkersService
->()("directorate/SessionMarkers") {}
 
 export const withBudgetFooter = Effect.fnUntraced(function* withBudgetFooter(
   seal: Seal,

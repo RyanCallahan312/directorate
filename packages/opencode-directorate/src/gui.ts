@@ -8,12 +8,9 @@ import {
   isWarning,
   rpcBackend,
   showToast,
-} from "./feature/settings/configure-client.ts";
-import type {
-  DialogChoice,
-  Dialogs,
-} from "./feature/settings/configure-flow.ts";
-import { DirectorateRpc } from "./rpc.ts";
+} from "./settings/configure-client.ts";
+import type { DialogChoice, Dialogs } from "./settings/configure-flow.ts";
+import { DirectorateRpc } from "./settings/rpc.ts";
 
 const enabledDesktopChoices = <V>(choices: readonly DialogChoice<V>[]) =>
   choices.flatMap(({ disabled, ...option }) => (disabled ? [] : [option]));

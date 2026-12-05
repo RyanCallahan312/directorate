@@ -1,1 +1,1 @@
-export { DirectorateRpc } from "./feature/settings/rpc.ts";
+export { DirectorateRpc } from "./settings/rpc.ts";

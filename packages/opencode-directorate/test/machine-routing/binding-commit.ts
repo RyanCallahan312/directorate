@@ -7,8 +7,8 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Deferred, Effect, FileSystem, Schema } from "effect";
 import type { SnapshotFrom } from "xstate";
 
+import { bindingMachine } from "../../src/review/binding/machine.ts";
 import { SealJson } from "../../src/seal/record.ts";
-import { bindingMachine } from "../../src/workflow/review/binding/machine.ts";
 import { harness, repo, settled, state, testWorld } from "../harness.ts";
 import { runPromise, testSignal } from "../logs.ts";
 

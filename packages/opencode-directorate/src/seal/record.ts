@@ -1,15 +1,11 @@
 import { Schema } from "effect";
 
-import { Dispatch } from "../feature/dispatch/lifecycle.ts";
-import { Gates, Protocol } from "../feature/report/directive.ts";
+import { Dispatch } from "../dispatch/lifecycle.ts";
 import { Count, sortedFields } from "../platform/stored.ts";
-import { Custody } from "../workflow/review/custody.ts";
-import { ModeSchema } from "../workflow/review/request.ts";
-import {
-  StoredWindow,
-  Window,
-  windowCheck,
-} from "../workflow/review/window.ts";
+import { Gates, Protocol } from "../report/directive.ts";
+import { Custody } from "../review/custody.ts";
+import { ModeSchema } from "../review/request.ts";
+import { StoredWindow, Window, windowCheck } from "../review/window.ts";
 import { FileEntry, Region } from "./region.ts";
 import { SealIdSchema } from "./seal-id.ts";
 import { isCommitImage, PostImageSchema, Target } from "./target.ts";

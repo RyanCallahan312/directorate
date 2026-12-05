@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
+import { ReviewObservation } from "../../src/dispatch/dispatch.ts";
 import { MailroomTelemetry } from "../../src/platform/mailroom.ts";
 import { ClaimContested, reviewClaim } from "../../src/platform/platform.ts";
 import { Records } from "../../src/records/records.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
-import { ReviewDoor, ReviewObservation } from "../../src/seal/seal.ts";
+import { ReviewDoor } from "../../src/seal/seal.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { fixture } from "./review-fixture.ts";
 

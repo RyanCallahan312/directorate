@@ -21,15 +21,14 @@ import {
 import type { Layer } from "effect";
 import { TestClock } from "effect/testing";
 
+import { LaunchOrigins, ReviewObservation } from "../src/dispatch/dispatch.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
 import { ActiveSeal, Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import {
   BackgroundWrite,
-  LaunchOrigins,
   ReviewDoor,
-  ReviewObservation,
   SessionRouting,
 } from "../src/seal/seal.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";

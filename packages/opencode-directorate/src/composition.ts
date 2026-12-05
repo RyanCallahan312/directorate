@@ -1,6 +1,5 @@
 import { Layer } from "effect";
 
-import { SettingsStore } from "./feature/settings/settings.ts";
 import {
   gitLayer,
   Mailroom,
@@ -10,6 +9,7 @@ import {
   writerCapabilities,
 } from "./platform/platform.ts";
 import { Records, StateRoot } from "./records/records.ts";
+import { SettingsStore } from "./settings/settings.ts";
 
 export const platformLayer = Layer.mergeAll(
   Records.layer,

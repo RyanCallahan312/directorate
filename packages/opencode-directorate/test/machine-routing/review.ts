@@ -6,19 +6,17 @@ import { DateTime, Deferred, Effect, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import type { InputFrom } from "xstate";
 
-import { Actor } from "../../src/feature/agents/agent.ts";
+import { Actor } from "../../src/agents/agent.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { StoreVersion } from "../../src/records/records.ts";
-import { ProseSchema, ToolCall } from "../../src/seal/door.ts";
-import { Seal } from "../../src/seal/record.ts";
-import { reviewMachine } from "../../src/workflow/review/machine/machine.ts";
+import { reviewMachine } from "../../src/review/machine/machine.ts";
 import {
   committedSeal,
   tookOriginFrom,
   writerReaders,
-} from "../../src/workflow/review/machine/selectors.ts";
+} from "../../src/review/machine/selectors.ts";
 import {
   ClosingInputSchema,
   ClosingTurnSchema,
@@ -29,7 +27,9 @@ import {
   SealInputSchema,
   SettingsOutputSchema,
   TransactedSchema,
-} from "../../src/workflow/review/protocol.ts";
+} from "../../src/review/protocol.ts";
+import { ProseSchema, ToolCall } from "../../src/seal/door.ts";
+import { Seal } from "../../src/seal/record.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise } from "../logs.ts";
 import {

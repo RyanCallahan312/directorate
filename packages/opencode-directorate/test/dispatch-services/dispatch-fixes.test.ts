@@ -23,21 +23,21 @@ import {
   Stream,
 } from "effect";
 
+import { Actor } from "../../src/agents/agent.ts";
 import { platformLayer } from "../../src/composition.ts";
-import { Actor } from "../../src/feature/agents/agent.ts";
-import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
+import { LaunchOrigins } from "../../src/dispatch/dispatch.ts";
+import { Dispatch } from "../../src/dispatch/lifecycle.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host } from "../../src/platform/platform.ts";
 import { Records, ReportPublication } from "../../src/records/records.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import {
   BackgroundWrite,
-  LaunchOrigins,
   ReviewDoor,
   SessionRouting,
 } from "../../src/seal/seal.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { createSeal } from "../capture-fixtures.ts";
 import { dispatchConsumer } from "../dispatch-property-support.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";

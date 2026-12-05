@@ -1,8 +1,8 @@
 import { Effect, Result, Schema } from "effect";
 
-import { Actor, Liaison } from "../feature/agents/agent.ts";
-import { Ledger } from "../feature/ledger/entry.ts";
-import { isLocked, PhaseSchema } from "../workflow/review/window.ts";
+import { Actor, Liaison } from "../agents/agent.ts";
+import { Ledger } from "../ledger/entry.ts";
+import { isLocked, PhaseSchema } from "../review/window.ts";
 import { Seal } from "./record.ts";
 import { SealIdSchema } from "./seal-id.ts";
 

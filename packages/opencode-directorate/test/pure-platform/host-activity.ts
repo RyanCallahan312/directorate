@@ -22,7 +22,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Liaison } from "../../src/feature/agents/agent.ts";
+import { Liaison } from "../../src/agents/agent.ts";
 import { warnUnlessInterrupted } from "../../src/platform/error.ts";
 import { sha256 } from "../../src/platform/hash.ts";
 import {

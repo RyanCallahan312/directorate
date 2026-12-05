@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { DateTime, Schema } from "effect";
 
-import { Actor } from "../../../src/feature/agents/agent.ts";
+import { Actor } from "../../../src/agents/agent.ts";
 import {
   CallIdSchema,
   MessageIdSchema,

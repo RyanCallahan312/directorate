@@ -4,7 +4,7 @@ export const settings = [
   control({
     edits: [
       {
-        file: "src/feature/settings/configure.ts",
+        file: "src/settings/configure.ts",
         find: "      gate.admit().pipe(\n        Effect.mapError((e) => reject(e, STANDBY)),",
         replace:
           "      Effect.void.pipe(\n        Effect.mapError((e) => reject(e, STANDBY)),",

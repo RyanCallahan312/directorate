@@ -25,12 +25,8 @@ export {
 } from "./door.ts";
 
 export {
-  LaunchOrigins,
-  ObservedSchema,
   openReview,
   ReviewDoor,
-  ReviewObservation,
-  SessionMarkers,
   SessionRouting,
   sessionsBase,
   takesPart,

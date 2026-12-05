@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
-import { tapWrite } from "../../src/feature/dispatch/post.ts";
+import { tapWrite } from "../../src/dispatch/post.ts";
 import { reviewClaim } from "../../src/platform/claims.ts";
 import { ClaimContested } from "../../src/platform/mailroom.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";

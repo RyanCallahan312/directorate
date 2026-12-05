@@ -1,4 +1,4 @@
-import { reviewMachine } from "../../src/workflow/review/machine/machine.ts";
+import { reviewMachine } from "../../src/review/machine/machine.ts";
 import { offeredOnlyIdle } from "./rules.ts";
 import type { LiveMachine } from "./rules.ts";
 

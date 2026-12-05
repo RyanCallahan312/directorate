@@ -4,26 +4,9 @@ import assert from "node:assert/strict";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { DateTime, Effect, Layer, Result } from "effect";
 
-import { Actor } from "../../src/feature/agents/agent.ts";
-import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
-import {
-  Entry,
-  EntryIdSchema,
-  Ledger,
-} from "../../src/feature/ledger/entry.ts";
-import { Gates, pushedBack } from "../../src/feature/report/directive.ts";
-import { issueDirective } from "../../src/feature/report/filing.ts";
-import {
-  coverageGate,
-  dossierGate,
-  driftGate,
-  heldBeforeFreshness,
-  heldDrift,
-  Hold,
-  personnelGate,
-  pushesBack,
-  seatsGate,
-} from "../../src/feature/report/gates.ts";
+import { Actor } from "../../src/agents/agent.ts";
+import { Dispatch } from "../../src/dispatch/lifecycle.ts";
+import { Entry, EntryIdSchema, Ledger } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import {
   GitCommands,
@@ -36,6 +19,19 @@ import {
   CaptureArtifacts,
   ReportPublication,
 } from "../../src/records/records.ts";
+import { Gates, pushedBack } from "../../src/report/directive.ts";
+import { issueDirective } from "../../src/report/filing.ts";
+import {
+  coverageGate,
+  dossierGate,
+  driftGate,
+  heldBeforeFreshness,
+  heldDrift,
+  Hold,
+  personnelGate,
+  pushesBack,
+  seatsGate,
+} from "../../src/report/gates.ts";
 import { Anchor, Region } from "../../src/seal/region.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 

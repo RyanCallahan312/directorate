@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 
 import { DateTime, Schema } from "effect";
 
-import { Dispatch, launchTitle } from "../../src/feature/dispatch/lifecycle.ts";
-import { claimed } from "../../src/feature/dispatch/settlement.ts";
+import { Dispatch, launchTitle } from "../../src/dispatch/lifecycle.ts";
+import { claimed } from "../../src/dispatch/settlement.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { bareSeal } from "../fixtures.ts";
 

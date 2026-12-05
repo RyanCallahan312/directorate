@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 
 import { DateTime, Schema } from "effect";
 
-import { Dispatch, launchTitle } from "../../src/feature/dispatch/lifecycle.ts";
+import { Dispatch, launchTitle } from "../../src/dispatch/lifecycle.ts";
 import {
   claimed,
   finished,
   launched,
   resumed,
   returned,
-} from "../../src/feature/dispatch/settlement.ts";
+} from "../../src/dispatch/settlement.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { bareSeal } from "../fixtures.ts";

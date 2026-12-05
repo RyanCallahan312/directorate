@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import type { FileSystem } from "effect";
 
-import { Ledger, LedgerJson } from "../feature/ledger/entry.ts";
+import { Ledger, LedgerJson } from "../ledger/entry.ts";
 import { orWarn } from "../platform/error.ts";
 import type { SealId } from "../seal/seal-id.ts";
 import { readStoredSeal } from "./journal.ts";

@@ -9,8 +9,8 @@ import {
   mayBeFollowUp,
   openSeat,
   panelSeats,
-} from "../../src/feature/dispatch/lifecycle.ts";
-import { missingSeats } from "../../src/feature/dispatch/panel.ts";
+} from "../../src/dispatch/lifecycle.ts";
+import { missingSeats } from "../../src/dispatch/panel.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Region } from "../../src/seal/region.ts";
 import { bareSeal } from "../fixtures.ts";

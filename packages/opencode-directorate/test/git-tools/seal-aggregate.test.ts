@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 
 import { DateTime, Schema, SchemaIssue } from "effect";
 
-import { Gates } from "../../src/feature/report/directive.ts";
+import { Gates } from "../../src/report/directive.ts";
+import { SealInputSchema } from "../../src/review/binding/protocol.ts";
+import { Custody } from "../../src/review/custody.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { Target, TargetKindSchema } from "../../src/seal/target.ts";
-import { SealInputSchema } from "../../src/workflow/review/binding/protocol.ts";
-import { Custody } from "../../src/workflow/review/custody.ts";
 
 const fixture = readFileSync(
   new URL("../stored/seal.json", import.meta.url),

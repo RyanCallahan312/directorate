@@ -250,7 +250,7 @@ test("changed tests rebuild the GUI for its consumers and source inputs", () => 
     "test/package-contract.test.ts",
     "test/plugin-settings.test.ts",
     "src/gui.ts",
-    "src/feature/settings/configure-client.ts",
+    "src/settings/configure-client.ts",
     "vite.config.ts",
     "package.json",
   ]) {
@@ -258,7 +258,7 @@ test("changed tests rebuild the GUI for its consumers and source inputs", () => 
   }
 
   assert.ok(
-    needsGuiBuild(new Set(["src/feature/settings/configure-client.ts"]), [
+    needsGuiBuild(new Set(["src/settings/configure-client.ts"]), [
       "test/surface.test.ts",
     ])
   );

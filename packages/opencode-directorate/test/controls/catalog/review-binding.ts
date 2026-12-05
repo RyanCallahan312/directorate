@@ -4,7 +4,7 @@ export const reviewBinding = [
   control({
     edits: [
       {
-        file: "src/workflow/review/binding/effects.ts",
+        file: "src/review/binding/effects.ts",
         find: "trip: (requestId: RequestId) =>\n      Deferred.succeed(latch(requestId), true).pipe(Effect.asVoid),",
         replace: "trip: (_requestId: RequestId) => Effect.void,",
       },

@@ -4,7 +4,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/door.ts",
+        file: "src/review/door.ts",
         find: "const committed = yield* base.commit(sealId, staged.value);",
         replace:
           "const committed = { seal: staged.value.revision?.seal ?? staged.value.seal, version: undefined };",
@@ -26,7 +26,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/observer/machine.ts",
+        file: "src/review/observer/machine.ts",
         find: `local: {
           invoke: {
             onDone: ({ event }) =>
@@ -53,7 +53,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/active-seal.ts",
+        file: "src/review/active-seal.ts",
         find: "          holder !== undefined || Option.isSome(local) || bound.has(sealId)",
         replace: "          Option.isSome(local) || bound.has(sealId)",
       },
@@ -73,7 +73,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/session-ports.ts",
+        file: "src/review/session-ports.ts",
         find: "          onSome: (clear) => clear(owner, seal.id),",
         replace: "          onSome: () => base.removeMarkerIf(owner, seal.id),",
       },
@@ -94,7 +94,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/bureau.ts",
+        file: "src/review/bureau.ts",
         find: `Context.add(
           LaunchOrigins,
           reviewLaunches(
@@ -136,7 +136,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/prefix.ts",
+        file: "src/review/prefix.ts",
         find: `beforeHookDeadline(\`the settings of \${directory}\`),`,
         replace: "",
       },
@@ -158,7 +158,7 @@ export const reviewBureau = [
   control({
     edits: [
       {
-        file: "src/workflow/review/prefix.ts",
+        file: "src/review/prefix.ts",
         find: "          yield* restrictUnconfirmedRequest(event);\n",
         replace: "",
       },
@@ -187,7 +187,7 @@ export const reviewBureau = [
   regression({
     edits: [
       {
-        file: "src/workflow/review/session-ports.ts",
+        file: "src/review/session-ports.ts",
         find: "    hinted,\n    hintedSeal: base.hintedSeal,\n",
         replace: "    hinted: base.hinted,\n    hintedSeal: base.hintedSeal,\n",
       },

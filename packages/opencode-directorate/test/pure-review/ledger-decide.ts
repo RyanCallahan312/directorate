@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { DateTime, Option, Result } from "effect";
 
-import { Actor } from "../../src/feature/agents/agent.ts";
+import { Actor } from "../../src/agents/agent.ts";
 import {
   adjudicateVerdict,
   currentSeverity,
@@ -12,7 +12,7 @@ import {
   resolvedTarget,
   unresolved,
   verdictError,
-} from "../../src/feature/ledger/decide.ts";
+} from "../../src/ledger/decide.ts";
 import {
   asEntryId,
   Carried,
@@ -23,7 +23,7 @@ import {
   Note,
   nthEntryId,
   Verdict,
-} from "../../src/feature/ledger/entry.ts";
+} from "../../src/ledger/entry.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Anchor } from "../../src/seal/region.ts";
 

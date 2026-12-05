@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import type { FileSystem, Path } from "effect";
 
-import type { Actor } from "../feature/agents/agent.ts";
+import type { Actor } from "../agents/agent.ts";
 import {
   actorFromToolContext,
   optional,

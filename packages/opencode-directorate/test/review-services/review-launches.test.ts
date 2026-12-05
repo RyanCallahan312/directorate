@@ -12,17 +12,14 @@ import type { Plugin } from "@opencode/plugin/effect";
 import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
 import { platformLayer } from "../../src/composition.ts";
-import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
+import { LaunchOrigins } from "../../src/dispatch/dispatch.ts";
+import { Dispatch } from "../../src/dispatch/lifecycle.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host, Mailroom, reviewClaim } from "../../src/platform/platform.ts";
 import { Records } from "../../src/records/records.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import {
-  BackgroundWrite,
-  LaunchOrigins,
-  ReviewDoor,
-} from "../../src/seal/seal.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
+import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { useProcessClaims } from "../process-claims.ts";

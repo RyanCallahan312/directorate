@@ -4,17 +4,14 @@ import assert from "node:assert/strict";
 import { DateTime, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Actor, agentOf, budgetLine } from "../../src/feature/agents/agent.ts";
+import { Actor, agentOf, budgetLine } from "../../src/agents/agent.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { StoreVersion } from "../../src/records/records.ts";
+import * as protocol from "../../src/review/protocol.ts";
+import { recheckFlag, reviewRequest } from "../../src/review/request.ts";
+import { budget, Window } from "../../src/review/window.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { withBudgetFooter } from "../../src/seal/sessions.ts";
-import * as protocol from "../../src/workflow/review/protocol.ts";
-import {
-  recheckFlag,
-  reviewRequest,
-} from "../../src/workflow/review/request.ts";
-import { budget, Window } from "../../src/workflow/review/window.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise } from "../logs.ts";
 

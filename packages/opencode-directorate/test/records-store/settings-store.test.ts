@@ -28,9 +28,9 @@ import {
 
 import { platformLayer } from "../../src/composition.ts";
 import type { Platform } from "../../src/composition.ts";
-import { SettingsStore } from "../../src/feature/settings/settings.ts";
-import { SettingsChanged } from "../../src/feature/settings/store.ts";
 import { GitCommands } from "../../src/platform/platform.ts";
+import { SettingsStore } from "../../src/settings/settings.ts";
+import { SettingsChanged } from "../../src/settings/store.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);

@@ -1,8 +1,8 @@
 import { DateTime } from "effect";
 
-import { Ledger } from "../src/feature/ledger/entry.ts";
-import { Gates } from "../src/feature/report/directive.ts";
+import { Ledger } from "../src/ledger/entry.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
+import { Gates } from "../src/report/directive.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { Target } from "../src/seal/target.ts";

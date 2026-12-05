@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
 
-import { epilogue } from "../../src/feature/report/epilogue.ts";
-import { SessionMarkers } from "../../src/seal/seal.ts";
+import { epilogue } from "../../src/review/epilogue.ts";
+import { SessionMarkers } from "../../src/review/session-ports.ts";
 import { bareSeal } from "../fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 

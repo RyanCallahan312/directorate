@@ -4,7 +4,7 @@ import type { Effect } from "effect";
 import { types } from "xstate";
 import { standardSchemaValidator } from "xstate/validation";
 
-import { Window } from "../../../src/workflow/review/window.ts";
+import { Window } from "../../../src/review/window.ts";
 
 const Evidence = Schema.Struct({
   id: Schema.String.check(Schema.isNonEmpty()),

@@ -4,10 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import {
-  DEFAULT_BUDGET,
-  PANEL_BUDGET_FACTOR,
-} from "../src/workflow/review/request.ts";
+import { DEFAULT_BUDGET, PANEL_BUDGET_FACTOR } from "../src/review/request.ts";
 import {
   globalSettings,
   DirectorateRpc,

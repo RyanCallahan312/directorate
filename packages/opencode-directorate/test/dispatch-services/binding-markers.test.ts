@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { Effect } from "effect";
 
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
+import { reviewSessionMarkers } from "../../src/review/session-ports.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { reviewSessionMarkers } from "../../src/workflow/review/session-ports.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 

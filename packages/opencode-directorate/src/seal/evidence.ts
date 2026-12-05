@@ -1,6 +1,6 @@
 import { Effect, Option, Result, Schema } from "effect";
 
-import type { Entry } from "../feature/ledger/entry.ts";
+import type { Entry } from "../ledger/entry.ts";
 import { IO_CONCURRENCY } from "../platform/platform.ts";
 import { linesOf, NotInSeal, readable } from "./content.ts";
 import type { Withheld } from "./content.ts";

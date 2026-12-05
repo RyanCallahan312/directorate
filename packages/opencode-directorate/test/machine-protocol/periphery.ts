@@ -21,6 +21,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { ReviewObservation } from "../../src/dispatch/dispatch.ts";
+import type { ObservedSchema } from "../../src/dispatch/dispatch.ts";
 import { reviewClaim, WriterClaims } from "../../src/platform/claims.ts";
 import { Host } from "../../src/platform/host.ts";
 import { Mailroom } from "../../src/platform/mailroom.ts";
@@ -35,12 +37,11 @@ import { ServerLease } from "../../src/records/lease.ts";
 import { LEASE_FILE } from "../../src/records/lease/file.ts";
 import { LeaseGranted } from "../../src/records/lease/protocol.ts";
 import { Records } from "../../src/records/records.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import type { ObservedSchema } from "../../src/seal/sessions.ts";
-import { ReviewDoor, ReviewObservation } from "../../src/seal/sessions.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
+import { ReviewDoor } from "../../src/seal/sessions.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { repo, stateConfig } from "../harness.ts";
 import { expectWarnings } from "../logs.ts";

@@ -5,11 +5,12 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { DateTime, Effect, FileSystem, Layer, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
+import { LaunchOrigins } from "../../src/dispatch/dispatch.ts";
+import { Dispatch } from "../../src/dispatch/lifecycle.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { reviewClaim } from "../../src/platform/platform.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { LaunchOrigins, openReview } from "../../src/seal/seal.ts";
+import { openReview } from "../../src/seal/seal.ts";
 import {
   loadPlugin,
   makeHost,

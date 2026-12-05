@@ -9,11 +9,10 @@ import nodePath from "node:path";
 import type { Plugin } from "@opencode/plugin/effect";
 import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
+import { Actor } from "../src/agents/agent.ts";
 import { platformLayer } from "../src/composition.ts";
 import type { Platform } from "../src/composition.ts";
-import { Actor } from "../src/feature/agents/agent.ts";
-import { Entry, EntryIdSchema, Verdict } from "../src/feature/ledger/entry.ts";
-import { SettingsStore } from "../src/feature/settings/settings.ts";
+import { Entry, EntryIdSchema, Verdict } from "../src/ledger/entry.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/host.ts";
@@ -22,14 +21,16 @@ import {
   StateRoot,
   Records,
 } from "../src/records/records.ts";
+import { reviewLayer } from "../src/review/bureau.ts";
+import type { Mode } from "../src/review/request.ts";
+import { SessionMarkers } from "../src/review/session-ports.ts";
 import { BackgroundWrite } from "../src/seal/door.ts";
 import { Seal } from "../src/seal/record.ts";
 import { Anchor, readerOf, Region } from "../src/seal/region.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { ReviewDoor, SessionMarkers } from "../src/seal/sessions.ts";
-import { reviewLayer } from "../src/workflow/review/bureau.ts";
-import type { Mode } from "../src/workflow/review/request.ts";
+import { ReviewDoor } from "../src/seal/sessions.ts";
+import { SettingsStore } from "../src/settings/settings.ts";
 import {
   cachedGitSpawnerLayer,
   fakeCommandLayer,

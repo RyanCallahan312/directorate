@@ -3,7 +3,8 @@ import { test } from "bun:test";
 // line, and when two settings are the same or none at all.
 import assert from "node:assert/strict";
 
-import { DEFAULT_PANEL } from "../../src/feature/dispatch/seat.ts";
+import { DEFAULT_PANEL } from "../../src/dispatch/seat.ts";
+import { DEFAULT_MODE } from "../../src/review/request.ts";
 import {
   describe,
   isUnset,
@@ -11,9 +12,8 @@ import {
   normalizeSettings,
   resolve,
   sameSettings,
-} from "../../src/feature/settings/file.ts";
-import type { Settings } from "../../src/feature/settings/file.ts";
-import { DEFAULT_MODE } from "../../src/workflow/review/request.ts";
+} from "../../src/settings/file.ts";
+import type { Settings } from "../../src/settings/file.ts";
 
 test("normalization removes empty model drafts but retains explicit panel-off and lens-clear overrides in canonical order", () => {
   const draft = normalizeSettings({

@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { DateTime, Schema } from "effect";
 
-import { LedgerJson } from "../../src/feature/ledger/entry.ts";
+import { LedgerJson } from "../../src/ledger/entry.ts";
 import {
   harness,
   present,

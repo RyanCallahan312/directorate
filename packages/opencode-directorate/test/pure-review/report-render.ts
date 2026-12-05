@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 
 import { DateTime } from "effect";
 
-import { Actor } from "../../src/feature/agents/agent.ts";
-import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
-import type { TerminalStatus } from "../../src/feature/dispatch/lifecycle.ts";
-import { failedDispatches } from "../../src/feature/dispatch/obligations.ts";
+import { Actor } from "../../src/agents/agent.ts";
+import { Dispatch } from "../../src/dispatch/lifecycle.ts";
+import type { TerminalStatus } from "../../src/dispatch/lifecycle.ts";
+import { failedDispatches } from "../../src/dispatch/obligations.ts";
 import {
   Carried,
   Entry,
@@ -14,11 +14,11 @@ import {
   Ledger,
   Note,
   Verdict,
-} from "../../src/feature/ledger/entry.ts";
-import type { VerdictKindSchema } from "../../src/feature/ledger/entry.ts";
-import { assess, Directive } from "../../src/feature/report/directive.ts";
-import { renderReport } from "../../src/feature/report/render.ts";
+} from "../../src/ledger/entry.ts";
+import type { VerdictKindSchema } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
+import { assess, Directive } from "../../src/report/directive.ts";
+import { renderReport } from "../../src/report/render.ts";
 import {
   OUTPUT_MAX_BYTES,
   OUTPUT_MAX_LINES,

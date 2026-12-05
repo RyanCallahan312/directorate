@@ -1,4 +1,4 @@
-import { bindingMachine } from "../../src/workflow/review/binding/machine.ts";
+import { bindingMachine } from "../../src/review/binding/machine.ts";
 import { offeredOnlyIdle } from "./rules.ts";
 import type { LiveMachine } from "./rules.ts";
 

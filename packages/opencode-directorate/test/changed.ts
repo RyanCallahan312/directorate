@@ -546,12 +546,12 @@ const guiTests = [
 // Runtime consumers whose paths cannot be inferred from their imports or literal file URLs.
 const runtimeConsumers = {
   "agents/": [
-    "src/feature/agents/registration.ts",
+    "src/agents/registration.ts",
     "test/plugin-review/children.test.ts",
     packageContract,
   ],
   "dist/": guiTests,
-  "skills/": ["src/feature/agents/registration.ts", packageContract],
+  "skills/": ["src/agents/registration.ts", packageContract],
   "test/machines/fixtures/": [inventory],
   "test/overlap/": [overlap],
   "test/package-fixtures/": [packageContract],

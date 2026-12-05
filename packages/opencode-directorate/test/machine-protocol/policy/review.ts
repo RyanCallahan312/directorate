@@ -3,8 +3,15 @@ import assert from "node:assert/strict";
 
 import { Arbitrary, Effect, Result, Schema } from "effect";
 
-import { Dispatch } from "../../../src/feature/dispatch/lifecycle.ts";
-import { Directive, Gates } from "../../../src/feature/report/directive.ts";
+import { Dispatch } from "../../../src/dispatch/lifecycle.ts";
+import { Directive, Gates } from "../../../src/report/directive.ts";
+import {
+  abandoned,
+  halted,
+  initialCustody,
+  Recovery,
+} from "../../../src/review/custody.ts";
+import { Window } from "../../../src/review/window.ts";
 import {
   admit,
   AdmissionDecisionSchema,
@@ -15,13 +22,6 @@ import {
   ToolCall,
 } from "../../../src/seal/door.ts";
 import type { Seal } from "../../../src/seal/record.ts";
-import {
-  abandoned,
-  halted,
-  initialCustody,
-  Recovery,
-} from "../../../src/workflow/review/custody.ts";
-import { Window } from "../../../src/workflow/review/window.ts";
 import { bareSeal } from "../../fixtures.ts";
 import { check } from "../../property.ts";
 import {

@@ -3,22 +3,18 @@ import assert from "node:assert/strict";
 
 import { Arbitrary, Effect, Option, Schema } from "effect";
 
-import {
-  ModelRef,
-  PanelSeat,
-  SeatSpecSchema,
-} from "../src/feature/dispatch/seat.ts";
-import { SettingsJson } from "../src/feature/settings/file.ts";
+import { ModelRef, PanelSeat, SeatSpecSchema } from "../src/dispatch/seat.ts";
 import { pumpMachine } from "../src/platform/pump/machine/machine.ts";
 import { stationMachine } from "../src/platform/station/machine/machine.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { BeatOutputSchema } from "../src/records/lease/protocol.ts";
+import { bindingMachine } from "../src/review/binding/machine.ts";
+import { SealInputSchema } from "../src/review/binding/protocol.ts";
+import { reviewMachine } from "../src/review/machine/machine.ts";
+import { Window } from "../src/review/window.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
-import { bindingMachine } from "../src/workflow/review/binding/machine.ts";
-import { SealInputSchema } from "../src/workflow/review/binding/protocol.ts";
-import { reviewMachine } from "../src/workflow/review/machine/machine.ts";
-import { Window } from "../src/workflow/review/window.ts";
+import { SettingsJson } from "../src/settings/file.ts";
 import {
   bindingStart,
   finiteEpochText,

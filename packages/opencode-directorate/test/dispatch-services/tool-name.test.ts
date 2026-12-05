@@ -17,27 +17,21 @@ import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../../src/composition.ts";
-import { waitTool } from "../../src/feature/dispatch/dispatch.ts";
-import { ledgerTools } from "../../src/feature/ledger/ledger.ts";
-import { registerReport } from "../../src/feature/report/report.ts";
-import { configureTool } from "../../src/feature/settings/settings.ts";
+import { ReviewObservation, waitTool } from "../../src/dispatch/dispatch.ts";
+import { ledgerTools } from "../../src/ledger/ledger.ts";
 import {
   bindHostAdapter,
   Host,
   ToolCatalog,
 } from "../../src/platform/platform.ts";
 import { ActiveSeal, exportTools } from "../../src/records/records.ts";
+import { registerReport } from "../../src/report/report.ts";
+import { ReviewCapture } from "../../src/review/capture.ts";
+import { reviewTools, SessionMarkers } from "../../src/review/review.ts";
 import { isToolCall } from "../../src/seal/door.ts";
 import type { ToolCall } from "../../src/seal/door.ts";
-import {
-  readTools,
-  ReviewDoor,
-  ReviewObservation,
-  SessionMarkers,
-  SessionRouting,
-} from "../../src/seal/seal.ts";
-import { ReviewCapture } from "../../src/workflow/review/capture.ts";
-import { reviewTools } from "../../src/workflow/review/review.ts";
+import { readTools, ReviewDoor, SessionRouting } from "../../src/seal/seal.ts";
+import { configureTool } from "../../src/settings/settings.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { stubToolContext } from "../tool-context.ts";
 

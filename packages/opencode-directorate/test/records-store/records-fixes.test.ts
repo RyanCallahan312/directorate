@@ -21,9 +21,8 @@ import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../../src/composition.ts";
 import type { Platform } from "../../src/composition.ts";
-import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
-import { LedgerJson } from "../../src/feature/ledger/entry.ts";
-import { SettingsStore } from "../../src/feature/settings/settings.ts";
+import { Dispatch } from "../../src/dispatch/lifecycle.ts";
+import { LedgerJson } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { copyReview } from "../../src/records/export-copy.ts";
 import {
@@ -41,6 +40,7 @@ import {
 } from "../../src/records/repository.ts";
 import { Region } from "../../src/seal/region.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { SettingsStore } from "../../src/settings/settings.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 

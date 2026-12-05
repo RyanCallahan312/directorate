@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer, Option, Stream } from "effect";
 
+import { ReviewObservation } from "../../src/dispatch/dispatch.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
-import { ReviewDoor, ReviewObservation } from "../../src/seal/seal.ts";
+import { ReviewDoor } from "../../src/seal/seal.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { fixture } from "./review-fixture.ts";
 

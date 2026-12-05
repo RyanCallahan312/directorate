@@ -16,11 +16,11 @@ import {
   ReviewJobs,
   reviewJobs,
   submitReviewCommand,
-} from "../../src/workflow/review/door.ts";
+} from "../../src/review/door.ts";
 import {
   restoreLogic,
   transactLogic,
-} from "../../src/workflow/review/effect/invokes.ts";
+} from "../../src/review/effect/invokes.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 

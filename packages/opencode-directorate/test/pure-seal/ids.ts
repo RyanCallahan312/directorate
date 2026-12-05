@@ -13,8 +13,8 @@ import {
   EntryIdSchema,
   entryIdsIn,
   nthEntryId,
-} from "../../src/feature/ledger/entry.ts";
-import type { EntryId } from "../../src/feature/ledger/entry.ts";
+} from "../../src/ledger/entry.ts";
+import type { EntryId } from "../../src/ledger/entry.ts";
 import {
   asSessionId,
   CallIdSchema,

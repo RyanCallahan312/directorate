@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 
 import { DateTime } from "effect";
 
-import { Actor } from "../../src/feature/agents/agent.ts";
-import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
+import { Actor } from "../../src/agents/agent.ts";
+import { Dispatch } from "../../src/dispatch/lifecycle.ts";
 import {
   Carried,
   Entry,
@@ -12,13 +12,13 @@ import {
   Ledger,
   Note,
   Verdict,
-} from "../../src/feature/ledger/entry.ts";
+} from "../../src/ledger/entry.ts";
 import {
   entryRow,
   ledgerShown,
   sealHeader,
   sealIndex,
-} from "../../src/feature/ledger/show.ts";
+} from "../../src/ledger/show.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Anchor, Region } from "../../src/seal/region.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";

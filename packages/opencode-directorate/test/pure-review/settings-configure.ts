@@ -9,20 +9,17 @@ import {
   configureFromHost,
   fromHost,
   rpcBackend,
-} from "../../src/feature/settings/configure-client.ts";
+} from "../../src/settings/configure-client.ts";
 import {
   backend,
   configure,
   NO_GLOBAL_FILE,
   NO_PROJECT_FILE,
   SettingsError,
-} from "../../src/feature/settings/configure-flow.ts";
-import type { Dialogs } from "../../src/feature/settings/configure-flow.ts";
-import type { Settings } from "../../src/feature/settings/file.ts";
-import type {
-  SettingsView,
-  WriteInput,
-} from "../../src/feature/settings/rpc.ts";
+} from "../../src/settings/configure-flow.ts";
+import type { Dialogs } from "../../src/settings/configure-flow.ts";
+import type { Settings } from "../../src/settings/file.ts";
+import type { SettingsView, WriteInput } from "../../src/settings/rpc.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);

@@ -1,4 +1,4 @@
-import { settlement } from "../../src/feature/dispatch/machine/machine.ts";
+import { settlement } from "../../src/dispatch/machine/machine.ts";
 import { activation } from "./activation.ts";
 import { binding } from "./binding.ts";
 import { holding } from "./holding.ts";

@@ -28,24 +28,20 @@ import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../../src/composition.ts";
 import type { Platform } from "../../src/composition.ts";
-import { waitTool } from "../../src/feature/dispatch/dispatch.ts";
-import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
-import { finished, returned } from "../../src/feature/dispatch/settlement.ts";
+import { ReviewObservation, waitTool } from "../../src/dispatch/dispatch.ts";
+import { Dispatch } from "../../src/dispatch/lifecycle.ts";
+import { finished, returned } from "../../src/dispatch/settlement.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { bindHostAdapter, Host } from "../../src/platform/platform.ts";
 import { Records, ReportPublication } from "../../src/records/records.ts";
 import type { ActiveSeal } from "../../src/records/records.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
+import { budget } from "../../src/review/window.ts";
 import type { ToolCall } from "../../src/seal/door.ts";
 import type { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
-import {
-  BackgroundWrite,
-  ReviewDoor,
-  ReviewObservation,
-} from "../../src/seal/seal.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
-import { budget } from "../../src/workflow/review/window.ts";
+import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { stubToolContext } from "../tool-context.ts";

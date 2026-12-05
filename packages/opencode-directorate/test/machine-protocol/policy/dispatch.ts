@@ -7,7 +7,7 @@ import {
   Dispatch,
   followUpPrompt,
   launchTitle,
-} from "../../../src/feature/dispatch/lifecycle.ts";
+} from "../../../src/dispatch/lifecycle.ts";
 import {
   claimed,
   enqueued,
@@ -16,7 +16,7 @@ import {
   launched,
   resumed,
   returned,
-} from "../../../src/feature/dispatch/settlement.ts";
+} from "../../../src/dispatch/settlement.ts";
 import { bareSeal } from "../../fixtures.ts";
 import { at, call, message, session, validSeal } from "./fixtures.ts";
 

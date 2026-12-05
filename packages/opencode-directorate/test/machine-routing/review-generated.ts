@@ -9,8 +9,8 @@ import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { StoreVersion } from "../../src/records/records.ts";
-import { reviewMachine } from "../../src/workflow/review/machine/machine.ts";
-import { writerReaders } from "../../src/workflow/review/machine/selectors.ts";
+import { reviewMachine } from "../../src/review/machine/machine.ts";
+import { writerReaders } from "../../src/review/machine/selectors.ts";
 import {
   ClosingInputSchema,
   FilingInputSchema,
@@ -20,7 +20,7 @@ import {
   SealInputSchema,
   SettingsOutputSchema,
   TransactedSchema,
-} from "../../src/workflow/review/protocol.ts";
+} from "../../src/review/protocol.ts";
 import { ids } from "../arbitraries.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise } from "../logs.ts";

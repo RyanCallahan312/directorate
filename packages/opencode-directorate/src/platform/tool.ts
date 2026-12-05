@@ -12,7 +12,7 @@ import {
   Schema,
 } from "effect";
 
-import { Actor, Agent, agentNamed } from "../feature/agents/agent.ts";
+import { Actor, Agent, agentNamed } from "../agents/agent.ts";
 import { wrapHostHook } from "./hook.ts";
 import { Host } from "./host.ts";
 

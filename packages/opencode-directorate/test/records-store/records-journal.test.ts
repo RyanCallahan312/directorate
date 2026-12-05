@@ -22,7 +22,7 @@ import {
 } from "effect";
 import { badArgument, systemError } from "effect/PlatformError";
 
-import { Ledger, LedgerJson } from "../../src/feature/ledger/entry.ts";
+import { Ledger, LedgerJson } from "../../src/ledger/entry.ts";
 import { ReportPublication } from "../../src/records/publication.ts";
 import { RecordDamaged } from "../../src/records/record-errors.ts";
 import { Records, sameVersion } from "../../src/records/repository.ts";

@@ -26,14 +26,14 @@ import {
 } from "effect";
 
 import { platformLayer } from "../../src/composition.ts";
-import { LedgerJson } from "../../src/feature/ledger/entry.ts";
+import { LedgerJson } from "../../src/ledger/entry.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host, SessionHints } from "../../src/platform/platform.ts";
 import { ActiveSeal, Records } from "../../src/records/records.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
+import { ReviewCapture } from "../../src/review/capture.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
-import { ReviewCapture } from "../../src/workflow/review/capture.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { sessionsPortSuite } from "../sessions-port.ts";

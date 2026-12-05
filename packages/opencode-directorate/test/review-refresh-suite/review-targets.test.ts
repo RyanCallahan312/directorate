@@ -18,10 +18,11 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { EntryIdSchema } from "../../src/feature/ledger/entry.ts";
-import { finalize } from "../../src/feature/report/filing.ts";
+import { EntryIdSchema } from "../../src/ledger/entry.ts";
 import { Host, Worktree } from "../../src/platform/platform.ts";
 import { Records } from "../../src/records/records.ts";
+import { finalize } from "../../src/report/filing.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
 import { readable, sealedFile } from "../../src/seal/content.ts";
 import { BackgroundWrite, Lockdown, ToolCall } from "../../src/seal/door.ts";
 import {
@@ -32,7 +33,6 @@ import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { changesSinceSeal } from "../../src/seal/seal.ts";
 import { ReviewDoor, sessionsBase } from "../../src/seal/sessions.ts";
 import { history, renderRegions } from "../../src/seal/views.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
 import { createSeal } from "../capture-fixtures.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { initFixtureRepo } from "../git-fixture.ts";

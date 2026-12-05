@@ -20,16 +20,16 @@ import {
   Queue,
 } from "effect";
 
+import { Liaison } from "../../src/agents/agent.ts";
 import { platformLayer } from "../../src/composition.ts";
-import { Liaison } from "../../src/feature/agents/agent.ts";
-import type { Settings } from "../../src/feature/settings/file.ts";
-import { SettingsStore } from "../../src/feature/settings/settings.ts";
-import { settingsUnavailable } from "../../src/feature/settings/store.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { MailroomTelemetry } from "../../src/platform/mailroom.ts";
 import { Host } from "../../src/platform/platform.ts";
 import type { Mailroom } from "../../src/platform/platform.ts";
 import { Records } from "../../src/records/records.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
+import { sessionPrefix } from "../../src/review/review.ts";
+import { SettingsLine } from "../../src/review/settings-line.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import {
@@ -37,9 +37,9 @@ import {
   ReviewDoor,
   SessionRouting,
 } from "../../src/seal/seal.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
-import { sessionPrefix } from "../../src/workflow/review/review.ts";
-import { SettingsLine } from "../../src/workflow/review/settings-line.ts";
+import type { Settings } from "../../src/settings/file.ts";
+import { SettingsStore } from "../../src/settings/settings.ts";
+import { settingsUnavailable } from "../../src/settings/store.ts";
 import { isolatedEnv } from "../env.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";

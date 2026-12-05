@@ -33,10 +33,10 @@ import {
 import type { Duration, Types } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import type { SettingsView, WriteResult } from "../src/feature/settings/rpc.ts";
 import pluginDefault from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import type { DirectorateRpc as DirectorateRpcDef } from "../src/rpc.ts";
+import type { SettingsView, WriteResult } from "../src/settings/rpc.ts";
 import {
   fakeHost,
   heldEventBus,

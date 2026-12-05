@@ -30,13 +30,13 @@ tester.run("directorate/no-agent-id-in-string", noAgentIdInStringRule, {
     {
       code: 'const id = "directorate_liaison";',
       errors: [error],
-      filename: "src/feature/agents/agent.ts",
+      filename: "src/agents/agent.ts",
       name: "the agent schema module is not exempt",
     },
     {
       code: 'const id = "directorate_liaison";',
       errors: [error],
-      filename: "src/feature/agents/agent-ids.ts",
+      filename: "src/agents/agent-ids.ts",
       name: "the role registry needs no exception",
     },
   ],

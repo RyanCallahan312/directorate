@@ -7,7 +7,7 @@ import { Deferred, Effect } from "effect";
 import {
   LocatedSchema,
   observerMachine,
-} from "../../src/workflow/review/observer/machine.ts";
+} from "../../src/review/observer/machine.ts";
 import { runPromise } from "../logs.ts";
 import { coverage, observe } from "../machine-routing.ts";
 

@@ -6,8 +6,8 @@ import nodePath from "node:path";
 import { Effect } from "effect";
 
 import { isSecret } from "../../src/exclusions.ts";
-import { assess } from "../../src/feature/report/directive.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
+import { assess } from "../../src/report/directive.ts";
 import { checkQuote, readable, sealedFile } from "../../src/seal/content.ts";
 import {
   coverageSummary,

@@ -1,4 +1,4 @@
-import { observerMachine } from "../../src/workflow/review/observer/machine.ts";
+import { observerMachine } from "../../src/review/observer/machine.ts";
 import type { LiveMachine } from "./rules.ts";
 
 export const observer = {

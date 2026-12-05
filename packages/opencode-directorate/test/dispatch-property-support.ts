@@ -30,14 +30,14 @@ import { platformLayer } from "../src/composition.ts";
 import {
   applySessionEvent,
   registerDispatch,
-} from "../src/feature/dispatch/dispatch.ts";
-import { subscribeSessionEvents } from "../src/feature/dispatch/events.ts";
+} from "../src/dispatch/dispatch.ts";
+import { subscribeSessionEvents } from "../src/dispatch/events.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
 import { Host, SessionHints } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
+import { reviewLayer } from "../src/review/bureau.ts";
+import { SessionMarkers } from "../src/review/session-ports.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { SessionMarkers } from "../src/seal/seal.ts";
-import { reviewLayer } from "../src/workflow/review/bureau.ts";
 import {
   idleAfter,
   instructionEntries,

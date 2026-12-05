@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { Schema } from "effect";
 
-import { Dispatch } from "../../../src/feature/dispatch/lifecycle.ts";
+import { Dispatch } from "../../../src/dispatch/lifecycle.ts";
 import {
   currentSeverity,
   decide,
@@ -11,7 +11,7 @@ import {
   resolvedTarget,
   unresolved,
   verdictError,
-} from "../../../src/feature/ledger/decide.ts";
+} from "../../../src/ledger/decide.ts";
 import {
   Carried,
   Entry,
@@ -20,18 +20,15 @@ import {
   nthEntryId,
   Note,
   Verdict,
-} from "../../../src/feature/ledger/entry.ts";
-import type { VerdictKindSchema } from "../../../src/feature/ledger/entry.ts";
+} from "../../../src/ledger/entry.ts";
+import type { VerdictKindSchema } from "../../../src/ledger/entry.ts";
 import {
   assess,
   freshnessChecked,
   Gates,
   pushedBack,
-} from "../../../src/feature/report/directive.ts";
-import {
-  heldBeforeFreshness,
-  heldDrift,
-} from "../../../src/feature/report/gates.ts";
+} from "../../../src/report/directive.ts";
+import { heldBeforeFreshness, heldDrift } from "../../../src/report/gates.ts";
 import { Anchor } from "../../../src/seal/region.ts";
 import { bareSeal, emptyLedger } from "../../fixtures.ts";
 import { actor, at, call, region, validSeal } from "./fixtures.ts";

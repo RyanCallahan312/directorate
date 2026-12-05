@@ -5,9 +5,9 @@ import { Effect, Layer } from "effect";
 import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import { prepareFreshCapture } from "../src/review/lifecycle/capture.ts";
+import { prepareRecheckCapture } from "../src/review/lifecycle/recheck.ts";
 import { openReview } from "../src/seal/seal.ts";
-import { prepareFreshCapture } from "../src/workflow/review/lifecycle/capture.ts";
-import { prepareRecheckCapture } from "../src/workflow/review/lifecycle/recheck.ts";
 
 /**
  * A new review sealed and committed outside any Review actor, as the actor's `capturing` does: the seal. Tests that

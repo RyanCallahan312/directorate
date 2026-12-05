@@ -17,8 +17,8 @@ import {
 import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 
-import { Actor, Liaison } from "../../src/feature/agents/agent.ts";
-import { LedgerJson, Note } from "../../src/feature/ledger/entry.ts";
+import { Actor, Liaison } from "../../src/agents/agent.ts";
+import { LedgerJson, Note } from "../../src/ledger/entry.ts";
 import { Host } from "../../src/platform/host.ts";
 import {
   AskTimedOut,
@@ -30,12 +30,12 @@ import {
   Records,
   SealUnavailable,
 } from "../../src/records/records.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
+import { ReviewHoldingSchema } from "../../src/review/protocol.ts";
+import { SettingsLine } from "../../src/review/settings-line.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
-import { ReviewHoldingSchema } from "../../src/workflow/review/protocol.ts";
-import { SettingsLine } from "../../src/workflow/review/settings-line.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { repo } from "../harness.ts";
 import { expectWarnings } from "../logs.ts";

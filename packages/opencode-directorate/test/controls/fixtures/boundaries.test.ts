@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { createEffectActor, join } from "@xstate/effect";
 import { Context, Effect, Exit, Layer, Option, Stream } from "effect";
 
-import { Auditor } from "../../../src/feature/agents/agent.ts";
+import { Auditor } from "../../../src/agents/agent.ts";
+import { LaunchOrigins } from "../../../src/dispatch/dispatch.ts";
 import { ActivationIdSchema } from "../../../src/platform/activation-id.ts";
 import {
   SessionHints,
@@ -23,10 +24,10 @@ import { routeLogic } from "../../../src/platform/station/route-effect.ts";
 import { StreamItems } from "../../../src/platform/station/stream-items.ts";
 import { tapping, untapping } from "../../../src/platform/station/taps.ts";
 import { ActiveSeal } from "../../../src/records/records.ts";
+import { activationLatches } from "../../../src/review/binding/effects.ts";
 import { BackgroundWrite } from "../../../src/seal/door.ts";
-import { LaunchOrigins, ReviewDoor } from "../../../src/seal/seal.ts";
+import { ReviewDoor } from "../../../src/seal/seal.ts";
 import { sessionRouting } from "../../../src/seal/session-routing.ts";
-import { activationLatches } from "../../../src/workflow/review/binding/effects.ts";
 import { runPromise, verifyLogs } from "../../logs.ts";
 import { fixture } from "../../review-services/review-fixture.ts";
 

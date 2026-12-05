@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { DateTime } from "effect";
 import { getInitialMicrosteps, getMicrosteps } from "xstate";
 
-import { Dispatch } from "../../src/feature/dispatch/lifecycle.ts";
-import { settlement } from "../../src/feature/dispatch/machine/machine.ts";
-import { settlementRun } from "../../src/feature/dispatch/machine/selectors.ts";
+import { Dispatch } from "../../src/dispatch/lifecycle.ts";
+import { settlement } from "../../src/dispatch/machine/machine.ts";
+import { settlementRun } from "../../src/dispatch/machine/selectors.ts";
 import { CallIdSchema } from "../../src/platform/host-id.ts";
 
 test("settlement restores each stored status without patching the run, and withdraws a rejected launch", () => {

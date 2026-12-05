@@ -3,13 +3,10 @@ import assert from "node:assert/strict";
 
 import { Effect, Result, Schema } from "effect";
 
-import {
-  backend,
-  configure,
-} from "../../src/feature/settings/configure-flow.ts";
-import type { Dialogs } from "../../src/feature/settings/configure-flow.ts";
-import { SettingsSchema } from "../../src/feature/settings/file.ts";
-import type { Settings } from "../../src/feature/settings/file.ts";
+import { backend, configure } from "../../src/settings/configure-flow.ts";
+import type { Dialogs } from "../../src/settings/configure-flow.ts";
+import { SettingsSchema } from "../../src/settings/file.ts";
+import type { Settings } from "../../src/settings/file.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);

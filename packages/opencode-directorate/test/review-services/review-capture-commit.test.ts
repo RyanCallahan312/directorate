@@ -19,16 +19,16 @@ import {
 } from "effect";
 
 import { platformLayer } from "../../src/composition.ts";
+import { ReviewObservation } from "../../src/dispatch/dispatch.ts";
 import {
   Host,
   reviewClaim,
   WriterStopped,
 } from "../../src/platform/platform.ts";
 import { Records } from "../../src/records/records.ts";
+import { reviewLayer } from "../../src/review/bureau.ts";
+import { ReviewCapture } from "../../src/review/capture.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { ReviewObservation } from "../../src/seal/seal.ts";
-import { reviewLayer } from "../../src/workflow/review/bureau.ts";
-import { ReviewCapture } from "../../src/workflow/review/capture.ts";
 import { makeHost } from "../dispatch-property-support.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";

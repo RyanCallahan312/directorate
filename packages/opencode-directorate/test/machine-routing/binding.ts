@@ -5,12 +5,10 @@ import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Arbitrary, Deferred, Effect, Queue } from "effect";
 import { TestClock } from "effect/testing";
 
-import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import type { SealId } from "../../src/seal/seal-id.ts";
 import {
   bindingMachine,
   writerReaders,
-} from "../../src/workflow/review/binding/machine.ts";
+} from "../../src/review/binding/machine.ts";
 import {
   BindingWorkSchema,
   ClearedPrefixSchema,
@@ -21,7 +19,9 @@ import {
   RetireInputSchema,
   StartInputSchema,
   ValidatedBindingSchema,
-} from "../../src/workflow/review/binding/protocol.ts";
+} from "../../src/review/binding/protocol.ts";
+import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import type { SealId } from "../../src/seal/seal-id.ts";
 import { bindingStart } from "../arbitraries.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise } from "../logs.ts";

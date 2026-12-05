@@ -1,9 +1,9 @@
 import { Arbitrary, Schema } from "effect";
 
-import { normalizeSettings } from "../../src/feature/settings/file.ts";
 import { ExportManifest } from "../../src/records/export.ts";
 import { PendingCommit } from "../../src/records/journal.ts";
 import { StoredLease } from "../../src/records/lease/file.ts";
+import { normalizeSettings } from "../../src/settings/file.ts";
 import { storedArbitraries } from "../arbitraries.ts";
 
 export const wireRoots = () => {

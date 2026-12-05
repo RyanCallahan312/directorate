@@ -4,7 +4,7 @@ export const reviewMachine = [
   regression({
     edits: [
       {
-        file: "src/workflow/review/machine/machine.ts",
+        file: "src/review/machine/machine.ts",
         find: "    LAUNCH: ({ context, event }) => ({ context: recordLaunch(context, event) }),\n",
         replace: "",
       },

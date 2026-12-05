@@ -4,7 +4,7 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/post.ts",
+        file: "src/dispatch/post.ts",
         find: '    Effect.asSome,\n    beforeHookDeadline("the review"),\n    Effect.orElseSucceed(() => Option.none<A>())',
         replace:
           '    Effect.timeoutOption("11 seconds"),\n    Effect.orElseSucceed(() => Option.none<A>())',
@@ -27,7 +27,7 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/agents/access.ts",
+        file: "src/agents/access.ts",
         find: `beforeHookDeadline(\`the record of \${sessionID}\`),`,
         replace: "",
       },
@@ -49,7 +49,7 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/dispatch/launch.ts",
+        file: "src/dispatch/launch.ts",
         find: `beforeHookDeadline(\`the seal \${id}\`),`,
         replace: "",
       },
@@ -71,7 +71,7 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/agents/permission-policy.ts",
+        file: "src/agents/permission-policy.ts",
         find: "LaunchBudgetDecisionSchema.cases.RefuseUnconfirmed.make({})",
         replace: "LaunchBudgetDecisionSchema.cases.LeaveToHost.make({})",
       },
@@ -98,7 +98,7 @@ export const dispatchAgents = [
   control({
     edits: [
       {
-        file: "src/feature/agents/access.ts",
+        file: "src/agents/access.ts",
         find: "        const mustConfirm = mustConfirmLaunch(decision.child, role);",
         replace:
           "        const mustConfirm = mustConfirmLaunch(decision.child, agentNamed(event.agent));",

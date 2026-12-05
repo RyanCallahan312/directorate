@@ -15,17 +15,17 @@ import {
   Compliance,
   Liaison,
   SeatAgent,
-} from "../../src/feature/agents/agent.ts";
+} from "../../src/agents/agent.ts";
 import {
   accessDecision,
   AccessRequestSchema,
   isCallerRefused,
-} from "../../src/feature/agents/permission-policy.ts";
+} from "../../src/agents/permission-policy.ts";
 import {
   BundledFileInvalid,
   parseMarkdown,
   registerBundled,
-} from "../../src/feature/agents/registration.ts";
+} from "../../src/agents/registration.ts";
 import { Host } from "../../src/platform/platform.ts";
 import { runPromise, runPromiseExit, verifyLogs } from "../logs.ts";
 

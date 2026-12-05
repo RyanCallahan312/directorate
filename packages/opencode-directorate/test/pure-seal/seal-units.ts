@@ -5,6 +5,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { DateTime, Effect, Option, Path, Schema } from "effect";
 
+import { Actor } from "../../src/agents/agent.ts";
 import {
   DEPENDENCY_DIRS,
   exclusionReason,
@@ -12,12 +13,7 @@ import {
   isSecret,
   scopeOf,
 } from "../../src/exclusions.ts";
-import { Actor } from "../../src/feature/agents/agent.ts";
-import {
-  Entry,
-  EntryIdSchema,
-  Verdict,
-} from "../../src/feature/ledger/entry.ts";
+import { Entry, EntryIdSchema, Verdict } from "../../src/ledger/entry.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { encodeUtf8 } from "../../src/platform/utf8.ts";
 import { LiveEntry } from "../../src/platform/worktree.ts";

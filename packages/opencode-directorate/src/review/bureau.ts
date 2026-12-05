@@ -1,0 +1,140 @@
+import { Context, Deferred, Effect, Layer, Stream } from "effect";
+
+import { LaunchOrigins, ReviewObservation } from "../dispatch/dispatch.ts";
+import {
+  ChangeBulletin,
+  Mailroom,
+  RequestIdSchema,
+  SessionHints,
+  WriterClaims,
+} from "../platform/platform.ts";
+import { ActiveSeal } from "../records/records.ts";
+import type { SealId } from "../seal/seal-id.ts";
+import { ReviewDoor, SessionRouting, sessionsBase } from "../seal/seal.ts";
+import { reviewActiveSeal } from "./active-seal.ts";
+import { pendingCaptures, ReviewCapture, reviewCapture } from "./capture.ts";
+import { reviewMutation, reviewReads } from "./door-access.ts";
+import {
+  postReviewCommand,
+  reviewCancellation,
+  ReviewDesk,
+  reviewDesk,
+  reviewDoorWork,
+  ReviewJobs,
+  reviewJobs,
+  submitReviewCommand,
+  submitTypedReviewCommand,
+} from "./door.ts";
+import { ReviewFiling } from "./effect/file.ts";
+import { reviewFilingChannels } from "./filing-channels.ts";
+import { reviewLaunches } from "./launches.ts";
+import { committedSeal, writerPresent } from "./machine/selectors.ts";
+import { observeReviewWriter } from "./observation.ts";
+import {
+  reviewSessionMarkers,
+  reviewSessionRouting,
+  SessionMarkers,
+} from "./session-ports.ts";
+import {
+  reviewSettingsLine,
+  SettingsLine,
+  settingsLineChannel,
+} from "./settings-line.ts";
+import {
+  hydrateReview,
+  registerReviewOffice,
+  reviewWriterViews,
+} from "./writer-office.ts";
+import type { ReviewPorts } from "./writer-office.ts";
+
+const localReviewRequests = (epoch: Mailroom["Service"]["epoch"]) => {
+  let asked = 0;
+
+  return function nextRequest(kind: string) {
+    asked += 1;
+
+    return RequestIdSchema.make(`${epoch}:${kind}:${asked}`);
+  };
+};
+
+const make = Effect.gen(function* reviewActivation() {
+  const base = yield* sessionsBase;
+  const mailroom = yield* Mailroom;
+  const claims = yield* WriterClaims;
+  const hints = yield* SessionHints;
+  const bulletin = yield* ChangeBulletin;
+  const markers = yield* reviewSessionMarkers(base);
+  const nextRequest = localReviewRequests(mailroom.epoch);
+  const ready = yield* Deferred.make<Context.Context<ReviewPorts>>();
+  const jobs = reviewJobs();
+  const cancels = reviewCancellation();
+  const captures = pendingCaptures();
+  const doors = yield* mailroom.channel<true, never>();
+  const lines = yield* settingsLineChannel(mailroom);
+  const doorWork = reviewDoorWork(base);
+
+  const filing = yield* reviewFilingChannels(mailroom, cancels, doorWork);
+
+  const office = yield* registerReviewOffice(
+    base.store,
+    hydrateReview(ready, base.store, captures.take, bulletin)
+  ).pipe(
+    Effect.provideService(ReviewDesk, reviewDesk(cancels, lines.answer)),
+    Effect.provideService(ReviewJobs, jobs),
+    Effect.provideService(ReviewFiling, filing.filing)
+  );
+
+  const command = submitReviewCommand(office, doors, jobs, cancels);
+  const local = (id: SealId) => office.peekWith(id, committedSeal);
+  const views = reviewWriterViews(office);
+
+  const ports = Context.make(ReviewDoor, {
+    mutate: reviewMutation(base, command),
+    post: postReviewCommand(office, doors, jobs, cancels, doorWork),
+    ...reviewReads(base, local),
+    ...filing.submit(submitTypedReviewCommand(office, cancels)),
+  }).pipe(
+    Context.add(
+      ReviewObservation,
+      observeReviewWriter(base.store, bulletin, views)
+    ),
+    Context.add(
+      LaunchOrigins,
+      reviewLaunches(
+        office.keys,
+        office.actor,
+        claims,
+        hints,
+        base.store,
+        nextRequest
+      )
+    ),
+    Context.add(SessionRouting, reviewSessionRouting(base, hints, local)),
+    Context.add(SessionMarkers, markers)
+  );
+
+  yield* Deferred.succeed(ready, ports);
+
+  return ports.pipe(
+    Context.add(
+      ActiveSeal,
+      reviewActiveSeal(base, claims, base.store, command, (id) =>
+        office.peekWith(id, writerPresent)
+      )
+    ),
+    Context.add(
+      ReviewCapture,
+      reviewCapture(base.store, jobs, cancels, captures, nextRequest, (id) =>
+        Stream.runDrain(office.observe(id))
+      )
+    ),
+    Context.add(
+      SettingsLine,
+      reviewSettingsLine(lines, nextRequest, views.running, (id, requestId) =>
+        office.direct(id, { requestId, type: "GET_SETTINGS_LINE" })
+      )
+    )
+  );
+});
+
+export const reviewLayer = Layer.effectContext(make);
