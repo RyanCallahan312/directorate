@@ -110,7 +110,7 @@ A change to a shared piece can affect every fake-host suite. Run `bun run test:c
 
 The [host conformance witness](host-tool-context/README.md) compares the test doubles with an offline trace from the published OpenCode runtime. It covers Directorate tool and hook registration, tool executor context and default progress, shared-hook mutation order and disposal, storage and instruction entries, and inbox event delivery. Follow its refresh command when upgrading the host.
 
-The fast package contract runs the packed TUI in fresh Bun processes with the simulated OpenCode resolver. On macOS or Linux, set `DIRECTORATE_REAL_OPENCODE` to an absolute path to the pinned OpenCode binary (`2.4.4`) and run `bun test/run.ts --suite compatibility` to add the real-host PTY check. It requires `python3`, opens Global Charter through the command palette, uses a private standalone server, and terminates and reaps the PTY process group.
+The fast package contract runs the packed TUI in fresh Bun processes with the simulated OpenCode resolver. On macOS or Linux, set `DIRECTORATE_REAL_OPENCODE` to an absolute path to the pinned OpenCode binary (`2.4.5`) and run `bun test/run.ts --suite compatibility` to add the real-host PTY check. It requires `python3`, opens Global Charter through the command palette, uses a private standalone server, and terminates and reaps the PTY process group.
 
 ## Before a merge: run local CI once
 
