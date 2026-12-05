@@ -133,7 +133,7 @@ export const captureSurface = async () => {
           return registration;
         }).pipe(Effect.orDie),
     },
-    app: { version: "2.4.4" },
+    app: { version: "2.4.5" },
     command: {
       transform: (
         register: (editor: {
