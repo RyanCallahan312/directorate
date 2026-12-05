@@ -22,15 +22,15 @@ Why branding and re-construction matter: nominal brands block plain objects from
 - **Tagged unions**: branch exhaustively with `Union.match` (or `Match.tag` + `Match.exhaustive`), test variants on decoded values with `Union.isAnyOf([...])`, and reserve `Union.guards.Tag` for validating `unknown` input (it validates the whole variant). Never read `_tag` at runtime.
 - **Names are never compared raw.** A name is a member of a literal schema, a host union's discriminant, or a marker we invented. Never compare one with `===` or `!==`, `switch`/`case`, or `[...].includes(...)` outside its brand/filter definition. Give it a branded owner instead:
   - an **Effect branded type** (`Schema.Literals([...]).pipe(Schema.brand("Name"))` or `Brand.make<Name>(...)`, checked with `.is` / `Schema.is`);
-  - a **predicate**: `export const isLocked = Schema.is(PhaseSchema.pick(["locked"]))` (`workflow/review/window.ts`);
+  - a **predicate**: `export const isLocked = Schema.is(PhaseSchema.pick(["locked"]))` (`review/window.ts`);
   - a **getter or method** on the owning class, built on a predicate: `ToolCall.ownerOnly` (`seal/door.ts`), `Seal.pinsCommit`;
-  - exhaustive **`Match`** for multi-way branching: `menuAction` in `feature/settings/configure-flow.ts`;
-  - a total **`Schema.Record(...).make`** for per-name data: `SCOPE_TITLES` in `feature/settings/configure-flow.ts`. Literal checks inside a `Brand.make` or `Schema.makeFilter` predicate are permitted so the branded owner can define its own validation.
+  - exhaustive **`Match`** for multi-way branching: `menuAction` in `settings/configure-flow.ts`;
+  - a total **`Schema.Record(...).make`** for per-name data: `SCOPE_TITLES` in `settings/configure-flow.ts`. Literal checks inside a `Brand.make` or `Schema.makeFilter` predicate are permitted so the branded owner can define its own validation.
 - **Host unions** branch with `Match` on the discriminant (`idleAt`: `Match.when({ state: "idle" }, ...)`) or a named predicate (`isUserInput`: `Schema.is(Schema.Struct({ type: Schema.Literal("user") }))`). Predicates over host records that several slices use live in `platform/host-record.ts`.
 - **Where predicates live**: beside the schema that owns the name. Reuse the owner's predicate; never define a second one elsewhere. Build each once at module level, never inside a loop, a function body, or a getter.
 - **Plain text is not a name** and may be compared directly: `""`, `"."`, `".."`, path separators, and git's literal output lines (`rel === ".."` in `seal/content.ts`, `line === "GIT binary patch"` in `seal/diff.ts`).
 - Never keep bare name constants (`REVIEWER`), `Set<string>`, or `Map<string, ...>` beside the schema that owns those names.
-- **Agent ids** never appear inside a string. Interpolate the `Agent`'s id (`` `Only ${Liaison.id} runs a Directorate review` ``). `feature/agents/agent-ids.ts` constructs the IDs from roles; lint gets the spellings from the bundled agent filenames.
+- **Agent ids** never appear inside a string. Interpolate the `Agent`'s id (`` `Only ${Liaison.id} runs a Directorate review` ``). `agents/agent-ids.ts` constructs the IDs from roles; lint gets the spellings from the bundled agent filenames.
 - **Lint enforces both**: `directorate/no-name-comparison` and `directorate/no-agent-id-in-string` (in `tools/oxlint/directorate/` at the repository root) fail `bun run check` on a raw name comparison or a spelled-out agent id anywhere under `src/`.
 
 ## 2. Derive Data Types
@@ -53,10 +53,10 @@ Build small primitives, instantiate concrete values with factories, and compose 
 
 ### Example A: Primitives, Factories & Time Policy (agents and the budget)
 
-See `workflow/review/window.ts` and `feature/agents/agent.ts`: `Window` owns budget timing and phase classification, each `Agent` owns its allowed launches and per-phase order, and `budgetLine` composes these after sampling the clock. The `Agents` record is the single total lookup by id.
+See `review/window.ts` and `agents/agent.ts`: `Window` owns budget timing and phase classification, each `Agent` owns its allowed launches and per-phase order, and `budgetLine` composes these after sampling the clock. The `Agents` record is the single total lookup by id.
 
 ```ts
-// 1. Primitives: schemas owning their pure behavior (workflow/review/window.ts)
+// 1. Primitives: schemas owning their pure behavior (review/window.ts)
 export const PhaseSchema = Schema.Literals(["normal", "drain", "locked"]);
 
 export type Phase = typeof PhaseSchema.Type;
@@ -91,7 +91,7 @@ export class Window extends Schema.Class<
   }
 }
 
-// (feature/agents/agent.ts)
+// (agents/agent.ts)
 export const AgentIdSchema = Schema.Literals(Object.values(AgentIds));
 
 type AgentId = typeof AgentIdSchema.Type;
@@ -161,9 +161,9 @@ export const budgetLine = Effect.fnUntraced(function* budgetLine(
 
 Derive values when time is the source of truth (`Window.phaseAt`). Keep I/O outside transitions, and choose the state representation by what the data needs. A live machine (see [Live machines](#live-machines)) decides when a transition runs and who writes its result; the transition itself stays a pure function of the stored record:
 
-- `Dispatch` (`feature/dispatch/lifecycle.ts`) carries one field set and stores its `status` directly. There is no second tag to translate.
+- `Dispatch` (`dispatch/lifecycle.ts`) carries one field set and stores its `status` directly. There is no second tag to translate.
 - Use named transitions that check their guards and rebuild through the owning class. A dispatch that cannot transition leaves the seal unchanged.
-- Dispatch's settlement machine (`feature/dispatch/machine/machine.ts`) is rebuilt from the stored run for each step; `feature/dispatch/settlement.ts` applies it in the Review door.
+- Dispatch's settlement machine (`dispatch/machine/machine.ts`) is rebuilt from the stored run for each step; `dispatch/settlement.ts` applies it in the Review door.
 
 - **Identifiers are branded schemas, converted once at the boundary**: seal, session, message, tool-call, and ledger entry ids are `SealIdSchema`, `SessionIdSchema`, `MessageIdSchema`, `CallIdSchema`, and `EntryIdSchema`, in stored fields and parameters alike, so swapping two ids fails to compile. A string becomes one only where it enters (a tool input through `sealIdOf` or `asEntryId`, hook metadata or a storage key through `asSessionId`); the host's own records already carry the mirrored types.
 - **Resolve names once**: decode agent names at the host boundary into an `Actor` (platform's `actor`), resolve them with `agentNamed` or `dispatchableNamed` (both through `agentOf`) or `Actor.role`, and pass `Agent` inward. Reject unknown names wherever authority or permissions are checked; allow a display fallback (e.g., Liaison copy) only at the presentation boundary.
@@ -172,17 +172,18 @@ Derive values when time is the source of truth (`Window.phaseAt`). Keep I/O outs
 
 [`../ARCHITECTURE.md`](../ARCHITECTURE.md) is the ownership map: which slices exist, what each owns, which field group of `seal.json` each may change, and how slices may depend on each other. Read it before adding or moving a module. In short:
 
-- **Vertical slices**: each slice is a directory that owns its schema classes, pure logic, `Context.Service` + `Layer`, tool handlers, prompt text, and errors. Features live under `src/feature/`, workflows under `src/workflow/`; `seal/`, `records/`, and `platform/` sit beside them.
-- **Two public surfaces**: a slice's _primitive modules_ (schemas, tagged errors, functions over them, copy, defaults; they import only `effect` and other primitive modules, and need no `Layer`) may be imported by anyone. Its _entry_ (`<slice>/<slice>.ts`: named re-exports of its service, Layer, registrations, and workflows) is imported only by higher bands and `index.ts`. Every other module is internal to its slice.
+- **Vertical slices**: each slice is a directory directly under `src/`: `review/`, `agents/`, `dispatch/`, `ledger/`, `report/`, `settings/`, `seal/`, `records/`, and `platform/`. Each slice owns its schema classes, pure logic, `Context.Service` + `Layer`, tool handlers, prompt text, and errors.
+- **Two public surfaces**: a slice's _primitive modules_ (schemas, tagged errors, functions over them, copy, defaults; they depend only on other primitives, `effect` and its subpaths, or `@opencode/plugin/rpc`, and define no services or Layers) may be imported by anyone. Its _entry_ (`<slice>/<slice>.ts`: named re-exports of its service, Layer, registrations, and workflows) is imported only by higher bands and the composition roots. Every other module is internal to its slice.
   ```text
-  src/workflow/review/
+  src/review/
   ├── review.ts    # entry: selective named exports; no export * / namespace
   ├── window.ts    # primitive: importable by any slice
   └── machine/    # internal: the Review statechart and its selectors
   ```
 - **Deep interfaces**: hide multi-step orchestration behind a small set of cohesive exports, while keeping distinct contracts separate (e.g., ticking tool footer vs. cache-stable prompt notice).
 - **Colocate by change, not kind**: never create `types.ts`, `constants.ts`, `utils.ts`, or a shared `model.ts`.
-- **One-way dependencies**: imports point down the bands (workflow/review → feature → seal → records → platform; primitives from anywhere). Features never import each other's entries; only workflows compose features. When a lower slice needs a higher one, or a feature needs a sibling, declare the port in the **consumer slice** that needs it (rather than pooling higher-slice ports in `seal/sessions.ts`), as a `Context.Service` provided in a `Layer` (`ActiveSeal`) or a registration parameter that `index.ts` wires. No value-import cycles.
+- **One-way dependencies**: imports point down the bands (`review/` → feature slices → `seal/` → `records/` → `platform/`; primitives from anywhere). Feature slices never import each other's entries; Review composes their capabilities. When a lower slice needs a higher one, or a feature needs a sibling, declare the port in the **consumer slice** that needs it (rather than pooling higher-slice ports in `seal/sessions.ts`), as a `Context.Service` provided in a `Layer` (`ActiveSeal`) or a registration parameter that `index.ts` wires. No value-import cycles.
+- **Lint enforces the module boundaries**: `directorate/module-boundaries` checks imports and re-exports for cross-slice internals, runtime entry direction, and runtime-free GUI, TUI, and RPC entrypoints. Client entrypoints can import only primitives locally.
 - **One aggregate, one door**: send mutations through `ReviewDoor.mutate` to the review's one live actor, which admits, commits, replies, and then adopts. Capture and filing follow the same commit-before-adoption rule. Each `seal.json` field group is rebuilt only through its owner's transitions and `Seal`'s `with<Group>` methods. Another owner's transition may compose it, never rebuild the group itself.
 - **Composition root**: `src/index.ts` builds the Layers, runs each slice's registration in order, and wires slices to each other; it holds no tool bodies, hooks, or policy. Package entry points (`index.ts`, `tui.ts`, `gui.ts`, `rpc.ts`) stay at `src/` root.
 - **Services as capability seams**: use `Context.Service` only for I/O or state (filesystem, sessions, records) with dependencies captured in the `Layer` (`R = never` on methods). Keep pure logic on schema classes or exported functions.

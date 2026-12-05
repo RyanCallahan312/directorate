@@ -11,31 +11,31 @@ Directorate organizes its Effect Schema–first model into vertical slices. `Sea
 | `index.ts`, `composition.ts` | Root | Host registration, Layer composition, and Station startup |
 | `gui.ts`, `tui.ts`, `rpc.ts` | Clients | Settings UI clients (`effect`-only) and RPC contract |
 | `exclusions.ts` | Shared kernel | Secret path withholding, dependency directories, and scope matching |
-| `workflow/review/` | Workflow | Review lifecycle, Window, Custody, Binding, Observer, and Review bureau |
-| `feature/agents/` | Feature | Agent definitions, role rights, access checks, and phase copy |
-| `feature/dispatch/` | Feature | Subagent launches, settlement, panel seats, and `directorate_wait` |
-| `feature/ledger/` | Feature | Dossier findings, verdicts, notes, and ledger tools |
-| `feature/report/` | Feature | Protocol gates, Directive verdict/rendering, filing, and epilogue |
-| `feature/settings/` | Feature | `directorate.json` schema/store, configure wizard, tool, and RPC |
+| `review/` | Workflow | Review lifecycle and closing epilogue, Window, Custody, Binding, Observer, and Review bureau |
+| `agents/` | Feature | Agent definitions, role rights, access checks, and phase copy |
+| `dispatch/` | Feature | Subagent launches, settlement, panel seats, and `directorate_wait` |
+| `ledger/` | Feature | Dossier findings, verdicts, notes, and ledger tools |
+| `report/` | Feature | Protocol gates, Directive verdict and rendering, and filing |
+| `settings/` | Feature | `directorate.json` schema/store, configure wizard, tool, and RPC |
 | `seal/` | Aggregate | `Seal` root, Containment, target capture/freshness, coverage, and read tools |
 | `records/` | Seam | Repository, pair journal, artifacts, retention, export, and server lease |
 | `platform/` | Seam | Git, Host adapter, claims, session hints, Mailroom, Pump, Activation, and Station |
 
 ```mermaid
 flowchart TD
-    Root["index.ts · composition.ts"] --> Review["workflow/review"]
-    Review --> Features["feature: agents · dispatch · ledger · report · settings"]
-    Features --> Seal["seal"]
-    Seal --> Records["records"]
-    Records --> Platform["platform"]
+    Root["index.ts · composition.ts"] --> Review["review/"]
+    Review --> Features["Feature band: agents/ · dispatch/ · ledger/ · report/ · settings/"]
+    Features --> Seal["seal/"]
+    Seal --> Records["records/"]
+    Records --> Platform["platform/"]
     Clients["gui.ts · tui.ts · rpc.ts"] -.-> Primitives["Schema primitives"]
 ```
 
-An entry or internal module may import its own slice, a primitive, or the named entry of any lower band. The five features are siblings; features may share primitive data and the Seal aggregate, and Review composes their capabilities. Every slice has two public surfaces:
+All slice directories sit directly under `src/`. The diagram shows the dependency bands for slice entries; an entry or internal module may import its own slice, a primitive, or the named entry of any lower band. The five features are siblings; features may share primitive data and the Seal aggregate, and Review composes their capabilities. Every slice has two public surfaces:
 
 | Surface | Contains | Import rules |
 | --- | --- | --- |
-| Schema primitives | Branded classes and IDs, tagged unions and errors, defaults, and pure policy | Other primitives and `effect`; settings `rpc.ts` also uses the host's RPC package |
+| Schema primitives | Branded classes and IDs, tagged unions and errors, defaults, and pure policy | Other primitives, `effect` and its subpaths, and `@opencode/plugin/rpc` |
 | `<slice>/<slice>.ts` | Named exports of capabilities, Layers, registrations and selected operations | Imported by higher bands and composition; internal files belong to their slice |
 
 Keep Host types and both machine runtimes out of primitives. The GUI and TUI clients depend on settings primitives and RPC; the settings client runs Effect at the host Promise boundary. `seal/record.ts` imports primitives for the field groups it composes. A field-group module that needs to describe the entire `Seal` may import its type; value imports must avoid initialization cycles. Tests may import internals directly.
@@ -50,17 +50,18 @@ Declare each upward port in the **consumer slice** that actually needs it (avoid
 | --- | --- | --- |
 | `ReviewDoor`: guarded mutations, posts, filing, abandonment and committed reads | `seal/` | Review bureau |
 | `SessionRouting`: authoritative lookup for tools and the tap, hinted lookup for hooks | `seal/` | Review session routing |
-| `SessionMarkers`: read, write and conditionally clear host instruction markers | `seal/` | Review session ports, with Binding's serialized clearer |
-| `ReviewObservation`: committed seals and phases; `LaunchOrigins`: register and consume launch origins | `seal/` (legacy shared home; new consumer ports belong in their consuming slice) | Review bureau |
+| `ReviewObservation`: committed seals and phases; `LaunchOrigins`: register and consume launch origins | `dispatch/` (`dispatch/ports.ts`) | Review bureau |
 | `ActiveSeal`: active seal and directory, quiesced export, live-writer protection for retention | `records/` | Review bureau |
 | `StationDuties`: lease, boot cleanup, stream subscription and event application | `platform/` | `index.ts`, with Records and Dispatch |
 | `abandon`: explicitly file the prior seal during a replacement | Review tool registration | `registerReport().abandon`, via `ReviewDoor.abandon` |
+
+`review/` owns `SessionMarkers` for reading, writing and conditionally clearing host instruction markers. Binding serializes clears, and `review/review.ts` exports the service for composition.
 
 ## Live machines
 
 Use `@xstate/effect` `EffectActor` for long-lived lifecycles with concurrent external events, timers, parallel regions, or cancellable multi-phase states (never implicit boolean flags or manual state loops). Use plain Effect (`Effect.gen`, `Semaphore`/`keyedLock`, `Ref`, `Stream`) for single-step, linear, or mutex-serialized workflows with no concurrent event protocol.
 
-Seven live machines use `createEffectActor`. All have Schema-backed protocols, registered invokes and a Scope owned by their lifetime. The `settlement` machine in `feature/dispatch/machine/machine.ts` is pure: each step restores one stored Dispatch run, applies one piece of evidence, and returns a result for the Review door to commit.
+Seven live machines use `createEffectActor`. All have Schema-backed protocols, registered invokes and a Scope owned by their lifetime. The `settlement` machine in `dispatch/machine/machine.ts` is pure: each step restores one stored Dispatch run, applies one piece of evidence, and returns a result for the Review door to commit.
 
 | Live machine | Location under `src/` | Lifetime and responsibility |
 | --- | --- | --- |
@@ -68,9 +69,9 @@ Seven live machines use `createEffectActor`. All have Schema-backed protocols, r
 | `activationMachine` | `platform/activation/machine/machine.ts` | Per Mailroom: command admission, fence and family drain |
 | `pumpMachine` | `platform/pump/machine/machine.ts` | Per local family key: claim, hydrate, deliver, settle and stop |
 | `holdingMachine` | `records/lease/machine.ts` | Per process holding of a lease file: placement, heartbeat, loss and qualified removal |
-| `reviewMachine` | `workflow/review/machine/machine.ts` | Per live seal: capture, transaction and filing; window and frozen settings |
-| `bindingMachine` | `workflow/review/binding/machine.ts` | Per active Binding key: start or recheck, retire the prior review and serialize marker changes |
-| `observerMachine` | `workflow/review/observer/machine.ts` | Per observation: locate and follow committed views |
+| `reviewMachine` | `review/machine/machine.ts` | Per live seal: capture, transaction and filing; window and frozen settings |
+| `bindingMachine` | `review/binding/machine.ts` | Per active Binding key: start or recheck, retire the prior review and serialize marker changes |
+| `observerMachine` | `review/observer/machine.ts` | Per observation: locate and follow committed views |
 
 ## Review, Binding and Observer
 
@@ -121,10 +122,10 @@ The job body and latch live outside actor context, keyed by request ID. The invo
 | Field group | Owner | Writes |
 | --- | --- | --- |
 | Containment and coverage | `seal/` | Open and capture pins, file geometry and regions; record shown regions and owner dispositions |
-| Window and Custody | `workflow/review/` | Initialize the budget and owner, mark an interrupted or abandoned review |
-| Dispatches (`children`) | `feature/dispatch/` | Launch, claim, record delivery, settle and return runs through the pure settlement machine |
-| Protocol and Directive | `feature/report/` | Record gate observations, freshness and the filed verdict |
-| Findings and notes (`ledger.json`) | `feature/ledger/` | File, verify, carry and annotate entries |
+| Window and Custody | `review/` | Initialize the budget and owner, mark an interrupted or abandoned review |
+| Dispatches (`children`) | `dispatch/` | Launch, claim, record delivery, settle and return runs through the pure settlement machine |
+| Protocol and Directive | `report/` | Record gate observations, freshness and the filed verdict |
+| Findings and notes (`ledger.json`) | `ledger/` | File, verify, carry and annotate entries |
 
 Records persists capture artifacts (`diff*.patch`, `snapshot*/`), the pair journal (`commit.json`), and the filed Directive (`report.md`). It also owns the state directory, the 31-day retention policy, the `server.lease` files and exported ZIPs. Settings persists `directorate.json` independently.
 
@@ -166,6 +167,7 @@ The Review prefix composes harness withholding, the frozen settings line and bud
 
 - The [event matrix](test/machine-checks/machines-matrix.test.ts) covers each live machine's events in reachable configurations. An unhandled event can be silently dropped even when dead-letter checks pass. Use explicit exemptions for impossible deliveries. Routing witnesses check state selection with stub effects, and protocol tests check admission, commit, reply and adoption against the real effects.
 - [`test/contracts.test.ts`](test/contracts.test.ts) and [`test/surface.test.ts`](test/surface.test.ts) pin stored shapes and the registered surface. Use stored fixtures for legacy inputs and intentional encoded changes.
+- `bun run lint` runs `directorate/module-boundaries` on `src/` imports and re-exports. It checks internal slice access, runtime entry dependency bands, and client runtime imports. Primitive eligibility is derived from imports and re-exports transitively; service and Layer definitions and runtime entries are excluded.
 - [`test/README.md`](test/README.md) documents the verification ladder and mutation controls.
 
 ### Where new code goes
