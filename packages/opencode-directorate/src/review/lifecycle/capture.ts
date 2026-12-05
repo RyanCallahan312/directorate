@@ -2,16 +2,20 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Hex } from "effect/encoding";
 
-import { Actor } from "../../agents/agent.ts";
-import { GitCommands, Host, ProcessIdentity } from "../../platform/platform.ts";
-import { emptyLedger } from "../../records/records.ts";
-import { Seal } from "../../seal/record.ts";
-import { SealIdSchema } from "../../seal/seal-id.ts";
-import { capture, resolveEnds, retryCaptureOnDrift } from "../../seal/seal.ts";
-import { Target } from "../../seal/target.ts";
-import { initialCustody } from "../custody.ts";
-import { DEFAULT_BUDGET, ModeSchema, PANEL_BUDGET_FACTOR } from "../request.ts";
-import { Window } from "../window.ts";
+import { Actor } from "#agents/agent.ts";
+import { GitCommands, Host, ProcessIdentity } from "#platform/platform.ts";
+import { emptyLedger } from "#records/records.ts";
+import { initialCustody } from "#review/custody.ts";
+import {
+  DEFAULT_BUDGET,
+  ModeSchema,
+  PANEL_BUDGET_FACTOR,
+} from "#review/request.ts";
+import { Window } from "#review/window.ts";
+import { Seal } from "#seal/record.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
+import { capture, resolveEnds, retryCaptureOnDrift } from "#seal/seal.ts";
+import { Target } from "#seal/target.ts";
 
 export const sealId = Effect.fnUntraced(function* sealId(
   createdAt: DateTime.Utc

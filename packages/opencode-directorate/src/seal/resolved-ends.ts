@@ -1,9 +1,9 @@
 import { Result, Schema } from "effect";
 
-import { scopeOf } from "../exclusions.ts";
-import { sha256, Worktree } from "../platform/platform.ts";
-import type { PullRequest } from "../platform/platform.ts";
-import { isCommitImage, PostImageSchema, Target } from "./target.ts";
+import { scopeOf } from "#exclusions.ts";
+import { sha256, Worktree } from "#platform/platform.ts";
+import type { PullRequest } from "#platform/platform.ts";
+import { isCommitImage, PostImageSchema, Target } from "#seal/target.ts";
 
 export class InvalidTarget extends Schema.TaggedError<
   InvalidTarget,

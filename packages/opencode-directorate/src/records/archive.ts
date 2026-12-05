@@ -11,8 +11,8 @@ import {
 import { Zip } from "effect/encoding";
 import type { PlatformError } from "effect/PlatformError";
 
-import { isDirectory, isFile } from "../platform/platform.ts";
-import type { SealId } from "../seal/seal-id.ts";
+import { isDirectory, isFile } from "#platform/platform.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export class ExportFailed extends Schema.TaggedError<
   ExportFailed,

@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 
-import { Actor } from "../agents/agent.ts";
-import { Time } from "../platform/stored.ts";
-import { Anchor } from "../seal/region.ts";
+import { Actor } from "#agents/agent.ts";
+import { Time } from "#platform/stored.ts";
+import { Anchor } from "#seal/region.ts";
 
 const list = Schema.Array;
 const opt = Schema.optional;

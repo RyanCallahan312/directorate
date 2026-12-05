@@ -1,13 +1,13 @@
 import { Effect, Schema } from "effect";
 
-import { IO_CONCURRENCY } from "../platform/platform.ts";
-import { CaptureArtifacts } from "../records/records.ts";
-import { sealedFile } from "./content.ts";
-import { Shown } from "./coverage.ts";
-import { onNewSide, onOldSide, patchLine } from "./diff.ts";
-import { OutputPageBudget, pad, splitLong } from "./page-budget.ts";
-import type { Seal } from "./record.ts";
-import type { Reader, Region } from "./region.ts";
+import { IO_CONCURRENCY } from "#platform/platform.ts";
+import { CaptureArtifacts } from "#records/records.ts";
+import { sealedFile } from "#seal/content.ts";
+import { Shown } from "#seal/coverage.ts";
+import { onNewSide, onOldSide, patchLine } from "#seal/diff.ts";
+import { OutputPageBudget, pad, splitLong } from "#seal/page-budget.ts";
+import type { Seal } from "#seal/record.ts";
+import type { Reader, Region } from "#seal/region.ts";
 
 const LoadedRegionSchema = Schema.Struct({
   body: Schema.Array(Schema.String),

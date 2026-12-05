@@ -1,13 +1,13 @@
 import type { Effect } from "effect";
 import { Schema } from "effect";
 
-import { CallIdSchema, SessionIdSchema } from "../platform/host-id.ts";
-import { RequestIdSchema } from "../platform/platform.ts";
-import { EpochMillis } from "../platform/stored.ts";
-import { StoreVersion } from "../records/records.ts";
-import { ProseSchema, ToolCall } from "../seal/door.ts";
-import { Seal } from "../seal/record.ts";
-import { SealIdSchema } from "../seal/seal-id.ts";
+import { CallIdSchema, SessionIdSchema } from "#platform/host-id.ts";
+import { RequestIdSchema } from "#platform/platform.ts";
+import { EpochMillis } from "#platform/stored.ts";
+import { StoreVersion } from "#records/records.ts";
+import { ProseSchema, ToolCall } from "#seal/door.ts";
+import { Seal } from "#seal/record.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
 
 export const TransactedSchema = Schema.Struct({
   at: EpochMillis,

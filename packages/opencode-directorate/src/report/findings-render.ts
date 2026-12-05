@@ -1,19 +1,19 @@
 import { Schema } from "effect";
 
-import type { Actor } from "../agents/agent.ts";
-import { panelSeats } from "../dispatch/panel.ts";
-import { seatName } from "../dispatch/run.ts";
-import { currentSeverity, RANK, resolvedTarget } from "../ledger/decide.ts";
+import type { Actor } from "#agents/agent.ts";
+import { panelSeats } from "#dispatch/panel.ts";
+import { seatName } from "#dispatch/run.ts";
+import { currentSeverity, RANK, resolvedTarget } from "#ledger/decide.ts";
 import {
   isConfirming,
   isMinor,
   isRefuting,
   isResolving,
   SeveritySchema,
-} from "../ledger/entry.ts";
-import type { Entry, EntryId, Ledger, Verdict } from "../ledger/entry.ts";
-import type { Seal } from "../seal/record.ts";
-import { isBaseSide } from "../seal/region.ts";
+} from "#ledger/entry.ts";
+import type { Entry, EntryId, Ledger, Verdict } from "#ledger/entry.ts";
+import type { Seal } from "#seal/record.ts";
+import { isBaseSide } from "#seal/region.ts";
 
 const SEV_LABEL = Schema.Record(SeveritySchema, Schema.String).make({
   blocking: "Blocking",

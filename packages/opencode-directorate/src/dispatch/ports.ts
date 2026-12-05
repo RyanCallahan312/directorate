@@ -1,12 +1,12 @@
 import { Context, Schema } from "effect";
 import type { Effect, Stream } from "effect";
 
-import type { CallId, SessionId } from "../platform/host-id.ts";
-import type { MailroomError } from "../platform/platform.ts";
-import type { Records } from "../records/records.ts";
-import { PhaseSchema } from "../review/window.ts";
-import { Seal } from "../seal/record.ts";
-import type { SealId } from "../seal/seal-id.ts";
+import type { CallId, SessionId } from "#platform/host-id.ts";
+import type { MailroomError } from "#platform/platform.ts";
+import type { Records } from "#records/records.ts";
+import { PhaseSchema } from "#review/window.ts";
+import { Seal } from "#seal/record.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export const ObservedSchema = Schema.Struct({ phase: PhaseSchema, seal: Seal });
 

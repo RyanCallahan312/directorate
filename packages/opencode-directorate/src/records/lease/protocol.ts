@@ -1,6 +1,6 @@
 import { Duration, Schema } from "effect";
 
-import { ServerElsewhere } from "../../platform/platform.ts";
+import { ServerElsewhere } from "#platform/platform.ts";
 
 export const leaseBeatInterval = Duration.seconds(15);
 

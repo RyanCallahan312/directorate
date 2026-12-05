@@ -2,10 +2,10 @@ import type { Plugin } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Effect, Schema } from "effect";
 
-import { optional, str } from "../platform/platform.ts";
-import type { DefineTool } from "../platform/platform.ts";
-import { listExportReviews } from "./export-list.ts";
-import { exportReview } from "./export.ts";
+import { optional, str } from "#platform/platform.ts";
+import type { DefineTool } from "#platform/platform.ts";
+import { listExportReviews } from "#records/export-list.ts";
+import { exportReview } from "#records/export.ts";
 
 type ExportServices =
   | Effect.Services<ReturnType<typeof exportReview>>

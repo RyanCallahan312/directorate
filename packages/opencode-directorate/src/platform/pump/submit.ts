@@ -1,24 +1,24 @@
 import { Deferred, Effect, Option, Ref } from "effect";
 import type { AnyActorLogic, EventFromLogic } from "xstate";
 
-import { WriterStopped } from "../mailroom/request-failures.ts";
+import { WriterStopped } from "#platform/mailroom/request-failures.ts";
 import type {
   MailroomError,
   MailroomClosed,
-} from "../mailroom/request-failures.ts";
-import type { RequestId } from "../reply-channel.ts";
-import { settleOne } from "./delivery.ts";
-import { envelopeOf } from "./envelopes.ts";
-import { send } from "./handle.ts";
-import type { PumpHandle } from "./handle.ts";
+} from "#platform/mailroom/request-failures.ts";
+import { settleOne } from "#platform/pump/delivery.ts";
+import { envelopeOf } from "#platform/pump/envelopes.ts";
+import { send } from "#platform/pump/handle.ts";
+import type { PumpHandle } from "#platform/pump/handle.ts";
 import {
   isResubmit,
   isResubmitted,
   Resubmit,
   resubmission,
   Settlement,
-} from "./protocol.ts";
-import type { KindSchema, Settled } from "./protocol.ts";
+} from "#platform/pump/protocol.ts";
+import type { KindSchema, Settled } from "#platform/pump/protocol.ts";
+import type { RequestId } from "#platform/reply-channel.ts";
 
 const REQUEUES = 3;
 

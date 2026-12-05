@@ -1,6 +1,6 @@
 import { Context, Deferred, Effect, Layer, Option, Ref } from "effect";
 
-import type { HostEvent } from "./protocol.ts";
+import type { HostEvent } from "#platform/station/protocol.ts";
 
 const makeItem = (item: number, event: Option.Option<HostEvent>) => ({
   event,

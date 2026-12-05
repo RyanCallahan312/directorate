@@ -1,14 +1,14 @@
 import { Effect, Schema } from "effect";
 
-import { SessionIdSchema } from "../platform/host-id.ts";
+import { AgentIds } from "#agents/agent-ids.ts";
+import { SessionIdSchema } from "#platform/host-id.ts";
 import {
   budget,
   isNormal,
   PHASE_HEADERS,
   PhaseSchema,
-} from "../review/window.ts";
-import type { Phase, Window } from "../review/window.ts";
-import { AgentIds } from "./agent-ids.ts";
+} from "#review/window.ts";
+import type { Phase, Window } from "#review/window.ts";
 
 export const AgentIdSchema = Schema.Literals(Object.values(AgentIds));
 

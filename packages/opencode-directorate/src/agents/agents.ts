@@ -3,6 +3,6 @@ export {
   registerAccess,
   restrictUnconfirmedRequest,
   withholdHarness,
-} from "./access.ts";
+} from "#agents/access.ts";
 
-export { registerBundled } from "./registration.ts";
+export { registerBundled } from "#agents/registration.ts";

@@ -1,10 +1,10 @@
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
 
-import type { SessionId } from "../platform/host-id.ts";
-import type { Seal } from "../seal/record.ts";
-import { SealIdSchema } from "../seal/seal-id.ts";
-import type { SealId } from "../seal/seal-id.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import type { Seal } from "#seal/record.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export class SealUnavailable extends Schema.TaggedError<
   SealUnavailable,

@@ -1,12 +1,12 @@
 import { DateTime, Schema } from "effect";
 
-import { actorName } from "../dispatch/run.ts";
-import { isLocked } from "../review/window.ts";
-import { coverageSummary } from "../seal/coverage.ts";
-import type { Seal } from "../seal/record.ts";
-import { currentSeverity } from "./decide.ts";
-import { Entry } from "./entry.ts";
-import type { Ledger } from "./entry.ts";
+import { actorName } from "#dispatch/run.ts";
+import { currentSeverity } from "#ledger/decide.ts";
+import { Entry } from "#ledger/entry.ts";
+import type { Ledger } from "#ledger/entry.ts";
+import { isLocked } from "#review/window.ts";
+import { coverageSummary } from "#seal/coverage.ts";
+import type { Seal } from "#seal/record.ts";
 
 const SEALS_LISTED = 10;
 

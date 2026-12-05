@@ -2,22 +2,22 @@ import { sendAndAwait } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { Effect, Option } from "effect";
 
-import { isLaunching } from "../dispatch/lifecycle.ts";
-import type { CallId, SessionId } from "../platform/host-id.ts";
-import { IO_CONCURRENCY } from "../platform/platform.ts";
+import { isLaunching } from "#dispatch/lifecycle.ts";
+import type { CallId, SessionId } from "#platform/host-id.ts";
+import { IO_CONCURRENCY } from "#platform/platform.ts";
 import type {
   RequestId,
   SessionHints,
   WriterClaims,
-} from "../platform/platform.ts";
-import type { Records } from "../records/records.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import type { reviewMachine } from "./machine/machine.ts";
+} from "#platform/platform.ts";
+import type { Records } from "#records/records.ts";
+import type { reviewMachine } from "#review/machine/machine.ts";
 import {
   hasLaunchesOf,
   liveReviewLaunches,
   tookOriginFrom,
-} from "./machine/selectors.ts";
+} from "#review/machine/selectors.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 type ReviewActor = EffectActor<typeof reviewMachine>;
 

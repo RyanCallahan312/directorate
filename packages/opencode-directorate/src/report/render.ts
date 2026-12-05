@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 
-import { Ledger } from "../ledger/entry.ts";
-import { Seal } from "../seal/record.ts";
-import { Directive, DirectiveStatusSchema } from "./directive.ts";
+import { Ledger } from "#ledger/entry.ts";
+import { Directive, DirectiveStatusSchema } from "#report/directive.ts";
+import { Seal } from "#seal/record.ts";
 
 export const ReportSchema = Schema.Struct({
   approach: Schema.optional(Schema.String),

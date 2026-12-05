@@ -1,6 +1,10 @@
-import { AbandonRequestSchema, ReportRequestSchema } from "../protocol.ts";
-import { admitFiling, applyCommitted, reported } from "./context.ts";
-import type { ReviewSetup } from "./machine.ts";
+import {
+  admitFiling,
+  applyCommitted,
+  reported,
+} from "#review/machine/context.ts";
+import type { ReviewSetup } from "#review/machine/machine.ts";
+import { AbandonRequestSchema, ReportRequestSchema } from "#review/protocol.ts";
 
 export const workRegion = (setup: ReviewSetup) =>
   setup.createStateConfig("open.work", {

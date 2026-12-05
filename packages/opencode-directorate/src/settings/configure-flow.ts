@@ -1,10 +1,10 @@
 import { Effect, Match, Result, Schema } from "effect";
 
-import { seatRef } from "../dispatch/seat.ts";
-import { DEFAULT_BUDGET, ModeSchema } from "../review/request.ts";
-import { isSettingsChanged, SettingsScopeSchema } from "./file.ts";
-import type { Settings, SettingsScope } from "./file.ts";
-import type { SettingsView } from "./rpc.ts";
+import { seatRef } from "#dispatch/seat.ts";
+import { DEFAULT_BUDGET, ModeSchema } from "#review/request.ts";
+import { isSettingsChanged, SettingsScopeSchema } from "#settings/file.ts";
+import type { Settings, SettingsScope } from "#settings/file.ts";
+import type { SettingsView } from "#settings/rpc.ts";
 import {
   budgetOf,
   flowContext,
@@ -16,21 +16,21 @@ import {
   seatsFallback,
   SettingsDraft,
   unset,
-} from "./wizard-draft.ts";
-import type { FlowContext, MenuItem } from "./wizard-draft.ts";
+} from "#settings/wizard-draft.ts";
+import type { FlowContext, MenuItem } from "#settings/wizard-draft.ts";
 import {
   editBudgets,
   editLenses,
   editMode,
   editPanel,
   editReviewScope,
-} from "./wizard-editors.ts";
-import type { Backend, DialogChoice, Dialogs } from "./wizard-ports.ts";
-import { editSeats } from "./wizard-seats.ts";
+} from "#settings/wizard-editors.ts";
+import type { Backend, DialogChoice, Dialogs } from "#settings/wizard-ports.ts";
+import { editSeats } from "#settings/wizard-seats.ts";
 
-export { backend, isWarning, SettingsError } from "./wizard-ports.ts";
+export { backend, isWarning, SettingsError } from "#settings/wizard-ports.ts";
 
-export type { Backend, DialogChoice, Dialogs } from "./wizard-ports.ts";
+export type { Backend, DialogChoice, Dialogs } from "#settings/wizard-ports.ts";
 
 const SCOPE_TITLES = Schema.Record(SettingsScopeSchema, Schema.String).make({
   global: "Global Charter",

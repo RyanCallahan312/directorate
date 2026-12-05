@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import type { PumpActor } from "./machine.ts";
+import type { PumpActor } from "#platform/pump/machine/machine.ts";
 
 type PumpSnapshot = ReturnType<PumpActor["getSnapshot"]>;
 

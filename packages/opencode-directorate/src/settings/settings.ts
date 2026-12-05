@@ -1,5 +1,5 @@
-export { configureRpc, configureTool } from "./configure.ts";
+export { configureRpc, configureTool } from "#settings/configure.ts";
 
-export { describe } from "./file.ts";
+export { describe } from "#settings/file.ts";
 
-export { SettingsStore } from "./store.ts";
+export { SettingsStore } from "#settings/store.ts";

@@ -14,16 +14,16 @@ import {
   Schema,
 } from "effect";
 
-import { ignore } from "../../platform/error.ts";
-import { ProcessIdentity } from "../../platform/platform.ts";
-import { currentEpochMillis, EpochMillis } from "../../platform/stored.ts";
+import { ignore } from "#platform/error.ts";
+import { ProcessIdentity } from "#platform/platform.ts";
+import { currentEpochMillis, EpochMillis } from "#platform/stored.ts";
 import {
   BeatOutputSchema,
   HeldElsewhere,
   LeaseUnplaced,
   Placed,
-} from "./protocol.ts";
-import type { PlacementSchema } from "./protocol.ts";
+} from "#records/lease/protocol.ts";
+import type { PlacementSchema } from "#records/lease/protocol.ts";
 
 export const LEASE_FILE = "server.lease";
 const leaseStaleAge = Duration.seconds(90);

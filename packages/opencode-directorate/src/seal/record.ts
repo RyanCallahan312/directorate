@@ -1,14 +1,14 @@
 import { Schema } from "effect";
 
-import { Dispatch } from "../dispatch/lifecycle.ts";
-import { Count, sortedFields } from "../platform/stored.ts";
-import { Gates, Protocol } from "../report/directive.ts";
-import { Custody } from "../review/custody.ts";
-import { ModeSchema } from "../review/request.ts";
-import { StoredWindow, Window, windowCheck } from "../review/window.ts";
-import { FileEntry, Region } from "./region.ts";
-import { SealIdSchema } from "./seal-id.ts";
-import { isCommitImage, PostImageSchema, Target } from "./target.ts";
+import { Dispatch } from "#dispatch/lifecycle.ts";
+import { Count, sortedFields } from "#platform/stored.ts";
+import { Gates, Protocol } from "#report/directive.ts";
+import { Custody } from "#review/custody.ts";
+import { ModeSchema } from "#review/request.ts";
+import { StoredWindow, Window, windowCheck } from "#review/window.ts";
+import { FileEntry, Region } from "#seal/region.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
+import { isCommitImage, PostImageSchema, Target } from "#seal/target.ts";
 
 const list = Schema.Array;
 const opt = Schema.optional;

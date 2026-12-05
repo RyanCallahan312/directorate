@@ -6,9 +6,9 @@ import {
   fromHost,
   rpcBackend,
   showToast,
-} from "./settings/configure-client.ts";
-import type { Dialogs } from "./settings/configure-flow.ts";
-import { DirectorateRpc } from "./settings/rpc.ts";
+} from "#settings/configure-client.ts";
+import type { Dialogs } from "#settings/configure-flow.ts";
+import { DirectorateRpc } from "#settings/rpc.ts";
 
 const terminalToast = (
   toast: Plugin.Context["ui"]["toast"],

@@ -18,6 +18,9 @@
     "CHANGELOG.md"
   ],
   "type": "module",
+  "imports": {
+    "#*": "./src/*"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./tui": "./src/tui.ts",

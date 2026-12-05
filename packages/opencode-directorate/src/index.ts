@@ -1,25 +1,25 @@
 import { Plugin } from "@opencode/plugin/effect";
 import { Effect, Layer } from "effect";
 
-import { registerAccess, registerBundled } from "./agents/agents.ts";
-import { platformLayer } from "./composition.ts";
-import type { Platform } from "./composition.ts";
+import { registerAccess, registerBundled } from "#agents/agents.ts";
+import { platformLayer } from "#composition.ts";
+import type { Platform } from "#composition.ts";
 import {
   applySessionEvent,
   onSessionEvent,
   registerDispatch,
   subscribeStationEvents,
   waitTool,
-} from "./dispatch/dispatch.ts";
-import type { LaunchOrigins, ReviewObservation } from "./dispatch/dispatch.ts";
-import { ledgerTools } from "./ledger/ledger.ts";
+} from "#dispatch/dispatch.ts";
+import type { LaunchOrigins, ReviewObservation } from "#dispatch/dispatch.ts";
+import { ledgerTools } from "#ledger/ledger.ts";
 import {
   bindHostAdapter,
   Host,
   Station,
   StationDuties,
   stationDuties,
-} from "./platform/platform.ts";
+} from "#platform/platform.ts";
 import {
   exportCommand,
   exportTools,
@@ -27,19 +27,19 @@ import {
   RecordDiscovery,
   ServerLease,
   stationLease,
-} from "./records/records.ts";
-import type { ActiveSeal } from "./records/records.ts";
-import { registerReport } from "./report/report.ts";
+} from "#records/records.ts";
+import type { ActiveSeal } from "#records/records.ts";
+import { registerReport } from "#report/report.ts";
 import {
   reviewLayer,
   reviewCommand,
   reviewTools,
   sessionPrefix,
-} from "./review/review.ts";
-import type { SessionMarkers } from "./review/review.ts";
-import { readTools } from "./seal/seal.ts";
-import type { ReviewDoor, SessionRouting } from "./seal/seal.ts";
-import { configureRpc, configureTool } from "./settings/settings.ts";
+} from "#review/review.ts";
+import type { SessionMarkers } from "#review/review.ts";
+import { readTools } from "#seal/seal.ts";
+import type { ReviewDoor, SessionRouting } from "#seal/seal.ts";
+import { configureRpc, configureTool } from "#settings/settings.ts";
 
 const registerHost = function* registerHost(host: Plugin.Context) {
   const { command, tools } = yield* bindHostAdapter<Services>();

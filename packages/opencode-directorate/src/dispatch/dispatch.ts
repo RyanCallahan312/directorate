@@ -2,12 +2,16 @@ export {
   applySessionEvent,
   onSessionEvent,
   subscribeStationEvents,
-} from "./events.ts";
+} from "#dispatch/events.ts";
 
-export type { SessionEvent } from "./events.ts";
+export type { SessionEvent } from "#dispatch/events.ts";
 
-export { registerLaunches as registerDispatch } from "./launch.ts";
+export { registerLaunches as registerDispatch } from "#dispatch/launch.ts";
 
-export { LaunchOrigins, ObservedSchema, ReviewObservation } from "./ports.ts";
+export {
+  LaunchOrigins,
+  ObservedSchema,
+  ReviewObservation,
+} from "#dispatch/ports.ts";
 
-export { waitTool } from "./wait.ts";
+export { waitTool } from "#dispatch/wait.ts";

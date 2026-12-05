@@ -1,8 +1,8 @@
 import { Option, Schema } from "effect";
 
-import { PhaseSchema } from "../review/window.ts";
-import type { Phase } from "../review/window.ts";
-import { Agent, Liaison } from "./agent.ts";
+import { Agent, Liaison } from "#agents/agent.ts";
+import { PhaseSchema } from "#review/window.ts";
+import type { Phase } from "#review/window.ts";
 
 export const AccessRequestSchema = Schema.TaggedUnion({
   DirectorateChild: { child: Schema.toType(Agent) },

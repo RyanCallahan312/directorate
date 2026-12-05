@@ -1,9 +1,13 @@
 import { createEffectLogic } from "@xstate/effect";
 import { Duration, Effect, Schema } from "effect";
 
-import { CLOSE_DEADLINE, Mailroom, MailroomClosed } from "../mailroom.ts";
-import { StationBoot } from "./duties.ts";
-import { StationNotReady } from "./protocol.ts";
+import {
+  CLOSE_DEADLINE,
+  Mailroom,
+  MailroomClosed,
+} from "#platform/mailroom.ts";
+import { StationBoot } from "#platform/station/duties.ts";
+import { StationNotReady } from "#platform/station/protocol.ts";
 
 const stillStandingDown = new StationNotReady({
   message: `The last stand-down was still draining after ${Duration.format(CLOSE_DEADLINE)}: a writer of it has not stopped yet.`,

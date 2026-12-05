@@ -1,24 +1,20 @@
 import { createEffectLogic } from "@xstate/effect";
 import { Context, Effect, Exit, Function, Option, Result } from "effect";
 
-import type { Channel } from "../../platform/platform.ts";
-import { abandonReview, issueDirective } from "../../report/report.ts";
-import type { ProseSchema } from "../../seal/door.ts";
-import type { SealId } from "../../seal/seal-id.ts";
-import { BackgroundWrite } from "../../seal/seal.ts";
-import type {
-  DoorReview,
-  DoorStepError,
-  ProtocolHold,
-} from "../../seal/seal.ts";
-import { answerOf, commitResult, gone, reviewJob } from "../door.ts";
-import type { reviewDoorWork, reviewCancellation } from "../door.ts";
+import type { Channel } from "#platform/platform.ts";
+import { abandonReview, issueDirective } from "#report/report.ts";
+import { answerOf, commitResult, gone, reviewJob } from "#review/door.ts";
+import type { reviewDoorWork, reviewCancellation } from "#review/door.ts";
 import {
   FilingInputSchema,
   FilingRequestSchema,
   TransactedSchema,
-} from "../protocol.ts";
-import type { FilingRequest, Transacted } from "../protocol.ts";
+} from "#review/protocol.ts";
+import type { FilingRequest, Transacted } from "#review/protocol.ts";
+import type { ProseSchema } from "#seal/door.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import { BackgroundWrite } from "#seal/seal.ts";
+import type { DoorReview, DoorStepError, ProtocolHold } from "#seal/seal.ts";
 
 export class ReviewFiling extends Context.Service<
   ReviewFiling,

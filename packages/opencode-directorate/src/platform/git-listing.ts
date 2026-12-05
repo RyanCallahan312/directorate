@@ -1,8 +1,8 @@
 import { Context, Duration, Effect, Layer, Result, Schema } from "effect";
 
-import { isChildStdoutOverflow } from "./command.ts";
-import { GIT_TIMEOUT, GitCommands, GitFailed } from "./git-command.ts";
-import { decodeUtf8 } from "./utf8.ts";
+import { isChildStdoutOverflow } from "#platform/command.ts";
+import { GIT_TIMEOUT, GitCommands, GitFailed } from "#platform/git-command.ts";
+import { decodeUtf8 } from "#platform/utf8.ts";
 
 const isSkipWorktree = Schema.is(Schema.Literals(["S", "s"]));
 

@@ -6,7 +6,7 @@ import { Effect, FileSystem, Layer, Option } from "effect";
 import type { Context } from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { nodeProcessIdentity } from "./process-identity.ts";
+import { nodeProcessIdentity } from "#platform/process-identity.ts";
 
 export {
   bindingClaim,
@@ -16,13 +16,13 @@ export {
   SessionHints,
   writerCapabilities,
   WriterClaims,
-} from "./claims.ts";
+} from "#platform/claims.ts";
 
-export type { ClaimKey } from "./claims.ts";
+export type { ClaimKey } from "#platform/claims.ts";
 
-export { runChildCommand } from "./command.ts";
+export { runChildCommand } from "#platform/command.ts";
 
-export { GitCommands } from "./git-command.ts";
+export { GitCommands } from "#platform/git-command.ts";
 
 export {
   ChangeCodeSchema,
@@ -35,13 +35,13 @@ export {
   isRenameOrCopy,
   isTypechange,
   UnreadableFile,
-} from "./git.ts";
+} from "#platform/git.ts";
 
-export type { PullRequest } from "./git.ts";
+export type { PullRequest } from "#platform/git.ts";
 
-export { sha256 } from "./hash.ts";
+export { sha256 } from "#platform/hash.ts";
 
-export { Host } from "./host.ts";
+export { Host } from "#platform/host.ts";
 
 export {
   HostActivitySchema,
@@ -60,9 +60,9 @@ export {
   isUserInput,
   isUserStop,
   readHostSessionActivity,
-} from "./host-record.ts";
+} from "#platform/host-record.ts";
 
-export type { HostSessionActivity } from "./host-record.ts";
+export type { HostSessionActivity } from "#platform/host-record.ts";
 
 export {
   asHook,
@@ -70,9 +70,9 @@ export {
   HOOK_DEADLINE,
   HookDeadlinePassed,
   pastHookDeadline,
-} from "./hook-deadline.ts";
+} from "#platform/hook-deadline.ts";
 
-export { processLock } from "./keyed-lock.ts";
+export { processLock } from "#platform/keyed-lock.ts";
 
 export {
   AskTimedOut,
@@ -83,19 +83,19 @@ export {
   MailroomTelemetry,
   NotAdmitted,
   WriterStopped,
-} from "./mailroom.ts";
+} from "#platform/mailroom.ts";
 
-export type { MailroomError } from "./mailroom.ts";
+export type { MailroomError } from "#platform/mailroom.ts";
 
-export type { FamilySpec } from "./mailroom/keyed-actor-family.ts";
+export type { FamilySpec } from "#platform/mailroom/keyed-actor-family.ts";
 
-export { LaunchHint } from "./session-hints.ts";
+export { LaunchHint } from "#platform/session-hints.ts";
 
-export { RequestIdSchema } from "./reply-channel.ts";
+export { RequestIdSchema } from "#platform/reply-channel.ts";
 
-export type { Channel, RequestId } from "./reply-channel.ts";
+export type { Channel, RequestId } from "#platform/reply-channel.ts";
 
-export { ProcessIdentity } from "./process-identity.ts";
+export { ProcessIdentity } from "#platform/process-identity.ts";
 
 export {
   Leased,
@@ -104,9 +104,9 @@ export {
   Station,
   StationDuties,
   stationDuties,
-} from "./station.ts";
+} from "#platform/station.ts";
 
-export type { HostEvent } from "./station.ts";
+export type { HostEvent } from "#platform/station.ts";
 
 export {
   ActivationAdmission,
@@ -118,9 +118,9 @@ export {
   str,
   strArr,
   ToolCatalog,
-} from "./tool.ts";
+} from "#platform/tool.ts";
 
-export type { DefineTool } from "./tool.ts";
+export type { DefineTool } from "#platform/tool.ts";
 
 export {
   IO_CONCURRENCY,
@@ -128,9 +128,9 @@ export {
   isDirectory,
   isFile,
   Worktree,
-} from "./worktree.ts";
+} from "#platform/worktree.ts";
 
-export type { LiveEntry } from "./worktree.ts";
+export type { LiveEntry } from "#platform/worktree.ts";
 
 const ambientOr = <I, S, E, R>(
   service: Context.Key<I, S>,

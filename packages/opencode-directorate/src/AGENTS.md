@@ -173,6 +173,7 @@ Derive values when time is the source of truth (`Window.phaseAt`). Keep I/O outs
 [`../ARCHITECTURE.md`](../ARCHITECTURE.md) is the ownership map: which slices exist, what each owns, which field group of `seal.json` each may change, and how slices may depend on each other. Read it before adding or moving a module. In short:
 
 - **Vertical slices**: each slice is a directory directly under `src/`: `review/`, `agents/`, `dispatch/`, `ledger/`, `report/`, `settings/`, `seal/`, `records/`, and `platform/`. Each slice owns its schema classes, pure logic, `Context.Service` + `Layer`, tool handlers, prompt text, and errors.
+- **Source imports**: use package-private `#` paths for imports and re-exports within `src/`, for example `#review/window.ts` or `#exclusions.ts`. `directorate/prefer-source-imports` autofixes relative module specifiers to this form.
 - **Two public surfaces**: a slice's _primitive modules_ (schemas, tagged errors, functions over them, copy, defaults; they depend only on other primitives, `effect` and its subpaths, or `@opencode/plugin/rpc`, and define no services or Layers) may be imported by anyone. Its _entry_ (`<slice>/<slice>.ts`: named re-exports of its service, Layer, registrations, and workflows) is imported only by higher bands and the composition roots. Every other module is internal to its slice.
   ```text
   src/review/

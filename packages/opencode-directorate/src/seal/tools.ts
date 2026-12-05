@@ -1,35 +1,35 @@
 import { Effect, Schema } from "effect";
 import type { FileSystem, Path } from "effect";
 
-import type { Actor } from "../agents/agent.ts";
+import type { Actor } from "#agents/agent.ts";
 import {
   actorFromToolContext,
   optional,
   positiveInt,
   str,
   strArr,
-} from "../platform/platform.ts";
+} from "#platform/platform.ts";
 import type {
   DefineTool,
   GitCommands,
   GitHistory,
-} from "../platform/platform.ts";
-import { sealIdOf } from "../records/records.ts";
-import type { CaptureArtifacts } from "../records/records.ts";
-import { NotInSeal } from "./content.ts";
+} from "#platform/platform.ts";
+import { sealIdOf } from "#records/records.ts";
+import type { CaptureArtifacts } from "#records/records.ts";
+import { NotInSeal } from "#seal/content.ts";
 import {
   coverageSummary,
   dispose,
   markShown,
   nextRegions,
-} from "./coverage.ts";
-import type { Shown } from "./coverage.ts";
-import { ToolCall } from "./door.ts";
-import type { Seal } from "./record.ts";
-import { DispositionSchema, readerOf, SideSchema } from "./region.ts";
-import type { Reader } from "./region.ts";
-import { RepoPath, RepoScope } from "./repo-path.ts";
-import { ReviewDoor, withBudgetFooter } from "./sessions.ts";
+} from "#seal/coverage.ts";
+import type { Shown } from "#seal/coverage.ts";
+import { ToolCall } from "#seal/door.ts";
+import type { Seal } from "#seal/record.ts";
+import { DispositionSchema, readerOf, SideSchema } from "#seal/region.ts";
+import type { Reader } from "#seal/region.ts";
+import { RepoPath, RepoScope } from "#seal/repo-path.ts";
+import { ReviewDoor, withBudgetFooter } from "#seal/sessions.ts";
 import {
   grepSealed,
   history,
@@ -38,7 +38,7 @@ import {
   listFiles,
   readLines,
   renderRegions,
-} from "./views.ts";
+} from "#seal/views.ts";
 
 type ReadTool = DefineTool<
   | ReviewDoor

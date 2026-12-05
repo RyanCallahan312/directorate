@@ -1,11 +1,11 @@
 import { Effect } from "effect";
 
-import { actorFromToolContext } from "../platform/platform.ts";
-import type { DefineTool } from "../platform/platform.ts";
-import { bindings } from "./binding.ts";
-import type { Abandon } from "./binding/effects.ts";
-import { SealInputSchema } from "./binding/protocol.ts";
-import { InvalidRequest } from "./request.ts";
+import { actorFromToolContext } from "#platform/platform.ts";
+import type { DefineTool } from "#platform/platform.ts";
+import { bindings } from "#review/binding.ts";
+import type { Abandon } from "#review/binding/effects.ts";
+import { SealInputSchema } from "#review/binding/protocol.ts";
+import { InvalidRequest } from "#review/request.ts";
 
 const RECHECK_DISALLOWED_OPTIONS = [
   "scope",

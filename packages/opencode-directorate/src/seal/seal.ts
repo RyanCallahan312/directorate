@@ -3,26 +3,26 @@ export {
   changedBetween,
   changesSinceSeal,
   retryCaptureOnDrift,
-} from "./capture.ts";
+} from "#seal/capture.ts";
 
-export { checkQuote, inDependencyDir, readable } from "./content.ts";
+export { checkQuote, inDependencyDir, readable } from "#seal/content.ts";
 
-export { checkEvidence, depsOf } from "./evidence.ts";
+export { checkEvidence, depsOf } from "#seal/evidence.ts";
 
-export { currentFingerprint, FreshnessUnchecked } from "./freshness.ts";
+export { currentFingerprint, FreshnessUnchecked } from "#seal/freshness.ts";
 
-export type { Current } from "./freshness.ts";
+export type { Current } from "#seal/freshness.ts";
 
-export { RepoPath, RepoScope } from "./repo-path.ts";
+export { RepoPath, RepoScope } from "#seal/repo-path.ts";
 
-export { resolveEnds } from "./target-resolution.ts";
+export { resolveEnds } from "#seal/target-resolution.ts";
 
 export {
   BackgroundWrite,
   ProseSchema,
   ProtocolHold,
   ToolCall,
-} from "./door.ts";
+} from "#seal/door.ts";
 
 export {
   openReview,
@@ -31,8 +31,8 @@ export {
   sessionsBase,
   takesPart,
   withBudgetFooter,
-} from "./sessions.ts";
+} from "#seal/sessions.ts";
 
-export type { DoorReview, DoorStepError, Opened } from "./sessions.ts";
+export type { DoorReview, DoorStepError, Opened } from "#seal/sessions.ts";
 
-export { readTools } from "./tools.ts";
+export { readTools } from "#seal/tools.ts";

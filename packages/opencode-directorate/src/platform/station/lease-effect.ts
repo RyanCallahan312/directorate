@@ -1,9 +1,12 @@
 import { createEffectLogic } from "@xstate/effect";
 import { Cause, Effect, Fiber, Option, Schema, Scope } from "effect";
 
-import { CLOSE_DEADLINE, Mailroom } from "../mailroom.ts";
-import { StationLease } from "./duties.ts";
-import { closeLeaseScope, HeldLeaseScope } from "./lease-scope.ts";
+import { CLOSE_DEADLINE, Mailroom } from "#platform/mailroom.ts";
+import { StationLease } from "#platform/station/duties.ts";
+import {
+  closeLeaseScope,
+  HeldLeaseScope,
+} from "#platform/station/lease-scope.ts";
 import {
   isLeased,
   LeaseTokenSchema,
@@ -12,8 +15,8 @@ import {
   StandingSchema,
   StationAddressSchema,
   Unavailable,
-} from "./protocol.ts";
-import { untapping } from "./taps.ts";
+} from "#platform/station/protocol.ts";
+import { untapping } from "#platform/station/taps.ts";
 
 export const acquireLogic = createEffectLogic({
   effect: Effect.gen(function* acquire() {

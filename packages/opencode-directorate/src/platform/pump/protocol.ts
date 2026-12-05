@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
-import { RequestIdSchema } from "../reply-channel.ts";
-import type { RequestId } from "../reply-channel.ts";
+import { RequestIdSchema } from "#platform/reply-channel.ts";
+import type { RequestId } from "#platform/reply-channel.ts";
 
 export const KindSchema = Schema.Literals(["ask", "tell", "watch"]);
 

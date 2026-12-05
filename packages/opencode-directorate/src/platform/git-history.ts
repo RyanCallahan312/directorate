@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Schema } from "effect";
 
-import { GitCommands } from "./git-command.ts";
+import { GitCommands } from "#platform/git-command.ts";
 
 class MissingHistory extends Schema.TaggedError<
   MissingHistory,

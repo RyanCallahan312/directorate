@@ -112,12 +112,19 @@ test("dependency scanning follows TypeScript imports and file URLs, excluding in
       'void `new URL("./inert.ts", import.meta.url)`;',
       'void import("./inert.ts" + suffix);',
       'void object.import("./inert.ts");',
+      'import "#review/window.ts";',
+      'void import("#seal/seal-id.ts?copy");',
+      `void import(\`#exclusions.ts\${suffix}\`);`,
     ].join("\n")
   );
 
   assert.deepEqual(
     reachedFrom(relative("entry.ts")),
-    new Set(["entry.ts", ...dependencies].map(relative))
+    new Set([
+      ...["entry.ts", ...dependencies].map(relative),
+      ...reachedFrom("src/review/window.ts"),
+      ...reachedFrom("src/seal/seal-id.ts"),
+    ])
   );
 });
 

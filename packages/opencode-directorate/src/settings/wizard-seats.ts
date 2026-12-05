@@ -1,13 +1,13 @@
 import { Effect, Match, Schema } from "effect";
 
-import { seatRef } from "../dispatch/seat.ts";
-import type { SeatSpec } from "../dispatch/seat.ts";
-import { normalizeSettings } from "./file.ts";
-import type { Settings } from "./file.ts";
-import type { SettingsView } from "./rpc.ts";
-import { seatsFallback, unset } from "./wizard-draft.ts";
-import type { FlowContext } from "./wizard-draft.ts";
-import type { Dialogs } from "./wizard-ports.ts";
+import { seatRef } from "#dispatch/seat.ts";
+import type { SeatSpec } from "#dispatch/seat.ts";
+import { normalizeSettings } from "#settings/file.ts";
+import type { Settings } from "#settings/file.ts";
+import type { SettingsView } from "#settings/rpc.ts";
+import { seatsFallback, unset } from "#settings/wizard-draft.ts";
+import type { FlowContext } from "#settings/wizard-draft.ts";
+import type { Dialogs } from "#settings/wizard-ports.ts";
 
 const SeatActionSchema = Schema.Literals(["variant", "up", "remove"]);
 

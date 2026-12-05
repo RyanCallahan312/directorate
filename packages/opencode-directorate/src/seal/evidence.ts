@@ -1,12 +1,12 @@
 import { Effect, Option, Result, Schema } from "effect";
 
-import type { Entry } from "../ledger/entry.ts";
-import { IO_CONCURRENCY } from "../platform/platform.ts";
-import { linesOf, NotInSeal, readable } from "./content.ts";
-import type { Withheld } from "./content.ts";
-import type { Seal } from "./record.ts";
-import type { Side } from "./region.ts";
-import { LineRef } from "./repo-path.ts";
+import type { Entry } from "#ledger/entry.ts";
+import { IO_CONCURRENCY } from "#platform/platform.ts";
+import { linesOf, NotInSeal, readable } from "#seal/content.ts";
+import type { Withheld } from "#seal/content.ts";
+import type { Seal } from "#seal/record.ts";
+import type { Side } from "#seal/region.ts";
+import { LineRef } from "#seal/repo-path.ts";
 
 const isUrl = (ref: string) => /^https?:\/\//u.test(ref.trim());
 

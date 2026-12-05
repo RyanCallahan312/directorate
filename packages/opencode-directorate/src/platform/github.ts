@@ -1,9 +1,12 @@
 import { Context, Duration, Effect, Layer, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { isChildExecutableNotFound, runChildCommand } from "./command.ts";
-import { GitCommands, GitFailed } from "./git-command.ts";
-import { decodeUtf8 } from "./utf8.ts";
+import {
+  isChildExecutableNotFound,
+  runChildCommand,
+} from "#platform/command.ts";
+import { GitCommands, GitFailed } from "#platform/git-command.ts";
+import { decodeUtf8 } from "#platform/utf8.ts";
 
 const PullRequestSchema = Schema.Struct({
   baseRefName: Schema.String,

@@ -1,17 +1,21 @@
 import { Schema } from "effect";
 
-import { DEFAULT_PANEL, seatRef } from "../dispatch/seat.ts";
+import { DEFAULT_PANEL, seatRef } from "#dispatch/seat.ts";
 import {
   DEFAULT_BUDGET,
   DEFAULT_MODE,
   DEFAULT_REVIEW_SCOPE,
   PANEL_BUDGET_FACTOR,
-} from "../review/request.ts";
-import type { Mode } from "../review/request.ts";
-import { isProjectScope, normalizeSettings, sameSettings } from "./file.ts";
-import type { Settings, SettingsScope } from "./file.ts";
-import type { SettingsView, WriteInput } from "./rpc.ts";
-import type { Backend, Dialogs } from "./wizard-ports.ts";
+} from "#review/request.ts";
+import type { Mode } from "#review/request.ts";
+import {
+  isProjectScope,
+  normalizeSettings,
+  sameSettings,
+} from "#settings/file.ts";
+import type { Settings, SettingsScope } from "#settings/file.ts";
+import type { SettingsView, WriteInput } from "#settings/rpc.ts";
+import type { Backend, Dialogs } from "#settings/wizard-ports.ts";
 
 const PanelChoiceSchema = Schema.Literals(["on", "off", "unset"]);
 

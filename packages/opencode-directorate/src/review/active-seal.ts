@@ -1,14 +1,14 @@
 import { Effect, Option } from "effect";
 import type { Scope } from "effect";
 
-import { reviewClaim } from "../platform/platform.ts";
-import type { WriterClaims } from "../platform/platform.ts";
-import { ActiveSeal, SealUnavailable } from "../records/records.ts";
-import type { Records } from "../records/records.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import type { sessionsBase } from "../seal/seal.ts";
-import { finished } from "./door.ts";
-import type { submitReviewCommand } from "./door.ts";
+import { reviewClaim } from "#platform/platform.ts";
+import type { WriterClaims } from "#platform/platform.ts";
+import { ActiveSeal, SealUnavailable } from "#records/records.ts";
+import type { Records } from "#records/records.ts";
+import { finished } from "#review/door.ts";
+import type { submitReviewCommand } from "#review/door.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import type { sessionsBase } from "#seal/seal.ts";
 
 const unavailable = (seal: SealId, message: string) =>
   new SealUnavailable({ message, seal });

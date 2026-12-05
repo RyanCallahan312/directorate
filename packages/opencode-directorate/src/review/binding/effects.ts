@@ -9,25 +9,11 @@ import {
   Schema,
 } from "effect";
 
-import { ignore } from "../../platform/error.ts";
-import { Host, SessionHints } from "../../platform/platform.ts";
-import type { Channel, RequestId } from "../../platform/platform.ts";
-import { RecordDiscovery, Records, sealIdOf } from "../../records/records.ts";
-import type { registerReport } from "../../report/report.ts";
-import type { Seal } from "../../seal/record.ts";
-import { SessionRouting, withBudgetFooter } from "../../seal/seal.ts";
-import { resolve } from "../../settings/file.ts";
-import { SettingsStore } from "../../settings/settings.ts";
-import { ReviewCapture } from "../capture.ts";
-import { AbandonRefused } from "../custody.ts";
-import { prepareFreshCapture } from "../lifecycle/capture.ts";
-import {
-  prepareRecheckCapture,
-  recheckable,
-  ReviewConflict,
-} from "../lifecycle/recheck.ts";
-import { DEFAULT_REVIEW_SCOPE, REVIEW_SCOPE_TARGET } from "../request.ts";
-import { SessionMarkers } from "../session-ports.ts";
+import { ignore } from "#platform/error.ts";
+import { Host, SessionHints } from "#platform/platform.ts";
+import type { Channel, RequestId } from "#platform/platform.ts";
+import { RecordDiscovery, Records, sealIdOf } from "#records/records.ts";
+import type { registerReport } from "#report/report.ts";
 import {
   ClearInputSchema,
   ClearedPrefixSchema,
@@ -39,8 +25,22 @@ import {
   RetireInputSchema,
   StartInputSchema,
   ValidatedBindingSchema,
-} from "./protocol.ts";
-import { recheckSummary, sealSummary } from "./summary.ts";
+} from "#review/binding/protocol.ts";
+import { recheckSummary, sealSummary } from "#review/binding/summary.ts";
+import { ReviewCapture } from "#review/capture.ts";
+import { AbandonRefused } from "#review/custody.ts";
+import { prepareFreshCapture } from "#review/lifecycle/capture.ts";
+import {
+  prepareRecheckCapture,
+  recheckable,
+  ReviewConflict,
+} from "#review/lifecycle/recheck.ts";
+import { DEFAULT_REVIEW_SCOPE, REVIEW_SCOPE_TARGET } from "#review/request.ts";
+import { SessionMarkers } from "#review/session-ports.ts";
+import type { Seal } from "#seal/record.ts";
+import { SessionRouting, withBudgetFooter } from "#seal/seal.ts";
+import { resolve } from "#settings/file.ts";
+import { SettingsStore } from "#settings/settings.ts";
 
 export type Abandon = Effect.Success<
   ReturnType<typeof registerReport>

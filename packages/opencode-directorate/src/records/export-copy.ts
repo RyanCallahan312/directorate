@@ -1,18 +1,18 @@
 import { Effect, FileSystem, Path, Predicate } from "effect";
 
-import { isDirectory, isFile } from "../platform/platform.ts";
-import type { Seal } from "../seal/record.ts";
-import { isOwnerMark } from "../seal/region.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { ActiveSeal } from "./active-seal.ts";
-import { ExportFailed, lstatRegularFileOrDirectory } from "./archive.ts";
+import { isDirectory, isFile } from "#platform/platform.ts";
+import { ActiveSeal } from "#records/active-seal.ts";
+import { ExportFailed, lstatRegularFileOrDirectory } from "#records/archive.ts";
 import {
   diffName,
   generationOf,
   isRecordFile,
   Records,
   snapshotName,
-} from "./repository.ts";
+} from "#records/repository.ts";
+import type { Seal } from "#seal/record.ts";
+import { isOwnerMark } from "#seal/region.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 const copyArtifact: (
   source: string,

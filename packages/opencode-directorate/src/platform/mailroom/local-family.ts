@@ -3,9 +3,9 @@ import type { EffectActor } from "@xstate/effect";
 import { Deferred, Effect, Option } from "effect";
 import type { AnyActorLogic, EventFromLogic, SnapshotFrom } from "xstate";
 
-import type { ClaimKey } from "../claims.ts";
-import { isLive, liveActor, send } from "../pump/handle.ts";
-import type { Pumps } from "./keyed-actor-family.ts";
+import type { ClaimKey } from "#platform/claims.ts";
+import type { Pumps } from "#platform/mailroom/keyed-actor-family.ts";
+import { isLive, liveActor, send } from "#platform/pump/handle.ts";
 
 const directReceipt =
   <TLogic extends AnyActorLogic, K>(

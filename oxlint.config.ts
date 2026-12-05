@@ -38,6 +38,7 @@ export default defineConfig({
         "directorate/no-name-comparison": "error",
         "directorate/no-raw-time": "error",
         "directorate/no-target-outside-machine": "error",
+        "directorate/prefer-source-imports": "error",
       },
     },
   ],

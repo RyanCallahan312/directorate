@@ -16,15 +16,15 @@ import {
   ProcessIdentity,
   processLock,
   Refused,
-} from "../platform/platform.ts";
-import { openLeaseFile } from "./lease/file.ts";
-import type { LeaseFile } from "./lease/file.ts";
-import { openHolding } from "./lease/holding.ts";
-import { LeaseGranted, LeaseOutcomeSchema } from "./lease/protocol.ts";
-import type { HeldElsewhere } from "./lease/protocol.ts";
-import { holdingKey, leaseRegistry } from "./lease/registry.ts";
-import type { SharedHolding } from "./lease/registry.ts";
-import { defaultStateRoot, StateRoot } from "./state-root.ts";
+} from "#platform/platform.ts";
+import { openLeaseFile } from "#records/lease/file.ts";
+import type { LeaseFile } from "#records/lease/file.ts";
+import { openHolding } from "#records/lease/holding.ts";
+import { LeaseGranted, LeaseOutcomeSchema } from "#records/lease/protocol.ts";
+import type { HeldElsewhere } from "#records/lease/protocol.ts";
+import { holdingKey, leaseRegistry } from "#records/lease/registry.ts";
+import type { SharedHolding } from "#records/lease/registry.ts";
+import { defaultStateRoot, StateRoot } from "#records/state-root.ts";
 
 const coveredRoots = Effect.gen(function* coveredRoots() {
   const paths = yield* Path.Path;

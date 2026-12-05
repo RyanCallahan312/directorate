@@ -1,7 +1,7 @@
 import { Bytes, Duration, Effect, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { decodeUtf8 } from "./utf8.ts";
+import { decodeUtf8 } from "#platform/utf8.ts";
 
 const OutputStreamSchema = Schema.Literals(["stdout", "stderr"]);
 

@@ -1,14 +1,14 @@
 import { Effect, Schema } from "effect";
 import type { FileSystem } from "effect";
 
-import { LedgerJson } from "../ledger/entry.ts";
-import type { Ledger } from "../ledger/entry.ts";
-import { warnUnlessInterrupted } from "../platform/error.ts";
-import { SealJson } from "../seal/record.ts";
-import type { Seal } from "../seal/record.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { damagedAs, RecordDamaged } from "./record-errors.ts";
-import type { RecordFiles } from "./record-files.ts";
+import { LedgerJson } from "#ledger/entry.ts";
+import type { Ledger } from "#ledger/entry.ts";
+import { warnUnlessInterrupted } from "#platform/error.ts";
+import { damagedAs, RecordDamaged } from "#records/record-errors.ts";
+import type { RecordFiles } from "#records/record-files.ts";
+import { SealJson } from "#seal/record.ts";
+import type { Seal } from "#seal/record.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export const journalFile = "commit.json";
 

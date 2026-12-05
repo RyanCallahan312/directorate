@@ -3,9 +3,9 @@ import type { EffectActor } from "@xstate/effect";
 import { Effect, Option, Predicate, Schema } from "effect";
 import type { SnapshotFrom, StateValue } from "xstate";
 
-import type { RequestId } from "../../platform/platform.ts";
-import { holds } from "./context.ts";
-import type { reviewMachine } from "./machine.ts";
+import type { RequestId } from "#platform/platform.ts";
+import { holds } from "#review/machine/context.ts";
+import type { reviewMachine } from "#review/machine/machine.ts";
 
 export const activeReviewSnapshot = Schema.is(
   Schema.Struct({ status: Schema.Literal("active") })

@@ -1,13 +1,13 @@
 import { Schema } from "effect";
 
-import { DEFAULT_PANEL, SeatSpecSchema, seatRef } from "../dispatch/seat.ts";
-import { LensSchema } from "../ledger/entry.ts";
+import { DEFAULT_PANEL, SeatSpecSchema, seatRef } from "#dispatch/seat.ts";
+import { LensSchema } from "#ledger/entry.ts";
 import {
   DEFAULT_MODE,
   ModeSchema,
   ReviewScopeSchema,
-} from "../review/request.ts";
-import { BudgetMinutesSchema } from "../review/window.ts";
+} from "#review/request.ts";
+import { BudgetMinutesSchema } from "#review/window.ts";
 
 export const SettingsScopeSchema = Schema.Literals(["global", "project"]);
 

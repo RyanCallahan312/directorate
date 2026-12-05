@@ -1,8 +1,8 @@
 import { Predicate, Schema } from "effect";
 
-import type { SealId } from "../seal/seal-id.ts";
-import type { ClaimKey } from "./claims.ts";
-import type { SessionId } from "./host-id.ts";
+import type { ClaimKey } from "#platform/claims.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 const CLAIMS = Symbol.for("@rc312/opencode-directorate/claims@1");
 

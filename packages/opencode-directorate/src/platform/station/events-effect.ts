@@ -1,10 +1,10 @@
 import { createEffectEventStreamLogic } from "@xstate/effect";
 import { Deferred, Effect, Option, Queue, Stream } from "effect";
 
-import { warnUnlessInterrupted } from "../error.ts";
-import { StationTap } from "./duties.ts";
-import type { HostEvent, StationEvents } from "./protocol.ts";
-import { StreamItems } from "./stream-items.ts";
+import { warnUnlessInterrupted } from "#platform/error.ts";
+import { StationTap } from "#platform/station/duties.ts";
+import type { HostEvent, StationEvents } from "#platform/station/protocol.ts";
+import { StreamItems } from "#platform/station/stream-items.ts";
 
 const announcement = (
   items: StreamItems["Service"],

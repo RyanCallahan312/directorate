@@ -1,18 +1,18 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
 
-import { asSealId } from "../seal/seal-id.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { ActivationIdSchema } from "./activation-id.ts";
-import type { ActivationId } from "./activation-id.ts";
-import { bulletinService, ChangeBulletin } from "./change-bulletin.ts";
-import { claimsTable } from "./claims-table.ts";
-import type { ClaimsTable } from "./claims-table.ts";
-import type { SessionId } from "./host-id.ts";
-import { SessionHints, sessionHintsOf } from "./session-hints.ts";
+import { ActivationIdSchema } from "#platform/activation-id.ts";
+import type { ActivationId } from "#platform/activation-id.ts";
+import { bulletinService, ChangeBulletin } from "#platform/change-bulletin.ts";
+import { claimsTable } from "#platform/claims-table.ts";
+import type { ClaimsTable } from "#platform/claims-table.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import { SessionHints, sessionHintsOf } from "#platform/session-hints.ts";
+import { asSealId } from "#seal/seal-id.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
-export { ChangeBulletin } from "./change-bulletin.ts";
+export { ChangeBulletin } from "#platform/change-bulletin.ts";
 
-export { SessionHints } from "./session-hints.ts";
+export { SessionHints } from "#platform/session-hints.ts";
 
 export const ClaimFamilySchema = Schema.Literals(["review", "binding"]);
 

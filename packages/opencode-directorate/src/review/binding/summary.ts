@@ -1,12 +1,12 @@
 import type { Effect } from "effect";
 
-import { Compliance, SeatAgent } from "../../agents/agent.ts";
-import { seatName } from "../../dispatch/lifecycle.ts";
-import { currentSeverity } from "../../ledger/decide.ts";
-import type { EntryId } from "../../ledger/entry.ts";
-import { coverageSummary } from "../../seal/coverage.ts";
-import type { Seal } from "../../seal/record.ts";
-import type { prepareRecheckCapture } from "../lifecycle/recheck.ts";
+import { Compliance, SeatAgent } from "#agents/agent.ts";
+import { seatName } from "#dispatch/lifecycle.ts";
+import { currentSeverity } from "#ledger/decide.ts";
+import type { EntryId } from "#ledger/entry.ts";
+import type { prepareRecheckCapture } from "#review/lifecycle/recheck.ts";
+import { coverageSummary } from "#seal/coverage.ts";
+import type { Seal } from "#seal/record.ts";
 
 const endsLine = (seal: Seal) =>
   `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;

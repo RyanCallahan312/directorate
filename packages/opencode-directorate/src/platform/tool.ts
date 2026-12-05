@@ -12,9 +12,9 @@ import {
   Schema,
 } from "effect";
 
-import { Actor, Agent, agentNamed } from "../agents/agent.ts";
-import { wrapHostHook } from "./hook.ts";
-import { Host } from "./host.ts";
+import { Actor, Agent, agentNamed } from "#agents/agent.ts";
+import { wrapHostHook } from "#platform/hook.ts";
+import { Host } from "#platform/host.ts";
 
 type Body<Args extends unknown[], A, R> = (
   ...args: Args

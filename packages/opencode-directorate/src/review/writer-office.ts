@@ -2,23 +2,23 @@ import { createEffectActor, snapshots } from "@xstate/effect";
 import { Deferred, Effect, Option, Stream } from "effect";
 import type { Context } from "effect";
 
-import type { LaunchOrigins, ReviewObservation } from "../dispatch/dispatch.ts";
-import { KeyedActorFamily, reviewClaim } from "../platform/platform.ts";
-import type { ChangeBulletin, RequestId } from "../platform/platform.ts";
-import { currentEpochMillis } from "../platform/stored.ts";
-import { sameVersion } from "../records/records.ts";
-import type { Records } from "../records/records.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import type { ReviewDoor, SessionRouting } from "../seal/seal.ts";
-import { reviewMachine } from "./machine/machine.ts";
+import type { LaunchOrigins, ReviewObservation } from "#dispatch/dispatch.ts";
+import { KeyedActorFamily, reviewClaim } from "#platform/platform.ts";
+import type { ChangeBulletin, RequestId } from "#platform/platform.ts";
+import { currentEpochMillis } from "#platform/stored.ts";
+import { sameVersion } from "#records/records.ts";
+import type { Records } from "#records/records.ts";
+import { reviewMachine } from "#review/machine/machine.ts";
 import {
   activeStatePaths,
   announced,
   heldVersion,
   sameAnnouncement,
   writerReaders,
-} from "./machine/selectors.ts";
-import type { SessionMarkers } from "./session-ports.ts";
+} from "#review/machine/selectors.ts";
+import type { SessionMarkers } from "#review/session-ports.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import type { ReviewDoor, SessionRouting } from "#seal/seal.ts";
 
 export type ReviewPorts =
   | ReviewDoor

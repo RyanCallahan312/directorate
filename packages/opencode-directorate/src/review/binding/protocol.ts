@@ -1,15 +1,15 @@
 import { Duration, Schema, Struct } from "effect";
 
-import { Actor } from "../../agents/agent.ts";
-import { ModelRef } from "../../dispatch/seat.ts";
-import { SessionIdSchema } from "../../platform/host-id.ts";
-import { optional, RequestIdSchema, str } from "../../platform/platform.ts";
-import { Seal } from "../../seal/record.ts";
-import { SealIdSchema } from "../../seal/seal-id.ts";
-import { RepoScope } from "../../seal/seal.ts";
-import { TargetKindSchema } from "../../seal/target.ts";
-import { ModeSchema, ReviewScopeSchema } from "../request.ts";
-import { BudgetMinutesSchema } from "../window.ts";
+import { Actor } from "#agents/agent.ts";
+import { ModelRef } from "#dispatch/seat.ts";
+import { SessionIdSchema } from "#platform/host-id.ts";
+import { optional, RequestIdSchema, str } from "#platform/platform.ts";
+import { ModeSchema, ReviewScopeSchema } from "#review/request.ts";
+import { BudgetMinutesSchema } from "#review/window.ts";
+import { Seal } from "#seal/record.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
+import { RepoScope } from "#seal/seal.ts";
+import { TargetKindSchema } from "#seal/target.ts";
 
 export const SealInputSchema = Schema.Struct({
   abandon: optional(

@@ -1,13 +1,13 @@
 import { Effect, Option } from "effect";
 
-import type { SessionId } from "../platform/host-id.ts";
-import type { MailroomError } from "../platform/platform.ts";
-import type { Quiet, Revision, ToolCall, Writer } from "../seal/door.ts";
-import type { Seal } from "../seal/record.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import type { DoorReview, DoorStepError, sessionsBase } from "../seal/seal.ts";
-import { reviewDoorWork } from "./door.ts";
-import type { submitReviewCommand } from "./door.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import type { MailroomError } from "#platform/platform.ts";
+import { reviewDoorWork } from "#review/door.ts";
+import type { submitReviewCommand } from "#review/door.ts";
+import type { Quiet, Revision, ToolCall, Writer } from "#seal/door.ts";
+import type { Seal } from "#seal/record.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import type { DoorReview, DoorStepError, sessionsBase } from "#seal/seal.ts";
 
 type DoorError = DoorStepError | MailroomError;
 

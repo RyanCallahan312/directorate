@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 import type { Effect } from "effect";
 
-import { SettingsFailureSchema } from "./file.ts";
-import type { SettingsView, WriteInput, WriteResult } from "./rpc.ts";
+import { SettingsFailureSchema } from "#settings/file.ts";
+import type { SettingsView, WriteInput, WriteResult } from "#settings/rpc.ts";
 
 const ChoiceLabelSchema = Schema.Struct({
   description: Schema.optionalKey(Schema.String),

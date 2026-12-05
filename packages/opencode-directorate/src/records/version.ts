@@ -2,8 +2,8 @@ import { Effect, Equal, Option, Schema } from "effect";
 import type { FileSystem } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
-import { EpochMillis } from "../platform/stored.ts";
-import type { SealId } from "../seal/seal-id.ts";
+import { EpochMillis } from "#platform/stored.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 class FileStamp extends Schema.Class<
   FileStamp,

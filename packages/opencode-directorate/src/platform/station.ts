@@ -2,20 +2,26 @@ import { createEffectActor } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect";
 
-import { beforeHookDeadline } from "./hook-deadline.ts";
-import { hostLocationKey, HostLocationKeySchema } from "./host-record.ts";
-import type { HostLocationKey } from "./host-record.ts";
-import { Host } from "./host.ts";
-import { Mailroom, TOOL_DEADLINE } from "./mailroom.ts";
-import type { SessionHints } from "./session-hints.ts";
+import { beforeHookDeadline } from "#platform/hook-deadline.ts";
+import {
+  hostLocationKey,
+  HostLocationKeySchema,
+} from "#platform/host-record.ts";
+import type { HostLocationKey } from "#platform/host-record.ts";
+import { Host } from "#platform/host.ts";
+import { Mailroom, TOOL_DEADLINE } from "#platform/mailroom.ts";
+import type { SessionHints } from "#platform/session-hints.ts";
 import {
   StationBoot,
   StationDuties,
   StationLease,
   StationTap,
-} from "./station/duties.ts";
-import { HeldLeaseScope, leaseScopeUnder } from "./station/lease-scope.ts";
-import { stationMachine } from "./station/machine/machine.ts";
+} from "#platform/station/duties.ts";
+import {
+  HeldLeaseScope,
+  leaseScopeUnder,
+} from "#platform/station/lease-scope.ts";
+import { stationMachine } from "#platform/station/machine/machine.ts";
 import {
   hookDispositionKnown,
   hooksServing,
@@ -25,17 +31,21 @@ import {
   toolRefusal,
   toolsReady,
   untilStationDecides,
-} from "./station/machine/selectors.ts";
-import type { StationSnapshot } from "./station/machine/selectors.ts";
-import { StreamItems } from "./station/stream-items.ts";
-import { untapping } from "./station/taps.ts";
-import { ActivationAdmission } from "./tool.ts";
+} from "#platform/station/machine/selectors.ts";
+import type { StationSnapshot } from "#platform/station/machine/selectors.ts";
+import { StreamItems } from "#platform/station/stream-items.ts";
+import { untapping } from "#platform/station/taps.ts";
+import { ActivationAdmission } from "#platform/tool.ts";
 
-export { stationDuties, StationDuties } from "./station/duties.ts";
+export { stationDuties, StationDuties } from "#platform/station/duties.ts";
 
-export { Leased, Refused, ServerElsewhere } from "./station/protocol.ts";
+export {
+  Leased,
+  Refused,
+  ServerElsewhere,
+} from "#platform/station/protocol.ts";
 
-export type { HostEvent } from "./station/protocol.ts";
+export type { HostEvent } from "#platform/station/protocol.ts";
 
 type Started = Deferred.Deferred<EffectActor<typeof stationMachine>>;
 

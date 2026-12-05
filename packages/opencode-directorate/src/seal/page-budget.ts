@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { encodeUtf8 } from "../platform/utf8.ts";
+import { encodeUtf8 } from "#platform/utf8.ts";
 
 export const OUTPUT_MAX_BYTES = 40 * 1024;
 export const OUTPUT_MAX_LINES = 1500;

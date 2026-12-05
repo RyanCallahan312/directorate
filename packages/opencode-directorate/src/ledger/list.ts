@@ -1,6 +1,9 @@
 import { DateTime, Option, Schema } from "effect";
 
-import { Compliance, Liaison } from "../agents/agent.ts";
+import { Compliance, Liaison } from "#agents/agent.ts";
+import { EntryStatusSchema } from "#ledger/entry.ts";
+import { ledgerShown, sealIndex } from "#ledger/show.ts";
+import type { DefineLedgerTool } from "#ledger/tools.ts";
 import {
   actorFromToolContext,
   GitCommands,
@@ -8,12 +11,9 @@ import {
   optional,
   str,
   strArr,
-} from "../platform/platform.ts";
-import { RecordDiscovery, Records, sealIdOf } from "../records/records.ts";
-import { ReviewDoor, SessionRouting, withBudgetFooter } from "../seal/seal.ts";
-import { EntryStatusSchema } from "./entry.ts";
-import { ledgerShown, sealIndex } from "./show.ts";
-import type { DefineLedgerTool } from "./tools.ts";
+} from "#platform/platform.ts";
+import { RecordDiscovery, Records, sealIdOf } from "#records/records.ts";
+import { ReviewDoor, SessionRouting, withBudgetFooter } from "#seal/seal.ts";
 
 export const registerLedgerList = (tool: DefineLedgerTool) =>
   tool({

@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import type { Context } from "effect";
 
-import { warnUnlessInterrupted } from "./error.ts";
-import { asHook } from "./hook-deadline.ts";
+import { warnUnlessInterrupted } from "#platform/error.ts";
+import { asHook } from "#platform/hook-deadline.ts";
 
 export const wrapHostHook =
   <R>(services: Context.Context<R>, serving: () => Effect.Effect<boolean>) =>

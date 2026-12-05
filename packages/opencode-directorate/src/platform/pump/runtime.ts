@@ -13,29 +13,29 @@ import {
 import type { Context } from "effect";
 import type { AnyActorLogic } from "xstate";
 
-import { ClaimResultSchema } from "../claims.ts";
-import type { ClaimKey } from "../claims.ts";
-import type { ActivationRuntime } from "../mailroom.ts";
-import { CLOSE_DEADLINE } from "../mailroom/deadlines.ts";
-import { inspection } from "../mailroom/inspect.ts";
-import type { FamilySpec } from "../mailroom/keyed-actor-family.ts";
+import { ClaimResultSchema } from "#platform/claims.ts";
+import type { ClaimKey } from "#platform/claims.ts";
+import type { ActivationRuntime } from "#platform/mailroom.ts";
+import { CLOSE_DEADLINE } from "#platform/mailroom/deadlines.ts";
+import { inspection } from "#platform/mailroom/inspect.ts";
+import type { FamilySpec } from "#platform/mailroom/keyed-actor-family.ts";
 import {
   ClaimContested,
   MailroomClosed,
-} from "../mailroom/request-failures.ts";
-import type { MailroomError } from "../mailroom/request-failures.ts";
-import type { RequestId } from "../reply-channel.ts";
+} from "#platform/mailroom/request-failures.ts";
+import type { MailroomError } from "#platform/mailroom/request-failures.ts";
 import {
   awaitAnswer,
   cancelCommand,
   offerEnvelope,
   refreshWriter,
   settleEnvelopes,
-} from "./delivery.ts";
-import { send, withActor } from "./handle.ts";
-import type { PumpHandle } from "./handle.ts";
-import { ClaimAttempt } from "./protocol.ts";
-import type { Settled } from "./protocol.ts";
+} from "#platform/pump/delivery.ts";
+import { send, withActor } from "#platform/pump/handle.ts";
+import type { PumpHandle } from "#platform/pump/handle.ts";
+import { ClaimAttempt } from "#platform/pump/protocol.ts";
+import type { Settled } from "#platform/pump/protocol.ts";
+import type { RequestId } from "#platform/reply-channel.ts";
 
 export const newPumpRegistry = <Handle>() => {
   const pumps = MutableHashMap.empty<ClaimKey, Handle>();

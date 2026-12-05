@@ -1,12 +1,12 @@
 import type { EffectActor } from "@xstate/effect";
 import { Context, Deferred, Effect, Exit, Option } from "effect";
 
-import { beforeHookDeadline, HOOK_DEADLINE } from "../platform/platform.ts";
-import type { Mailroom, RequestId } from "../platform/platform.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import type { reviewMachine } from "./machine/machine.ts";
-import { awaitReviewStopped } from "./machine/selectors.ts";
-import type { LineAnswerSchema } from "./protocol.ts";
+import { beforeHookDeadline, HOOK_DEADLINE } from "#platform/platform.ts";
+import type { Mailroom, RequestId } from "#platform/platform.ts";
+import type { reviewMachine } from "#review/machine/machine.ts";
+import { awaitReviewStopped } from "#review/machine/selectors.ts";
+import type { LineAnswerSchema } from "#review/protocol.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export const settingsLineChannel = (mailroom: Mailroom["Service"]) =>
   Effect.gen(function* makeLineChannel() {

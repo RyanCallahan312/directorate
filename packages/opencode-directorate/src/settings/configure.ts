@@ -1,37 +1,37 @@
 import type { Tool } from "@opencode/schema/tool";
 import { Effect, Match, Predicate, Schema } from "effect";
 
-import { DEFAULT_PANEL } from "../dispatch/seat.ts";
-import { LensSchema } from "../ledger/entry.ts";
-import { ignore } from "../platform/error.ts";
+import { DEFAULT_PANEL } from "#dispatch/seat.ts";
+import { LensSchema } from "#ledger/entry.ts";
+import { ignore } from "#platform/error.ts";
 import {
   ActivationAdmission,
   actorFromToolContext,
   Host,
   optional,
   str,
-} from "../platform/platform.ts";
-import type { DefineTool } from "../platform/platform.ts";
+} from "#platform/platform.ts";
+import type { DefineTool } from "#platform/platform.ts";
 import {
   DEFAULT_BUDGET,
   DEFAULT_MODE,
   DEFAULT_REVIEW_SCOPE,
   ModeSchema,
   PANEL_BUDGET_FACTOR,
-} from "../review/request.ts";
-import { SessionRouting } from "../seal/seal.ts";
-import { NO_GLOBAL_FILE, NO_PROJECT_FILE } from "./configure-flow.ts";
+} from "#review/request.ts";
+import { SessionRouting } from "#seal/seal.ts";
+import { NO_GLOBAL_FILE, NO_PROJECT_FILE } from "#settings/configure-flow.ts";
 import {
   describe,
   isUnset,
   SettingsFailureSchema,
   SettingsSchema,
   SettingsScopeSchema,
-} from "./file.ts";
-import type { Settings, SettingsScope } from "./file.ts";
-import { DirectorateRpc } from "./rpc.ts";
-import { settingsUnavailable, SettingsStore } from "./store.ts";
-import type { SettingsChanged, SettingsUnavailable } from "./store.ts";
+} from "#settings/file.ts";
+import type { Settings, SettingsScope } from "#settings/file.ts";
+import { DirectorateRpc } from "#settings/rpc.ts";
+import { settingsUnavailable, SettingsStore } from "#settings/store.ts";
+import type { SettingsChanged, SettingsUnavailable } from "#settings/store.ts";
 
 class SettingsRejected extends Schema.TaggedError<
   SettingsRejected,

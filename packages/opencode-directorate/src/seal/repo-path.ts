@@ -1,6 +1,6 @@
 import { Effect, Option, Schema, SchemaTransformation } from "effect";
 
-import { failInvalidSchemaValue } from "../platform/stored.ts";
+import { failInvalidSchemaValue } from "#platform/stored.ts";
 
 const normalizeRelativePosixPath = (input: string) => {
   const trimmed = input.trim();

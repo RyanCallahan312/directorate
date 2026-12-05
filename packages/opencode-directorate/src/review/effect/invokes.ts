@@ -1,11 +1,10 @@
 import { createEffectLogic } from "@xstate/effect";
 import { Effect, Option, Schema } from "effect";
 
-import { Records } from "../../records/records.ts";
-import { describe } from "../../settings/file.ts";
-import { SettingsStore } from "../../settings/settings.ts";
-import { ReviewJobs, commitResult } from "../door.ts";
-import { epilogue } from "../epilogue.ts";
+import { Records } from "#records/records.ts";
+import { ReviewJobs, commitResult } from "#review/door.ts";
+import { fileRequest } from "#review/effect/file.ts";
+import { epilogue } from "#review/epilogue.ts";
 import {
   ClosingInputSchema,
   ClosingTurnSchema,
@@ -14,8 +13,9 @@ import {
   SealInputSchema,
   SettingsOutputSchema,
   TransactedSchema,
-} from "../protocol.ts";
-import { fileRequest } from "./file.ts";
+} from "#review/protocol.ts";
+import { describe } from "#settings/file.ts";
+import { SettingsStore } from "#settings/settings.ts";
 
 const transactRequest = Effect.fnUntraced(function* transactRequest(
   input: typeof RequestInputSchema.Type

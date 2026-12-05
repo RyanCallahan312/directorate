@@ -1,18 +1,18 @@
 import { Duration } from "effect";
 
 import {
-  AbandonRequestSchema,
-  ClosingTurnSchema,
-  ReportRequestSchema,
-} from "../protocol.ts";
-import {
   applyCommitted,
   recordLaunch,
   reported,
   tookOrigin,
   unserved,
-} from "./context.ts";
-import type { ReviewSetup } from "./machine.ts";
+} from "#review/machine/context.ts";
+import type { ReviewSetup } from "#review/machine/machine.ts";
+import {
+  AbandonRequestSchema,
+  ClosingTurnSchema,
+  ReportRequestSchema,
+} from "#review/protocol.ts";
 
 export const REPORTED_LINGER = Duration.seconds(60);
 export const REPORTED_LAUNCH_LINGER = Duration.minutes(10);

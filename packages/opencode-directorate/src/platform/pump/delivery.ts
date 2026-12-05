@@ -6,19 +6,19 @@ import {
   MailroomClosed,
   NotAdmitted,
   WriterStopped,
-} from "../mailroom/request-failures.ts";
-import type { RequestId } from "../reply-channel.ts";
-import { withActor } from "./handle.ts";
-import type { PumpHandle } from "./handle.ts";
+} from "#platform/mailroom/request-failures.ts";
+import { withActor } from "#platform/pump/handle.ts";
+import type { PumpHandle } from "#platform/pump/handle.ts";
 import {
   Freshness,
   isFresh,
   isTell,
   OfferOutcome,
   SettledSchema,
-} from "./protocol.ts";
-import type { Offer, Settled } from "./protocol.ts";
-import type { PumpBindings } from "./runtime.ts";
+} from "#platform/pump/protocol.ts";
+import type { Offer, Settled } from "#platform/pump/protocol.ts";
+import type { PumpBindings } from "#platform/pump/runtime.ts";
+import type { RequestId } from "#platform/reply-channel.ts";
 
 export const settleOne = <TLogic extends AnyActorLogic, K, HE>(
   handle: PumpHandle<TLogic, K, HE>,

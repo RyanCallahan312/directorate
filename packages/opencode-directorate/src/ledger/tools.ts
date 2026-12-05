@@ -1,16 +1,16 @@
 import type { FileSystem, Path } from "effect";
 
-import type { DefineTool, GitCommands, Host } from "../platform/platform.ts";
+import { registerLedgerAdd } from "#ledger/add.ts";
+import { registerLedgerList } from "#ledger/list.ts";
+import { registerLedgerNote } from "#ledger/note.ts";
+import { registerLedgerVerdict } from "#ledger/verdict.ts";
+import type { DefineTool, GitCommands, Host } from "#platform/platform.ts";
 import type {
   CaptureArtifacts,
   RecordDiscovery,
   Records,
-} from "../records/records.ts";
-import type { ReviewDoor, SessionRouting } from "../seal/seal.ts";
-import { registerLedgerAdd } from "./add.ts";
-import { registerLedgerList } from "./list.ts";
-import { registerLedgerNote } from "./note.ts";
-import { registerLedgerVerdict } from "./verdict.ts";
+} from "#records/records.ts";
+import type { ReviewDoor, SessionRouting } from "#seal/seal.ts";
 
 export type DefineLedgerTool = DefineTool<
   | ReviewDoor

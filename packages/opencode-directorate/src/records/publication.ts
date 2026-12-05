@@ -1,10 +1,10 @@
 import { Context, Effect } from "effect";
 import type { FileSystem } from "effect";
 
-import type { Seal } from "../seal/record.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import type { journalOf } from "./journal.ts";
-import type { RecordFiles } from "./record-files.ts";
+import type { journalOf } from "#records/journal.ts";
+import type { RecordFiles } from "#records/record-files.ts";
+import type { Seal } from "#seal/record.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export const reportPublicationOf = (
   fs: FileSystem.FileSystem,

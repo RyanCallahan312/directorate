@@ -10,6 +10,7 @@ import { noHandwrittenObjectTypeRule } from "./rules/no-handwritten-object-type.
 import { noNameComparisonRule } from "./rules/no-name-comparison.ts";
 import { noRawTimeRule } from "./rules/no-raw-time.ts";
 import { noTargetOutsideMachineRule } from "./rules/no-target-outside-machine.ts";
+import { preferSourceImportsRule } from "./rules/prefer-source-imports.ts";
 
 const directoratePlugin = eslintCompatPlugin({
   meta: { name: "directorate" },
@@ -22,6 +23,7 @@ const directoratePlugin = eslintCompatPlugin({
     "no-name-comparison": noNameComparisonRule,
     "no-raw-time": noRawTimeRule,
     "no-target-outside-machine": noTargetOutsideMachineRule,
+    "prefer-source-imports": preferSourceImportsRule,
   },
 });
 

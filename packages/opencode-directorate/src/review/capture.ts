@@ -1,14 +1,14 @@
 import { Cause, Context, Deferred, Effect, Exit, Option, Schema } from "effect";
 
-import { reviewClaim, WriterStopped } from "../platform/platform.ts";
-import type { MailroomError, RequestId } from "../platform/platform.ts";
-import { Records } from "../records/records.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { openReview as commitInitialSealAndLedger } from "../seal/seal.ts";
-import type { Opened } from "../seal/seal.ts";
-import { commitResult, latched } from "./door.ts";
-import type { reviewCancellation, reviewJobs } from "./door.ts";
-import type { DoorJob } from "./protocol.ts";
+import { reviewClaim, WriterStopped } from "#platform/platform.ts";
+import type { MailroomError, RequestId } from "#platform/platform.ts";
+import { Records } from "#records/records.ts";
+import { commitResult, latched } from "#review/door.ts";
+import type { reviewCancellation, reviewJobs } from "#review/door.ts";
+import type { DoorJob } from "#review/protocol.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import { openReview as commitInitialSealAndLedger } from "#seal/seal.ts";
+import type { Opened } from "#seal/seal.ts";
 
 type CaptureAttempt<A, E, R = never> = Effect.Effect<Opened<A>, E, R>;
 

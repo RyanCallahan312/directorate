@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 
-import type { ActivationId } from "../activation-id.ts";
+import type { ActivationId } from "#platform/activation-id.ts";
 
 const TAPS = Symbol.for("@rc312/opencode-directorate/taps@1");
 

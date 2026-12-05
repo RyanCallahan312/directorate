@@ -1,5 +1,5 @@
-import { unserved } from "./context.ts";
-import type { ReviewSetup } from "./machine.ts";
+import { unserved } from "#review/machine/context.ts";
+import type { ReviewSetup } from "#review/machine/machine.ts";
 
 export const settingsRegion = (setup: ReviewSetup) =>
   setup.createStateConfig("open.settings", {

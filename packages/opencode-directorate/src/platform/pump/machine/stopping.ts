@@ -1,5 +1,5 @@
-import { queuedIds } from "../protocol.ts";
-import type { PumpSetup } from "./machine.ts";
+import type { PumpSetup } from "#platform/pump/machine/machine.ts";
+import { queuedIds } from "#platform/pump/protocol.ts";
 
 export const stopping = (setup: PumpSetup) =>
   setup.createStateConfig("stopping", {

@@ -1,8 +1,8 @@
 import { Context, Effect, FileSystem, Function, Path } from "effect";
 
-import { isDirectory } from "../platform/platform.ts";
-import type { Seal } from "../seal/record.ts";
-import type { RecordFiles } from "./record-files.ts";
+import { isDirectory } from "#platform/platform.ts";
+import type { RecordFiles } from "#records/record-files.ts";
+import type { Seal } from "#seal/record.ts";
 
 export const diffName = (gen: number) =>
   gen ? `diff.g${gen}.patch` : "diff.patch";

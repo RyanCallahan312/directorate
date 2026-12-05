@@ -23,6 +23,11 @@ tester.run("directorate/module-boundaries", moduleBoundariesRule, {
       filename: "src/ledger/add.ts",
     },
     {
+      code: 'import "#review/bureau.ts";',
+      errors: [internal],
+      filename: "src/ledger/add.ts",
+    },
+    {
       code: 'import "../dispatch/ports.ts";',
       errors: [internal],
       filename: "src/review/bureau.ts",
@@ -45,7 +50,7 @@ tester.run("directorate/module-boundaries", moduleBoundariesRule, {
       name: "a server package import makes the module non-primitive",
     },
     {
-      code: 'import "../dispatch/dispatch.ts";',
+      code: 'import "#dispatch/dispatch.ts";',
       errors: [entry],
       filename: "src/ledger/add.ts",
     },
@@ -70,7 +75,7 @@ tester.run("directorate/module-boundaries", moduleBoundariesRule, {
       filename: "src/gui.ts",
     },
     {
-      code: 'import "./rpc.ts";',
+      code: 'import "#rpc.ts";',
       errors: [client],
       filename: "src/tui.ts",
     },
@@ -96,6 +101,7 @@ tester.run("directorate/module-boundaries", moduleBoundariesRule, {
   valid: [
     { code: 'import "./door.ts";', filename: "src/review/bureau.ts" },
     { code: 'import "../review/window.ts";', filename: "src/seal/record.ts" },
+    { code: 'import "#review/window.ts";', filename: "src/seal/record.ts" },
     { code: 'import "../agents/agent.ts";', filename: "src/ledger/add.ts" },
     { code: 'import "../seal/seal.ts";', filename: "src/ledger/add.ts" },
     {

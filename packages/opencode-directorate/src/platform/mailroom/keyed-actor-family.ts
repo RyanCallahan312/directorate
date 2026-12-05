@@ -4,27 +4,30 @@ import type { Context, Duration } from "effect";
 import { Deferred, Effect, Exit, Option, Ref, Scope, Stream } from "effect";
 import type { AnyActorLogic, EventFromLogic, SnapshotFrom } from "xstate";
 
-import type { ClaimKey } from "../claims.ts";
-import { warnUnlessInterrupted } from "../error.ts";
-import { keyedLock } from "../keyed-lock.ts";
-import type { ActivationRuntime } from "../mailroom.ts";
-import { PumpDesk } from "../pump/desk.ts";
-import { liveActor, newPumpHandle, send } from "../pump/handle.ts";
-import type { PumpHandle } from "../pump/handle.ts";
-import { pumpMachine } from "../pump/machine/machine.ts";
-import { acceptsEntries, isPumpQuiet } from "../pump/machine/selectors.ts";
-import type { DeliveryReceiptSchema } from "../pump/protocol.ts";
-import { bindPumpDesk, newPumpRegistry } from "../pump/runtime.ts";
-import { submitOnPump } from "../pump/submit.ts";
-import type { RequestId } from "../reply-channel.ts";
-import { commandPaths } from "./command-paths.ts";
-import { TOOL_DEADLINE } from "./deadlines.ts";
-import { localFamily } from "./local-family.ts";
+import type { ClaimKey } from "#platform/claims.ts";
+import { warnUnlessInterrupted } from "#platform/error.ts";
+import { keyedLock } from "#platform/keyed-lock.ts";
+import type { ActivationRuntime } from "#platform/mailroom.ts";
+import { commandPaths } from "#platform/mailroom/command-paths.ts";
+import { TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
+import { localFamily } from "#platform/mailroom/local-family.ts";
 import {
   AskTimedOut,
   MailroomClosed,
   WriterStopped,
-} from "./request-failures.ts";
+} from "#platform/mailroom/request-failures.ts";
+import { PumpDesk } from "#platform/pump/desk.ts";
+import { liveActor, newPumpHandle, send } from "#platform/pump/handle.ts";
+import type { PumpHandle } from "#platform/pump/handle.ts";
+import { pumpMachine } from "#platform/pump/machine/machine.ts";
+import {
+  acceptsEntries,
+  isPumpQuiet,
+} from "#platform/pump/machine/selectors.ts";
+import type { DeliveryReceiptSchema } from "#platform/pump/protocol.ts";
+import { bindPumpDesk, newPumpRegistry } from "#platform/pump/runtime.ts";
+import { submitOnPump } from "#platform/pump/submit.ts";
+import type { RequestId } from "#platform/reply-channel.ts";
 
 export interface FamilySpec<TLogic extends AnyActorLogic, K, HE, HR> {
   readonly claim: (key: K) => ClaimKey;

@@ -1,14 +1,14 @@
 import { Schema } from "effect";
 
-import { DispatchableIdSchema, SeatAgent } from "../agents/agent.ts";
-import type { Actor } from "../agents/agent.ts";
+import { DispatchableIdSchema, SeatAgent } from "#agents/agent.ts";
+import type { Actor } from "#agents/agent.ts";
 import {
   CallIdSchema,
   MessageIdSchema,
   SessionIdSchema,
-} from "../platform/host-id.ts";
-import { Time } from "../platform/stored.ts";
-import type { Seal } from "../seal/record.ts";
+} from "#platform/host-id.ts";
+import { Time } from "#platform/stored.ts";
+import type { Seal } from "#seal/record.ts";
 
 const opt = Schema.optional;
 

@@ -1,9 +1,9 @@
-export { reviewLayer } from "./bureau.ts";
+export { reviewLayer } from "#review/bureau.ts";
 
-export { reviewCommand } from "./command.ts";
+export { reviewCommand } from "#review/command.ts";
 
-export { sessionPrefix } from "./prefix.ts";
+export { sessionPrefix } from "#review/prefix.ts";
 
-export { SessionMarkers } from "./session-ports.ts";
+export { SessionMarkers } from "#review/session-ports.ts";
 
-export { reviewTools } from "./tools.ts";
+export { reviewTools } from "#review/tools.ts";

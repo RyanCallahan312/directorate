@@ -78,6 +78,10 @@ const loadCopy = async (): Promise<LeaseModule> => {
     join(copy, "node_modules"),
     "junction"
   );
+  cpSync(
+    new URL("../package.json", import.meta.url),
+    join(copy, "package.json")
+  );
   cpSync(new URL("../src", import.meta.url), join(copy, "src"), {
     recursive: true,
   });

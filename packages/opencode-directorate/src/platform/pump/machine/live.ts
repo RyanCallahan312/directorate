@@ -1,3 +1,4 @@
+import type { PumpSetup } from "#platform/pump/machine/machine.ts";
 import {
   Settlement,
   EntrySchema,
@@ -13,8 +14,7 @@ import {
   Queued,
   queues,
   withoutQueued,
-} from "../protocol.ts";
-import type { PumpSetup } from "./machine.ts";
+} from "#platform/pump/protocol.ts";
 
 const OFFER_ATTEMPTS = 3;
 

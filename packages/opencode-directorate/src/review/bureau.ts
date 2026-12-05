@@ -1,19 +1,21 @@
 import { Context, Deferred, Effect, Layer, Stream } from "effect";
 
-import { LaunchOrigins, ReviewObservation } from "../dispatch/dispatch.ts";
+import { LaunchOrigins, ReviewObservation } from "#dispatch/dispatch.ts";
 import {
   ChangeBulletin,
   Mailroom,
   RequestIdSchema,
   SessionHints,
   WriterClaims,
-} from "../platform/platform.ts";
-import { ActiveSeal } from "../records/records.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { ReviewDoor, SessionRouting, sessionsBase } from "../seal/seal.ts";
-import { reviewActiveSeal } from "./active-seal.ts";
-import { pendingCaptures, ReviewCapture, reviewCapture } from "./capture.ts";
-import { reviewMutation, reviewReads } from "./door-access.ts";
+} from "#platform/platform.ts";
+import { ActiveSeal } from "#records/records.ts";
+import { reviewActiveSeal } from "#review/active-seal.ts";
+import {
+  pendingCaptures,
+  ReviewCapture,
+  reviewCapture,
+} from "#review/capture.ts";
+import { reviewMutation, reviewReads } from "#review/door-access.ts";
 import {
   postReviewCommand,
   reviewCancellation,
@@ -24,28 +26,30 @@ import {
   reviewJobs,
   submitReviewCommand,
   submitTypedReviewCommand,
-} from "./door.ts";
-import { ReviewFiling } from "./effect/file.ts";
-import { reviewFilingChannels } from "./filing-channels.ts";
-import { reviewLaunches } from "./launches.ts";
-import { committedSeal, writerPresent } from "./machine/selectors.ts";
-import { observeReviewWriter } from "./observation.ts";
+} from "#review/door.ts";
+import { ReviewFiling } from "#review/effect/file.ts";
+import { reviewFilingChannels } from "#review/filing-channels.ts";
+import { reviewLaunches } from "#review/launches.ts";
+import { committedSeal, writerPresent } from "#review/machine/selectors.ts";
+import { observeReviewWriter } from "#review/observation.ts";
 import {
   reviewSessionMarkers,
   reviewSessionRouting,
   SessionMarkers,
-} from "./session-ports.ts";
+} from "#review/session-ports.ts";
 import {
   reviewSettingsLine,
   SettingsLine,
   settingsLineChannel,
-} from "./settings-line.ts";
+} from "#review/settings-line.ts";
 import {
   hydrateReview,
   registerReviewOffice,
   reviewWriterViews,
-} from "./writer-office.ts";
-import type { ReviewPorts } from "./writer-office.ts";
+} from "#review/writer-office.ts";
+import type { ReviewPorts } from "#review/writer-office.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import { ReviewDoor, SessionRouting, sessionsBase } from "#seal/seal.ts";
 
 const localReviewRequests = (epoch: Mailroom["Service"]["epoch"]) => {
   let asked = 0;

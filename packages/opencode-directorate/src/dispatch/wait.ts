@@ -1,18 +1,18 @@
 import { Effect, Option, Schema, Stream } from "effect";
 
-import { actorFromToolContext, str } from "../platform/platform.ts";
-import type { DefineTool } from "../platform/platform.ts";
-import { Records, ReportPublication, sealIdOf } from "../records/records.ts";
-import { budget, isLocked } from "../review/window.ts";
-import { ReviewDoor, ToolCall, withBudgetFooter } from "../seal/seal.ts";
-import { outstandingDispatches } from "./lifecycle.ts";
-import { ReviewObservation } from "./ports.ts";
+import { outstandingDispatches } from "#dispatch/lifecycle.ts";
+import { ReviewObservation } from "#dispatch/ports.ts";
 import {
   finishedSince,
   isWaitReady,
   LOCKED_WAIT_REPLY,
   waitSummary,
-} from "./wait-summary.ts";
+} from "#dispatch/wait-summary.ts";
+import { actorFromToolContext, str } from "#platform/platform.ts";
+import type { DefineTool } from "#platform/platform.ts";
+import { Records, ReportPublication, sealIdOf } from "#records/records.ts";
+import { budget, isLocked } from "#review/window.ts";
+import { ReviewDoor, ToolCall, withBudgetFooter } from "#seal/seal.ts";
 
 export const waitTool = (
   tool: DefineTool<ReviewDoor | ReviewObservation | Records | ReportPublication>

@@ -2,18 +2,18 @@ import { Match, Schema } from "effect";
 import type { DateTime } from "effect";
 import { initialTransition } from "xstate";
 
-import type { CallId, MessageId, SessionId } from "../platform/host-id.ts";
-import type { Seal } from "../seal/record.ts";
 import type {
   Dispatch,
   ReturnStatusSchema,
   TerminalStatus,
-} from "./lifecycle.ts";
-import { settlement } from "./machine/machine.ts";
-import { isRestoredLaunch, stepRun } from "./machine/selectors.ts";
-import type { SettlementEvent } from "./machine/selectors.ts";
-import { EndEvidenceCases, endsRun } from "./protocol.ts";
-import type { EndEvidence } from "./protocol.ts";
+} from "#dispatch/lifecycle.ts";
+import { settlement } from "#dispatch/machine/machine.ts";
+import { isRestoredLaunch, stepRun } from "#dispatch/machine/selectors.ts";
+import type { SettlementEvent } from "#dispatch/machine/selectors.ts";
+import { EndEvidenceCases, endsRun } from "#dispatch/protocol.ts";
+import type { EndEvidence } from "#dispatch/protocol.ts";
+import type { CallId, MessageId, SessionId } from "#platform/host-id.ts";
+import type { Seal } from "#seal/record.ts";
 
 const EndMarkerSchema = Schema.Literals(["idle", "execution"]);
 

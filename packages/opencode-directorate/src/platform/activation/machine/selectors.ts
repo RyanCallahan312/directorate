@@ -1,7 +1,7 @@
 import type { EffectActor } from "@xstate/effect";
 import { Schema } from "effect";
 
-import type { activationMachine } from "./machine.ts";
+import type { activationMachine } from "#platform/activation/machine/machine.ts";
 
 export type ActivationSnapshot = ReturnType<
   EffectActor<typeof activationMachine>["getSnapshot"]

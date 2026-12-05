@@ -1,10 +1,10 @@
 import { DateTime, Effect, FileSystem, Path, Schema } from "effect";
 
-import { Host } from "../platform/platform.ts";
-import { publishFinishedArchive } from "./archive.ts";
-import { copyReview } from "./export-copy.ts";
-import { collectSessionExports } from "./export-sessions.ts";
-import { Records, sealIdOf } from "./repository.ts";
+import { Host } from "#platform/platform.ts";
+import { publishFinishedArchive } from "#records/archive.ts";
+import { copyReview } from "#records/export-copy.ts";
+import { collectSessionExports } from "#records/export-sessions.ts";
+import { Records, sealIdOf } from "#records/repository.ts";
 
 export const ExportManifest = Schema.fromJsonString(
   Schema.Struct({

@@ -1,7 +1,7 @@
 import { Effect, Predicate } from "effect";
 import { Digest } from "effect/crypto";
 
-import { encodeUtf8 } from "./utf8.ts";
+import { encodeUtf8 } from "#platform/utf8.ts";
 
 export const sha256 = Effect.fnUntraced(function* sha256(
   s: string | Uint8Array

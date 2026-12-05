@@ -1,11 +1,11 @@
 import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
 
-import { backend, configure, SettingsError } from "./configure-flow.ts";
-import type { Backend, Dialogs } from "./configure-flow.ts";
-import { SettingsFailureSchema } from "./file.ts";
-import type { SettingsView, WriteInput, WriteResult } from "./rpc.ts";
+import { backend, configure, SettingsError } from "#settings/configure-flow.ts";
+import type { Backend, Dialogs } from "#settings/configure-flow.ts";
+import { SettingsFailureSchema } from "#settings/file.ts";
+import type { SettingsView, WriteInput, WriteResult } from "#settings/rpc.ts";
 
-export { isWarning } from "./configure-flow.ts";
+export { isWarning } from "#settings/configure-flow.ts";
 
 export const CONFIGURE_DESCRIPTION =
   "Default review scope and mode, Directorate Seats (panel models) and thinking levels, time budgets, and disabled lenses";

@@ -1,11 +1,11 @@
 import { Schema } from "effect";
 
-import { Liaison } from "../agents/agent.ts";
-import type { Actor } from "../agents/agent.ts";
-import { MessageIdSchema, SessionIdSchema } from "../platform/host-id.ts";
-import { Time } from "../platform/stored.ts";
-import type { Seal } from "../seal/record.ts";
-import { SealIdSchema } from "../seal/seal-id.ts";
+import { Liaison } from "#agents/agent.ts";
+import type { Actor } from "#agents/agent.ts";
+import { MessageIdSchema, SessionIdSchema } from "#platform/host-id.ts";
+import { Time } from "#platform/stored.ts";
+import type { Seal } from "#seal/record.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
 
 const list = Schema.Array;
 const opt = Schema.optional;

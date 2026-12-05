@@ -1,10 +1,9 @@
-import type { Actor } from "../agents/agent.ts";
-import { actorName, seatName } from "../dispatch/run.ts";
-import { unresolved } from "../ledger/decide.ts";
-import type { Ledger } from "../ledger/entry.ts";
-import { coverageSummary } from "../seal/coverage.ts";
-import { outsideContainment } from "./coverage-render.ts";
-import type { Directive } from "./directive.ts";
+import type { Actor } from "#agents/agent.ts";
+import { actorName, seatName } from "#dispatch/run.ts";
+import { unresolved } from "#ledger/decide.ts";
+import type { Ledger } from "#ledger/entry.ts";
+import { outsideContainment } from "#report/coverage-render.ts";
+import type { Directive } from "#report/directive.ts";
 import {
   finding,
   findingOrder,
@@ -14,8 +13,9 @@ import {
   renderSeats,
   projectDuplicateRoots,
   seatsRaising,
-} from "./findings-render.ts";
-import type { ReportSchema } from "./render.ts";
+} from "#report/findings-render.ts";
+import type { ReportSchema } from "#report/render.ts";
+import { coverageSummary } from "#seal/coverage.ts";
 
 export type DirectiveMarkdown = Omit<
   typeof ReportSchema.Type,

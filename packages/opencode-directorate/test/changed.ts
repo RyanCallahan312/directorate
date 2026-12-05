@@ -105,7 +105,9 @@ const resolveImport = (file: string, specifier: string) => {
     return "src/index.ts";
   }
 
-  const target = path.normalize(path.join(path.dirname(file), specifier));
+  const target = specifier.startsWith("#")
+    ? path.join("src", specifier.slice(1))
+    : path.join(path.dirname(file), specifier);
 
   return [
     target,
@@ -313,7 +315,7 @@ const dynamicImport = (tokens: readonly Token[], index: number) => {
     const prefix = literalText(token);
 
     // Only interpolation in the query or fragment leaves a known file path.
-    return /[?#]/u.test(prefix) ? prefix : undefined;
+    return /[?#]/u.test(prefix.slice(1)) ? prefix : undefined;
   }
 
   return literalAt(tokens, index, true);
@@ -448,9 +450,10 @@ const sourceOf = memoizeByFile((file) => {
     if (
       specifier !== undefined &&
       (/^\.\.?\//u.test(specifier) ||
+        specifier.startsWith("#") ||
         specifier === "@rc312/opencode-directorate")
     ) {
-      const [pathname = specifier] = specifier.split(/[?#]/u, 1);
+      const [pathname = specifier] = specifier.split(/(?!^)[?#]/u, 1);
       const target = resolveImport(file, pathname);
 
       if (target !== undefined) {

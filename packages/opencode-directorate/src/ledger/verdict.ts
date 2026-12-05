@@ -1,17 +1,27 @@
 import type { Tool } from "@opencode/schema/tool";
 import { DateTime, Effect, Option, Schema } from "effect";
 
-import { Compliance, Liaison } from "../agents/agent.ts";
+import { Compliance, Liaison } from "#agents/agent.ts";
+import { adjudicateVerdict, VerdictRefused } from "#ledger/decide.ts";
+import {
+  asEntryId,
+  isConfirming,
+  SeveritySchema,
+  Verdict,
+  VerdictKindSchema,
+} from "#ledger/entry.ts";
+import type { Entry, Ledger } from "#ledger/entry.ts";
+import type { DefineLedgerTool } from "#ledger/tools.ts";
 import {
   actorFromToolContext,
   optional,
   positiveInt,
   str,
   strArr,
-} from "../platform/platform.ts";
-import { sealIdOf } from "../records/records.ts";
-import type { Seal } from "../seal/record.ts";
-import { SideSchema } from "../seal/region.ts";
+} from "#platform/platform.ts";
+import { sealIdOf } from "#records/records.ts";
+import type { Seal } from "#seal/record.ts";
+import { SideSchema } from "#seal/region.ts";
 import {
   RepoPath,
   ReviewDoor,
@@ -19,17 +29,7 @@ import {
   checkQuote,
   withBudgetFooter,
   ToolCall,
-} from "../seal/seal.ts";
-import { adjudicateVerdict, VerdictRefused } from "./decide.ts";
-import {
-  asEntryId,
-  isConfirming,
-  SeveritySchema,
-  Verdict,
-  VerdictKindSchema,
-} from "./entry.ts";
-import type { Entry, Ledger } from "./entry.ts";
-import type { DefineLedgerTool } from "./tools.ts";
+} from "#seal/seal.ts";
 
 class NoEntry extends Schema.TaggedError<
   NoEntry,

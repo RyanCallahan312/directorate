@@ -1,4 +1,4 @@
-import type { StationSetup } from "./machine.ts";
+import type { StationSetup } from "#platform/station/machine/machine.ts";
 
 export const leaseRegion = (setup: StationSetup) =>
   setup.createStateConfig("active.lease", {

@@ -1,9 +1,9 @@
 import { DateTime, Duration, Effect, FileSystem, Option } from "effect";
 
-import { ignore } from "../platform/error.ts";
-import { IO_CONCURRENCY } from "../platform/platform.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { ActiveSeal } from "./active-seal.ts";
+import { ignore } from "#platform/error.ts";
+import { IO_CONCURRENCY } from "#platform/platform.ts";
+import { ActiveSeal } from "#records/active-seal.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 const reviewRetentionAge = Duration.days(31);
 

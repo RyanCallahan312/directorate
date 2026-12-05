@@ -1,8 +1,7 @@
 import { Match, Result, Schema } from "effect";
 
-import { Compliance, Liaison } from "../agents/agent.ts";
-import type { Actor, Agent } from "../agents/agent.ts";
-import type { Anchor } from "../seal/region.ts";
+import { Compliance, Liaison } from "#agents/agent.ts";
+import type { Actor, Agent } from "#agents/agent.ts";
 import {
   EntryStatusSchema,
   isConfirming,
@@ -12,8 +11,9 @@ import {
   SeveritySchema,
   Verdict,
   VerdictKindSchema,
-} from "./entry.ts";
-import type { Entry, EntryId, Ledger } from "./entry.ts";
+} from "#ledger/entry.ts";
+import type { Entry, EntryId, Ledger } from "#ledger/entry.ts";
+import type { Anchor } from "#seal/region.ts";
 
 export const RANK = Schema.Record(SeveritySchema, Schema.Int).make({
   blocking: 0,

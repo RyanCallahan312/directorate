@@ -1,11 +1,10 @@
 import { DateTime } from "effect";
 
-import { isLaunching } from "../../dispatch/lifecycle.ts";
-import type { RequestId } from "../../platform/platform.ts";
-import { EpochMillis } from "../../platform/stored.ts";
-import type { StoreVersion } from "../../records/records.ts";
-import type { Seal } from "../../seal/record.ts";
-import { LaunchOriginSchema, ReviewHoldingSchema } from "../protocol.ts";
+import { isLaunching } from "#dispatch/lifecycle.ts";
+import type { RequestId } from "#platform/platform.ts";
+import { EpochMillis } from "#platform/stored.ts";
+import type { StoreVersion } from "#records/records.ts";
+import { LaunchOriginSchema, ReviewHoldingSchema } from "#review/protocol.ts";
 import type {
   FilingRequestSchema,
   Held,
@@ -13,7 +12,8 @@ import type {
   ReviewInputSchema,
   TakeOriginSchema,
   Transacted,
-} from "../protocol.ts";
+} from "#review/protocol.ts";
+import type { Seal } from "#seal/record.ts";
 
 export const holds = (context: ReviewContext): context is Held =>
   ReviewHoldingSchema.guards.Held(context.holding);

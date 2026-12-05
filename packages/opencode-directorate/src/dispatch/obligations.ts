@@ -1,14 +1,14 @@
-import { Auditor, Compliance } from "../agents/agent.ts";
-import { entryIdsIn, isAnswered } from "../ledger/entry.ts";
-import type { Ledger } from "../ledger/entry.ts";
-import type { Seal } from "../seal/record.ts";
+import { Auditor, Compliance } from "#agents/agent.ts";
 import {
   dispatchQuestion,
   isCompleted,
   isDispatchFailed,
   outstandingDispatches,
-} from "./run.ts";
-import type { Dispatch } from "./run.ts";
+} from "#dispatch/run.ts";
+import type { Dispatch } from "#dispatch/run.ts";
+import { entryIdsIn, isAnswered } from "#ledger/entry.ts";
+import type { Ledger } from "#ledger/entry.ts";
+import type { Seal } from "#seal/record.ts";
 
 const dispatchKey = (c: Dispatch) =>
   `${c.agent}\0${c.model ?? ""}\0${dispatchQuestion(c)}`;

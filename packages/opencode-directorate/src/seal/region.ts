@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 
-import { SessionIdSchema } from "../platform/host-id.ts";
-import type { SessionId } from "../platform/host-id.ts";
-import { Count } from "../platform/stored.ts";
+import { SessionIdSchema } from "#platform/host-id.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import { Count } from "#platform/stored.ts";
 
 const list = Schema.Array;
 const opt = Schema.optional;

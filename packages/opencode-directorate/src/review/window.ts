@@ -1,6 +1,6 @@
 import { DateTime, Duration, Effect, Schema } from "effect";
 
-import { EpochMillis, Time } from "../platform/stored.ts";
+import { EpochMillis, Time } from "#platform/stored.ts";
 
 export const PhaseSchema = Schema.Literals(["normal", "drain", "locked"]);
 

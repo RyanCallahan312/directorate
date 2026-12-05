@@ -2,8 +2,8 @@ import { Agent, Skill } from "@opencode/plugin/effect";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { Yaml } from "effect/encoding";
 
-import { Host } from "../platform/platform.ts";
-import { AgentIdSchema } from "./agent.ts";
+import { AgentIdSchema } from "#agents/agent.ts";
+import { Host } from "#platform/platform.ts";
 
 const AgentFrontmatterSchema = Schema.Struct({
   color: Agent.Info.fields.color,

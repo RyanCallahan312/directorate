@@ -1,6 +1,6 @@
 import { Result, Schema } from "effect";
 
-import { Anchor, SIDE_NAMES } from "./region.ts";
+import { Anchor, SIDE_NAMES } from "#seal/region.ts";
 
 export class AnchorRejected extends Schema.TaggedError<
   AnchorRejected,

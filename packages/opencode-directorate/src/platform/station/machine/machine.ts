@@ -1,14 +1,17 @@
 import { setupEffect } from "@xstate/effect";
 import { Duration, Effect, Schema } from "effect";
 
-import { bootLogic } from "../boot-effect.ts";
-import { eventsLogic } from "../events-effect.ts";
+import { bootLogic } from "#platform/station/boot-effect.ts";
+import { eventsLogic } from "#platform/station/events-effect.ts";
 import {
   acquireLogic,
   deposeLogic,
   drainLogic,
   guardLogic,
-} from "../lease-effect.ts";
+} from "#platform/station/lease-effect.ts";
+import { bootRegion } from "#platform/station/machine/boot.ts";
+import { leaseRegion } from "#platform/station/machine/lease.ts";
+import { tapRegion } from "#platform/station/machine/tap.ts";
 import {
   ItemSchema,
   RouteItemSchema,
@@ -19,13 +22,10 @@ import {
   StationEvents,
   stationStates,
   TAP_BACKOFF,
-} from "../protocol.ts";
-import { routeLogic } from "../route-effect.ts";
-import { StreamItems } from "../stream-items.ts";
-import { tapping } from "../taps.ts";
-import { bootRegion } from "./boot.ts";
-import { leaseRegion } from "./lease.ts";
-import { tapRegion } from "./tap.ts";
+} from "#platform/station/protocol.ts";
+import { routeLogic } from "#platform/station/route-effect.ts";
+import { StreamItems } from "#platform/station/stream-items.ts";
+import { tapping } from "#platform/station/taps.ts";
 
 const setup = setupEffect({
   actions: {

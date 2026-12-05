@@ -1,17 +1,17 @@
 import { DateTime } from "effect";
 import type { Stream } from "effect";
 
-import type { Ledger } from "../ledger/entry.ts";
-import { isLocked } from "../review/window.ts";
-import type { Phase } from "../review/window.ts";
-import type { Seal } from "../seal/record.ts";
 import {
   dispatchName,
   outstandingDispatches,
   perSession,
-} from "./lifecycle.ts";
-import type { Dispatch } from "./lifecycle.ts";
-import type { ReviewObservation } from "./ports.ts";
+} from "#dispatch/lifecycle.ts";
+import type { Dispatch } from "#dispatch/lifecycle.ts";
+import type { ReviewObservation } from "#dispatch/ports.ts";
+import type { Ledger } from "#ledger/entry.ts";
+import { isLocked } from "#review/window.ts";
+import type { Phase } from "#review/window.ts";
+import type { Seal } from "#seal/record.ts";
 
 export const LOCKED_WAIT_REPLY =
   "The budget is locked: call directorate_report now; it stops the runs still going.";

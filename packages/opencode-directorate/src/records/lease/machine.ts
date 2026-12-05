@@ -3,7 +3,7 @@ import { Context, Duration, Schema } from "effect";
 import type { Effect } from "effect";
 import type { SnapshotFrom } from "xstate";
 
-import { LeaseFile } from "./file.ts";
+import { LeaseFile } from "#records/lease/file.ts";
 import {
   BeatOutputSchema,
   HoldingContextSchema,
@@ -13,7 +13,7 @@ import {
   PlacementSchema,
   PlaceOutputSchema,
   VacateOutputSchema,
-} from "./protocol.ts";
+} from "#records/lease/protocol.ts";
 
 export class HoldingLoss extends Context.Service<
   HoldingLoss,

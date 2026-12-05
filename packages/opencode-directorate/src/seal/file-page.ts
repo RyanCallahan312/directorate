@@ -1,10 +1,10 @@
 import { Effect } from "effect";
 
-import { linesOf, outsideWorktreeScope, readable } from "./content.ts";
-import { OutputPageBudget, pad, splitLong } from "./page-budget.ts";
-import type { Seal } from "./record.ts";
-import { isBaseSide } from "./region.ts";
-import type { Side } from "./region.ts";
+import { linesOf, outsideWorktreeScope, readable } from "#seal/content.ts";
+import { OutputPageBudget, pad, splitLong } from "#seal/page-budget.ts";
+import type { Seal } from "#seal/record.ts";
+import { isBaseSide } from "#seal/region.ts";
+import type { Side } from "#seal/region.ts";
 
 const READ_MAX_LINES = 400;
 

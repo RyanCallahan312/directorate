@@ -1,8 +1,8 @@
 import { initialTransition, transition } from "xstate";
 import type { EventFromLogic, SnapshotFrom } from "xstate";
 
-import type { Dispatch } from "../lifecycle.ts";
-import { settlement } from "./machine.ts";
+import type { Dispatch } from "#dispatch/lifecycle.ts";
+import { settlement } from "#dispatch/machine/machine.ts";
 
 type SettlementSnapshot = SnapshotFrom<typeof settlement>;
 

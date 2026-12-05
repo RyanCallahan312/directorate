@@ -1,20 +1,20 @@
 import { Schema } from "effect";
 import type { DateTime } from "effect";
 
-import { failedDispatches } from "../dispatch/obligations.ts";
-import { isPartialSeat, missingSeats } from "../dispatch/panel.ts";
-import { outstandingDispatches } from "../dispatch/run.ts";
-import { isSecret } from "../exclusions.ts";
-import { unresolved } from "../ledger/decide.ts";
-import { SeveritySchema } from "../ledger/entry.ts";
-import type { Ledger, Severity } from "../ledger/entry.ts";
-import { Time } from "../platform/stored.ts";
-import { isLocked } from "../review/window.ts";
-import type { Phase } from "../review/window.ts";
-import { coverageSummary } from "../seal/coverage.ts";
-import type { Seal } from "../seal/record.ts";
-import { renderDirectiveMarkdown } from "./directive-markdown.ts";
-import type { DirectiveMarkdown } from "./directive-markdown.ts";
+import { failedDispatches } from "#dispatch/obligations.ts";
+import { isPartialSeat, missingSeats } from "#dispatch/panel.ts";
+import { outstandingDispatches } from "#dispatch/run.ts";
+import { isSecret } from "#exclusions.ts";
+import { unresolved } from "#ledger/decide.ts";
+import { SeveritySchema } from "#ledger/entry.ts";
+import type { Ledger, Severity } from "#ledger/entry.ts";
+import { Time } from "#platform/stored.ts";
+import { renderDirectiveMarkdown } from "#report/directive-markdown.ts";
+import type { DirectiveMarkdown } from "#report/directive-markdown.ts";
+import { isLocked } from "#review/window.ts";
+import type { Phase } from "#review/window.ts";
+import { coverageSummary } from "#seal/coverage.ts";
+import type { Seal } from "#seal/record.ts";
 
 const list = Schema.Array;
 const opt = Schema.optional;

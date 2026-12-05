@@ -2,8 +2,8 @@ import type { Plugin } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Effect } from "effect";
 
-import { Liaison } from "../agents/agent.ts";
-import { InvalidRequest, recheckFlag, reviewRequest } from "./request.ts";
+import { Liaison } from "#agents/agent.ts";
+import { InvalidRequest, recheckFlag, reviewRequest } from "#review/request.ts";
 
 export const reviewCommand = (host: Plugin.Context) =>
   ({

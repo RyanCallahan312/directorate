@@ -1,16 +1,16 @@
 import { Schema } from "effect";
 
-import { Compliance, SeatAgent } from "../agents/agent.ts";
-import { isPartialSeat, missingSeats } from "../dispatch/panel.ts";
-import { outstandingDispatches, seatName } from "../dispatch/run.ts";
-import { currentSeverity } from "../ledger/decide.ts";
-import type { Ledger } from "../ledger/entry.ts";
-import { isDraining, isLocked } from "../review/window.ts";
-import type { Phase } from "../review/window.ts";
-import { coverageSummary } from "../seal/coverage.ts";
-import type { Seal } from "../seal/record.ts";
-import { GapGateSchema } from "./directive.ts";
-import type { GapGate, Remembered } from "./directive.ts";
+import { Compliance, SeatAgent } from "#agents/agent.ts";
+import { isPartialSeat, missingSeats } from "#dispatch/panel.ts";
+import { outstandingDispatches, seatName } from "#dispatch/run.ts";
+import { currentSeverity } from "#ledger/decide.ts";
+import type { Ledger } from "#ledger/entry.ts";
+import { GapGateSchema } from "#report/directive.ts";
+import type { GapGate, Remembered } from "#report/directive.ts";
+import { isDraining, isLocked } from "#review/window.ts";
+import type { Phase } from "#review/window.ts";
+import { coverageSummary } from "#seal/coverage.ts";
+import type { Seal } from "#seal/record.ts";
 
 export class Hold extends Schema.Class<Hold, { readonly brand: unique symbol }>(
   "directorate/Hold"

@@ -1,17 +1,17 @@
 import { Effect } from "effect";
 
-import { exclusionReason } from "../exclusions.ts";
+import { exclusionReason } from "#exclusions.ts";
 import {
   GitCommands,
   GitListing,
   IO_CONCURRENCY,
   sha256,
   Worktree,
-} from "../platform/platform.ts";
-import { decodeUtf8 } from "../platform/utf8.ts";
-import { linesOf, looksBinary } from "./content.ts";
-import { FileEntry, Region } from "./region.ts";
-import type { FileStatusSchema } from "./region.ts";
+} from "#platform/platform.ts";
+import { decodeUtf8 } from "#platform/utf8.ts";
+import { linesOf, looksBinary } from "#seal/content.ts";
+import { FileEntry, Region } from "#seal/region.ts";
+import type { FileStatusSchema } from "#seal/region.ts";
 
 const FILE_REGION_LINES = 300;
 

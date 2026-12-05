@@ -1,25 +1,29 @@
 import { DateTime, Effect, Schema } from "effect";
 
-import { Actor } from "../../agents/agent.ts";
-import { unansweredQuestions } from "../../dispatch/lifecycle.ts";
-import { scopeOf } from "../../exclusions.ts";
-import { reopen, unresolved } from "../../ledger/decide.ts";
+import { Actor } from "#agents/agent.ts";
+import { unansweredQuestions } from "#dispatch/lifecycle.ts";
+import { scopeOf } from "#exclusions.ts";
+import { reopen, unresolved } from "#ledger/decide.ts";
 import {
   CarriedStatusSchema,
   Entry,
   isUnverifiedCarry,
   Ledger,
   nthEntryId,
-} from "../../ledger/entry.ts";
+} from "#ledger/entry.ts";
 import {
   GitHistory,
   IO_CONCURRENCY,
   ProcessIdentity,
-} from "../../platform/platform.ts";
-import { carryMarks } from "../../seal/coverage.ts";
-import { Seal } from "../../seal/record.ts";
-import { Changes, isBaseSide, isSealedSide } from "../../seal/region.ts";
-import { SealIdSchema } from "../../seal/seal-id.ts";
+} from "#platform/platform.ts";
+import { initialCustody } from "#review/custody.ts";
+import { hostDirectory, sealId } from "#review/lifecycle/capture.ts";
+import { recheckMinutes } from "#review/request.ts";
+import { Window } from "#review/window.ts";
+import { carryMarks } from "#seal/coverage.ts";
+import { Seal } from "#seal/record.ts";
+import { Changes, isBaseSide, isSealedSide } from "#seal/region.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
 import {
   capture,
   changedBetween,
@@ -28,11 +32,7 @@ import {
   inDependencyDir,
   readable,
   retryCaptureOnDrift,
-} from "../../seal/seal.ts";
-import { initialCustody } from "../custody.ts";
-import { recheckMinutes } from "../request.ts";
-import { Window } from "../window.ts";
-import { hostDirectory, sealId } from "./capture.ts";
+} from "#seal/seal.ts";
 
 const CaptureEvidenceSchema = Schema.Struct({
   captured: Seal,

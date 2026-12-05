@@ -1,15 +1,24 @@
 import { DateTime, Duration, Effect, Result, Schema } from "effect";
 
-import { Liaison } from "../agents/agent.ts";
-import type { Ledger } from "../ledger/entry.ts";
-import type { SessionId } from "../platform/host-id.ts";
-import { actorFromToolContext, optional, str } from "../platform/platform.ts";
-import type { DefineTool, Host } from "../platform/platform.ts";
-import { ReportPublication, sealIdOf } from "../records/records.ts";
-import { abandoned, AbandonRefused } from "../review/custody.ts";
-import { budget } from "../review/window.ts";
-import { Seal } from "../seal/record.ts";
-import type { SealId } from "../seal/seal-id.ts";
+import { Liaison } from "#agents/agent.ts";
+import type { Ledger } from "#ledger/entry.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import { actorFromToolContext, optional, str } from "#platform/platform.ts";
+import type { DefineTool, Host } from "#platform/platform.ts";
+import { ReportPublication, sealIdOf } from "#records/records.ts";
+import {
+  assess,
+  directiveFiled,
+  freshnessChecked,
+  pushedBack,
+} from "#report/directive.ts";
+import type { Freshness } from "#report/directive.ts";
+import { heldBeforeFreshness, heldDrift } from "#report/gates.ts";
+import { ReportSchema } from "#report/render.ts";
+import { abandoned, AbandonRefused } from "#review/custody.ts";
+import { budget } from "#review/window.ts";
+import { Seal } from "#seal/record.ts";
+import type { SealId } from "#seal/seal-id.ts";
 import {
   changesSinceSeal,
   currentFingerprint,
@@ -17,17 +26,8 @@ import {
   ProtocolHold,
   ReviewDoor,
   ToolCall,
-} from "../seal/seal.ts";
-import type { Current, DoorReview, ProseSchema } from "../seal/seal.ts";
-import {
-  assess,
-  directiveFiled,
-  freshnessChecked,
-  pushedBack,
-} from "./directive.ts";
-import type { Freshness } from "./directive.ts";
-import { heldBeforeFreshness, heldDrift } from "./gates.ts";
-import { ReportSchema } from "./render.ts";
+} from "#seal/seal.ts";
+import type { Current, DoorReview, ProseSchema } from "#seal/seal.ts";
 
 type CurrentCheck = Result.Result<
   Current,

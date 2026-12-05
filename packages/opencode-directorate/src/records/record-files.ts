@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Path, Schema } from "effect";
 
-import { RecordDamaged } from "./record-errors.ts";
-import { StateRoot } from "./state-root.ts";
+import { RecordDamaged } from "#records/record-errors.ts";
+import { StateRoot } from "#records/state-root.ts";
 
 const ReplaceSchema = Schema.Struct({
   mode: Schema.optionalKey(Schema.Finite),

@@ -1,5 +1,5 @@
-import { Settlement } from "../protocol.ts";
-import type { PumpSetup } from "./machine.ts";
+import type { PumpSetup } from "#platform/pump/machine/machine.ts";
+import { Settlement } from "#platform/pump/protocol.ts";
 
 export const hydrating = (setup: PumpSetup) =>
   setup.createStateConfig("hydrating", {

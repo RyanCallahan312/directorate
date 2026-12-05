@@ -9,28 +9,32 @@ import {
   Schema,
 } from "effect";
 
-import { dispatchableNamed } from "../agents/agent.ts";
-import { SessionIdSchema } from "../platform/host-id.ts";
-import type { CallId, SessionId } from "../platform/host-id.ts";
+import { dispatchableNamed } from "#agents/agent.ts";
+import {
+  decodeAssignment,
+  registeredRun,
+  unassignedRun,
+} from "#dispatch/assignment.ts";
+import {
+  followUpPrompt,
+  isLaunching,
+  launchTitle,
+} from "#dispatch/lifecycle.ts";
+import { LaunchOrigins } from "#dispatch/ports.ts";
+import { awaitPostedWrite, hookWrite } from "#dispatch/post.ts";
+import { launched, resumed, returned } from "#dispatch/settlement.ts";
+import { SessionIdSchema } from "#platform/host-id.ts";
+import type { CallId, SessionId } from "#platform/host-id.ts";
 import {
   beforeHookDeadline,
   bindHostAdapter,
   Host,
   isSubagentTool,
   pastHookDeadline,
-} from "../platform/platform.ts";
-import { Records } from "../records/records.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { ReviewDoor, SessionRouting } from "../seal/seal.ts";
-import {
-  decodeAssignment,
-  registeredRun,
-  unassignedRun,
-} from "./assignment.ts";
-import { followUpPrompt, isLaunching, launchTitle } from "./lifecycle.ts";
-import { LaunchOrigins } from "./ports.ts";
-import { awaitPostedWrite, hookWrite } from "./post.ts";
-import { launched, resumed, returned } from "./settlement.ts";
+} from "#platform/platform.ts";
+import { Records } from "#records/records.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import { ReviewDoor, SessionRouting } from "#seal/seal.ts";
 
 const RegistrationRaceSchema = Schema.Literals([
   "seatSelectionStarted",

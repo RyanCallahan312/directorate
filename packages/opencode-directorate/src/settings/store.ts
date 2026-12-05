@@ -10,8 +10,8 @@ import {
 } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
-import { GitCommands, processLock } from "../platform/platform.ts";
-import { replacer } from "../records/records.ts";
+import { GitCommands, processLock } from "#platform/platform.ts";
+import { replacer } from "#records/records.ts";
 import {
   isGlobalScope,
   isUnset,
@@ -19,8 +19,8 @@ import {
   normalizeSettings,
   sameSettings,
   SettingsJson,
-} from "./file.ts";
-import type { Settings, SettingsScope as Scope } from "./file.ts";
+} from "#settings/file.ts";
+import type { Settings, SettingsScope as Scope } from "#settings/file.ts";
 
 export class SettingsUnavailable extends Schema.TaggedError<
   SettingsUnavailable,

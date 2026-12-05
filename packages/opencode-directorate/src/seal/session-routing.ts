@@ -1,17 +1,17 @@
 import { Effect, Option } from "effect";
 
-import { dispatchableNamed } from "../agents/agent.ts";
-import { outstandingDispatches } from "../dispatch/lifecycle.ts";
-import { ignore } from "../platform/error.ts";
-import type { SessionId } from "../platform/host-id.ts";
-import { beforeHookDeadline } from "../platform/platform.ts";
+import { dispatchableNamed } from "#agents/agent.ts";
+import { outstandingDispatches } from "#dispatch/lifecycle.ts";
+import { ignore } from "#platform/error.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import { beforeHookDeadline } from "#platform/platform.ts";
 import type {
   HookDeadlinePassed,
   Host,
   SessionHints,
-} from "../platform/platform.ts";
-import type { Seal } from "./record.ts";
-import type { SealId } from "./seal-id.ts";
+} from "#platform/platform.ts";
+import type { Seal } from "#seal/record.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export const takesPart = (s: Seal, sessionID: SessionId) =>
   s.ownerSession === sessionID ||

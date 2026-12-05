@@ -1,9 +1,13 @@
 import { Schema } from "effect";
 
-import { SeatAgent } from "../agents/agent.ts";
-import type { Seal } from "../seal/record.ts";
-import { DispatchStatusSchema, isCompleted, isOutstanding } from "./run.ts";
-import type { Dispatch } from "./run.ts";
+import { SeatAgent } from "#agents/agent.ts";
+import {
+  DispatchStatusSchema,
+  isCompleted,
+  isOutstanding,
+} from "#dispatch/run.ts";
+import type { Dispatch } from "#dispatch/run.ts";
+import type { Seal } from "#seal/record.ts";
 
 const SeatStatusSchema = Schema.Literals([
   ...DispatchStatusSchema.literals,

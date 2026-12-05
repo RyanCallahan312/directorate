@@ -1,26 +1,29 @@
 import { Context, Effect, Exit, FileSystem, Layer } from "effect";
 
-import type { Revision } from "../seal/door.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { CaptureArtifacts, captureArtifactsOf } from "./artifacts.ts";
-import { RecordDiscovery, discoveryOf } from "./discovery.ts";
-import { journalFile, journalOf, verifySealId } from "./journal.ts";
-import { ReportPublication, reportPublicationOf } from "./publication.ts";
-import { readsOf } from "./reads.ts";
-import { openRecordFiles } from "./record-files.ts";
-import type { RecordFiles } from "./record-files.ts";
+import { CaptureArtifacts, captureArtifactsOf } from "#records/artifacts.ts";
+import { RecordDiscovery, discoveryOf } from "#records/discovery.ts";
+import { journalFile, journalOf, verifySealId } from "#records/journal.ts";
+import {
+  ReportPublication,
+  reportPublicationOf,
+} from "#records/publication.ts";
+import { readsOf } from "#records/reads.ts";
+import { openRecordFiles } from "#records/record-files.ts";
+import type { RecordFiles } from "#records/record-files.ts";
+import type { Revision } from "#seal/door.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
-export { diffName, generationOf, snapshotName } from "./artifacts.ts";
+export { diffName, generationOf, snapshotName } from "#records/artifacts.ts";
 
-export { isRecordFile } from "./discovery.ts";
+export { isRecordFile } from "#records/discovery.ts";
 
-export { emptyLedger } from "./reads.ts";
+export { emptyLedger } from "#records/reads.ts";
 
-export { sealIdOf } from "./record-errors.ts";
+export { sealIdOf } from "#records/record-errors.ts";
 
-export { replacer } from "./record-files.ts";
+export { replacer } from "#records/record-files.ts";
 
-export { sameVersion, StoreVersion } from "./version.ts";
+export { sameVersion, StoreVersion } from "#records/version.ts";
 
 const createReview =
   (fs: FileSystem.FileSystem, { file, root }: RecordFiles) =>

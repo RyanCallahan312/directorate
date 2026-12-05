@@ -9,19 +9,15 @@ import {
 } from "effect";
 import type { EventFromLogic } from "xstate";
 
-import type {
-  Channel,
-  MailroomError,
-  RequestId,
-} from "../platform/platform.ts";
-import { currentEpochMillis } from "../platform/stored.ts";
-import type { Records } from "../records/records.ts";
-import type { Quiet, Revision, Writer } from "../seal/door.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import type { DoorReview, DoorStepError, sessionsBase } from "../seal/seal.ts";
-import type { reviewMachine } from "./machine/machine.ts";
-import { TransactedSchema } from "./protocol.ts";
-import type { Committed, DoorJob, LineAnswerSchema } from "./protocol.ts";
+import type { Channel, MailroomError, RequestId } from "#platform/platform.ts";
+import { currentEpochMillis } from "#platform/stored.ts";
+import type { Records } from "#records/records.ts";
+import type { reviewMachine } from "#review/machine/machine.ts";
+import { TransactedSchema } from "#review/protocol.ts";
+import type { Committed, DoorJob, LineAnswerSchema } from "#review/protocol.ts";
+import type { Quiet, Revision, Writer } from "#seal/door.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import type { DoorReview, DoorStepError, sessionsBase } from "#seal/seal.ts";
 
 export const latched =
   (cancel: Deferred.Deferred<true>) =>

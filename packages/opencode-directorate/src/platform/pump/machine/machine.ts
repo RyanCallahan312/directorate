@@ -2,9 +2,12 @@ import { setupEffect } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { Schema } from "effect";
 
-import { RequestIdSchema } from "../../reply-channel.ts";
-import { PumpDesk } from "../desk.ts";
-import { pumpEffects } from "../effects.ts";
+import { PumpDesk } from "#platform/pump/desk.ts";
+import { pumpEffects } from "#platform/pump/effects.ts";
+import { claiming } from "#platform/pump/machine/claiming.ts";
+import { hydrating } from "#platform/pump/machine/hydrating.ts";
+import { live } from "#platform/pump/machine/live.ts";
+import { stopping } from "#platform/pump/machine/stopping.ts";
 import {
   Settlement,
   Close,
@@ -16,11 +19,8 @@ import {
   Queued,
   SettleSchema,
   withoutQueued,
-} from "../protocol.ts";
-import { claiming } from "./claiming.ts";
-import { hydrating } from "./hydrating.ts";
-import { live } from "./live.ts";
-import { stopping } from "./stopping.ts";
+} from "#platform/pump/protocol.ts";
+import { RequestIdSchema } from "#platform/reply-channel.ts";
 
 const setup = setupEffect({
   actions: {

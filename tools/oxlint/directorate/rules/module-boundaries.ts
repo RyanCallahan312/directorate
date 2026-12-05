@@ -9,15 +9,14 @@ import type { SourceFile } from "typescript/ast";
 import * as ast from "typescript/ast/is";
 import { API } from "typescript/sync";
 
-const packageRoot = new URL(
-  "../../../../packages/opencode-directorate/",
-  import.meta.url
-);
-
-const srcRoot = fileURLToPath(new URL("src/", packageRoot));
-
-const normalizeSeparators = (filename: string) =>
-  filename.replaceAll("\\", "/");
+import {
+  isSourcePath,
+  localPathOf,
+  normalizeSeparators,
+  packageRoot,
+  sourcePathOf,
+  srcRoot,
+} from "./source-paths.ts";
 
 const foundations = ["seal", "records", "platform"];
 
@@ -47,19 +46,12 @@ const primitivePackage = /^(?:effect(?:\/|$)|@opencode\/plugin\/rpc$)/u;
 const serverPackage =
   /^(?:node:|@effect\/platform-node|(?:@opencode\/plugin\/effect|xstate|@xstate\/effect)(?:\/|$))/u;
 
-const relativeSpecifier = /^\.\.?(?:\/|$)/u;
-
 const sliceOf = (file: string) => file.split("/")[0] ?? "";
 
 const isEntry = (file: string, slice: string) =>
   file === `${slice}/${slice}.ts`;
 
-const localTarget = (
-  file: string,
-  specifier: string,
-  files: ReadonlySet<string>
-) => {
-  const target = path.posix.join(path.posix.dirname(file), specifier);
+const localTarget = (target: string, files: ReadonlySet<string>) => {
   const tsTarget = target.replace(/\.js$/u, ".ts");
 
   if (files.has(tsTarget)) {
@@ -106,11 +98,11 @@ const localDependencies = (
       continue;
     }
 
-    const specifier = normalizeSeparators(source.text);
+    const target = localPathOf(file, source.text);
 
-    if (relativeSpecifier.test(specifier)) {
-      dependencies.push(localTarget(file, specifier, files));
-    } else if (!primitivePackage.test(specifier)) {
+    if (target !== undefined) {
+      dependencies.push(localTarget(target, files));
+    } else if (!primitivePackage.test(source.text)) {
       return;
     }
   }
@@ -178,18 +170,9 @@ let modules: ReturnType<typeof classifyModules> | undefined;
 
 export const moduleBoundariesRule = defineRule({
   create(context) {
-    const filename = normalizeSeparators(context.filename);
+    const file = sourcePathOf(context.cwd, context.filename);
 
-    const file = normalizeSeparators(
-      path.relative(srcRoot, path.resolve(context.cwd, filename))
-    );
-
-    if (
-      !file ||
-      path.isAbsolute(file) ||
-      file === ".." ||
-      file.startsWith("../")
-    ) {
+    if (!isSourcePath(file)) {
       return {};
     }
 
@@ -204,17 +187,17 @@ export const moduleBoundariesRule = defineRule({
         return;
       }
 
-      const specifier = normalizeSeparators(node.value);
+      const local = localPathOf(file, node.value);
 
-      if (!relativeSpecifier.test(specifier)) {
-        if (client && serverPackage.test(specifier)) {
+      if (local === undefined) {
+        if (client && serverPackage.test(node.value)) {
           context.report({ messageId: "clientRuntimeImport", node });
         }
 
         return;
       }
 
-      const target = localTarget(file, specifier, files);
+      const target = localTarget(local, files);
       const to = sliceOf(target);
 
       if (from !== to && entryDependencies.has(to)) {

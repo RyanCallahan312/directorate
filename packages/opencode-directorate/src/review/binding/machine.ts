@@ -11,7 +11,7 @@ import {
   openLogic,
   retireLogic,
   validateLogic,
-} from "./effects.ts";
+} from "#review/binding/effects.ts";
 import {
   admitStart,
   BindingContextSchema,
@@ -22,7 +22,7 @@ import {
   ClearMarkerEventSchema,
   RequestSchema,
   StartEventSchema,
-} from "./protocol.ts";
+} from "#review/binding/protocol.ts";
 
 const setup = setupEffect({
   actions: {

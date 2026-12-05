@@ -1,7 +1,7 @@
 import { createEffectLogic } from "@xstate/effect";
 import { Effect, Schema } from "effect";
 
-import { PumpDesk } from "./desk.ts";
+import { PumpDesk } from "#platform/pump/desk.ts";
 import {
   AnswerResultSchema,
   AttemptSchema,
@@ -9,7 +9,7 @@ import {
   IdSchema,
   IdleInputSchema,
   OfferResultSchema,
-} from "./protocol.ts";
+} from "#platform/pump/protocol.ts";
 
 const answer = createEffectLogic({
   effect: ({ input }) =>

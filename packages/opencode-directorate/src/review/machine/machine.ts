@@ -1,24 +1,19 @@
 import { setupEffect } from "@xstate/effect";
 import { Duration } from "effect";
 
-import { ReviewDesk } from "../door.ts";
-import { fileLogic } from "../effect/file.ts";
+import { ReviewDesk } from "#review/door.ts";
+import { fileLogic } from "#review/effect/file.ts";
 import {
   finishLogic,
   restoreLogic,
   settingsLogic,
   transactLogic,
-} from "../effect/invokes.ts";
-import {
-  ReviewHoldingSchema,
-  ReviewSchemas,
-  ReviewStates,
-} from "../protocol.ts";
+} from "#review/effect/invokes.ts";
 import {
   closingRegion,
   REPORTED_LAUNCH_LINGER,
   REPORTED_LINGER,
-} from "./closing.ts";
+} from "#review/machine/closing.ts";
 import {
   deadlineOf,
   heldRecord,
@@ -28,10 +23,15 @@ import {
   recordLaunch,
   tookOrigin,
   unserved,
-} from "./context.ts";
-import { settingsRegion } from "./settings.ts";
-import { windowRegion } from "./window.ts";
-import { workRegion } from "./work.ts";
+} from "#review/machine/context.ts";
+import { settingsRegion } from "#review/machine/settings.ts";
+import { windowRegion } from "#review/machine/window.ts";
+import { workRegion } from "#review/machine/work.ts";
+import {
+  ReviewHoldingSchema,
+  ReviewSchemas,
+  ReviewStates,
+} from "#review/protocol.ts";
 
 const setup = setupEffect({
   actions: {

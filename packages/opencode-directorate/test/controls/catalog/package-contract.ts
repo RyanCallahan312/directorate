@@ -4,8 +4,8 @@ export const packageContract = control({
   edits: [
     {
       file: "src/rpc.ts",
-      find: 'export { DirectorateRpc } from "./settings/rpc.ts";',
-      replace: 'export type { SettingsView } from "./settings/rpc.ts";',
+      find: 'export { DirectorateRpc } from "#settings/rpc.ts";',
+      replace: 'export type { SettingsView } from "#settings/rpc.ts";',
     },
   ],
   guards: [

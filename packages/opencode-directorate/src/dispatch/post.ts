@@ -1,11 +1,11 @@
 import { Duration, Effect, Exit, Option } from "effect";
 
-import { warnUnlessInterrupted } from "../platform/error.ts";
-import { beforeHookDeadline } from "../platform/platform.ts";
-import type { Revision } from "../seal/door.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { BackgroundWrite } from "../seal/seal.ts";
-import type { DoorReview, ReviewDoor } from "../seal/seal.ts";
+import { warnUnlessInterrupted } from "#platform/error.ts";
+import { beforeHookDeadline } from "#platform/platform.ts";
+import type { Revision } from "#seal/door.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import { BackgroundWrite } from "#seal/seal.ts";
+import type { DoorReview, ReviewDoor } from "#seal/seal.ts";
 
 const nothingAfter = () => Effect.void;
 

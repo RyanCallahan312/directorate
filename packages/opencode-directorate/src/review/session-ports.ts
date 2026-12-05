@@ -1,11 +1,11 @@
 import { Context, Effect, Option, Ref } from "effect";
 
-import type { SessionId } from "../platform/host-id.ts";
-import type { Host, SessionHints } from "../platform/platform.ts";
-import type { Seal } from "../seal/record.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { SessionRouting, takesPart } from "../seal/seal.ts";
-import type { sessionsBase } from "../seal/seal.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import type { Host, SessionHints } from "#platform/platform.ts";
+import type { Seal } from "#seal/record.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import { SessionRouting, takesPart } from "#seal/seal.ts";
+import type { sessionsBase } from "#seal/seal.ts";
 
 type Base = Effect.Success<typeof sessionsBase>;
 

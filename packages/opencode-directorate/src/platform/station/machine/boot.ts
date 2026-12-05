@@ -1,4 +1,4 @@
-import type { StationSetup } from "./machine.ts";
+import type { StationSetup } from "#platform/station/machine/machine.ts";
 
 export const bootRegion = (setup: StationSetup) =>
   setup.createStateConfig("active.boot", {

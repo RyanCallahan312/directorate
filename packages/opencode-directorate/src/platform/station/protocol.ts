@@ -2,7 +2,7 @@ import type { Plugin } from "@opencode/plugin/effect";
 import { Duration, Schema } from "effect";
 import type { Stream } from "effect";
 
-import { ActivationIdSchema } from "../activation-id.ts";
+import { ActivationIdSchema } from "#platform/activation-id.ts";
 
 export const STANDBY_RECHECK = Duration.seconds(15);
 export const TAP_BACKOFF = Duration.seconds(5);

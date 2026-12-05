@@ -1,15 +1,12 @@
 import { DateTime, Effect, Schema } from "effect";
 
-import { Auditor, Liaison, SeatAgent } from "../agents/agent.ts";
-import {
-  failedAuditorQuestions,
-  questionText,
-} from "../dispatch/obligations.ts";
-import { actorFromToolContext, str } from "../platform/platform.ts";
-import { sealIdOf } from "../records/records.ts";
-import { ReviewDoor, withBudgetFooter, ToolCall } from "../seal/seal.ts";
-import { isAnswered, Note, NoteKindSchema } from "./entry.ts";
-import type { DefineLedgerTool } from "./tools.ts";
+import { Auditor, Liaison, SeatAgent } from "#agents/agent.ts";
+import { failedAuditorQuestions, questionText } from "#dispatch/obligations.ts";
+import { isAnswered, Note, NoteKindSchema } from "#ledger/entry.ts";
+import type { DefineLedgerTool } from "#ledger/tools.ts";
+import { actorFromToolContext, str } from "#platform/platform.ts";
+import { sealIdOf } from "#records/records.ts";
+import { ReviewDoor, withBudgetFooter, ToolCall } from "#seal/seal.ts";
 
 class NoteRefused extends Schema.TaggedError<
   NoteRefused,

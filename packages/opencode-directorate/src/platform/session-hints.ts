@@ -1,13 +1,13 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import type { Option } from "effect";
 
-import { SealIdSchema } from "../seal/seal-id.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { claimsTable } from "./claims-table.ts";
-import type { ClaimsTable } from "./claims-table.ts";
-import { SessionIdSchema } from "./host-id.ts";
-import type { CallId, SessionId } from "./host-id.ts";
-import { retainNewest } from "./retained-entries.ts";
+import { claimsTable } from "#platform/claims-table.ts";
+import type { ClaimsTable } from "#platform/claims-table.ts";
+import { SessionIdSchema } from "#platform/host-id.ts";
+import type { CallId, SessionId } from "#platform/host-id.ts";
+import { retainNewest } from "#platform/retained-entries.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export class LaunchHint extends Schema.Class<
   LaunchHint,

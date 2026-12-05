@@ -1,14 +1,18 @@
 import { Effect, Schema } from "effect";
 import type { FileSystem } from "effect";
 
-import { Ledger, LedgerJson } from "../ledger/entry.ts";
-import { orWarn } from "../platform/error.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { readStoredSeal } from "./journal.ts";
-import type { journalOf } from "./journal.ts";
-import { damagedAs, RecordDamaged, SealNotFound } from "./record-errors.ts";
-import type { RecordFiles } from "./record-files.ts";
-import { sameVersion, versionOf } from "./version.ts";
+import { Ledger, LedgerJson } from "#ledger/entry.ts";
+import { orWarn } from "#platform/error.ts";
+import { readStoredSeal } from "#records/journal.ts";
+import type { journalOf } from "#records/journal.ts";
+import {
+  damagedAs,
+  RecordDamaged,
+  SealNotFound,
+} from "#records/record-errors.ts";
+import type { RecordFiles } from "#records/record-files.ts";
+import { sameVersion, versionOf } from "#records/version.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 const LedgerDemandSchema = Schema.Struct({ required: Schema.Boolean });
 const decodeLedger = Schema.decodeEffect(LedgerJson);

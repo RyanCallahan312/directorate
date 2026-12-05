@@ -1,8 +1,7 @@
 import { setupEffect } from "@xstate/effect";
 import type { DateTime } from "effect";
 
-import { dispatchableNamed } from "../../agents/agent.ts";
-import type { MessageId } from "../../platform/host-id.ts";
+import { dispatchableNamed } from "#agents/agent.ts";
 import {
   Dispatch,
   followUpPrompt,
@@ -13,14 +12,15 @@ import {
   isRunningStatus,
   isTerminal,
   launchTitle,
-} from "../lifecycle.ts";
-import type { TerminalStatus } from "../lifecycle.ts";
+} from "#dispatch/lifecycle.ts";
+import type { TerminalStatus } from "#dispatch/lifecycle.ts";
 import {
   endsRun,
   SettlementEventSchemas,
   SettlementRunSchema,
   SettlementStates,
-} from "../protocol.ts";
+} from "#dispatch/protocol.ts";
+import type { MessageId } from "#platform/host-id.ts";
 
 const queuedAs = (run: Dispatch, inbox: MessageId) =>
   run.followUp?.inbox === inbox && !run.followUp.delivered;

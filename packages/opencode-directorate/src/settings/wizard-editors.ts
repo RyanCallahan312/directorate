@@ -1,12 +1,12 @@
 import { Effect, Schema } from "effect";
 
-import { LensSchema } from "../ledger/entry.ts";
-import type { Lens } from "../ledger/entry.ts";
-import { ModeSchema, ReviewScopeSchema } from "../review/request.ts";
-import type { Mode } from "../review/request.ts";
-import { BUDGET_RANGE, isBudgetMinutes } from "../review/window.ts";
-import { isProjectScope, normalizeSettings } from "./file.ts";
-import type { Settings } from "./file.ts";
+import { LensSchema } from "#ledger/entry.ts";
+import type { Lens } from "#ledger/entry.ts";
+import { ModeSchema, ReviewScopeSchema } from "#review/request.ts";
+import type { Mode } from "#review/request.ts";
+import { BUDGET_RANGE, isBudgetMinutes } from "#review/window.ts";
+import { isProjectScope, normalizeSettings } from "#settings/file.ts";
+import type { Settings } from "#settings/file.ts";
 import {
   budgetFallback,
   budgetOf,
@@ -17,9 +17,9 @@ import {
   panelState,
   scopeFallback,
   unset,
-} from "./wizard-draft.ts";
-import type { FlowContext, PanelChoice } from "./wizard-draft.ts";
-import type { DialogChoice, Dialogs } from "./wizard-ports.ts";
+} from "#settings/wizard-draft.ts";
+import type { FlowContext, PanelChoice } from "#settings/wizard-draft.ts";
+import type { DialogChoice, Dialogs } from "#settings/wizard-ports.ts";
 
 const isInherit = Schema.is(Schema.Literal("inherit"));
 

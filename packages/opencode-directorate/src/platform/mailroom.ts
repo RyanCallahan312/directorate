@@ -12,12 +12,12 @@ import {
 import type { Duration } from "effect";
 import type { AnyActorLogic } from "xstate";
 
-import { ActivationIdSchema } from "./activation-id.ts";
+import { ActivationIdSchema } from "#platform/activation-id.ts";
 import {
   ActivationDesk,
   activationDesk,
   activationMachine,
-} from "./activation/machine/machine.ts";
+} from "#platform/activation/machine/machine.ts";
 import {
   isActivationActive,
   isActivationDrained,
@@ -25,20 +25,20 @@ import {
   isActivationOpenOrFenced,
   isActivationQuiet,
   isStandDownComplete,
-} from "./activation/machine/selectors.ts";
-import type { ActivationSnapshot } from "./activation/machine/selectors.ts";
-import { activationRegistration } from "./activation/registration.ts";
-import { ChangeBulletin, WriterClaims } from "./claims.ts";
-import { CLOSE_DEADLINE, TOOL_DEADLINE } from "./mailroom/deadlines.ts";
-import { inspection } from "./mailroom/inspect.ts";
-import { keyedActorFamily } from "./mailroom/keyed-actor-family.ts";
-import type { FamilySpec } from "./mailroom/keyed-actor-family.ts";
-import { postedWorkIn } from "./mailroom/posted-work.ts";
-import { channelOf, RequestIdSchema } from "./reply-channel.ts";
+} from "#platform/activation/machine/selectors.ts";
+import type { ActivationSnapshot } from "#platform/activation/machine/selectors.ts";
+import { activationRegistration } from "#platform/activation/registration.ts";
+import { ChangeBulletin, WriterClaims } from "#platform/claims.ts";
+import { CLOSE_DEADLINE, TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
+import { inspection } from "#platform/mailroom/inspect.ts";
+import { keyedActorFamily } from "#platform/mailroom/keyed-actor-family.ts";
+import type { FamilySpec } from "#platform/mailroom/keyed-actor-family.ts";
+import { postedWorkIn } from "#platform/mailroom/posted-work.ts";
+import { channelOf, RequestIdSchema } from "#platform/reply-channel.ts";
 
-export { CLOSE_DEADLINE, TOOL_DEADLINE } from "./mailroom/deadlines.ts";
+export { CLOSE_DEADLINE, TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
 
-export { inspection } from "./mailroom/inspect.ts";
+export { inspection } from "#platform/mailroom/inspect.ts";
 
 export {
   AskTimedOut,
@@ -46,9 +46,9 @@ export {
   MailroomClosed,
   NotAdmitted,
   WriterStopped,
-} from "./mailroom/request-failures.ts";
+} from "#platform/mailroom/request-failures.ts";
 
-export type { MailroomError } from "./mailroom/request-failures.ts";
+export type { MailroomError } from "#platform/mailroom/request-failures.ts";
 
 const makeActivationScopes = Effect.gen(function* activationScopes() {
   const claims = yield* WriterClaims;

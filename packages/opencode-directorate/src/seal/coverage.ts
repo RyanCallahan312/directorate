@@ -1,9 +1,9 @@
 import { Schema } from "effect";
 
-import { Count } from "../platform/stored.ts";
-import type { Seal } from "./record.ts";
-import { DispositionSchema, isReviewed } from "./region.ts";
-import type { Disposition, Reader, Region } from "./region.ts";
+import { Count } from "#platform/stored.ts";
+import type { Seal } from "#seal/record.ts";
+import { DispositionSchema, isReviewed } from "#seal/region.ts";
+import type { Disposition, Reader, Region } from "#seal/region.ts";
 
 const CHUNK_MAX_LINES = 600;
 

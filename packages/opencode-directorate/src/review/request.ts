@@ -1,7 +1,7 @@
 import { Effect, Result, Schema } from "effect";
 
-import { Liaison } from "../agents/agent.ts";
-import { TargetKindSchema } from "../seal/target.ts";
+import { Liaison } from "#agents/agent.ts";
+import { TargetKindSchema } from "#seal/target.ts";
 
 export const ModeSchema = Schema.Literals(["default", "code-quality", "full"]);
 

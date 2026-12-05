@@ -12,23 +12,23 @@ import {
 } from "effect";
 import type { Cause } from "effect";
 
-import { ObservedSchema } from "../dispatch/dispatch.ts";
-import type { ReviewObservation } from "../dispatch/dispatch.ts";
-import { reviewClaim } from "../platform/platform.ts";
-import type { ChangeBulletin } from "../platform/platform.ts";
-import { currentEpochMillis } from "../platform/stored.ts";
-import { sameVersion, StoreVersion } from "../records/records.ts";
-import type { Records } from "../records/records.ts";
-import { Seal } from "../seal/record.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { committedSeal } from "./machine/selectors.ts";
+import { ObservedSchema } from "#dispatch/dispatch.ts";
+import type { ReviewObservation } from "#dispatch/dispatch.ts";
+import { reviewClaim } from "#platform/platform.ts";
+import type { ChangeBulletin } from "#platform/platform.ts";
+import { currentEpochMillis } from "#platform/stored.ts";
+import { sameVersion, StoreVersion } from "#records/records.ts";
+import type { Records } from "#records/records.ts";
+import { committedSeal } from "#review/machine/selectors.ts";
 import {
   LocatedSchema,
   ObserverDesk,
   observerMachine,
-} from "./observer/machine.ts";
-import { budget, PhaseSchema } from "./window.ts";
-import type { reviewWriterViews } from "./writer-office.ts";
+} from "#review/observer/machine.ts";
+import { budget, PhaseSchema } from "#review/window.ts";
+import type { reviewWriterViews } from "#review/writer-office.ts";
+import { Seal } from "#seal/record.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 const samePhase = Schema.toEquivalence(PhaseSchema);
 const sameSeal = Schema.toEquivalence(Seal);

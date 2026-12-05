@@ -1,19 +1,19 @@
 import { Match } from "effect";
 
-import { SeatAgent } from "../agents/agent.ts";
-import { failedDispatches } from "../dispatch/obligations.ts";
-import { missingSeats } from "../dispatch/panel.ts";
+import { SeatAgent } from "#agents/agent.ts";
+import { failedDispatches } from "#dispatch/obligations.ts";
+import { missingSeats } from "#dispatch/panel.ts";
 import {
   dispatchName,
   dispatchQuestion,
   isDispatchFailed,
   outstandingDispatches,
   seatName,
-} from "../dispatch/run.ts";
-import type { Ledger } from "../ledger/entry.ts";
-import type { coverageSummary } from "../seal/coverage.ts";
-import type { Seal } from "../seal/record.ts";
-import type { Region } from "../seal/region.ts";
+} from "#dispatch/run.ts";
+import type { Ledger } from "#ledger/entry.ts";
+import type { coverageSummary } from "#seal/coverage.ts";
+import type { Seal } from "#seal/record.ts";
+import type { Region } from "#seal/region.ts";
 
 const group = (rs: readonly Region[]) =>
   [...Map.groupBy(rs, (r) => r.file)].map(

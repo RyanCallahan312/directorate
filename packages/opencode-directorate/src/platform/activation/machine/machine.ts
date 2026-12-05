@@ -2,14 +2,14 @@ import { createEffectLogic, setupEffect } from "@xstate/effect";
 import { Context } from "effect";
 import type { Effect } from "effect";
 
+import { standingDown } from "#platform/activation/machine/standing-down.ts";
 import {
   ActivationContext,
   ActivationEvents,
   ActivationInternalEvents,
   ActivationStates,
   DrainOutput,
-} from "../protocol.ts";
-import { standingDown } from "./standing-down.ts";
+} from "#platform/activation/protocol.ts";
 
 export const activationDesk = (drain: Effect.Effect<void>) => ({ drain });
 

@@ -1,12 +1,12 @@
 import { Effect, FileSystem, Option, Path, Schema } from "effect";
 
-import { inScope, isSecret, scopeOf } from "../exclusions.ts";
+import { inScope, isSecret, scopeOf } from "#exclusions.ts";
 import {
   GitCommands,
   IO_CONCURRENCY,
   isDeletedSignature,
   isDirectory,
-} from "../platform/platform.ts";
+} from "#platform/platform.ts";
 import {
   fromSecrets,
   inDependencyDir,
@@ -14,15 +14,15 @@ import {
   installed,
   isWithheld,
   NotInSeal,
-} from "./content.ts";
-import { clip, fitting } from "./page-budget.ts";
-import type { Seal } from "./record.ts";
+} from "#seal/content.ts";
+import { clip, fitting } from "#seal/page-budget.ts";
+import type { Seal } from "#seal/record.ts";
 
-export { readLines } from "./file-page.ts";
+export { readLines } from "#seal/file-page.ts";
 
-export { history, HistoryKindSchema, InvalidRead } from "./history.ts";
+export { history, HistoryKindSchema, InvalidRead } from "#seal/history.ts";
 
-export { renderRegions } from "./region-page.ts";
+export { renderRegions } from "#seal/region-page.ts";
 
 const GrepSearchSchema = Schema.Struct({
   fixed: Schema.optional(Schema.Boolean),

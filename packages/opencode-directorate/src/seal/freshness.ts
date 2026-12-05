@@ -1,10 +1,10 @@
 import { Duration, Effect, Match, Schema } from "effect";
 
-import { scopeOf } from "../exclusions.ts";
-import { GitHub } from "../platform/platform.ts";
-import type { Seal } from "./record.ts";
-import { CommitPair, Comparison } from "./resolved-ends.ts";
-import { prMergeBase, resolveEnds } from "./target-resolution.ts";
+import { scopeOf } from "#exclusions.ts";
+import { GitHub } from "#platform/platform.ts";
+import type { Seal } from "#seal/record.ts";
+import { CommitPair, Comparison } from "#seal/resolved-ends.ts";
+import { prMergeBase, resolveEnds } from "#seal/target-resolution.ts";
 
 export class FreshnessUnchecked extends Schema.TaggedError<
   FreshnessUnchecked,

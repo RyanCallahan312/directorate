@@ -33,4 +33,4 @@ const localLock = Effect.sync(() => {
 
 export { localLock as keyedLock };
 
-export { processLock } from "./mailroom/permits.ts";
+export { processLock } from "#platform/mailroom/permits.ts";

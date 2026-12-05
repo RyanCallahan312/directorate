@@ -1,27 +1,24 @@
 import { Context, Effect, Predicate, Schema } from "effect";
 import type { Exit } from "effect";
 
-import { budgetLine, Liaison } from "../agents/agent.ts";
-import type { Actor } from "../agents/agent.ts";
-import { Ledger } from "../ledger/entry.ts";
-import { ignore } from "../platform/error.ts";
-import type { SessionId } from "../platform/host-id.ts";
-import { Host, SessionHints, ToolCatalog } from "../platform/platform.ts";
-import type {
-  HookDeadlinePassed,
-  MailroomError,
-} from "../platform/platform.ts";
-import { RecordDiscovery, Records } from "../records/records.ts";
-import type { ReportPublication } from "../records/records.ts";
-import type { AbandonRefused } from "../review/custody.ts";
-import { budget } from "../review/window.ts";
+import { budgetLine, Liaison } from "#agents/agent.ts";
+import type { Actor } from "#agents/agent.ts";
+import { Ledger } from "#ledger/entry.ts";
+import { ignore } from "#platform/error.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import { Host, SessionHints, ToolCatalog } from "#platform/platform.ts";
+import type { HookDeadlinePassed, MailroomError } from "#platform/platform.ts";
+import { RecordDiscovery, Records } from "#records/records.ts";
+import type { ReportPublication } from "#records/records.ts";
+import type { AbandonRefused } from "#review/custody.ts";
+import { budget } from "#review/window.ts";
 import {
   admit,
   AdmissionFactsSchema,
   isToolCall,
   runsAndCommits,
   skipsBody,
-} from "./door.ts";
+} from "#seal/door.ts";
 import type {
   ProseSchema,
   ProtocolHold,
@@ -29,13 +26,13 @@ import type {
   Revision,
   ToolCall,
   Writer,
-} from "./door.ts";
-import { Seal } from "./record.ts";
-import { sealIdIn } from "./seal-id.ts";
-import type { SealId } from "./seal-id.ts";
-import { sessionRouting } from "./session-routing.ts";
+} from "#seal/door.ts";
+import { Seal } from "#seal/record.ts";
+import { sealIdIn } from "#seal/seal-id.ts";
+import type { SealId } from "#seal/seal-id.ts";
+import { sessionRouting } from "#seal/session-routing.ts";
 
-export { takesPart } from "./session-routing.ts";
+export { takesPart } from "#seal/session-routing.ts";
 
 const SealEntryKey = Schema.Literal("directorate-seal");
 

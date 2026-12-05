@@ -1,25 +1,25 @@
 import { createEffectActor } from "@xstate/effect";
 import { Effect } from "effect";
 
-import type { Actor } from "../agents/agent.ts";
-import { ignore } from "../platform/error.ts";
-import type { SessionId } from "../platform/host-id.ts";
+import type { Actor } from "#agents/agent.ts";
+import { ignore } from "#platform/error.ts";
+import type { SessionId } from "#platform/host-id.ts";
 import {
   bindingClaim,
   KeyedActorFamily,
   Mailroom,
-} from "../platform/platform.ts";
-import type { SealId } from "../seal/seal-id.ts";
+} from "#platform/platform.ts";
 import {
   activationLatches,
   BindingCancellationLatches,
   BindingReplies,
   RetireReplacedReview,
-} from "./binding/effects.ts";
-import type { Abandon } from "./binding/effects.ts";
-import { bindingMachine, writerReaders } from "./binding/machine.ts";
-import type { SealInput } from "./binding/protocol.ts";
-import { SessionMarkers } from "./session-ports.ts";
+} from "#review/binding/effects.ts";
+import type { Abandon } from "#review/binding/effects.ts";
+import { bindingMachine, writerReaders } from "#review/binding/machine.ts";
+import type { SealInput } from "#review/binding/protocol.ts";
+import { SessionMarkers } from "#review/session-ports.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export const bindings = Effect.fnUntraced(function* bindings(abandon: Abandon) {
   const mailroom = yield* Mailroom;

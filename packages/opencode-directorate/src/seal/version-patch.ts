@@ -1,10 +1,10 @@
 import { Bytes, Effect, FileSystem, Path, Schema } from "effect";
 
-import { exclusionReason } from "../exclusions.ts";
-import { GitCommands, Worktree } from "../platform/platform.ts";
-import type { LiveEntry } from "../platform/platform.ts";
-import { shown } from "./diff.ts";
-import type { Piece } from "./raw-diff.ts";
+import { exclusionReason } from "#exclusions.ts";
+import { GitCommands, Worktree } from "#platform/platform.ts";
+import type { LiveEntry } from "#platform/platform.ts";
+import { shown } from "#seal/diff.ts";
+import type { Piece } from "#seal/raw-diff.ts";
 
 const rewriteDiffHeader = (line: string, from: string, to: string): string => {
   if (line.startsWith("--- ")) {

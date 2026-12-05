@@ -2,8 +2,8 @@ import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { Clock, Effect, Exit, Function, Random, Scope } from "effect";
 
-import { processLock } from "../../platform/platform.ts";
-import { LeaseFile } from "./file.ts";
+import { processLock } from "#platform/platform.ts";
+import { LeaseFile } from "#records/lease/file.ts";
 import {
   holdingAcceptsUsers,
   holdingIsLive,
@@ -14,10 +14,10 @@ import {
   leaseWasPlaced,
   placementEvidence,
   placementSettled,
-} from "./machine.ts";
-import { LeaseUnplaced, PlacementSchema } from "./protocol.ts";
-import { holdingKey, leaseRegistry } from "./registry.ts";
-import type { SharedHolding } from "./registry.ts";
+} from "#records/lease/machine.ts";
+import { LeaseUnplaced, PlacementSchema } from "#records/lease/protocol.ts";
+import { holdingKey, leaseRegistry } from "#records/lease/registry.ts";
+import type { SharedHolding } from "#records/lease/registry.ts";
 
 type HoldingActor = EffectActor<typeof holdingMachine>;
 

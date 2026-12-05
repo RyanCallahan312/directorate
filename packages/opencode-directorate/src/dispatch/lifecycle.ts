@@ -15,10 +15,10 @@ export {
   ReturnStatusSchema,
   seatName,
   TerminalStatusSchema,
-} from "./run.ts";
+} from "#dispatch/run.ts";
 
-export type { TerminalStatus } from "./run.ts";
+export type { TerminalStatus } from "#dispatch/run.ts";
 
-export { isCompletedSeat, openSeat, panelSeats } from "./panel.ts";
+export { isCompletedSeat, openSeat, panelSeats } from "#dispatch/panel.ts";
 
-export { unansweredQuestions } from "./obligations.ts";
+export { unansweredQuestions } from "#dispatch/obligations.ts";

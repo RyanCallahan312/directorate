@@ -1,14 +1,14 @@
 import { Effect, FileSystem, Match, Option, Path, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
-import { DEPENDENCY_DIRS, inScope, isSecret, scopeOf } from "../exclusions.ts";
-import { GitCommands, UnreadableFile } from "../platform/platform.ts";
-import { decodeUtf8 } from "../platform/utf8.ts";
-import { CaptureArtifacts } from "../records/records.ts";
-import { AnchorRejected, matchQuote } from "./quote.ts";
-import type { Seal } from "./record.ts";
-import { isBaseSide, isSealedSide, SIDE_NAMES } from "./region.ts";
-import type { Anchor, Side } from "./region.ts";
+import { DEPENDENCY_DIRS, inScope, isSecret, scopeOf } from "#exclusions.ts";
+import { GitCommands, UnreadableFile } from "#platform/platform.ts";
+import { decodeUtf8 } from "#platform/utf8.ts";
+import { CaptureArtifacts } from "#records/records.ts";
+import { AnchorRejected, matchQuote } from "#seal/quote.ts";
+import type { Seal } from "#seal/record.ts";
+import { isBaseSide, isSealedSide, SIDE_NAMES } from "#seal/region.ts";
+import type { Anchor, Side } from "#seal/region.ts";
 
 export const outsideWorktreeScope = (seal: Seal, path: string) =>
   !seal.pinsCommit && !inScope(path, scopeOf(seal.target.paths));

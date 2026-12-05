@@ -1,16 +1,16 @@
 import { DateTime, Schema } from "effect";
 
 import {
-  CallIdSchema,
-  MessageIdSchema,
-  SessionIdSchema,
-} from "../platform/host-id.ts";
-import type { SessionId } from "../platform/host-id.ts";
-import {
   Dispatch,
   ReturnStatusSchema,
   TerminalStatusSchema,
-} from "./lifecycle.ts";
+} from "#dispatch/lifecycle.ts";
+import {
+  CallIdSchema,
+  MessageIdSchema,
+  SessionIdSchema,
+} from "#platform/host-id.ts";
+import type { SessionId } from "#platform/host-id.ts";
 
 const RunEndSchema = Schema.Struct({
   endedAt: Schema.DateTimeUtc,

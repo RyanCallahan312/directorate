@@ -9,8 +9,8 @@ import {
 } from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { isChildExitFailure, runChildCommand } from "./command.ts";
-import { decodeUtf8 } from "./utf8.ts";
+import { isChildExitFailure, runChildCommand } from "#platform/command.ts";
+import { decodeUtf8 } from "#platform/utf8.ts";
 
 export class GitFailed extends Schema.TaggedError<
   GitFailed,

@@ -1,9 +1,9 @@
 import { Data, DateTime, Match, Schema } from "effect";
 
-import { MessageIdSchema, SessionIdSchema } from "../platform/host-id.ts";
-import { isShutdown, isUserInput, isUserStop } from "../platform/platform.ts";
-import type { SessionEvent } from "./events.ts";
-import { mayBeFollowUp, TerminalStatusSchema } from "./lifecycle.ts";
+import type { SessionEvent } from "#dispatch/events.ts";
+import { mayBeFollowUp, TerminalStatusSchema } from "#dispatch/lifecycle.ts";
+import { MessageIdSchema, SessionIdSchema } from "#platform/host-id.ts";
+import { isShutdown, isUserInput, isUserStop } from "#platform/platform.ts";
 
 const InboxSchema = { inbox: MessageIdSchema };
 const EndSchema = { at: Schema.DateTimeUtc };

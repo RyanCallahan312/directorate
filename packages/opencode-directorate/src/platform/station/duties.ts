@@ -1,7 +1,7 @@
 import { Context } from "effect";
 import type { Effect, Option, Scope, Stream } from "effect";
 
-import type { HostEvent, Leased, Refused } from "./protocol.ts";
+import type { HostEvent, Leased, Refused } from "#platform/station/protocol.ts";
 
 export const stationDuties = (
   acquire: Effect.Effect<Leased | Refused, unknown, Scope.Scope>,

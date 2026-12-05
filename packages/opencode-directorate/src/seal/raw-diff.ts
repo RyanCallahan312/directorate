@@ -7,8 +7,8 @@ import {
 } from "effect";
 import type { SchemaAST } from "effect";
 
-import { isRenameOrCopy, isTypechange } from "../platform/platform.ts";
-import { failInvalidSchemaValue } from "../platform/stored.ts";
+import { isRenameOrCopy, isTypechange } from "#platform/platform.ts";
+import { failInvalidSchemaValue } from "#platform/stored.ts";
 
 const PieceSchema = Schema.Struct({
   code: Schema.String,

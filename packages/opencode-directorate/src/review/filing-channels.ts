@@ -1,17 +1,21 @@
 import { Effect } from "effect";
 
-import type { SessionId } from "../platform/host-id.ts";
-import type { Mailroom } from "../platform/platform.ts";
-import type { abandonReview, issueDirective } from "../report/report.ts";
-import type { ProseSchema, ToolCall } from "../seal/door.ts";
-import type { SealId } from "../seal/seal-id.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import type { Mailroom } from "#platform/platform.ts";
+import type { abandonReview, issueDirective } from "#report/report.ts";
 import type {
   reviewCancellation,
   reviewDoorWork,
   submitTypedReviewCommand,
-} from "./door.ts";
-import { reviewFiling } from "./effect/file.ts";
-import type { AbandonError, LedgerError, ReportError } from "./effect/file.ts";
+} from "#review/door.ts";
+import { reviewFiling } from "#review/effect/file.ts";
+import type {
+  AbandonError,
+  LedgerError,
+  ReportError,
+} from "#review/effect/file.ts";
+import type { ProseSchema, ToolCall } from "#seal/door.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export const reviewFilingChannels = Effect.fnUntraced(function* filingChannels(
   mailroom: Mailroom["Service"],

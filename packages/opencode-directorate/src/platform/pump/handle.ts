@@ -3,11 +3,11 @@ import { Deferred, Effect, Option, Ref } from "effect";
 import type { Cause, Scope } from "effect";
 import type { AnyActorLogic, EventFromLogic } from "xstate";
 
-import type { ClaimKey } from "../claims.ts";
-import type { MailroomError } from "../mailroom/request-failures.ts";
-import { newEnvelopeTable } from "./envelopes.ts";
-import type { PumpActor, PumpEvent } from "./machine/machine.ts";
-import { isPumpActive, isPumpLive } from "./machine/selectors.ts";
+import type { ClaimKey } from "#platform/claims.ts";
+import type { MailroomError } from "#platform/mailroom/request-failures.ts";
+import { newEnvelopeTable } from "#platform/pump/envelopes.ts";
+import type { PumpActor, PumpEvent } from "#platform/pump/machine/machine.ts";
+import { isPumpActive, isPumpLive } from "#platform/pump/machine/selectors.ts";
 
 export const newPumpHandle = <TLogic extends AnyActorLogic, K, HE>(
   key: K,

@@ -1,23 +1,23 @@
 import type { SessionContext } from "@opencode/plugin/effect/session";
 import { Effect, Option } from "effect";
 
-import { agentNamed, Liaison } from "../agents/agent.ts";
+import { agentNamed, Liaison } from "#agents/agent.ts";
 import {
   lockdown,
   restrictUnconfirmedRequest,
   withholdHarness,
-} from "../agents/agents.ts";
+} from "#agents/agents.ts";
 import {
   bindHostAdapter,
   beforeHookDeadline,
   Host,
   pastHookDeadline,
-} from "../platform/platform.ts";
-import type { ToolCatalog } from "../platform/platform.ts";
-import type { Seal } from "../seal/record.ts";
-import { SessionRouting } from "../seal/seal.ts";
-import { describe, SettingsStore } from "../settings/settings.ts";
-import { SettingsLine } from "./settings-line.ts";
+} from "#platform/platform.ts";
+import type { ToolCatalog } from "#platform/platform.ts";
+import { SettingsLine } from "#review/settings-line.ts";
+import type { Seal } from "#seal/record.ts";
+import { SessionRouting } from "#seal/seal.ts";
+import { describe, SettingsStore } from "#settings/settings.ts";
 
 const liaisonSettings = (
   host: Host["Service"],

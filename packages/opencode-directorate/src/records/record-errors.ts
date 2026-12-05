@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 
-import { asSealId } from "../seal/seal-id.ts";
+import { asSealId } from "#seal/seal-id.ts";
 
 export class SealNotFound extends Schema.TaggedError<
   SealNotFound,

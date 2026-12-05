@@ -1,5 +1,5 @@
-import { isDrainLocation } from "../protocol.ts";
-import type { StationSetup } from "./machine.ts";
+import type { StationSetup } from "#platform/station/machine/machine.ts";
+import { isDrainLocation } from "#platform/station/protocol.ts";
 
 export const tapRegion = (setup: StationSetup) =>
   setup.createStateConfig("active.tap", {

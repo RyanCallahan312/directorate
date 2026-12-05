@@ -3,24 +3,12 @@ import type { SessionContext } from "@opencode/plugin/effect/session";
 import { Duration, Effect, Option } from "effect";
 
 import {
-  bindHostAdapter,
-  beforeHookDeadline,
-  HOOK_DEADLINE,
-  Host,
-  isSubagentTool,
-  pastHookDeadline,
-  ToolCatalog,
-} from "../platform/platform.ts";
-import { budget, isLocked, PHASE_STAGES } from "../review/window.ts";
-import type { Seal } from "../seal/record.ts";
-import { SessionRouting } from "../seal/seal.ts";
-import {
   agentNamed,
   budgetNotice,
   dispatchableNamed,
   Liaison,
-} from "./agent.ts";
-import type { Agent } from "./agent.ts";
+} from "#agents/agent.ts";
+import type { Agent } from "#agents/agent.ts";
 import {
   accessDecision,
   AccessRequestSchema,
@@ -31,7 +19,19 @@ import {
   mustConfirmLaunch,
   needsReviewCheck,
   readsCaller,
-} from "./permission-policy.ts";
+} from "#agents/permission-policy.ts";
+import {
+  bindHostAdapter,
+  beforeHookDeadline,
+  HOOK_DEADLINE,
+  Host,
+  isSubagentTool,
+  pastHookDeadline,
+  ToolCatalog,
+} from "#platform/platform.ts";
+import { budget, isLocked, PHASE_STAGES } from "#review/window.ts";
+import type { Seal } from "#seal/record.ts";
+import { SessionRouting } from "#seal/seal.ts";
 
 const LIAISON_ONLY = `Only ${Liaison.id} runs a Directorate review: it seals, reads, dispatches its own Auditors, Seats, and Compliance, and returns the Directive. Dispatch ${Liaison.id} with the target and focus, and relay its Directive verbatim. If you already dispatched one, send the follow-up to that session instead of starting another. To re-check after fixes, send that session a follow-up asking for a re-check, or dispatch a new Liaison with the seal id from the Directive's Containment line.`;
 

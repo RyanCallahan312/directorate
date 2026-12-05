@@ -1,7 +1,7 @@
 import { DateTime, Match } from "effect";
 
-import { deadlineOf } from "./context.ts";
-import type { ReviewSetup } from "./machine.ts";
+import { deadlineOf } from "#review/machine/context.ts";
+import type { ReviewSetup } from "#review/machine/machine.ts";
 
 export const windowRegion = (setup: ReviewSetup) =>
   setup.createStateConfig("open.window", {

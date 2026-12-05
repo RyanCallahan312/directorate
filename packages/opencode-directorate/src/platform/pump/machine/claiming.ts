@@ -1,11 +1,11 @@
+import type { PumpSetup } from "#platform/pump/machine/machine.ts";
 import {
   isGrantedAttempt,
   queuedIds,
   queues,
   Settlement,
   withoutQueued,
-} from "../protocol.ts";
-import type { PumpSetup } from "./machine.ts";
+} from "#platform/pump/protocol.ts";
 
 export const claiming = (setup: PumpSetup) =>
   setup.createStateConfig("claiming", {

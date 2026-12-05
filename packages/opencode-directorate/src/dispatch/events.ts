@@ -2,20 +2,25 @@ import type { Plugin } from "@opencode/plugin/effect";
 import { Effect, Match, Schema } from "effect";
 import type { Stream } from "effect";
 
-import { dispatchableNamed } from "../agents/agent.ts";
-import type { SessionId } from "../platform/host-id.ts";
-import { SessionHints } from "../platform/platform.ts";
-import type { HostEvent } from "../platform/platform.ts";
-import { Records } from "../records/records.ts";
-import { halted } from "../review/custody.ts";
-import type { Seal } from "../seal/record.ts";
-import { ReviewDoor, SessionRouting } from "../seal/seal.ts";
-import { LaunchOrigins } from "./ports.ts";
-import { tapWrite } from "./post.ts";
-import { EndEvidenceCases } from "./protocol.ts";
-import { sessionEvidence } from "./session-evidence.ts";
-import type { SessionEvidenceSchema } from "./session-evidence.ts";
-import { claimed, enqueued, finishedFrom, inboxSettled } from "./settlement.ts";
+import { dispatchableNamed } from "#agents/agent.ts";
+import { LaunchOrigins } from "#dispatch/ports.ts";
+import { tapWrite } from "#dispatch/post.ts";
+import { EndEvidenceCases } from "#dispatch/protocol.ts";
+import { sessionEvidence } from "#dispatch/session-evidence.ts";
+import type { SessionEvidenceSchema } from "#dispatch/session-evidence.ts";
+import {
+  claimed,
+  enqueued,
+  finishedFrom,
+  inboxSettled,
+} from "#dispatch/settlement.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import { SessionHints } from "#platform/platform.ts";
+import type { HostEvent } from "#platform/platform.ts";
+import { Records } from "#records/records.ts";
+import { halted } from "#review/custody.ts";
+import type { Seal } from "#seal/record.ts";
+import { ReviewDoor, SessionRouting } from "#seal/seal.ts";
 
 const SessionEventTypeSchema = Schema.Literals([
   "session.created",

@@ -1,8 +1,8 @@
 import { Duration, Effect, FileSystem, Path, Result, Schema } from "effect";
 
-import type { SessionId } from "../platform/host-id.ts";
-import { runChildCommand } from "../platform/platform.ts";
-import { decodeUtf8 } from "../platform/utf8.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import { runChildCommand } from "#platform/platform.ts";
+import { decodeUtf8 } from "#platform/utf8.ts";
 
 const cliExportDeadline = Duration.minutes(2);
 const SESSION_ID = /^ses[\w-]+$/u;

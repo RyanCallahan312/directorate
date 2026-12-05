@@ -1,11 +1,11 @@
 import { Effect, Predicate, Schema } from "effect";
 
-import { exclusionReason } from "../exclusions.ts";
-import { ChangeCodeSchema, sha256 } from "../platform/platform.ts";
-import { Count } from "../platform/stored.ts";
-import { isDiffSectionHeader } from "./raw-diff.ts";
-import type { Piece } from "./raw-diff.ts";
-import { FileEntry, FileStatusSchema, Region } from "./region.ts";
+import { exclusionReason } from "#exclusions.ts";
+import { ChangeCodeSchema, sha256 } from "#platform/platform.ts";
+import { Count } from "#platform/stored.ts";
+import { isDiffSectionHeader } from "#seal/raw-diff.ts";
+import type { Piece } from "#seal/raw-diff.ts";
+import { FileEntry, FileStatusSchema, Region } from "#seal/region.ts";
 
 const REGION_MAX_PATCH_LINES = 400;
 

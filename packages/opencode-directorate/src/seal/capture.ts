@@ -1,6 +1,6 @@
 import { Effect, Predicate, Schema } from "effect";
 
-import { exclusionReason, scopeOf } from "../exclusions.ts";
+import { exclusionReason, scopeOf } from "#exclusions.ts";
 import {
   GitCommands,
   GitListing,
@@ -9,17 +9,17 @@ import {
   isDeletion,
   isRename,
   Worktree,
-} from "../platform/platform.ts";
-import { CaptureArtifacts } from "../records/records.ts";
-import { captureWholeFiles } from "./capture-paths.ts";
-import { assemble, buildRegions } from "./diff.ts";
-import type { Current } from "./freshness.ts";
-import { RawDiff } from "./raw-diff.ts";
-import type { Piece } from "./raw-diff.ts";
-import type { Seal } from "./record.ts";
-import { Changes } from "./region.ts";
-import { endsFingerprint } from "./resolved-ends.ts";
-import { untrackedPiece, unwatchedPiece } from "./version-patch.ts";
+} from "#platform/platform.ts";
+import { CaptureArtifacts } from "#records/records.ts";
+import { captureWholeFiles } from "#seal/capture-paths.ts";
+import { assemble, buildRegions } from "#seal/diff.ts";
+import type { Current } from "#seal/freshness.ts";
+import { RawDiff } from "#seal/raw-diff.ts";
+import type { Piece } from "#seal/raw-diff.ts";
+import type { Seal } from "#seal/record.ts";
+import { Changes } from "#seal/region.ts";
+import { endsFingerprint } from "#seal/resolved-ends.ts";
+import { untrackedPiece, unwatchedPiece } from "#seal/version-patch.ts";
 
 const RAW_DIFF = [
   "diff",

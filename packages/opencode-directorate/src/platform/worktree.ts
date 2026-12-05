@@ -11,11 +11,11 @@ import {
 import { Digest } from "effect/crypto";
 import type { PlatformError } from "effect/PlatformError";
 
-import { isSecret } from "../exclusions.ts";
-import { GitCommands, UnreadableFile } from "./git-command.ts";
-import { GitListing } from "./git-listing.ts";
-import { sha256 } from "./hash.ts";
-import { encodeUtf8 } from "./utf8.ts";
+import { isSecret } from "#exclusions.ts";
+import { GitCommands, UnreadableFile } from "#platform/git-command.ts";
+import { GitListing } from "#platform/git-listing.ts";
+import { sha256 } from "#platform/hash.ts";
+import { encodeUtf8 } from "#platform/utf8.ts";
 
 export const IO_CONCURRENCY = 16;
 

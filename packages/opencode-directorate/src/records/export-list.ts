@@ -1,9 +1,9 @@
 import { DateTime, Effect } from "effect";
 
-import type { SessionId } from "../platform/host-id.ts";
-import { GitCommands, GitHistory, Host } from "../platform/platform.ts";
-import { ActiveSeal } from "./active-seal.ts";
-import { RecordDiscovery } from "./discovery.ts";
+import type { SessionId } from "#platform/host-id.ts";
+import { GitCommands, GitHistory, Host } from "#platform/platform.ts";
+import { ActiveSeal } from "#records/active-seal.ts";
+import { RecordDiscovery } from "#records/discovery.ts";
 
 export const PAGE_SIZE = 50;
 

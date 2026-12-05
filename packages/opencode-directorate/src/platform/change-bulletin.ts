@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 
-import type { ClaimKey } from "./claims.ts";
+import type { ClaimKey } from "#platform/claims.ts";
 
 const BULLETIN = Symbol.for("@rc312/opencode-directorate/bulletin@1");
 

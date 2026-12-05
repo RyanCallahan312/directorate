@@ -5,7 +5,7 @@ import {
   SettingsFailureSchema,
   SettingsSchema,
   SettingsScopeSchema,
-} from "./file.ts";
+} from "#settings/file.ts";
 
 const std = Schema.toStandardSchemaV1;
 

@@ -1,10 +1,10 @@
 import { Effect, Match, Schema } from "effect";
 
-import { isSecret } from "../exclusions.ts";
-import { GitCommands, GitHistory } from "../platform/platform.ts";
-import { isWithheld, Withheld } from "./content.ts";
-import { clip, fitting } from "./page-budget.ts";
-import type { Seal } from "./record.ts";
+import { isSecret } from "#exclusions.ts";
+import { GitCommands, GitHistory } from "#platform/platform.ts";
+import { isWithheld, Withheld } from "#seal/content.ts";
+import { clip, fitting } from "#seal/page-budget.ts";
+import type { Seal } from "#seal/record.ts";
 
 export class InvalidRead extends Schema.TaggedError<
   InvalidRead,

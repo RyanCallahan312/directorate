@@ -1,10 +1,10 @@
 import { Effect, Result, Schema } from "effect";
 
-import { Actor, Liaison } from "../agents/agent.ts";
-import { Ledger } from "../ledger/entry.ts";
-import { isLocked, PhaseSchema } from "../review/window.ts";
-import { Seal } from "./record.ts";
-import { SealIdSchema } from "./seal-id.ts";
+import { Actor, Liaison } from "#agents/agent.ts";
+import { Ledger } from "#ledger/entry.ts";
+import { isLocked, PhaseSchema } from "#review/window.ts";
+import { Seal } from "#seal/record.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
 
 export class SealReported extends Schema.TaggedError<
   SealReported,

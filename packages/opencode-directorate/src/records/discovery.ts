@@ -1,14 +1,14 @@
 import { Context, Effect, FileSystem, Option, Schema } from "effect";
 
-import { ignore } from "../platform/error.ts";
-import { IO_CONCURRENCY } from "../platform/platform.ts";
-import type { Seal } from "../seal/record.ts";
-import { isSealId } from "../seal/seal-id.ts";
-import type { SealId } from "../seal/seal-id.ts";
-import { journalFile } from "./journal.ts";
-import type { RecordReads } from "./reads.ts";
-import type { RecordFiles } from "./record-files.ts";
-import { retentionOf } from "./retention.ts";
+import { ignore } from "#platform/error.ts";
+import { IO_CONCURRENCY } from "#platform/platform.ts";
+import { journalFile } from "#records/journal.ts";
+import type { RecordReads } from "#records/reads.ts";
+import type { RecordFiles } from "#records/record-files.ts";
+import { retentionOf } from "#records/retention.ts";
+import type { Seal } from "#seal/record.ts";
+import { isSealId } from "#seal/seal-id.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 const RecordFileSchema = Schema.Literals([
   "seal.json",

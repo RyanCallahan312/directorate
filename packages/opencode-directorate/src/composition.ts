@@ -7,9 +7,9 @@ import {
   ToolCatalog,
   Worktree,
   writerCapabilities,
-} from "./platform/platform.ts";
-import { Records, StateRoot } from "./records/records.ts";
-import { SettingsStore } from "./settings/settings.ts";
+} from "#platform/platform.ts";
+import { Records, StateRoot } from "#records/records.ts";
+import { SettingsStore } from "#settings/settings.ts";
 
 export const platformLayer = Layer.mergeAll(
   Records.layer,

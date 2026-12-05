@@ -2,13 +2,13 @@ import { waitFor } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { Effect, Predicate, Schema } from "effect";
 
-import { MailroomClosed } from "../../mailroom.ts";
+import { MailroomClosed } from "#platform/mailroom.ts";
+import type { stationMachine } from "#platform/station/machine/machine.ts";
 import {
   StandbyInputSchema,
   StandingSchema,
   StationNotReady,
-} from "../protocol.ts";
-import type { stationMachine } from "./machine.ts";
+} from "#platform/station/protocol.ts";
 
 type StationActor = EffectActor<typeof stationMachine>;
 

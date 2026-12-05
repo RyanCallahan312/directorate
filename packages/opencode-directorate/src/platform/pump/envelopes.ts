@@ -1,9 +1,9 @@
 import { Deferred } from "effect";
 import type { Effect, Option } from "effect";
 
-import type { MailroomError } from "../mailroom/request-failures.ts";
-import type { RequestId } from "../reply-channel.ts";
-import type { KindSchema, Settled } from "./protocol.ts";
+import type { MailroomError } from "#platform/mailroom/request-failures.ts";
+import type { KindSchema, Settled } from "#platform/pump/protocol.ts";
+import type { RequestId } from "#platform/reply-channel.ts";
 
 export const envelopeOf = <Event, E>(
   kind: typeof KindSchema.Type,

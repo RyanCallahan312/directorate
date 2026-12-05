@@ -5,11 +5,11 @@ import {
   GitHistory,
   GitHub,
   GitListing,
-} from "../platform/platform.ts";
-import type { PullRequest } from "../platform/platform.ts";
-import { CommitPair, Ends, InvalidTarget } from "./resolved-ends.ts";
-import { TargetKindSchema } from "./target.ts";
-import type { Target } from "./target.ts";
+} from "#platform/platform.ts";
+import type { PullRequest } from "#platform/platform.ts";
+import { CommitPair, Ends, InvalidTarget } from "#seal/resolved-ends.ts";
+import { TargetKindSchema } from "#seal/target.ts";
+import type { Target } from "#seal/target.ts";
 
 const defaultBranchForAuto = (repo: string) =>
   GitHistory.use((git) => git.defaultBranch(repo)).pipe(

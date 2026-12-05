@@ -1,4 +1,4 @@
-import type { ActivationSetup } from "./machine.ts";
+import type { ActivationSetup } from "#platform/activation/machine/machine.ts";
 
 export const standingDown = (setup: ActivationSetup) =>
   setup.createStateConfig("standingDown", {

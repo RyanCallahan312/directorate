@@ -1,7 +1,7 @@
 import { Context } from "effect";
 import type { AnyActorLogic } from "xstate";
 
-import type { bindPumpDesk } from "./runtime.ts";
+import type { bindPumpDesk } from "#platform/pump/runtime.ts";
 
 export class PumpDesk extends Context.Service<
   PumpDesk,
