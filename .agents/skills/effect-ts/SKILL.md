@@ -37,7 +37,7 @@ change crosses concerns.
 | Version checks, beta-to-stable API names, package exports | [Installed Version](./references/installed-version.md) |
 | Schemas, brands, variants, errors, codecs, recursion, evolution | [Schema](./references/schema-advanced.md) |
 | Services, `make` factories, Layers, colocation, `Effect.fn`, scoped workers | [Services and Layers](./references/services-layers.md) |
-| Second module for a capability, shared models across features/clients, multi-writer records, upward/sideways imports, package layout | [Architecture](./references/architecture.md) |
+| Second module for a capability, growing or flat slices, subdomain folders, shared models across features/clients, multi-writer records, upward/sideways imports, package layout | [Architecture](./references/architecture.md) |
 | Environment or runtime configuration, `ConfigProvider` | [Config](./references/config.md) |
 | Retry, repeat, polling, backoff, jitter, timeout policy | [Scheduling](./references/scheduling.md) |
 | TTL caches, memoization, concurrent dedupe, request batching | [Caching](./references/caching.md) |
@@ -70,7 +70,8 @@ change crosses concerns.
 3. **Colocate by capability and grow in place.** Start a new capability in one
    domain-named module (owned schemas and errors -> pure functions -> `make`
    factory -> `Context.Service` + `layer`). Promote to a slice directory, then
-   to ordered bands, only when a trigger in
+   group distinct internal subdomains with sibling facades (`<subdomain>.ts` +
+   `<subdomain>/`) and ordered bands, only when a trigger in
    [Architecture](./references/architecture.md) fires in the code you are
    touching. An established repository layout wins.
 4. **Decode at ingress; don't wait for ingress to model the domain.** Boundary
