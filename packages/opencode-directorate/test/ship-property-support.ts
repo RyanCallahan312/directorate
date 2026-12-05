@@ -465,7 +465,7 @@ const instance = Effect.fnUntraced(function* instance(
           })
         ),
     },
-    app: { version: "2.4.4" },
+    app: { version: "2.4.5" },
     command: {
       transform: (register: (editor: CommandEditor) => void) =>
         Effect.sync(() => {
