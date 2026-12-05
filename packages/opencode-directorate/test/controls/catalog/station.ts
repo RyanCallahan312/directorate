@@ -91,7 +91,7 @@ export const station = [
   regression({
     edits: [
       {
-        file: "src/platform/session-hints.ts",
+        file: "src/platform/claims/session-hints.ts",
         find: "      if (table.seals.get(session) === seal) {\n        table.seals.delete(session);",
         replace: "      if (true) {\n        table.seals.delete(session);",
       },
@@ -175,7 +175,7 @@ export const station = [
   regression({
     edits: [
       {
-        file: "src/platform/session-hints.ts",
+        file: "src/platform/claims/session-hints.ts",
         find: "      retainNewest(table.launches, call, { seal, session });",
         replace: "      table.launches.set(call, { seal, session });",
       },

@@ -44,8 +44,8 @@ import {
   NotAdmitted,
   WriterStopped,
 } from "../../src/platform/mailroom.ts";
-import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
-import type { RequestId } from "../../src/platform/reply-channel.ts";
+import { RequestIdSchema } from "../../src/platform/mailroom/reply-channel.ts";
+import type { RequestId } from "../../src/platform/mailroom/reply-channel.ts";
 import { drained } from "../actors.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { readersFor } from "../machine-protocol/family-readers.ts";

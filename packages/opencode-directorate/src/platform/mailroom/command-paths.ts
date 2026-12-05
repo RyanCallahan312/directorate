@@ -2,18 +2,18 @@ import type { EffectActor } from "@xstate/effect";
 import { DateTime, Deferred, Duration, Effect, Exit, Option } from "effect";
 import type { AnyActorLogic, EventFromLogic } from "xstate";
 
-import type { ClaimKey } from "#platform/claims.ts";
+import type { ClaimKey } from "#platform/claims/claim-key.ts";
 import type { ActivationRuntime } from "#platform/mailroom.ts";
 import { TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
 import { withPostCallback } from "#platform/mailroom/posted-work.ts";
+import type { PumpHandle } from "#platform/mailroom/pump/handle.ts";
+import type { submitOnPump } from "#platform/mailroom/pump/submit.ts";
+import type { Channel, RequestId } from "#platform/mailroom/reply-channel.ts";
 import { MailroomClosed } from "#platform/mailroom/request-failures.ts";
 import type {
   AskTimedOut,
   MailroomError,
 } from "#platform/mailroom/request-failures.ts";
-import type { PumpHandle } from "#platform/pump/handle.ts";
-import type { submitOnPump } from "#platform/pump/submit.ts";
-import type { Channel, RequestId } from "#platform/reply-channel.ts";
 
 const ask = <TLogic extends AnyActorLogic, K, HE, A, E>(
   paths: CommandPaths<TLogic, K, HE>,

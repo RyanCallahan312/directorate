@@ -25,9 +25,10 @@ import { TestClock } from "effect/testing";
 
 import { claimKey, WriterClaims } from "../../src/platform/claims.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
-import { hostLocationKey } from "../../src/platform/host-record.ts";
+import { ActivationAdmission } from "../../src/platform/host.ts";
+import { hostLocationKey } from "../../src/platform/host/records.ts";
 import { KeyedActorFamily, Mailroom } from "../../src/platform/mailroom.ts";
-import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
+import { RequestIdSchema } from "../../src/platform/mailroom/reply-channel.ts";
 import {
   Leased,
   Refused,
@@ -37,7 +38,6 @@ import {
 } from "../../src/platform/station.ts";
 import type { HostEvent } from "../../src/platform/station.ts";
 import { TAP_BACKOFF } from "../../src/platform/station/protocol.ts";
-import { ActivationAdmission } from "../../src/platform/tool.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 import { readersFor } from "../machine-protocol/family-readers.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";

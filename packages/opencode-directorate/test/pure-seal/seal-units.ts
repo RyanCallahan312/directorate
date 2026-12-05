@@ -14,9 +14,9 @@ import {
   scopeOf,
 } from "../../src/exclusions.ts";
 import { Entry, EntryIdSchema, Verdict } from "../../src/ledger/entry.ts";
+import { LiveEntry } from "../../src/platform/git/worktree.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { encodeUtf8 } from "../../src/platform/utf8.ts";
-import { LiveEntry } from "../../src/platform/worktree.ts";
 import {
   inDependencyDir,
   insideRoot,

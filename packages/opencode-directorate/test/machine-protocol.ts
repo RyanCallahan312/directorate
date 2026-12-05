@@ -8,7 +8,10 @@ import type { AnyActorRef } from "xstate";
 import { platformLayer } from "../src/composition.ts";
 import { Host } from "../src/platform/host.ts";
 import { KeyedActorFamily, Mailroom } from "../src/platform/mailroom.ts";
-import type { Channel, RequestId } from "../src/platform/reply-channel.ts";
+import type {
+  Channel,
+  RequestId,
+} from "../src/platform/mailroom/reply-channel.ts";
 import { Records } from "../src/records/records.ts";
 import { stateConfig } from "./harness.ts";
 import { runPromise, testSignal } from "./logs.ts";

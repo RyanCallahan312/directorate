@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { Arbitrary, Effect, Option, Schema } from "effect";
 
 import { ModelRef, PanelSeat, SeatSpecSchema } from "../src/dispatch/seat.ts";
-import { pumpMachine } from "../src/platform/pump/machine/machine.ts";
+import { pumpMachine } from "../src/platform/mailroom/pump/machine/machine.ts";
 import { stationMachine } from "../src/platform/station/machine/machine.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
 import { BeatOutputSchema } from "../src/records/lease/protocol.ts";

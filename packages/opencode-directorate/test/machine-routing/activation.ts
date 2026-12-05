@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Deferred, Effect } from "effect";
 
-import { activationMachine } from "../../src/platform/activation/machine/machine.ts";
+import { activationMachine } from "../../src/platform/mailroom/activation/machine/machine.ts";
 import {
   isActivationOpen,
   isActivationOpenOrFenced,
   isActivationQuiet,
   isStandDownComplete,
-} from "../../src/platform/activation/machine/selectors.ts";
+} from "../../src/platform/mailroom/activation/machine/selectors.ts";
 import { runPromise } from "../logs.ts";
 import { coverage, observe } from "../machine-routing.ts";
 

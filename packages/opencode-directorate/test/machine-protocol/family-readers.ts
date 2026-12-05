@@ -3,7 +3,7 @@ import type { EffectActor } from "@xstate/effect";
 import { Effect, Schema } from "effect";
 import type { AnyActorLogic, SnapshotFrom } from "xstate";
 
-import type { RequestId } from "../../src/platform/reply-channel.ts";
+import type { RequestId } from "../../src/platform/mailroom/reply-channel.ts";
 
 const active = Schema.is(Schema.Struct({ status: Schema.Literal("active") }));
 

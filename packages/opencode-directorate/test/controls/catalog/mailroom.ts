@@ -32,7 +32,7 @@ export const mailroom = [
   control({
     edits: [
       {
-        file: "src/platform/pump/delivery.ts",
+        file: "src/platform/mailroom/pump/delivery.ts",
         find: "envelope.reply.pipe(Effect.as(true)),",
         replace: "Effect.succeed(true),",
       },
@@ -97,7 +97,7 @@ export const mailroom = [
   regression({
     edits: [
       {
-        file: "src/platform/pump/runtime.ts",
+        file: "src/platform/mailroom/pump/runtime.ts",
         find: "released ? bulletin.announce(claim) : Effect.void",
         replace:
           "released ? Effect.asVoid(Effect.succeed(bulletin.announce(claim))) : Effect.void",

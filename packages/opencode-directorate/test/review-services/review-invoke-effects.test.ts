@@ -5,8 +5,8 @@ import { createEffectActor, join } from "@xstate/effect";
 import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { channelOf } from "../../src/platform/mailroom/reply-channel.ts";
 import { RequestIdSchema } from "../../src/platform/platform.ts";
-import { channelOf } from "../../src/platform/reply-channel.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { SealNotFound } from "../../src/records/record-errors.ts";
 import { Records, StoreVersion } from "../../src/records/records.ts";

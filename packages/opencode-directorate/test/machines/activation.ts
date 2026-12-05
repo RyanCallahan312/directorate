@@ -1,4 +1,4 @@
-import { activationMachine } from "../../src/platform/activation/machine/machine.ts";
+import { activationMachine } from "../../src/platform/mailroom/activation/machine/machine.ts";
 import type { LiveMachine } from "./rules.ts";
 
 export const activation = {

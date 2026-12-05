@@ -2,15 +2,15 @@ import { createEffectActor } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect";
 
-import { beforeHookDeadline } from "#platform/hook-deadline.ts";
+import type { SessionHints } from "#platform/claims/session-hints.ts";
+import { ActivationAdmission, Host } from "#platform/host.ts";
+import { beforeHookDeadline } from "#platform/host/hook-deadline.ts";
 import {
   hostLocationKey,
   HostLocationKeySchema,
-} from "#platform/host-record.ts";
-import type { HostLocationKey } from "#platform/host-record.ts";
-import { Host } from "#platform/host.ts";
+} from "#platform/host/records.ts";
+import type { HostLocationKey } from "#platform/host/records.ts";
 import { Mailroom, TOOL_DEADLINE } from "#platform/mailroom.ts";
-import type { SessionHints } from "#platform/session-hints.ts";
 import {
   StationBoot,
   StationDuties,
@@ -35,7 +35,6 @@ import {
 import type { StationSnapshot } from "#platform/station/machine/selectors.ts";
 import { StreamItems } from "#platform/station/stream-items.ts";
 import { untapping } from "#platform/station/taps.ts";
-import { ActivationAdmission } from "#platform/tool.ts";
 
 export { stationDuties, StationDuties } from "#platform/station/duties.ts";
 

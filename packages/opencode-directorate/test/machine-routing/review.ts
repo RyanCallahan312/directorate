@@ -8,7 +8,7 @@ import type { InputFrom } from "xstate";
 
 import { Actor } from "../../src/agents/agent.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
-import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
+import { RequestIdSchema } from "../../src/platform/mailroom/reply-channel.ts";
 import { EpochMillis } from "../../src/platform/stored.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import { reviewMachine } from "../../src/review/machine/machine.ts";

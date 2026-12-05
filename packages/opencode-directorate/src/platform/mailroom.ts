@@ -13,11 +13,12 @@ import type { Duration } from "effect";
 import type { AnyActorLogic } from "xstate";
 
 import { ActivationIdSchema } from "#platform/activation-id.ts";
+import { ChangeBulletin, WriterClaims } from "#platform/claims.ts";
 import {
   ActivationDesk,
   activationDesk,
   activationMachine,
-} from "#platform/activation/machine/machine.ts";
+} from "#platform/mailroom/activation/machine/machine.ts";
 import {
   isActivationActive,
   isActivationDrained,
@@ -25,16 +26,18 @@ import {
   isActivationOpenOrFenced,
   isActivationQuiet,
   isStandDownComplete,
-} from "#platform/activation/machine/selectors.ts";
-import type { ActivationSnapshot } from "#platform/activation/machine/selectors.ts";
-import { activationRegistration } from "#platform/activation/registration.ts";
-import { ChangeBulletin, WriterClaims } from "#platform/claims.ts";
+} from "#platform/mailroom/activation/machine/selectors.ts";
+import type { ActivationSnapshot } from "#platform/mailroom/activation/machine/selectors.ts";
+import { activationRegistration } from "#platform/mailroom/activation/registration.ts";
 import { CLOSE_DEADLINE, TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
 import { inspection } from "#platform/mailroom/inspect.ts";
 import { keyedActorFamily } from "#platform/mailroom/keyed-actor-family.ts";
 import type { FamilySpec } from "#platform/mailroom/keyed-actor-family.ts";
 import { postedWorkIn } from "#platform/mailroom/posted-work.ts";
-import { channelOf, RequestIdSchema } from "#platform/reply-channel.ts";
+import {
+  channelOf,
+  RequestIdSchema,
+} from "#platform/mailroom/reply-channel.ts";
 
 export { CLOSE_DEADLINE, TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
 

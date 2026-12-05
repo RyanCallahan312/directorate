@@ -2,12 +2,12 @@ import { Location } from "@opencode/schema/location";
 import { createEffectLogic } from "@xstate/effect";
 import { Effect, Option, Schema } from "effect";
 
+import { SessionHints } from "#platform/claims/session-hints.ts";
 import { warnUnlessInterrupted } from "#platform/error.ts";
-import { firstHearing } from "#platform/heard.ts";
 import { SessionIdSchema } from "#platform/host-id.ts";
-import { hostLocationKey } from "#platform/host-record.ts";
-import { SessionHints } from "#platform/session-hints.ts";
+import { hostLocationKey } from "#platform/host/records.ts";
 import { StationTap } from "#platform/station/duties.ts";
+import { firstHearing } from "#platform/station/heard.ts";
 import {
   continueTap,
   drainLocation,

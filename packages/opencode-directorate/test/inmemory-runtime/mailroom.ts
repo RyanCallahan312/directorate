@@ -43,7 +43,7 @@ import {
   HOOK_DEADLINE,
   HookDeadlinePassed,
   pastHookDeadline,
-} from "../../src/platform/hook-deadline.ts";
+} from "../../src/platform/host/hook-deadline.ts";
 import {
   AskTimedOut,
   ClaimContested,
@@ -52,8 +52,8 @@ import {
   Mailroom,
   MailroomTelemetry,
 } from "../../src/platform/mailroom.ts";
-import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
-import type { Channel } from "../../src/platform/reply-channel.ts";
+import { RequestIdSchema } from "../../src/platform/mailroom/reply-channel.ts";
+import type { Channel } from "../../src/platform/mailroom/reply-channel.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import {

@@ -66,8 +66,8 @@ Seven live machines use `createEffectActor`. All have Schema-backed protocols, r
 | Live machine | Location under `src/` | Lifetime and responsibility |
 | --- | --- | --- |
 | `stationMachine` | `platform/station/machine/machine.ts` | Per activation: lease, boot, live event tap and tool/hook gate |
-| `activationMachine` | `platform/activation/machine/machine.ts` | Per Mailroom: command admission, fence and family drain |
-| `pumpMachine` | `platform/pump/machine/machine.ts` | Per local family key: claim, hydrate, deliver, settle and stop |
+| `activationMachine` | `platform/mailroom/activation/machine/machine.ts` | Per Mailroom: command admission, fence and family drain |
+| `pumpMachine` | `platform/mailroom/pump/machine/machine.ts` | Per local family key: claim, hydrate, deliver, settle and stop |
 | `holdingMachine` | `records/lease/machine.ts` | Per process holding of a lease file: placement, heartbeat, loss and qualified removal |
 | `reviewMachine` | `review/machine/machine.ts` | Per live seal: capture, transaction and filing; window and frozen settings |
 | `bindingMachine` | `review/binding/machine.ts` | Per active Binding key: start or recheck, retire the prior review and serialize marker changes |

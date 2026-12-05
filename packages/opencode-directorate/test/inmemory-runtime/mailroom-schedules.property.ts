@@ -33,8 +33,8 @@ import {
   KeyedActorFamily,
   Mailroom,
 } from "../../src/platform/mailroom.ts";
-import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
-import type { Channel } from "../../src/platform/reply-channel.ts";
+import { RequestIdSchema } from "../../src/platform/mailroom/reply-channel.ts";
+import type { Channel } from "../../src/platform/mailroom/reply-channel.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 import { readersFor } from "../machine-protocol/family-readers.ts";
 import { check } from "../property.ts";

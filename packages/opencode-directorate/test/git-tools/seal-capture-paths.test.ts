@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 
 import { Effect } from "effect";
 
-import { Worktree } from "../../src/platform/worktree.ts";
+import { Worktree } from "../../src/platform/git/worktree.ts";
 import { createSeal } from "../capture-fixtures.ts";
 import {
   diffFile,

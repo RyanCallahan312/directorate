@@ -65,9 +65,9 @@ tester.run("directorate/module-boundaries", moduleBoundariesRule, {
       filename: "src/records/reads.ts",
     },
     {
-      code: 'export * from "../records/records.js";',
+      code: 'export * from "../../records/records.js";',
       errors: [entry],
-      filename: "src/platform/tool.ts",
+      filename: "src/platform/host/adapter.ts",
     },
     {
       code: 'import "./settings/settings.ts";',

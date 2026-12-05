@@ -17,7 +17,7 @@ import {
   SessionIdSchema,
 } from "../../../src/platform/host-id.ts";
 import type { Host } from "../../../src/platform/host.ts";
-import { RequestIdSchema } from "../../../src/platform/reply-channel.ts";
+import { RequestIdSchema } from "../../../src/platform/mailroom/reply-channel.ts";
 import { StationTap } from "../../../src/platform/station/duties.ts";
 import type { HostEvent } from "../../../src/platform/station/protocol.ts";
 import { routeLogic } from "../../../src/platform/station/route-effect.ts";

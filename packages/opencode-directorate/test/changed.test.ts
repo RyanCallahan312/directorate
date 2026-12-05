@@ -57,7 +57,7 @@ test("TypeScript written into CI fixtures does not reach the product tests", () 
   assert.ok(!reach.has("test/harness.ts"));
   assert.ok(!reach.has("src/index.ts"));
 
-  const { reason, tests } = pick("src/platform/change-bulletin.ts");
+  const { reason, tests } = pick("src/platform/claims/change-bulletin.ts");
   assert.equal(reason, undefined);
   assert.ok(!tests.includes(ci));
 });
@@ -216,7 +216,7 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
 });
 
 test("computed imports and build inputs reach their callers", () => {
-  const { tests } = pick("src/platform/change-bulletin.ts");
+  const { tests } = pick("src/platform/claims/change-bulletin.ts");
   assert.ok(tests.includes("test/pure-review/review-bulletin.ts"));
 
   const gui = pick("src/gui.ts");

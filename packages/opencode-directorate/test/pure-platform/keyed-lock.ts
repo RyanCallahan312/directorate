@@ -4,8 +4,9 @@ import { setImmediate as turn } from "node:timers/promises";
 
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 
-import { keyedLock, processLock } from "../../src/platform/keyed-lock.ts";
-import type * as PermitsCopy from "../../src/platform/mailroom/permits.ts";
+import { keyedLock } from "../../src/platform/mailroom/keyed-lock.ts";
+import { processLock } from "../../src/platform/permits.ts";
+import type * as PermitsCopy from "../../src/platform/permits.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { slotMap } from "../overlap/slots.ts";
 
@@ -15,7 +16,7 @@ const run = <A, E>(effect: Effect.Effect<A, E>) => runPromise(effect);
 
 /** A fresh evaluation of permits.ts, as a second module revision or a second plugin copy in the process loads it. */
 const loadCopy = (copy: string): Promise<typeof PermitsCopy> =>
-  import(`../../src/platform/mailroom/permits.ts?copy=${copy}`);
+  import(`../../src/platform/permits.ts?copy=${copy}`);
 
 let unique = 0;
 

@@ -25,7 +25,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { GitHistory, gitLayer, GitListing } from "../../src/platform/git.ts";
-import { Worktree } from "../../src/platform/worktree.ts";
+import { Worktree } from "../../src/platform/git/worktree.ts";
 import { verifyLogs } from "../logs.ts";
 import { g, repo, run, write } from "../review-support.ts";
 

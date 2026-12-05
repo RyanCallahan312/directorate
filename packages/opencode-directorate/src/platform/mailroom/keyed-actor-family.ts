@@ -4,30 +4,37 @@ import type { Context, Duration } from "effect";
 import { Deferred, Effect, Exit, Option, Ref, Scope, Stream } from "effect";
 import type { AnyActorLogic, EventFromLogic, SnapshotFrom } from "xstate";
 
-import type { ClaimKey } from "#platform/claims.ts";
+import type { ClaimKey } from "#platform/claims/claim-key.ts";
 import { warnUnlessInterrupted } from "#platform/error.ts";
-import { keyedLock } from "#platform/keyed-lock.ts";
 import type { ActivationRuntime } from "#platform/mailroom.ts";
 import { commandPaths } from "#platform/mailroom/command-paths.ts";
 import { TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
+import { keyedLock } from "#platform/mailroom/keyed-lock.ts";
 import { localFamily } from "#platform/mailroom/local-family.ts";
+import { PumpDesk } from "#platform/mailroom/pump/desk.ts";
+import {
+  liveActor,
+  newPumpHandle,
+  send,
+} from "#platform/mailroom/pump/handle.ts";
+import type { PumpHandle } from "#platform/mailroom/pump/handle.ts";
+import { pumpMachine } from "#platform/mailroom/pump/machine/machine.ts";
+import {
+  acceptsEntries,
+  isPumpQuiet,
+} from "#platform/mailroom/pump/machine/selectors.ts";
+import type { DeliveryReceiptSchema } from "#platform/mailroom/pump/protocol.ts";
+import {
+  bindPumpDesk,
+  newPumpRegistry,
+} from "#platform/mailroom/pump/runtime.ts";
+import { submitOnPump } from "#platform/mailroom/pump/submit.ts";
+import type { RequestId } from "#platform/mailroom/reply-channel.ts";
 import {
   AskTimedOut,
   MailroomClosed,
   WriterStopped,
 } from "#platform/mailroom/request-failures.ts";
-import { PumpDesk } from "#platform/pump/desk.ts";
-import { liveActor, newPumpHandle, send } from "#platform/pump/handle.ts";
-import type { PumpHandle } from "#platform/pump/handle.ts";
-import { pumpMachine } from "#platform/pump/machine/machine.ts";
-import {
-  acceptsEntries,
-  isPumpQuiet,
-} from "#platform/pump/machine/selectors.ts";
-import type { DeliveryReceiptSchema } from "#platform/pump/protocol.ts";
-import { bindPumpDesk, newPumpRegistry } from "#platform/pump/runtime.ts";
-import { submitOnPump } from "#platform/pump/submit.ts";
-import type { RequestId } from "#platform/reply-channel.ts";
 
 export interface FamilySpec<TLogic extends AnyActorLogic, K, HE, HR> {
   readonly claim: (key: K) => ClaimKey;

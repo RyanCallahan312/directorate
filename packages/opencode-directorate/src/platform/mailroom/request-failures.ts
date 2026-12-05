@@ -1,7 +1,7 @@
 import { Option, Schema } from "effect";
 
-import { ClaimFamilySchema, familyOf } from "#platform/claims.ts";
-import { RequestIdSchema } from "#platform/reply-channel.ts";
+import { ClaimFamilySchema, familyOf } from "#platform/claims/claim-key.ts";
+import { RequestIdSchema } from "#platform/mailroom/reply-channel.ts";
 
 const READ_AGAIN = Schema.Record(ClaimFamilySchema, Schema.String).make({
   binding:

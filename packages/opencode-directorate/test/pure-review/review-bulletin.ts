@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 
 import { Effect } from "effect";
 
-import type * as BulletinCopy from "../../src/platform/change-bulletin.ts";
 import { reviewClaim } from "../../src/platform/claims.ts";
+import type * as BulletinCopy from "../../src/platform/claims/change-bulletin.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 
@@ -15,7 +15,7 @@ afterEach(verifyLogs);
 type BulletinModule = typeof BulletinCopy;
 
 const loadCopy = (copy: string): Promise<BulletinModule> =>
-  import(`../../src/platform/change-bulletin.ts?bulletin=${copy}`);
+  import(`../../src/platform/claims/change-bulletin.ts?bulletin=${copy}`);
 
 let unique = 0;
 

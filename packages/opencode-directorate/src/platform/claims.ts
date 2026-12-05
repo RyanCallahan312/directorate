@@ -2,40 +2,38 @@ import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { ActivationIdSchema } from "#platform/activation-id.ts";
 import type { ActivationId } from "#platform/activation-id.ts";
-import { bulletinService, ChangeBulletin } from "#platform/change-bulletin.ts";
-import { claimsTable } from "#platform/claims-table.ts";
-import type { ClaimsTable } from "#platform/claims-table.ts";
-import type { SessionId } from "#platform/host-id.ts";
-import { SessionHints, sessionHintsOf } from "#platform/session-hints.ts";
+import {
+  bulletinService,
+  ChangeBulletin,
+} from "#platform/claims/change-bulletin.ts";
+import type {
+  ClaimFamilySchema,
+  ClaimKey,
+} from "#platform/claims/claim-key.ts";
+import { claimsTable } from "#platform/claims/claims-table.ts";
+import type { ClaimsTable } from "#platform/claims/claims-table.ts";
+import {
+  SessionHints,
+  sessionHintsOf,
+} from "#platform/claims/session-hints.ts";
 import { asSealId } from "#seal/seal-id.ts";
-import type { SealId } from "#seal/seal-id.ts";
 
-export { ChangeBulletin } from "#platform/change-bulletin.ts";
+export { ChangeBulletin } from "#platform/claims/change-bulletin.ts";
 
-export { SessionHints } from "#platform/session-hints.ts";
+export {
+  bindingClaim,
+  ClaimFamilySchema,
+  claimKey,
+  ClaimKeySchema,
+  familyOf,
+  reviewClaim,
+} from "#platform/claims/claim-key.ts";
 
-export const ClaimFamilySchema = Schema.Literals(["review", "binding"]);
+export type { ClaimKey } from "#platform/claims/claim-key.ts";
+
+export { SessionHints } from "#platform/claims/session-hints.ts";
 
 type ClaimFamily = typeof ClaimFamilySchema.Type;
-
-export const ClaimKeySchema = Schema.String.check(
-  Schema.isPattern(/^(?:review|binding):.+$/u)
-).pipe(Schema.brand("ClaimKey"));
-
-export type ClaimKey = typeof ClaimKeySchema.Type;
-
-export const claimKey = (family: ClaimFamily, id: string) =>
-  ClaimKeySchema.make(`${family}:${id}`);
-
-const decodeFamily = Schema.decodeUnknownOption(ClaimFamilySchema);
-
-export const familyOf = (key: string) =>
-  decodeFamily(key.slice(0, Math.max(0, key.indexOf(":"))));
-
-export const reviewClaim = (seal: SealId) => claimKey("review", seal);
-
-export const bindingClaim = (session: SessionId) =>
-  claimKey("binding", session);
 
 export class ClaimHolder extends Schema.Class<
   ClaimHolder,

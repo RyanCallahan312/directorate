@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
 import { Deferred, Effect, Queue } from "effect";
 
-import { pumpMachine } from "../../src/platform/pump/machine/machine.ts";
-import type { AttemptSchema } from "../../src/platform/pump/protocol.ts";
+import { pumpMachine } from "../../src/platform/mailroom/pump/machine/machine.ts";
+import type { AttemptSchema } from "../../src/platform/mailroom/pump/protocol.ts";
 import {
   ClaimAttempt,
   IdSchema,
@@ -13,8 +13,8 @@ import {
   Freshness,
   OfferOutcome,
   SettledSchema,
-} from "../../src/platform/pump/protocol.ts";
-import { RequestIdSchema } from "../../src/platform/reply-channel.ts";
+} from "../../src/platform/mailroom/pump/protocol.ts";
+import { RequestIdSchema } from "../../src/platform/mailroom/reply-channel.ts";
 import { runPromise } from "../logs.ts";
 import { coverage, observe, waitUntilQuiet } from "../machine-routing.ts";
 

@@ -26,7 +26,7 @@ export const settings = [
   control({
     edits: [
       {
-        file: "src/platform/mailroom/permits.ts",
+        file: "src/platform/permits.ts",
         find: "const permits = shared();",
         replace:
           'const permits = family === "settings" ? freshPermits() : shared();',
