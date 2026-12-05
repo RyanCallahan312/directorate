@@ -12,15 +12,18 @@ const tester = new RuleTester({
 tester.run("directorate/no-comment", noCommentRule, {
   invalid: [
     {
-      code: "// One line\n/** JSDoc */\nconst key = /* block\n    two */ 1;",
+      code: "// One line\nconst key = /* block\n    two */ 1;",
       errors: [
         { line: 1, messageId: "comment" },
         { line: 2, messageId: "comment" },
-        { line: 3, messageId: "comment" },
       ],
     },
   ],
-  valid: ['const url = "https://example.test/*"; const token = /\\/\\//u;'],
+  valid: [
+    'const url = "https://example.test/*"; const token = /\\/\\//u;',
+    "/** JSDoc explaining an invariant */\nconst ok = 1;",
+    "// Why: preserve v0.2.2 wire compatibility\n// Invariant: write report.md before seal.json\n// Compat: keep optional legacy ship field\n// Safety: bound host calls inside commit\nconst x = 1;",
+  ],
 });
 
 tester.run(

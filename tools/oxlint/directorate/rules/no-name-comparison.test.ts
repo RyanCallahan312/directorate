@@ -51,6 +51,10 @@ tester.run("directorate/no-name-comparison", noNameComparisonRule, {
     // oxlint-disable-next-line no-template-curly-in-string -- the rule under test reads this source text
     "const tagged = name === `${prefix}-x`;",
     "const done = isConfirmed(entry);",
+    "const moved = Moved.is(outcome);",
+    'const Moved = Brand.make<Moved>((value) => value === "moved");',
+    'const Active = Brand.make<Active>((value) => ["normal", "drain"].includes(value));',
+    'const validMode = Schema.makeFilter((value: string) => value !== "none");',
     'const picked = Match.value(event).pipe(Match.when({ type: "idle" }, () => 1), Match.orElse(() => 0));',
     'const isLocked = Schema.is(PhaseSchema.pick(["locked"]));',
     'const found = ["a", other].includes(x);',
