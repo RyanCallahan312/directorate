@@ -471,22 +471,12 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/wire/revision.ts",
   },
   {
-    modules: [
-      "node:fs",
-      "node:os",
-      "node:path",
-      "node:readline",
-      "node:stream",
-    ],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/wire/revisions.ts",
   },
   {
     modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/wire/suite.ts",
-  },
-  {
-    modules: ["node:readline"],
-    path: "packages/opencode-directorate/test/wire/worker.ts",
   },
   {
     modules: ["node:fs/promises", "node:path"],

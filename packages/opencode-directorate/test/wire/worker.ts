@@ -1,8 +1,7 @@
-import { createInterface } from "node:readline";
-
 import { readWrite } from "./codecs.ts";
 import { exportArchive } from "./export.ts";
 import { readLeases, writeLeases } from "./lease.ts";
+import { readLines } from "./lines.ts";
 import { readPair, reopenPair, writePair } from "./pair.ts";
 import type { Request } from "./protocol.ts";
 
@@ -39,9 +38,7 @@ const run = (request: Request) => {
   }
 };
 
-const lines = createInterface({ crlfDelay: Infinity, input: process.stdin });
-
-for await (const line of lines) {
+for await (const line of readLines(Bun.stdin.stream())) {
   if (line.length === 0) {
     continue;
   }

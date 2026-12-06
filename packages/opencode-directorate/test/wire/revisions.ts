@@ -11,11 +11,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { createInterface } from "node:readline";
-import { Readable } from "node:stream";
 
 import { releasePin } from "../release-pin.ts";
 import { historicalWireInputs } from "./cases.ts";
+import { readLines } from "./lines.ts";
 import type { Request, Responses } from "./protocol.ts";
 import {
   extractRevision,
@@ -38,6 +37,7 @@ const adapterFiles = [
   "export.ts",
   "generated.ts",
   "lease.ts",
+  "lines.ts",
   "pair.ts",
   "protocol.ts",
 ];
@@ -65,13 +65,7 @@ const withSpawnedWorker = async <T>(
   });
 
   const stderrPromise = new Response(child.stderr).text();
-
-  const lines = createInterface({
-    crlfDelay: Infinity,
-    input: Readable.fromWeb(child.stdout),
-  });
-
-  const iterator = lines[Symbol.asyncIterator]();
+  const iterator = readLines(child.stdout)[Symbol.asyncIterator]();
 
   const worker: Worker = async (request) => {
     child.stdin.write(`${JSON.stringify(request)}\n`);
@@ -102,14 +96,16 @@ const withSpawnedWorker = async <T>(
 
     return out;
   } finally {
-    lines.close();
-    await child.stdin.end();
-
     if (!succeeded) {
       controller.abort();
     }
 
-    const [code, stderr] = await Promise.all([child.exited, stderrPromise]);
+    const [code, stderr] = await Promise.all([
+      child.exited,
+      stderrPromise,
+      child.stdin.end(),
+      iterator.return?.(),
+    ]);
 
     if (succeeded) {
       assert.equal(code, 0, `worker in ${root}: ${stderr}`);
