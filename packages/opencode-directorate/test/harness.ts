@@ -53,8 +53,22 @@ import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
 import { runPromise, runPromiseExit, verifyLogs } from "./logs.ts";
+import { harnessWatchdogError } from "./sync.ts";
+import type { CheckpointDiagnostics, GateOutcome } from "./sync.ts";
 
 export { DirectorateRpc } from "../src/rpc.ts";
+
+export { checkpoints, HarnessWatchdogError, sleepWitness } from "./sync.ts";
+
+export type {
+  ArmedSleep,
+  CheckpointDiagnostics,
+  Checkpoints,
+  CheckpointSnapshot,
+  GateOptions,
+  GateOutcome,
+  WatchdogOptions,
+} from "./sync.ts";
 
 export { SessionNotFound } from "./blackbox/doubles.ts";
 
@@ -150,6 +164,18 @@ export const orTestEnd = <A, E, R>(held: Effect.Effect<A, E, R>) =>
     Effect.promise(() => ending.promise)
   );
 
+/**
+ * Waits for `held`, returning `"released"` when `held` settles or `"cancelled"` if the test ends first.
+ * Used for held event delivery so teardown never turns a held pull into a delivered or acknowledged event.
+ */
+export const orCancelAtTestEnd = <A, E, R>(
+  held: Effect.Effect<A, E, R>
+): Effect.Effect<GateOutcome, E, R> =>
+  Effect.raceFirst(
+    held.pipe(Effect.as("released" as const)),
+    Effect.promise(() => ending.promise).pipe(Effect.as("cancelled" as const))
+  );
+
 // No actor of any activation a test built may drop an event: a dead letter is a protocol bug. Counted process-wide, so
 // the closing of a test's plugins counts toward it too.
 let deadLettersBefore = inspectionDeadLetters();
@@ -240,9 +266,9 @@ export const repo = repoTemplate(repoDir, (dir) => {
   writeFileSync(path.join(dir, "src/b.ts"), "export const b = 2\n");
 });
 
-/** The fake host's event bus, holding an event until the test lets go or ends. */
+/** The fake host's event bus, holding an event until the test lets go or cancels on teardown. */
 export const eventBus = (now: () => number) =>
-  heldEventBus({ now, release: orTestEnd, run: runPromise });
+  heldEventBus({ now, release: orCancelAtTestEnd, run: runPromise });
 
 /** The running test's host world: every activation it builds shares it, unless given another. */
 let world = hostWorld();
@@ -313,24 +339,53 @@ const settledWithin = (promise: Promise<unknown>, hops = 100) => {
   return Promise.race([settling(), turns(hops)]);
 };
 
+export interface SettleOnClockOptions {
+  readonly checkpoints?: CheckpointDiagnostics;
+  readonly label?: string;
+  readonly state?: () => string;
+}
+
 /**
  * Moves `adjust`'s virtual clock on by `step` until `promise` settles, at most `steps` times, and returns it. Work that
  * waits on the clock (a deadline registered as the work reached it) is waited for by its own outcome, never by a real
- * delay: a step moves the clock only once the event loop has gone quiet without the work settling.
+ * delay: a step moves the clock only once the event loop has gone quiet without the work settling. If the work still
+ * has not settled after all steps, fails immediately with a labeled `HarnessWatchdogError` instead of hanging.
  */
-export const settleOnClock = async <A>(
+export const settleOnClock = <A>(
   promise: Promise<A>,
   adjust: (duration: Duration.Input) => Promise<void>,
   step: Duration.Input,
-  steps = 3
+  steps = 3,
+  options?: SettleOnClockOptions
 ): Promise<A> => {
-  if (steps === 0 || (await settledWithin(promise))) {
-    return promise;
-  }
+  const stepUntilSettled = async (remaining: number): Promise<A> => {
+    if (await settledWithin(promise)) {
+      return promise;
+    }
 
-  await adjust(step);
+    if (remaining <= 0) {
+      const details = [
+        `did not settle after ${steps} step(s) of ${String(step)}`,
+        `quiet=${quiet()}`,
+        `blockedWaits=${blockedWaits()}`,
+        options?.state?.(),
+      ]
+        .filter(Boolean)
+        .join(", ");
 
-  return settleOnClock(promise, adjust, step, steps - 1);
+      throw harnessWatchdogError({
+        checkpoints: options?.checkpoints,
+        label: options?.label ?? "settleOnClock",
+        state: details,
+      });
+    }
+
+    await adjust(step);
+
+    return stepUntilSettled(remaining - 1);
+  };
+
+  return stepUntilSettled(steps);
 };
 
 /**
@@ -434,7 +489,7 @@ export const harness = async (
     existing,
     now: () => clock.currentTimeMillisUnsafe(),
     release: releasable,
-    releaseEffect: orTestEnd,
+    releaseEffect: orCancelAtTestEnd,
     run,
     session: S,
     world: host,

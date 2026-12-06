@@ -139,7 +139,7 @@ const time = (at: number | undefined) =>
 const eventBus = hostEventBus<BusEvent>({
   acknowledgeHeld: false,
   droppable: false,
-  hold: Effect.void,
+  hold: Effect.succeed("released" as const),
 });
 
 const hold: Hold = () => Effect.void;

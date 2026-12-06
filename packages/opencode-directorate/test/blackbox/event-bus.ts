@@ -5,9 +5,14 @@ export class SubscriptionDropped extends Data.TaggedError(
   "SubscriptionDropped"
 ) {}
 
+export type HoldOutcome = "released" | "cancelled";
+
 export interface EventBusOptions {
-  /** Runs after each pull takes an event and before the plugin sees it: a host may hold the event here. */
-  readonly hold: Effect.Effect<void>;
+  /**
+   * Runs after each pull takes an event and before the plugin sees it: a host may hold the event here.
+   * Returning `"cancelled"` ends the pull without delivering the event or arming/leaving its acknowledgement.
+   */
+  readonly hold: Effect.Effect<HoldOutcome>;
   /**
    * Whether a pulled event's acknowledgement is armed before `hold`, so an event whose held pull is interrupted is
    * acknowledged by the following pull (the harness), or after it, so it never is (the Ship and Dispatch properties).
@@ -96,20 +101,33 @@ export const hostEventBus = <Event extends { readonly type: string }>({
         pulled: Deferred.await(pulled),
         send,
         subscribe: ({ types }: { types?: readonly string[] } = {}) =>
-          Stream.fromEffectRepeat(
+          Stream.unfold(undefined, () =>
             Effect.gen(function* nextEvent() {
               yield* Deferred.succeed(pulled, true);
               const next = yield* nextPull();
 
               if (acknowledgeHeld) {
                 acknowledge = next.ack;
-                yield* hold;
+                const outcome = yield* hold;
+
+                if (outcome === "cancelled") {
+                  if (acknowledge === next.ack) {
+                    acknowledge = undefined;
+                  }
+
+                  return;
+                }
               } else {
-                yield* hold;
+                const outcome = yield* hold;
+
+                if (outcome === "cancelled") {
+                  return;
+                }
+
                 acknowledge = next.ack;
               }
 
-              return next.event;
+              return [next.event, undefined] as const;
             })
           ).pipe(
             Stream.filter((event) => !types || types.includes(event.type))

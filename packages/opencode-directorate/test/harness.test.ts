@@ -38,11 +38,13 @@ import {
   Layer,
   Option,
   Predicate,
+  Scope,
   Stream,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
 
-import { hostWorld } from "./blackbox/fake-host.ts";
+import { heldEventBus, hostWorld } from "./blackbox/fake-host.ts";
 import {
   cachedGitSpawnerLayer,
   trackedGitSpawnerLayer,
@@ -50,13 +52,16 @@ import {
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import {
   blockedWaits,
+  checkpoints,
   eventBus,
   harness,
+  HarnessWatchdogError,
   present,
   reload,
   repo,
   runEach,
   sealOf,
+  settleOnClock,
   settled,
   state,
   testWorld,
@@ -158,6 +163,237 @@ test("the harness acknowledges an interrupted held event on the following pull",
     stop.abort();
     first.release();
   }
+});
+
+test("held event bus: explicit release delivers first and acknowledges only on the following pull", async () => {
+  const bus = eventBus(() => 1);
+  const delivered: string[] = [];
+  const hold = bus.holdNext();
+  const stop = new AbortController();
+  const proceed = Deferred.makeUnsafe<true>();
+
+  const consumer = Effect.runPromiseExit(
+    Stream.runForEach(bus.subscribe(), (event) =>
+      Effect.sync(() => {
+        delivered.push(event.type);
+      }).pipe(Effect.andThen(Deferred.await(proceed)))
+    ),
+    { signal: stop.signal }
+  );
+
+  const emit = bus.emit({ data: {}, type: "explicit-release" });
+
+  try {
+    await hold.entered;
+    assert.deepEqual(delivered, [], "not delivered while held");
+    assert.equal(await pending(emit), true, "not acknowledged while held");
+
+    hold.release();
+    await Effect.runPromise(Effect.yieldNow);
+    assert.deepEqual(
+      delivered,
+      ["explicit-release"],
+      "delivered once explicitly released"
+    );
+    assert.equal(
+      await pending(emit),
+      true,
+      "still unacknowledged until the consumer finishes and pulls again"
+    );
+
+    Deferred.doneUnsafe(proceed, Exit.succeed(true));
+    await emit;
+    assert.deepEqual(delivered, ["explicit-release"]);
+  } finally {
+    Deferred.doneUnsafe(proceed, Exit.succeed(true));
+    hold.release();
+    stop.abort();
+    await consumer;
+  }
+});
+
+test("held event bus: teardown cancellation never delivers or acknowledges a held event, even with a consumer poised to pull again", async () => {
+  const teardown = Deferred.makeUnsafe<true>();
+  const delivered: string[] = [];
+  const followUpHandled = Deferred.makeUnsafe<true>();
+  const nextPullReady = Deferred.makeUnsafe<true>();
+
+  const bus = heldEventBus({
+    now: () => 1,
+    release: (held) =>
+      Effect.raceFirst(
+        held.pipe(Effect.as("released" as const)),
+        Deferred.await(teardown).pipe(Effect.as("cancelled" as const))
+      ),
+    run: runPromise,
+  });
+
+  const stop = new AbortController();
+
+  // Consumer poised to resubscribe and pull again immediately if its first stream ends.
+  const consumer = Effect.runPromiseExit(
+    Effect.gen(function* poisedConsumer() {
+      yield* Stream.runForEach(bus.subscribe(), (event) =>
+        Effect.sync(() => {
+          delivered.push(event.type);
+        })
+      );
+
+      yield* Stream.runForEach(bus.subscribe(), (event) =>
+        Effect.sync(() => {
+          delivered.push(event.type);
+
+          if (event.type === "after-teardown") {
+            Deferred.doneUnsafe(followUpHandled, Exit.succeed(true));
+          }
+
+          if (event.type === "third-pull") {
+            Deferred.doneUnsafe(nextPullReady, Exit.succeed(true));
+          }
+        })
+      );
+    }),
+    { signal: stop.signal }
+  );
+
+  const hold = bus.holdNext();
+  const heldEmit = bus.emit({ data: {}, type: "cancelled-by-teardown" });
+
+  try {
+    await hold.entered;
+    assert.deepEqual(delivered, [], "not delivered while held");
+    assert.equal(await pending(heldEmit), true, "not acknowledged while held");
+
+    // Queue follow-up events so the poised consumer immediately pulls again after teardown cancels the hold.
+    bus.post({ data: {}, type: "after-teardown" });
+    bus.post({ data: {}, type: "third-pull" });
+
+    Deferred.doneUnsafe(teardown, Exit.succeed(true));
+
+    await runPromise(Deferred.await(followUpHandled));
+    await runPromise(Deferred.await(nextPullReady));
+
+    assert.deepEqual(
+      delivered,
+      ["after-teardown", "third-pull"],
+      "teardown cancellation never delivers the held event"
+    );
+    assert.equal(
+      await pending(heldEmit),
+      true,
+      "teardown cancellation never acknowledges the held event, even after subsequent pulls"
+    );
+  } finally {
+    hold.release();
+    stop.abort();
+    await consumer;
+  }
+});
+
+test("scoped checkpoints, release/cancel gates, watchdog, and settleOnClock report diagnostics instead of hanging", async () => {
+  // 1. Scoped gate release vs cancel teardown policies.
+  await runPromise(
+    Effect.gen(function* gatePolicies() {
+      const sync = yield* checkpoints;
+      const scopeA = yield* Scope.make();
+      const scopeB = yield* Scope.make();
+
+      const releasing = yield* sync
+        .gate("releasing-gate", { onClose: "release" })
+        .pipe(Scope.provide(scopeA));
+
+      const cancelling = yield* sync
+        .gate("cancelling-gate", { onClose: "cancel" })
+        .pipe(Scope.provide(scopeB));
+
+      const waitA = yield* Effect.forkChild(releasing.enter);
+      const waitB = yield* Effect.forkChild(cancelling.enter);
+
+      yield* releasing.entered;
+      yield* cancelling.entered;
+      assert.deepEqual(sync.snapshot().openGates, [
+        "releasing-gate",
+        "cancelling-gate",
+      ]);
+
+      yield* Scope.close(scopeA, Exit.void);
+      yield* Scope.close(scopeB, Exit.void);
+
+      assert.equal(yield* Fiber.join(waitA), "released");
+      assert.equal(yield* Fiber.join(waitB), "cancelled");
+      assert.deepEqual(sync.snapshot().openGates, []);
+    })
+  );
+
+  // 2. Live-clock watchdog reports checkpoints seen, open gates, and state even under TestClock.
+  await runPromise(
+    Effect.gen(function* watchdogDiagnostics() {
+      const sync = yield* checkpoints;
+      const reached = yield* sync.checkpoint("step-one");
+      const held = yield* sync.gate("blocked-io");
+
+      yield* reached.reach(true);
+      const worker = yield* Effect.forkChild(held.enter);
+      yield* held.entered;
+
+      const failure = yield* sync
+        .watchdog("never-settles", Effect.never, {
+          duration: "20 millis",
+          state: () => "waiting=true",
+        })
+        .pipe(Effect.flip);
+
+      assert.ok(failure instanceof HarnessWatchdogError);
+      assert.equal(failure.label, "never-settles");
+      assert.deepEqual(failure.checkpointsSeen, [
+        "step-one",
+        "blocked-io:entered",
+      ]);
+      assert.deepEqual(failure.openGates, ["blocked-io"]);
+      assert.match(failure.message, /Harness watchdog \[never-settles\]/u);
+      assert.match(
+        failure.message,
+        /checkpoints seen: step-one, blocked-io:entered/u
+      );
+      assert.match(failure.message, /open gates: blocked-io/u);
+      assert.match(failure.message, /state: waiting=true/u);
+
+      yield* held.release;
+      yield* Fiber.join(worker);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  );
+
+  // 3. settleOnClock throws HarnessWatchdogError instead of silently falling back to an unsettled promise.
+  const sync = await runPromise(checkpoints);
+  sync.record("armed");
+  let stepsMoved = 0;
+
+  await assert.rejects(
+    settleOnClock(
+      never(),
+      () => {
+        stepsMoved += 1;
+
+        return Promise.resolve();
+      },
+      "1 second",
+      2,
+      {
+        checkpoints: sync.diagnostics,
+        label: "bounded-clock-test",
+        state: () => `stepsMoved=${stepsMoved}`,
+      }
+    ),
+    (error: Error) => {
+      assert.ok(error instanceof HarnessWatchdogError);
+      assert.equal(stepsMoved, 2);
+      assert.match(error.message, /Harness watchdog \[bounded-clock-test\]/u);
+      assert.match(error.message, /checkpoints seen: armed/u);
+      assert.match(error.message, /stepsMoved=2/u);
+
+      return true;
+    }
+  );
 });
 
 test("the harness filters raw events and resets each dropped subscription", async () => {
@@ -336,9 +572,13 @@ const leftHeld: Promise<unknown>[] = [];
 /** The event it left held: the plugin's subscription closed before its next pull, so it was never acknowledged. */
 const leftUnacknowledged: Promise<unknown>[] = [];
 
+/** Events delivered to the bare consumer that left a held event behind. */
+let leftDelivered: { data: unknown; type: string }[] = [];
+
 test("a test leaves holds it never let go of: reads, a write, an admission and an event", async () => {
-  const { ctx, h } = await bare();
+  const { ctx, events, h } = await bare();
   const lead = h.S("lead");
+  leftDelivered = events;
 
   h.beforeStorageGet(never);
   h.beforeSet(never);
@@ -370,7 +610,16 @@ test("a test leaves holds it never let go of: reads, a write, an admission and a
 test("…and the harness released every one of them at that test's end, closing the activation the event was held in", async () => {
   assert.equal(leftHeld.length, 5);
   await Promise.all(leftHeld);
-  assert.equal(await pending(present(leftUnacknowledged[0])), true);
+  assert.deepEqual(
+    leftDelivered,
+    [],
+    "teardown never delivered the held event"
+  );
+  assert.equal(
+    await pending(present(leftUnacknowledged[0])),
+    true,
+    "teardown never acknowledged the held event"
+  );
 });
 
 test("host storage keeps copies, records each read, pages a prefix in sorted order, and removes", async () => {

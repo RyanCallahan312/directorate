@@ -27,6 +27,7 @@ import {
 } from "./doubles.ts";
 import type { HeldOperation, Hold } from "./doubles.ts";
 import { hostEventBus } from "./event-bus.ts";
+import type { HoldOutcome } from "./event-bus.ts";
 import { hostInbox } from "./inbox.ts";
 import type { InboxItem } from "./inbox.ts";
 import { decodedCall, inTurn, runCommand } from "./invokers.ts";
@@ -43,10 +44,10 @@ export type CommandInvocation = Parameters<typeof runCommand>[2];
 /** Runs one of the plugin's effects as the test runs it. */
 export type Run = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
-/** Waits for `held`, a hold the test set, or for whatever ends the test first. */
+/** Waits for `held`, returning `"released"` when let go or `"cancelled"` when teardown interrupts it. */
 export type Release = <A, E, R>(
   held: Effect.Effect<A, E, R>
-) => Effect.Effect<A | true, E, R>;
+) => Effect.Effect<HoldOutcome, E, R>;
 
 /** A value the test expects to be there. */
 export const present = <T>(value: T | null | undefined): T => {
@@ -85,7 +86,7 @@ export const heldEventBus = ({
       droppable: true,
       hold: Effect.suspend(() => {
         if (!gate) {
-          return Effect.void;
+          return Effect.succeed("released" as const);
         }
 
         const { entered, letGo } = gate;

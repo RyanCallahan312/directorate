@@ -40,7 +40,7 @@ const makeFake = (
     now: () => 0,
     pluginID,
     release: (held) => held,
-    releaseEffect: (held) => held,
+    releaseEffect: (held) => held.pipe(Effect.as("released" as const)),
     run: Effect.runPromise,
     session: (name) => `ses_${name}`,
     world,
