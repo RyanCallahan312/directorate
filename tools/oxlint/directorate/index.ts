@@ -8,6 +8,8 @@ import { noAnonymousTableRule } from "./rules/no-anonymous-table.ts";
 import { noCommentRule } from "./rules/no-comment.ts";
 import { noHandwrittenObjectTypeRule } from "./rules/no-handwritten-object-type.ts";
 import { noNameComparisonRule } from "./rules/no-name-comparison.ts";
+import { noNativeWaitRule } from "./rules/no-native-wait.ts";
+import { noProcessStorageSlotRule } from "./rules/no-process-storage-slot.ts";
 import { noRawTimeRule } from "./rules/no-raw-time.ts";
 import { noTargetOutsideMachineRule } from "./rules/no-target-outside-machine.ts";
 import { preferSourceImportsRule } from "./rules/prefer-source-imports.ts";
@@ -21,6 +23,8 @@ const directoratePlugin = eslintCompatPlugin({
     "no-comment": noCommentRule,
     "no-handwritten-object-type": noHandwrittenObjectTypeRule,
     "no-name-comparison": noNameComparisonRule,
+    "no-native-wait": noNativeWaitRule,
+    "no-process-storage-slot": noProcessStorageSlotRule,
     "no-raw-time": noRawTimeRule,
     "no-target-outside-machine": noTargetOutsideMachineRule,
     "prefer-source-imports": preferSourceImportsRule,

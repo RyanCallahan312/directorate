@@ -1,19 +1,33 @@
 import type { ESTree, Scope, SourceCode, Variable } from "@oxlint/plugins";
 import { Predicate } from "effect";
 
-export const nameOf = (node: ESTree.Node) => {
-  if (node.type === "Identifier") {
-    return node.name;
+const GLOBAL_OBJECTS = new Set(["globalThis", "window", "self", "global"]);
+
+export const staticStringOf = (node: ESTree.Node | null | undefined) => {
+  if (!node) {
+    return;
   }
 
   if (node.type === "Literal" && Predicate.isString(node.value)) {
     return node.value;
   }
+
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis[0]?.value.cooked ?? undefined;
+  }
+};
+
+export const nameOf = (node: ESTree.Node) => {
+  if (node.type === "Identifier") {
+    return node.name;
+  }
+
+  return staticStringOf(node);
 };
 
 export const memberName = (node: ESTree.Node) =>
   node.type === "MemberExpression" &&
-  (!node.computed || node.property.type === "Literal")
+  (!node.computed || staticStringOf(node.property) !== undefined)
     ? nameOf(node.property)
     : undefined;
 
@@ -47,6 +61,29 @@ export const bindingOf = (
       return binding;
     }
   }
+};
+
+export type NamedNode =
+  | ESTree.BindingIdentifier
+  | ESTree.IdentifierName
+  | ESTree.IdentifierReference;
+
+export const isUnboundGlobal = (
+  source: SourceCode,
+  node: NamedNode,
+  expected?: string | ReadonlySet<string>
+) => {
+  if (expected !== undefined) {
+    const matches = Predicate.isString(expected)
+      ? node.name === expected
+      : expected.has(node.name);
+
+    if (!matches) {
+      return false;
+    }
+  }
+
+  return !(bindingOf(source, node)?.defs.length ?? 0);
 };
 
 export const carriesValue = (parent: ESTree.Node, node: ESTree.Node) => {
@@ -93,4 +130,190 @@ export const unwrap = (node: ESTree.Node): ESTree.Node => {
       return node;
     }
   }
+};
+
+export const destructuredPathOf = (
+  declarator: ESTree.VariableDeclarator,
+  target: ESTree.Node
+): readonly string[] | undefined => {
+  const path: string[] = [];
+  let current: ESTree.Node = target;
+
+  while (current !== declarator.id) {
+    const { parent } = current;
+
+    if (!parent) {
+      return;
+    }
+
+    if (parent.type === "AssignmentPattern" && parent.left === current) {
+      current = parent;
+      continue;
+    }
+
+    if (parent.type === "Property" && parent.value === current) {
+      const key =
+        !parent.computed || staticStringOf(parent.key) !== undefined
+          ? nameOf(parent.key)
+          : undefined;
+
+      if (key === undefined) {
+        return;
+      }
+
+      path.push(key);
+      current = parent.parent;
+
+      if (current.type !== "ObjectPattern") {
+        return;
+      }
+
+      continue;
+    }
+
+    return;
+  }
+
+  return path.toReversed();
+};
+
+export interface ImmutableVariableBinding {
+  readonly declarator: ESTree.VariableDeclarator;
+  readonly init: ESTree.Expression;
+  readonly path: readonly string[];
+}
+
+export const immutableVariableBinding = (
+  source: SourceCode,
+  node: NamedNode
+): ImmutableVariableBinding | undefined => {
+  const binding = bindingOf(source, node);
+
+  if (!binding || binding.defs.length !== 1) {
+    return;
+  }
+
+  const [def] = binding.defs;
+
+  if (!def || def.node.type !== "VariableDeclarator" || !def.node.init) {
+    return;
+  }
+
+  const isConst =
+    def.node.parent.type === "VariableDeclaration" &&
+    def.node.parent.kind === "const";
+
+  const neverReassigned =
+    isConst || binding.references.every((ref) => !ref.isWrite() || ref.init);
+
+  if (!neverReassigned) {
+    return;
+  }
+
+  const path = destructuredPathOf(def.node, def.name);
+
+  if (!path) {
+    return;
+  }
+
+  return { declarator: def.node, init: def.node.init, path };
+};
+
+export const isGlobalObject = (
+  source: SourceCode,
+  expression: ESTree.Node,
+  seen = new Set<ESTree.Node>()
+): boolean => {
+  const node = unwrap(expression);
+
+  if (seen.has(node)) {
+    return false;
+  }
+
+  seen.add(node);
+
+  if (node.type === "Identifier") {
+    if (isUnboundGlobal(source, node, GLOBAL_OBJECTS)) {
+      return true;
+    }
+
+    const bound = immutableVariableBinding(source, node);
+
+    if (!bound || !isGlobalObject(source, bound.init, seen)) {
+      return false;
+    }
+
+    return bound.path.every((segment) => GLOBAL_OBJECTS.has(segment));
+  }
+
+  if (node.type === "MemberExpression") {
+    const prop = memberName(node);
+
+    return (
+      prop !== undefined &&
+      GLOBAL_OBJECTS.has(prop) &&
+      isGlobalObject(source, node.object, seen)
+    );
+  }
+
+  return false;
+};
+
+export interface ModuleReference {
+  readonly isTypeOnly: boolean;
+  readonly node: ESTree.Node;
+  readonly specifier: string;
+}
+
+export const moduleReferenceVisitors = (
+  visit: (reference: ModuleReference) => void
+) => {
+  const visitSource = (node: ESTree.Node | null, isTypeOnly: boolean) => {
+    const specifier = staticStringOf(node);
+
+    if (node && specifier !== undefined) {
+      visit({ isTypeOnly, node, specifier });
+    }
+  };
+
+  return {
+    ExportAllDeclaration(node: ESTree.ExportAllDeclaration) {
+      visitSource(node.source, node.exportKind === "type");
+    },
+    ExportNamedDeclaration(node: ESTree.ExportNamedDeclaration) {
+      const isTypeOnly =
+        node.exportKind === "type" ||
+        (node.specifiers.length > 0 &&
+          node.specifiers.every(
+            (specifier) => specifier.exportKind === "type"
+          ));
+
+      visitSource(node.source, isTypeOnly);
+    },
+    ImportDeclaration(node: ESTree.ImportDeclaration) {
+      const isTypeOnly =
+        node.importKind === "type" ||
+        (node.specifiers.length > 0 &&
+          node.specifiers.every(
+            (specifier) =>
+              specifier.type === "ImportSpecifier" &&
+              specifier.importKind === "type"
+          ));
+
+      visitSource(node.source, isTypeOnly);
+    },
+    ImportExpression(node: ESTree.ImportExpression) {
+      visitSource(node.source, false);
+    },
+    TSExternalModuleReference(node: ESTree.TSExternalModuleReference) {
+      const isTypeOnly =
+        node.parent.type === "TSImportEqualsDeclaration" &&
+        node.parent.importKind === "type";
+
+      visitSource(node.expression, isTypeOnly);
+    },
+    TSImportType(node: ESTree.TSImportType) {
+      visitSource(node.source, true);
+    },
+  };
 };

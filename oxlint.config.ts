@@ -55,6 +55,8 @@ export default defineConfig({
         "packages/opencode-directorate/test/**/*.{ts,tsx,cts,mts}",
       ],
       rules: {
+        "directorate/no-native-wait": "error",
+        "directorate/no-process-storage-slot": "error",
         "eslint/no-restricted-globals": [
           "error",
           {
@@ -115,6 +117,7 @@ export default defineConfig({
         "packages/opencode-directorate/test/controls/harness.test.ts",
       ],
       rules: {
+        "directorate/no-native-wait": "off",
         "eslint/no-restricted-globals": "off",
         "eslint/no-restricted-imports": "off",
         "eslint/no-restricted-properties": "off",
