@@ -57,38 +57,39 @@ export const newPumpRegistry = <Handle>() => {
   };
 };
 
-const watchPublishedWriter = <Logic extends AnyActorLogic>(
+const watchPublishedWriter = Effect.fnUntraced(function* watchPublishedWriter<
+  Logic extends AnyActorLogic,
+>(
   actor: EffectActor<Logic>,
   claim: ClaimKey,
   resource: Scope.Closeable,
   deadLetterCount: Ref.Ref<number>,
   ended: () => void
-) =>
-  Effect.gen(function* watchWriter() {
-    yield* deadLetters(actor).pipe(
-      Stream.runForEach((rejection) =>
-        Ref.update(deadLetterCount, (n) => n + 1).pipe(
-          Effect.andThen(recordDeadLetter),
-          Effect.andThen(
-            Effect.logWarning(
-              `[directorate] ${claim}: dead letter ${rejection.event.type} (${rejection.reason})`
-            )
+) {
+  yield* deadLetters(actor).pipe(
+    Stream.runForEach((rejection) =>
+      Ref.update(deadLetterCount, (n) => n + 1).pipe(
+        Effect.andThen(recordDeadLetter),
+        Effect.andThen(
+          Effect.logWarning(
+            `[directorate] ${claim}: dead letter ${rejection.event.type} (${rejection.reason})`
           )
         )
-      ),
-      Effect.forkIn(resource)
-    );
+      )
+    ),
+    Effect.forkIn(resource)
+  );
 
-    yield* snapshots(actor).pipe(
-      Stream.runDrain,
-      Effect.andThen(
-        Effect.sync(() => {
-          ended();
-        })
-      ),
-      Effect.forkIn(resource)
-    );
-  });
+  yield* snapshots(actor).pipe(
+    Stream.runDrain,
+    Effect.andThen(
+      Effect.sync(() => {
+        ended();
+      })
+    ),
+    Effect.forkIn(resource)
+  );
+});
 
 const pumpBindings = <TLogic extends AnyActorLogic, K, HE, HR>(
   handle: PumpHandle<TLogic, K, HE>,

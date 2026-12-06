@@ -8,8 +8,8 @@ import { awaitReviewStopped } from "#review/machine/selectors.ts";
 import type { LineAnswerSchema } from "#review/protocol.ts";
 import type { SealId } from "#seal/seal-id.ts";
 
-export const settingsLineChannel = (mailroom: Mailroom["Service"]) =>
-  Effect.gen(function* makeLineChannel() {
+export const settingsLineChannel = Effect.fnUntraced(
+  function* settingsLineChannel(mailroom: Mailroom["Service"]) {
     const lines = yield* mailroom.channel<
       Option.Option<string | undefined>,
       never
@@ -29,7 +29,8 @@ export const settingsLineChannel = (mailroom: Mailroom["Service"]) =>
       forget: lines.forget,
       open: lines.open,
     };
-  });
+  }
+);
 
 export const reviewSettingsLine = (
   lines: Effect.Success<ReturnType<typeof settingsLineChannel>>,
@@ -39,23 +40,25 @@ export const reviewSettingsLine = (
   ) => Effect.Effect<EffectActor<typeof reviewMachine> | undefined>,
   requestLine: (id: SealId, requestId: RequestId) => Effect.Effect<boolean>
 ) => {
-  const lineOf = (sealId: SealId, requestId: RequestId) =>
-    Effect.gen(function* line() {
-      const reply = yield* lines.open(requestId);
-      const heard = yield* requestLine(sealId, requestId);
-      const actor = yield* running(sealId);
+  const lineOf = Effect.fnUntraced(function* lineOf(
+    sealId: SealId,
+    requestId: RequestId
+  ) {
+    const reply = yield* lines.open(requestId);
+    const heard = yield* requestLine(sealId, requestId);
+    const actor = yield* running(sealId);
 
-      if (!heard || actor === undefined) {
-        return Option.none<string | undefined>();
-      }
+    if (!heard || actor === undefined) {
+      return Option.none<string | undefined>();
+    }
 
-      return yield* Effect.raceFirst(
-        Deferred.await(reply).pipe(Effect.flatten),
-        awaitReviewStopped(actor).pipe(
-          Effect.as(Option.none<string | undefined>())
-        )
-      );
-    });
+    return yield* Effect.raceFirst(
+      Deferred.await(reply).pipe(Effect.flatten),
+      awaitReviewStopped(actor).pipe(
+        Effect.as(Option.none<string | undefined>())
+      )
+    );
+  });
 
   const settingsLine = (sealId: SealId) =>
     Effect.suspend(() => {

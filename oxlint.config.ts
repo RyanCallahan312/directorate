@@ -49,9 +49,13 @@ export default defineConfig({
         "directorate/no-anonymous-table": "error",
         "directorate/no-comment": "error",
         "directorate/no-handwritten-object-type": "error",
+        "directorate/no-manual-signal-registry": "error",
         "directorate/no-name-comparison": "error",
         "directorate/no-raw-time": "error",
         "directorate/no-target-outside-machine": "error",
+        "directorate/no-untyped-effect-error": "error",
+        "directorate/prefer-effect-fn": "error",
+        "directorate/prefer-effect-platform-service": "error",
         "directorate/prefer-source-imports": "error",
         "strict/context-service-identifier-format": "error",
         "strict/effect-fn-naming-convention": "error",
@@ -98,12 +102,19 @@ export default defineConfig({
       rules: { "directorate/no-target-outside-machine": "error" },
     },
     {
+      files: [
+        "packages/opencode-directorate/test/xstate-effect/**/*.{ts,tsx,cts,mts}",
+      ],
+      rules: { "directorate/prefer-effect-platform-service": "error" },
+    },
+    {
       // Native waits and raw promises bypass Effect's Clock, TestClock, Deferred, Latch, and interruption semantics.
       files: [
         "packages/opencode-directorate/src/**/*.{ts,tsx,cts,mts}",
         "packages/opencode-directorate/test/**/*.{ts,tsx,cts,mts}",
       ],
       rules: {
+        "directorate/no-inline-machine-effect": "error",
         "directorate/no-native-wait": "error",
         "directorate/no-process-storage-slot": "error",
         "eslint/no-restricted-globals": [

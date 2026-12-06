@@ -23,26 +23,28 @@ export const reviewActiveSeal = (
   command: ReturnType<typeof submitReviewCommand>,
   localWriter: (sealId: SealId) => Effect.Effect<Option.Option<boolean>>
 ) => {
-  const quiesced = <A, E, R>(sealId: SealId, body: Effect.Effect<A, E, R>) =>
-    Effect.gen(function* quiesce() {
-      const caller = yield* Effect.context<Exclude<R, Scope.Scope>>();
+  const quiesced = Effect.fnUntraced(function* quiesced<A, E, R>(
+    sealId: SealId,
+    body: Effect.Effect<A, E, R>
+  ) {
+    const caller = yield* Effect.context<Exclude<R, Scope.Scope>>();
 
-      const held = yield* command(sealId, (guard) =>
-        guard(
-          Effect.exit(
-            records.settle(sealId).pipe(
-              Effect.mapError(({ message }) => unavailable(sealId, message)),
-              Effect.andThen(Effect.provideContext(Effect.scoped(body), caller))
-            )
+    const held = yield* command(sealId, (guard) =>
+      guard(
+        Effect.exit(
+          records.settle(sealId).pipe(
+            Effect.mapError(({ message }) => unavailable(sealId, message)),
+            Effect.andThen(Effect.provideContext(Effect.scoped(body), caller))
           )
-        ).pipe(Effect.map((exit) => finished(exit)))
-      ).pipe(Effect.mapError(({ message }) => unavailable(sealId, message)));
+        )
+      ).pipe(Effect.map((exit) => finished(exit)))
+    ).pipe(Effect.mapError(({ message }) => unavailable(sealId, message)));
 
-      return yield* Option.match(held, {
-        onNone: () => Effect.interrupt,
-        onSome: (exit) => exit,
-      });
+    return yield* Option.match(held, {
+      onNone: () => Effect.interrupt,
+      onSome: (exit) => exit,
     });
+  });
 
   const claimed = (sealId: SealId) =>
     Effect.all(

@@ -23,74 +23,74 @@ const hasMtimeStrictlyBefore = (
       )
     );
 
-export const retentionOf = (
+export const retentionOf = Effect.fnUntraced(function* retentionOf(
   file: (id: string, ...names: string[]) => string,
   ids: Effect.Effect<SealId[]>,
   writeFiles: readonly string[]
-) =>
-  Effect.gen(function* retention() {
-    const fs = yield* FileSystem.FileSystem;
+) {
+  const fs = yield* FileSystem.FileSystem;
 
-    const oldDirectory = (id: SealId, cutoff: DateTime.Utc) =>
-      hasMtimeStrictlyBefore(fs, file(id), cutoff).pipe(
-        Effect.orElseSucceed(() => false)
-      );
-
-    const missingOrBeforeCutoff = (path: string, cutoff: DateTime.Utc) =>
-      hasMtimeStrictlyBefore(fs, path, cutoff).pipe(
-        Effect.catchReason("PlatformError", "NotFound", () =>
-          Effect.succeed(true)
-        )
-      );
-
-    const removeIfWritesAreOld = Effect.fnUntraced(
-      function* removeIfWritesAreOld(id: SealId, cutoff: DateTime.Utc) {
-        const missingOrStrictlyBefore = yield* Effect.forEach(
-          writeFiles,
-          (name) => missingOrBeforeCutoff(file(id, name), cutoff),
-          { concurrency: IO_CONCURRENCY }
-        );
-
-        if (missingOrStrictlyBefore.every(Boolean)) {
-          yield* fs.remove(file(id), { force: true, recursive: true });
-        }
-      }
+  const oldDirectory = (id: SealId, cutoff: DateTime.Utc) =>
+    hasMtimeStrictlyBefore(fs, file(id), cutoff).pipe(
+      Effect.orElseSucceed(() => false)
     );
 
-    const gc = Effect.fn("Records.gc")(function* gc() {
-      const active = yield* Effect.serviceOption(ActiveSeal);
-      const unclaimed = Effect.succeed(false);
+  const missingOrBeforeCutoff = (path: string, cutoff: DateTime.Utc) =>
+    hasMtimeStrictlyBefore(fs, path, cutoff).pipe(
+      Effect.catchReason("PlatformError", "NotFound", () =>
+        Effect.succeed(true)
+      )
+    );
 
-      const cutoff = DateTime.subtractDuration(
-        yield* DateTime.now,
-        reviewRetentionAge
-      );
+  const removeIfWritesAreOld = Effect.fnUntraced(function* removeIfWritesAreOld(
+    id: SealId,
+    cutoff: DateTime.Utc
+  ) {
+    const missingOrStrictlyBefore = yield* Effect.forEach(
+      writeFiles,
+      (name) => missingOrBeforeCutoff(file(id, name), cutoff),
+      { concurrency: IO_CONCURRENCY }
+    );
 
-      yield* Effect.forEach(
-        yield* ids,
-        Effect.fnUntraced(function* prune(id) {
-          if (!(yield* oldDirectory(id, cutoff))) {
-            return;
+    if (missingOrStrictlyBefore.every(Boolean)) {
+      yield* fs.remove(file(id), { force: true, recursive: true });
+    }
+  });
+
+  const gc = Effect.fn("Records.gc")(function* gc() {
+    const active = yield* Effect.serviceOption(ActiveSeal);
+    const unclaimed = Effect.succeed(false);
+
+    const cutoff = DateTime.subtractDuration(
+      yield* DateTime.now,
+      reviewRetentionAge
+    );
+
+    yield* Effect.forEach(
+      yield* ids,
+      Effect.fnUntraced(function* prune(id) {
+        if (!(yield* oldDirectory(id, cutoff))) {
+          return;
+        }
+
+        yield* Effect.gen(function* evict() {
+          const claimed = yield* Option.match(active, {
+            onNone: () => unclaimed,
+            onSome: (seals) => seals.claimed(id),
+          });
+
+          if (claimed) {
+            return yield* Effect.logDebug(
+              `[directorate] seal ${id} has a live writer; keeping it`
+            );
           }
 
-          yield* Effect.gen(function* evict() {
-            const claimed = yield* Option.match(active, {
-              onNone: () => unclaimed,
-              onSome: (seals) => seals.claimed(id),
-            });
-
-            if (claimed) {
-              return yield* Effect.logDebug(
-                `[directorate] seal ${id} has a live writer; keeping it`
-              );
-            }
-
-            yield* removeIfWritesAreOld(id, cutoff);
-          }).pipe(ignore(`evicting aged seal ${id}`, "Warn"));
-        }),
-        { concurrency: IO_CONCURRENCY, discard: true }
-      );
-    });
-
-    return { gc };
+          yield* removeIfWritesAreOld(id, cutoff);
+        }).pipe(ignore(`evicting aged seal ${id}`, "Warn"));
+      }),
+      { concurrency: IO_CONCURRENCY, discard: true }
+    );
   });
+
+  return { gc };
+});

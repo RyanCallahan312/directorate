@@ -31,61 +31,60 @@ export const knownReviewIds = (fs: FileSystem.FileSystem, root: string) =>
     Effect.map((names) => names.filter(isSealId).toSorted().toReversed())
   );
 
-export const discoveryOf = (
+export const discoveryOf = Effect.fnUntraced(function* discoveryOf(
   { file, root }: RecordFiles,
   { find, load }: RecordReads
-) =>
-  Effect.gen(function* discover() {
-    const fs = yield* FileSystem.FileSystem;
-    const ids = knownReviewIds(fs, root);
-    const { gc } = yield* retentionOf(file, ids, retentionFiles);
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const ids = knownReviewIds(fs, root);
+  const { gc } = yield* retentionOf(file, ids, retentionFiles);
 
-    const list = Effect.fn("Records.list")(function* list(
-      opts: typeof ListFilterSchema.Type = {}
-    ) {
-      const seals = yield* Effect.forEach(yield* ids, find, {
-        concurrency: IO_CONCURRENCY,
-      });
-
-      const out = seals.filter(
-        (seal): seal is Seal =>
-          seal !== undefined && (!opts.repo || seal.repo === opts.repo)
-      );
-
-      return opts.limit ? out.slice(0, opts.limit) : out;
+  const list = Effect.fn("Records.list")(function* list(
+    opts: typeof ListFilterSchema.Type = {}
+  ) {
+    const seals = yield* Effect.forEach(yield* ids, find, {
+      concurrency: IO_CONCURRENCY,
     });
 
-    const openSeals = Effect.fn("Records.openSeals")(function* openSeals(
-      keep: (seal: Seal) => boolean
-    ) {
-      const seals = yield* Effect.forEach(
-        yield* ids,
-        (id) => load(id).pipe(Effect.option),
-        { concurrency: IO_CONCURRENCY }
-      );
+    const out = seals.filter(
+      (seal): seal is Seal =>
+        seal !== undefined && (!opts.repo || seal.repo === opts.repo)
+    );
 
-      return seals.flatMap((found) =>
-        Option.match(found, {
-          onNone: () => [],
-          onSome: (seal) => (!seal.reportedAt && keep(seal) ? [seal] : []),
-        })
-      );
-    });
-
-    const listWithout = Effect.fn("Records.listWithout")(function* listWithout(
-      skip: ReadonlySet<SealId>
-    ) {
-      const seals = yield* Effect.forEach(
-        (yield* ids).filter((id) => !skip.has(id)),
-        find,
-        { concurrency: IO_CONCURRENCY }
-      );
-
-      return seals.filter((seal): seal is Seal => seal !== undefined);
-    });
-
-    return { gc, list, listWithout, openSeals };
+    return opts.limit ? out.slice(0, opts.limit) : out;
   });
+
+  const openSeals = Effect.fn("Records.openSeals")(function* openSeals(
+    keep: (seal: Seal) => boolean
+  ) {
+    const seals = yield* Effect.forEach(
+      yield* ids,
+      (id) => load(id).pipe(Effect.option),
+      { concurrency: IO_CONCURRENCY }
+    );
+
+    return seals.flatMap((found) =>
+      Option.match(found, {
+        onNone: () => [],
+        onSome: (seal) => (!seal.reportedAt && keep(seal) ? [seal] : []),
+      })
+    );
+  });
+
+  const listWithout = Effect.fn("Records.listWithout")(function* listWithout(
+    skip: ReadonlySet<SealId>
+  ) {
+    const seals = yield* Effect.forEach(
+      (yield* ids).filter((id) => !skip.has(id)),
+      find,
+      { concurrency: IO_CONCURRENCY }
+    );
+
+    return seals.filter((seal): seal is Seal => seal !== undefined);
+  });
+
+  return { gc, list, listWithout, openSeals };
+});
 
 export class RecordDiscovery extends Context.Service<
   RecordDiscovery,

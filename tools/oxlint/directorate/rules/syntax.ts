@@ -34,6 +34,10 @@ export const memberName = (node: ESTree.Node) =>
 export const calleeName = (node: ESTree.Node) =>
   node.type === "Identifier" ? node.name : memberName(node);
 
+export const propertyName = (
+  node: ESTree.ObjectProperty | ESTree.ObjectMethodProperty
+) => (node.computed ? staticStringOf(node.key) : nameOf(node.key));
+
 export const enclosingFunction = (node: ESTree.Node) => {
   for (let { parent } = node; parent; { parent } = parent) {
     if (
@@ -281,6 +285,218 @@ export const effectExportPath = (
   const base = alias && effectExportPath(source, alias.init, seen);
 
   return base && alias ? [base, ...alias.path].join("/") : undefined;
+};
+
+interface ReferencePath {
+  readonly root: ESTree.Node;
+  readonly path: readonly string[];
+}
+
+export const referencePath = (
+  source: SourceCode,
+  expression: ESTree.Node,
+  seen = new Set<ESTree.Node>()
+): ReferencePath | undefined => {
+  const node = unwrap(expression);
+
+  if (seen.has(node)) {
+    return;
+  }
+
+  seen.add(node);
+
+  if (node.type === "MemberExpression" || node.type === "TSQualifiedName") {
+    const key =
+      node.type === "MemberExpression" ? memberName(node) : node.right.name;
+
+    const base = referencePath(
+      source,
+      node.type === "MemberExpression" ? node.object : node.left,
+      seen
+    );
+
+    return base && key !== undefined
+      ? { path: [...base.path, key], root: base.root }
+      : undefined;
+  }
+
+  if (node.type === "Identifier") {
+    const alias = immutableVariableBinding(source, node);
+
+    if (alias) {
+      const base = referencePath(source, alias.init, seen);
+
+      return base && { path: [...base.path, ...alias.path], root: base.root };
+    }
+  }
+
+  return { path: [], root: node };
+};
+
+export const importedReference = (
+  source: SourceCode,
+  expression: ESTree.Node,
+  allowTypeOnly = false
+) => {
+  const ref = referencePath(source, expression);
+
+  if (ref?.root.type !== "Identifier") {
+    return;
+  }
+
+  const [def] = bindingOf(source, ref.root)?.defs ?? [];
+  const specifier = def?.node;
+
+  if (
+    !specifier ||
+    (specifier.type !== "ImportSpecifier" &&
+      specifier.type !== "ImportDefaultSpecifier" &&
+      specifier.type !== "ImportNamespaceSpecifier")
+  ) {
+    return;
+  }
+
+  const declaration = specifier.parent;
+
+  if (declaration.type !== "ImportDeclaration") {
+    return;
+  }
+
+  if (
+    !allowTypeOnly &&
+    (declaration.importKind === "type" ||
+      (specifier.type === "ImportSpecifier" && specifier.importKind === "type"))
+  ) {
+    return;
+  }
+
+  const imported =
+    specifier.type === "ImportSpecifier"
+      ? nameOf(specifier.imported)
+      : undefined;
+
+  return {
+    module: declaration.source.value,
+    path:
+      imported && imported !== "default" ? [imported, ...ref.path] : ref.path,
+  };
+};
+
+// Normalize both `import { Effect } from "effect"` and fine-grained Effect imports.
+export const effectMember = (
+  source: SourceCode,
+  expression: ESTree.Node,
+  typeOnly = false
+) => {
+  const ref = importedReference(source, expression, typeOnly);
+
+  if (
+    ref?.module === "effect" &&
+    ref.path.length === 2 &&
+    ref.path[0] === "Effect"
+  ) {
+    return ref.path[1];
+  }
+
+  if (ref?.module === "effect/Effect" && ref.path.length === 1) {
+    return ref.path[0];
+  }
+};
+
+export const globalReference = (
+  source: SourceCode,
+  expression: ESTree.Node
+) => {
+  const ref = referencePath(source, expression);
+
+  if (ref?.root.type !== "Identifier" || !isUnboundGlobal(source, ref.root)) {
+    return;
+  }
+
+  const path = [ref.root.name, ...ref.path];
+  const first = path.findIndex((name) => !GLOBAL_OBJECTS.has(name));
+
+  return first === -1 ? [] : path.slice(first);
+};
+
+export const isCallback = (
+  node: ESTree.Node | null | undefined
+): node is
+  | ESTree.ArrowFunctionExpression
+  | (ESTree.Function & { type: "FunctionExpression" }) =>
+  node?.type === "ArrowFunctionExpression" ||
+  node?.type === "FunctionExpression";
+
+export const resolvedValue = (source: SourceCode, expression: ESTree.Node) => {
+  const ref = referencePath(source, expression);
+
+  if (ref?.path.length === 0) {
+    return ref.root;
+  }
+};
+
+export const resolvedCallback = (
+  source: SourceCode,
+  expression: ESTree.Node
+) => {
+  const node = resolvedValue(source, expression);
+
+  if (isCallback(node) || node?.type === "FunctionDeclaration") {
+    return node;
+  }
+
+  if (node?.type === "Identifier") {
+    const [def] = bindingOf(source, node)?.defs ?? [];
+
+    if (def?.node.type === "FunctionDeclaration" && def.node.body) {
+      return def.node;
+    }
+  }
+};
+
+const isSyntaxNode = (value: unknown): value is ESTree.Node =>
+  Predicate.isObject(value) && Predicate.isString(value.type);
+
+export const syntaxChildren = function* syntaxChildren(
+  source: SourceCode,
+  node: ESTree.Node
+) {
+  const keys = source.visitorKeys[node.type] ?? [];
+
+  for (const [key, value] of Object.entries(node)) {
+    if (!keys.includes(key)) {
+      continue;
+    }
+
+    if (isSyntaxNode(value)) {
+      yield value;
+    } else if (Array.isArray(value)) {
+      yield* value.filter(isSyntaxNode);
+    }
+  }
+};
+
+export const returnedExpressions = function* returnedExpressions(
+  source: SourceCode,
+  body: ESTree.Node
+): Generator<ESTree.Node> {
+  const returnsIn = function* returnsIn(
+    node: ESTree.Node
+  ): Generator<ESTree.Node> {
+    if (node.type === "ReturnStatement" && node.argument) {
+      yield node.argument;
+    } else if (!isCallback(node) && node.type !== "FunctionDeclaration") {
+      for (const child of syntaxChildren(source, node)) {
+        yield* returnsIn(child);
+      }
+    }
+  };
+
+  if (body.type === "BlockStatement") {
+    yield* returnsIn(body);
+  } else {
+    yield body;
+  }
 };
 
 export const isGlobalObject = (

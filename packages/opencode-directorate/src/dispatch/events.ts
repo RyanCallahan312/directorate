@@ -110,16 +110,14 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
   );
 });
 
-const reviewForSession = (
+const reviewForSession = Effect.fnUntraced(function* reviewForSession(
   routing: SessionRouting["Service"],
   session: SessionId
-) =>
-  Effect.gen(function* findReview() {
-    return (
-      (yield* routing.hintedSeal(session)) ??
-      (yield* routing.active(session))?.id
-    );
-  });
+) {
+  return (
+    (yield* routing.hintedSeal(session)) ?? (yield* routing.active(session))?.id
+  );
+});
 
 const childEvent = Effect.fn("Directorate.childEvent")(function* childEvent(
   event: SessionEvent,

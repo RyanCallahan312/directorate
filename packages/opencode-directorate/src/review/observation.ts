@@ -133,60 +133,59 @@ const forwardSealsOrFail =
       })
     );
 
-const followObservation = (
+const followObservation = Effect.fnUntraced(function* followObservation(
   store: Records["Service"],
   bulletin: ChangeBulletin["Service"],
   running: ReturnType<typeof reviewWriterViews>["running"],
   sealId: SealId
-) =>
-  Effect.gen(function* observing() {
-    const sink = yield* Queue.unbounded<Seal, ObserveError | Cause.Done>();
-    const send = forwardSealsOrFail(sink);
-    const localWriter = running(sealId);
-    const hasLocal = localWriter.pipe(Effect.map(Predicate.isNotUndefined));
+) {
+  const sink = yield* Queue.unbounded<Seal, ObserveError | Cause.Done>();
+  const send = forwardSealsOrFail(sink);
+  const localWriter = running(sealId);
+  const hasLocal = localWriter.pipe(Effect.map(Predicate.isNotUndefined));
 
-    const following = ObserverDesk.of({
-      end: Queue.end(sink).pipe(Effect.asVoid),
-      local: Effect.gen(function* local() {
-        const actor = yield* localWriter;
+  const following = ObserverDesk.of({
+    end: Queue.end(sink).pipe(Effect.asVoid),
+    local: Effect.gen(function* local() {
+      const actor = yield* localWriter;
 
-        return actor === undefined
-          ? ("moved" as const)
-          : yield* send(
-              snapshots(actor).pipe(
-                Stream.map(committedSeal),
-                Stream.filter(Predicate.isNotUndefined)
-              )
-            );
-      }),
-      locate: Effect.gen(function* locate() {
-        if (yield* hasLocal) {
-          return LocatedSchema.cases.Local.make({});
-        }
+      return actor === undefined
+        ? ("moved" as const)
+        : yield* send(
+            snapshots(actor).pipe(
+              Stream.map(committedSeal),
+              Stream.filter(Predicate.isNotUndefined)
+            )
+          );
+    }),
+    locate: Effect.gen(function* locate() {
+      if (yield* hasLocal) {
+        return LocatedSchema.cases.Local.make({});
+      }
 
-        const seal = yield* store.find(sealId);
+      const seal = yield* store.find(sealId);
 
-        if (seal === undefined) {
-          return LocatedSchema.cases.Done.make({});
-        }
+      if (seal === undefined) {
+        return LocatedSchema.cases.Done.make({});
+      }
 
-        if (seal.reportedAt !== undefined) {
-          yield* Queue.offer(sink, seal);
+      if (seal.reportedAt !== undefined) {
+        yield* Queue.offer(sink, seal);
 
-          return LocatedSchema.cases.Done.make({});
-        }
+        return LocatedSchema.cases.Done.make({});
+      }
 
-        return LocatedSchema.cases.Remote.make({});
-      }),
-      remote: send(elsewhere(store, bulletin, hasLocal, sealId)),
-    });
-
-    yield* createEffectActor(observerMachine).pipe(
-      Effect.provideService(ObserverDesk, following)
-    );
-
-    return Stream.fromQueue(sink);
+      return LocatedSchema.cases.Remote.make({});
+    }),
+    remote: send(elsewhere(store, bulletin, hasLocal, sealId)),
   });
+
+  yield* createEffectActor(observerMachine).pipe(
+    Effect.provideService(ObserverDesk, following)
+  );
+
+  return Stream.fromQueue(sink);
+});
 
 export const observeReviewWriter = (
   store: Records["Service"],

@@ -35,17 +35,16 @@ import { SessionRouting } from "#seal/seal.ts";
 
 const LIAISON_ONLY = `Only ${Liaison.id} runs a Directorate review: it seals, reads, dispatches its own Auditors, Seats, and Compliance, and returns the Directive. Dispatch ${Liaison.id} with the target and focus, and relay its Directive verbatim. If you already dispatched one, send the follow-up to that session instead of starting another. To re-check after fixes, send that session a follow-up asking for a re-check, or dispatch a new Liaison with the seal id from the Directive's Containment line.`;
 
-const dropTools = <E, R>(
+const dropTools = Effect.fnUntraced(function* dropTools<E, R>(
   event: SessionContext,
   drops: (name: string) => Effect.Effect<boolean, E, R>
-) =>
-  Effect.gen(function* dropEach() {
-    for (const name of Object.keys(event.tools ?? {})) {
-      if (yield* drops(name)) {
-        Reflect.deleteProperty(event.tools, name);
-      }
+) {
+  for (const name of Object.keys(event.tools ?? {})) {
+    if (yield* drops(name)) {
+      Reflect.deleteProperty(event.tools, name);
     }
-  });
+  }
+});
 
 export const withholdHarness = Effect.fnUntraced(function* withholdHarness(
   event: SessionContext

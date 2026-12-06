@@ -48,72 +48,68 @@ export type { HostEvent } from "#platform/station/protocol.ts";
 
 type Started = Deferred.Deferred<EffectActor<typeof stationMachine>>;
 
-const installStation = (
+const installStation = Effect.fnUntraced(function* installStation(
   location: HostLocationKey,
   activationScope: Scope.Scope,
   started: Started,
   services: Context.Context<Mailroom | SessionHints>
-) =>
-  Effect.gen(function* startStation() {
-    const duties = yield* StationDuties;
-    const mailroom = Context.get(services, Mailroom);
-    const stationScope = yield* Scope.fork(activationScope, "sequential");
-    const holding = yield* leaseScopeUnder(mailroom.afterDrain);
+) {
+  const duties = yield* StationDuties;
+  const mailroom = Context.get(services, Mailroom);
+  const stationScope = yield* Scope.fork(activationScope, "sequential");
+  const holding = yield* leaseScopeUnder(mailroom.afterDrain);
 
-    const actor = yield* createEffectActor(stationMachine, {
-      input: { activation: mailroom.epoch, location },
-    }).pipe(
-      Effect.provideService(HeldLeaseScope, holding),
-      Effect.provideService(StationBoot, duties),
-      Effect.provideService(StationLease, duties),
-      Effect.provideService(StationTap, duties),
-      Effect.provide(StreamItems.layer),
-      Effect.provideContext(services),
-      Scope.provide(stationScope)
+  const actor = yield* createEffectActor(stationMachine, {
+    input: { activation: mailroom.epoch, location },
+  }).pipe(
+    Effect.provideService(HeldLeaseScope, holding),
+    Effect.provideService(StationBoot, duties),
+    Effect.provideService(StationLease, duties),
+    Effect.provideService(StationTap, duties),
+    Effect.provide(StreamItems.layer),
+    Effect.provideContext(services),
+    Scope.provide(stationScope)
+  );
+
+  yield* mailroom.watch(() => stationQuiescent(actor.getSnapshot()));
+
+  const stop = Scope.close(stationScope, Exit.void).pipe(
+    Effect.andThen(untapping(location, mailroom.epoch))
+  );
+
+  yield* mailroom.beforeClose(stop);
+  yield* Effect.addFinalizer(() => stop);
+  yield* Deferred.succeed(started, actor);
+});
+
+const makeAt = Effect.fnUntraced(function* makeAt(location: HostLocationKey) {
+  const activationScope = yield* Effect.scope;
+  const services = yield* Effect.context<Mailroom | SessionHints>();
+  const started = yield* Deferred.make<EffectActor<typeof stationMachine>>();
+
+  const once = (pass: (snapshot: StationSnapshot) => boolean) =>
+    Deferred.await(started).pipe(
+      Effect.flatMap((actor) => untilStationDecides(actor, pass))
     );
 
-    yield* mailroom.watch(() => stationQuiescent(actor.getSnapshot()));
-
-    const stop = Scope.close(stationScope, Exit.void).pipe(
-      Effect.andThen(untapping(location, mailroom.epoch))
-    );
-
-    yield* mailroom.beforeClose(stop);
-    yield* Effect.addFinalizer(() => stop);
-    yield* Deferred.succeed(started, actor);
-  });
-
-const makeAt = (location: HostLocationKey) =>
-  Effect.gen(function* make() {
-    const activationScope = yield* Effect.scope;
-    const services = yield* Effect.context<Mailroom | SessionHints>();
-    const started = yield* Deferred.make<EffectActor<typeof stationMachine>>();
-
-    const once = (pass: (snapshot: StationSnapshot) => boolean) =>
-      Deferred.await(started).pipe(
-        Effect.flatMap((actor) => untilStationDecides(actor, pass))
-      );
-
-    return {
-      admit: once(toolDispositionKnown).pipe(
-        Effect.timeoutOrElse({
-          duration: TOOL_DEADLINE,
-          orElse: () => Effect.fail(stationStarting),
-        }),
-        Effect.flatMap((snapshot) =>
-          toolsReady(snapshot)
-            ? Effect.void
-            : Effect.fail(toolRefusal(snapshot))
-        )
-      ),
-      serving: once(hookDispositionKnown).pipe(
-        Effect.map(hooksServing),
-        beforeHookDeadline("the activation's lease"),
-        Effect.orElseSucceed(() => false)
-      ),
-      start: installStation(location, activationScope, started, services),
-    };
-  });
+  return {
+    admit: once(toolDispositionKnown).pipe(
+      Effect.timeoutOrElse({
+        duration: TOOL_DEADLINE,
+        orElse: () => Effect.fail(stationStarting),
+      }),
+      Effect.flatMap((snapshot) =>
+        toolsReady(snapshot) ? Effect.void : Effect.fail(toolRefusal(snapshot))
+      )
+    ),
+    serving: once(hookDispositionKnown).pipe(
+      Effect.map(hooksServing),
+      beforeHookDeadline("the activation's lease"),
+      Effect.orElseSucceed(() => false)
+    ),
+    start: installStation(location, activationScope, started, services),
+  };
+});
 
 const make = Effect.flatMap(Effect.service(Host), (host) =>
   makeAt(hostLocationKey(host.location))

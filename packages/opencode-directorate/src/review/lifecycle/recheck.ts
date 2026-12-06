@@ -252,48 +252,47 @@ const finishRecheck = (
   };
 };
 
-const attemptRecheck = (
+const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
   input: typeof RecheckRequestSchema.Type,
   { host, id, pid, window }: typeof RecheckSeedSchema.Type,
   beforeCapture?: () => Effect.Effect<void>
-) =>
-  Effect.gen(function* recheckAttempt() {
-    const { prior } = input;
-    const ends = yield* resolveRecheckEnds(prior);
+) {
+  const { prior } = input;
+  const ends = yield* resolveRecheckEnds(prior);
 
-    const captured = yield* capture(
-      Seal.open(
-        {
-          ...ends,
-          id,
-          lensesOff: prior.lensesOff,
-          mode: prior.mode,
-          postImage: prior.postImage,
-          question: input.question ?? prior.question,
-          recheckOf: prior.id,
-          repo: prior.repo,
-          target: prior.target,
-        },
-        window,
-        initialCustody(input.owner, host, pid)
-      ),
-      scopeOf(prior.target.paths),
-      beforeCapture
-    );
+  const captured = yield* capture(
+    Seal.open(
+      {
+        ...ends,
+        id,
+        lensesOff: prior.lensesOff,
+        mode: prior.mode,
+        postImage: prior.postImage,
+        question: input.question ?? prior.question,
+        recheckOf: prior.id,
+        repo: prior.repo,
+        target: prior.target,
+      },
+      window,
+      initialCustody(input.owner, host, pid)
+    ),
+    scopeOf(prior.target.paths),
+    beforeCapture
+  );
 
-    const changes = yield* changedBetween(prior, captured);
-    const seal = carryMarks(captured, prior, (region) => region.isRead);
+  const changes = yield* changedBetween(prior, captured);
+  const seal = carryMarks(captured, prior, (region) => region.isRead);
 
-    return finishRecheck(prior, input.ledger, {
-      captured,
-      changes,
-      liveDependencies: yield* installedDependenciesNeedingRecheck(
-        seal,
-        input.ledger
-      ),
+  return finishRecheck(prior, input.ledger, {
+    captured,
+    changes,
+    liveDependencies: yield* installedDependenciesNeedingRecheck(
       seal,
-    });
+      input.ledger
+    ),
+    seal,
   });
+});
 
 export const prepareRecheckCapture = Effect.fn("Directorate.rechecking")(
   function* prepareRecheckCapture(

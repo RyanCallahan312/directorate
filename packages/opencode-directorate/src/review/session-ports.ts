@@ -25,25 +25,24 @@ export const reviewSessionRouting = (
   hints: Pick<SessionHints["Service"], "sealHint">,
   committed: (seal: SealId) => Effect.Effect<Option.Option<Seal | undefined>>
 ) => {
-  const hinted = (sessionID: SessionId) =>
-    Effect.gen(function* liveFirst() {
-      const hint = yield* hints.sealHint(sessionID);
+  const hinted = Effect.fnUntraced(function* hinted(sessionID: SessionId) {
+    const hint = yield* hints.sealHint(sessionID);
 
-      const live =
-        hint === undefined
-          ? Option.none()
-          : (yield* committed(hint)).pipe(Option.flatMap(Option.fromNullishOr));
+    const live =
+      hint === undefined
+        ? Option.none()
+        : (yield* committed(hint)).pipe(Option.flatMap(Option.fromNullishOr));
 
-      if (
-        Option.isSome(live) &&
-        !live.value.reportedAt &&
-        takesPart(live.value, sessionID)
-      ) {
-        return live.value;
-      }
+    if (
+      Option.isSome(live) &&
+      !live.value.reportedAt &&
+      takesPart(live.value, sessionID)
+    ) {
+      return live.value;
+    }
 
-      return yield* base.hinted(sessionID);
-    });
+    return yield* base.hinted(sessionID);
+  });
 
   return SessionRouting.of({
     active: base.active,
@@ -78,13 +77,13 @@ export class SessionMarkers extends Context.Service<
   SessionMarkersService
 >()("directorate/SessionMarkers") {}
 
-export const reviewSessionMarkers = (
-  base: Pick<
-    Base,
-    "release" | "putMarker" | "recordedMarker" | "removeMarkerIf"
-  >
-) =>
-  Effect.gen(function* makeReviewSessionMarkers() {
+export const reviewSessionMarkers = Effect.fnUntraced(
+  function* reviewSessionMarkers(
+    base: Pick<
+      Base,
+      "release" | "putMarker" | "recordedMarker" | "removeMarkerIf"
+    >
+  ) {
     const clearer = yield* Ref.make(Option.none<ClearMarker>());
 
     const close = Effect.fn("SessionMarkers.close")(function* close(
@@ -116,4 +115,5 @@ export const reviewSessionMarkers = (
       close,
       ...rawMarkers,
     });
-  });
+  }
+);

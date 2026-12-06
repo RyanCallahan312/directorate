@@ -16,23 +16,24 @@ export class HookDeadlinePassed extends Schema.TaggedError<
   }
 }
 
-export const asHook = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* hook() {
-    if (Option.isSome(yield* HookDeadline)) {
-      return yield* effect;
-    }
+export const asHook = Effect.fnUntraced(function* asHook<A, E, R>(
+  effect: Effect.Effect<A, E, R>
+) {
+  if (Option.isSome(yield* HookDeadline)) {
+    return yield* effect;
+  }
 
-    const now = yield* DateTime.now;
+  const now = yield* DateTime.now;
 
-    const deadline = DateTime.mapEpochMillis(
-      now,
-      (started) => started + Duration.toMillis(HOOK_DEADLINE)
-    );
+  const deadline = DateTime.mapEpochMillis(
+    now,
+    (started) => started + Duration.toMillis(HOOK_DEADLINE)
+  );
 
-    return yield* effect.pipe(
-      Effect.provideService(HookDeadline, Option.some(deadline))
-    );
-  });
+  return yield* effect.pipe(
+    Effect.provideService(HookDeadline, Option.some(deadline))
+  );
+});
 
 export const beforeHookDeadline =
   (waited: string) =>

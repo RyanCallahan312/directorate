@@ -115,10 +115,10 @@ const record = (into: Ref.Ref<string[]>, event: HostEvent) =>
 const duties = (
   world: World,
   parts: {
-    readonly acquire?: Effect.Effect<Leased, never, Scope.Scope>;
+    readonly acquire?: Effect.Effect<Leased | Refused, Error, Scope.Scope>;
     readonly boot?: Effect.Effect<void, Error>;
     readonly apply?: (event: HostEvent) => Effect.Effect<void, Error>;
-    readonly lost?: (token: string) => Effect.Effect<void>;
+    readonly lost?: (token: LeaseToken) => Effect.Effect<void>;
   } = {}
 ) =>
   stationDuties(
@@ -437,12 +437,16 @@ test("standby distinguishes the peer server from local lease failure and serves 
         acquire: Effect.succeed(Refused.make({ host: "peer-host", pid: 1729 })),
       });
 
-      const unavailable = yield* activate("unavailable-lease", {
-        ...duties(world),
-        acquire: Effect.fail(
-          new StationFixtureFailure({ message: "fixture disk is unavailable" })
-        ),
-      });
+      const unavailable = yield* activate(
+        "unavailable-lease",
+        duties(world, {
+          acquire: Effect.fail(
+            new StationFixtureFailure({
+              message: "fixture disk is unavailable",
+            })
+          ),
+        })
+      );
 
       const elsewhere = yield* Effect.flip(peer.gate.admit());
       assert.match(
