@@ -218,9 +218,16 @@ tester.run("directorate/no-node-builtins", noNodeBuiltinsRule, {
       name: "unlisted import type on allowlisted file",
     },
     {
-      code: 'import { readFileSync } from "node:fs";',
-      errors: [fsError],
-      filename: "packages/opencode-directorate/src/records/lease/file.ts",
+      code: 'import { tmpdir } from "node:os";',
+      errors: [disallowedMemberError],
+      filename:
+        "packages/opencode-directorate/src/platform/process-identity.ts",
+      name: "unlisted os member on process-identity.ts is rejected",
+    },
+    {
+      code: 'import { tmpdir } from "node:os";',
+      errors: [osError],
+      filename: "packages/opencode-directorate/test/contracts.test.ts",
       name: "non-ratcheted module in ratcheted file is rejected",
     },
   ],
@@ -267,7 +274,13 @@ tester.run("directorate/no-node-builtins", noNodeBuiltinsRule, {
     },
     {
       code: 'import { hostname } from "node:os";',
-      filename: "packages/opencode-directorate/src/records/lease/file.ts",
+      filename:
+        "packages/opencode-directorate/src/platform/process-identity.ts",
+      name: "permanent named allowance in process-identity.ts",
+    },
+    {
+      code: 'import { readFileSync } from "node:fs";',
+      filename: "packages/opencode-directorate/test/contracts.test.ts",
       name: "ratcheted module in baseline file",
     },
     {

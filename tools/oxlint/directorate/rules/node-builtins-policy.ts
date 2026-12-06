@@ -17,6 +17,13 @@ export interface RatchetEntry {
  */
 export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
   {
+    allowedMembers: ["hostname"],
+    module: "node:os",
+    path: "packages/opencode-directorate/src/platform/process-identity.ts",
+    reason:
+      "Live host identity adapter (Effect NodeServices provides no OS hostname).",
+  },
+  {
     allowedMembers: "default",
     module: "node:assert/strict",
     path: "packages/opencode-directorate/test/**",
@@ -45,6 +52,27 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
       "Correlates concurrent Promise hook invocations to their per-invocation Effect DiskEntry notifier.",
   },
   {
+    allowedMembers: ["mkdtempSync", "realpathSync", "rmSync"],
+    module: "node:fs",
+    path: "packages/opencode-directorate/test/scratch.ts",
+    reason:
+      "Single test-owned synchronous temp-directory helper with immediate onTestFinished cleanup (Bun has no native mkdtemp/recursive rm/realpath).",
+  },
+  {
+    allowedMembers: ["tmpdir"],
+    module: "node:os",
+    path: "packages/opencode-directorate/test/scratch.ts",
+    reason:
+      "Roots synchronous test-owned scratch directories in the OS temp directory.",
+  },
+  {
+    allowedMembers: "default",
+    module: "node:path",
+    path: "packages/opencode-directorate/test/scratch.ts",
+    reason:
+      "Joins the scratch directory prefix onto os.tmpdir() for synchronous test-owned temp directories.",
+  },
+  {
     allowedMembers: ["ChildProcess"],
     module: "node:child_process",
     path: "packages/opencode-directorate/test/typescript-project.ts",
@@ -58,19 +86,22 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
     reason:
       "Awaits private TypeScript API child-process exit because API.close() resolves before exit.",
   },
+  {
+    allowedMembers: ["hostname"],
+    module: "node:os",
+    path: "packages/opencode-directorate/test/wire/lease.ts",
+    reason:
+      "Matches the real machine hostname written by the frozen historical v0.2.2 lease worker.",
+  },
 ];
 
 /**
- * Transitional ratchet baseline of existing `(path, canonicalModule)` Node
- * built-in references as of commit 348d5f41. No new entries may be added;
- * migration commits delete completed entries until this table is empty.
+ * Transitional ratchet baseline of remaining `(path, canonicalModule)` Node
+ * built-in references. No new entries may be added; migration commits delete
+ * completed entries until this table is empty.
  * Kept sorted alphabetically by `path` and `modules`.
  */
 export const RATCHET_BASELINE: readonly RatchetEntry[] = [
-  {
-    modules: ["node:os"],
-    path: "packages/opencode-directorate/src/records/lease/file.ts",
-  },
   {
     modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/arbitraries/boundaries.ts",
@@ -108,7 +139,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/changed.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:path", "node:url"],
+    modules: ["node:child_process", "node:fs", "node:path"],
     path: "packages/opencode-directorate/test/changed.ts",
   },
   {
@@ -116,7 +147,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/ci/run.test.ts",
   },
   {
-    modules: ["node:crypto", "node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/ci/run.ts",
   },
   {
@@ -128,11 +159,11 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/contracts.test.ts",
   },
   {
-    modules: ["node:fs", "node:os", "node:path", "node:url"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/controls/harness.test.ts",
   },
   {
-    modules: ["node:fs", "node:os", "node:path", "node:url"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/controls/run.ts",
   },
   {
@@ -144,7 +175,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/dispatch-services/dispatch-wait.test.ts",
   },
   {
-    modules: ["node:crypto", "node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/dispatch-services/mailroom-pump-disposition.test.ts",
   },
   {
@@ -176,10 +207,6 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/git-tools/seal-aggregate.test.ts",
   },
   {
-    modules: ["node:crypto"],
-    path: "packages/opencode-directorate/test/git-tools/seal-capture-paths.test.ts",
-  },
-  {
     modules: ["node:child_process", "node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/git-tools/seal-fixes.test.ts",
   },
@@ -200,16 +227,8 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/host-tool-context/refresh.ts",
   },
   {
-    modules: ["node:crypto"],
-    path: "packages/opencode-directorate/test/inmemory-runtime/mailroom-schedules.property.ts",
-  },
-  {
-    modules: ["node:os", "node:path"],
+    modules: ["node:path"],
     path: "packages/opencode-directorate/test/inmemory-runtime/records-lease-schedules.property.ts",
-  },
-  {
-    modules: ["node:crypto"],
-    path: "packages/opencode-directorate/test/inmemory-runtime/station-tap-schedules.property.ts",
   },
   {
     modules: ["node:path"],
@@ -232,7 +251,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/machine-routing/holding.ts",
   },
   {
-    modules: ["node:fs", "node:path", "node:url"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/machines-inventory.test.ts",
   },
   {
@@ -260,18 +279,8 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/overlap/worker.ts",
   },
   {
-    modules: [
-      "node:child_process",
-      "node:fs",
-      "node:path",
-      "node:url",
-      "node:util",
-    ],
+    modules: ["node:child_process", "node:fs", "node:path", "node:util"],
     path: "packages/opencode-directorate/test/package-contract.test.ts",
-  },
-  {
-    modules: ["node:crypto"],
-    path: "packages/opencode-directorate/test/package-fixtures/server-activation.mjs",
   },
   {
     modules: ["node:path"],
@@ -354,11 +363,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/property.ts",
   },
   {
-    modules: ["node:crypto"],
-    path: "packages/opencode-directorate/test/pure-seal/seal-diff.ts",
-  },
-  {
-    modules: ["node:fs", "node:os", "node:path", "node:url"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/records-lease.test.ts",
   },
   {
@@ -366,23 +371,23 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/records-store/agents-access.test.ts",
   },
   {
-    modules: ["node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/records-store/records-export.test.ts",
   },
   {
-    modules: ["node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/records-store/records-find.test.ts",
   },
   {
-    modules: ["node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/records-store/records-fixes.test.ts",
   },
   {
-    modules: ["node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/records-store/records-journal.test.ts",
   },
   {
-    modules: ["node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/records-store/settings-store.test.ts",
   },
   {
@@ -390,15 +395,11 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/review-capture-suite/review-capture.test.ts",
   },
   {
-    modules: ["node:crypto"],
-    path: "packages/opencode-directorate/test/review-capture-suite/review-recheck.test.ts",
-  },
-  {
     modules: ["node:path"],
     path: "packages/opencode-directorate/test/review-capture-suite/review-render.test.ts",
   },
   {
-    modules: ["node:os", "node:path", "node:url"],
+    modules: ["node:os", "node:path"],
     path: "packages/opencode-directorate/test/review-refresh-suite/review-targets.test.ts",
   },
   {
@@ -406,7 +407,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/review-services/review-actor-port.test.ts",
   },
   {
-    modules: ["node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/review-services/review-capture-commit.test.ts",
   },
   {
@@ -442,7 +443,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/surface.test.ts",
   },
   {
-    modules: ["node:crypto", "node:fs", "node:os", "node:path", "node:url"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/surface.ts",
   },
   {
@@ -480,7 +481,6 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
       "node:fs/promises",
       "node:os",
       "node:path",
-      "node:url",
     ],
     path: "packages/opencode-directorate/test/wire/revision.ts",
   },
@@ -491,7 +491,6 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
       "node:path",
       "node:readline",
       "node:stream",
-      "node:url",
     ],
     path: "packages/opencode-directorate/test/wire/revisions.ts",
   },
@@ -504,7 +503,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/wire/worker.ts",
   },
   {
-    modules: ["node:fs/promises", "node:path", "node:url"],
+    modules: ["node:fs/promises", "node:path"],
     path: "packages/opencode-directorate/test/worker-lifecycle.test.ts",
   },
 ];
