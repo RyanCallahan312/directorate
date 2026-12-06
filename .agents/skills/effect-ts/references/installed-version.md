@@ -5,11 +5,11 @@ below from the repository root, not from this reference directory.
 
 ## Verify the Target
 
-- Target release: `effect@4.1.2`.
+- Target release: Effect `4.1.x` (this workspace's root `package.json` catalog pins `effect@4.1.0`; upstream skill baseline `4.1.2`).
 - Source root: `node_modules/effect/src/`.
 - Documentation index: installed `effect/AGENTS.md`; examples: `effect/ai-docs/src/`.
 - Public exports: installed `effect/package.json`; declarations: `effect/dist/`.
-- Toolchain: TypeScript 7.0.2 and `@effect/tsgo@0.67.5`; run the installed `tsc`.
+- Toolchain: TypeScript 7.x and `@effect/tsgo`; run the installed `tsc`.
   The root `typescript` import no longer provides the TypeScript 5 compiler API.
 
 ```sh
@@ -23,7 +23,7 @@ follow an upstream main link as if it described the installed release.
 
 ## Replace Beta-Era Names
 
-| Earlier API names | Installed 4.1.2 equivalents |
+| Earlier API names | Installed 4.1.x equivalents |
 | --- | --- |
 | Schema.TaggedErrorClass | `Schema.TaggedError<Self, { readonly brand: unique symbol }>()("Tag", fields)` |
 | SchemaTransformation.transformOrFail | `SchemaTransformation.transformEffect` |

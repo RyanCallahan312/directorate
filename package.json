@@ -7,7 +7,6 @@
   "type": "module",
   "scripts": {
     "build": "turbo run build",
-    "dev": "turbo run dev",
     "lint": "ultracite check --max-warnings 0",
     "format": "ultracite fix",
     "typecheck": "turbo run typecheck && bun run check:tools",

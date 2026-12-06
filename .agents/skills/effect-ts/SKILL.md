@@ -1,6 +1,6 @@
 ---
 name: effect-ts
-description: Write, refactor, and review Effect 4.1.2 TypeScript code—schemas, services, layers, domain modeling, module layout, streams, fibers, schedules, caching, config, platform I/O, HTTP, SQL, workflows, clusters, and tests—avoiding stale v3/beta APIs. Do not use for Effect v3 codebases, non-Effect TypeScript, or unrelated UI/build/linter configuration.
+description: Write, refactor, and review Effect 4 (4.1.x) TypeScript code—schemas, services, layers, domain modeling, module layout, streams, fibers, schedules, caching, config, platform I/O, HTTP, SQL, workflows, clusters, and tests—avoiding stale v3/beta APIs. Do not use for Effect v3 codebases, non-Effect TypeScript, or unrelated UI/build/linter configuration.
 license: MIT
 ---
 
@@ -19,11 +19,12 @@ Before guessing about an unfamiliar or unstable API, read in this order:
    `ai-docs/src/` examples.
 4. Source and declarations in that installed package (`src/` and `dist/`).
 
-This skill targets `effect@4.1.2`. Check the target workspace's installed
-version before changing version-sensitive code. Prefer installed source over
-public docs or upstream main. Do not reuse v3/beta APIs (such as catchAll,
-either, Layer.scoped, Context.Tag, TaggedErrorClass, Config.string,
-Schedule.both/take, or unstable subpaths—see
+This skill targets Effect `4.1.x` (this workspace's root `package.json` catalog
+pins `effect@4.1.0`; upstream skill baseline `4.1.2`). Check the target
+workspace's installed version before changing version-sensitive code. Prefer
+installed source over public docs or upstream main. Do not reuse v3/beta APIs
+(such as catchAll, either, Layer.scoped, Context.Tag, TaggedErrorClass,
+Config.string, Schedule.both/take, or unstable subpaths—see
 [Installed Version](./references/installed-version.md)) or assume optional
 `@effect/*` integrations are installed.
 
@@ -126,8 +127,11 @@ change crosses concerns.
 
 ## Repository Rules
 
-- Follow the package's existing relative `.ts` imports and intentional public
-  exports. Do not introduce `#` aliases or incidental barrels.
+- Follow the target package's established import convention and intentional
+  public exports: use package-private `#` imports when the package defines
+  `imports` in `package.json` (as `packages/opencode-directorate` does), and
+  otherwise keep existing relative `.ts` imports. Do not introduce unconfigured
+  `#` aliases or incidental barrels.
 - Add definition-site `Stream.withSpan` when the stream is a useful tracing boundary.
 - Inside Effect operations, use services instead of ambient globals:
   `Config` instead of `process.env`, `HttpClient` instead of global `fetch`,
@@ -186,4 +190,4 @@ change crosses concerns.
 | `Schema.make` type/runtime mismatch | Module-level `Schema.make` builds a schema from an AST; construct values with `MyClass.make(...)`, `new MyClass(...)`, or `.makeEffect(...)`. |
 | Scoped resource closes before service use | Remove inner `Effect.scoped` inside `Layer.effect`; the layer already owns the `Scope`. |
 | `TestClock` test hangs on sleep or retry | Fork the waiting effect (`Effect.forkChild`) before calling `TestClock.adjust`. |
-| Effect language-service suggestion (`schemaNumber`, `schemaClassMissingBrand`, `floatingEffect`, unstable API) | Read `tsc --noEmit` output (suggestions exit `0`), use `Schema.Finite` / brand / yield the effect, or allowlist intentional unstable subpaths in `tsconfig.json`. |
+| Effect language-service suggestion (`schemaNumber`, `schemaClassMissingBrand`, `floatingEffect`, unstable API) | Read `tsc --noEmit` output (suggestions fail `tsc` when `ignoreEffectSuggestionsInTscExitCode: false` is set, as in this workspace; otherwise they exit `0`), use `Schema.Finite` / brand / yield the effect, or allowlist intentional unstable subpaths in `tsconfig.json`. |
