@@ -236,7 +236,7 @@ const resolveExecutorFunction = (
 const isAstNode = (value: unknown): value is ESTree.Node =>
   Predicate.isObject(value) &&
   "type" in value &&
-  Predicate.isString(value.type);
+  Predicate.isString(value["type"]);
 
 const findTimerCallsInBody = (
   source: SourceCode,

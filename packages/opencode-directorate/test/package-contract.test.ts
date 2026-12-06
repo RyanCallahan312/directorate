@@ -347,7 +347,7 @@ const assertPackedTuiLoads = async (archive: Uint8Array, parent: string) => {
   const launch = (entry: string, mode: string) =>
     Bun.spawnSync([process.execPath, "--no-install", worker, entry, mode], {
       cwd: consumer,
-      env: { HOME: consumer, PATH: process.env.PATH },
+      env: { HOME: consumer, PATH: process.env["PATH"] },
       killSignal: "SIGKILL",
       timeout: 5000,
     });
@@ -443,7 +443,7 @@ const assertRealTuiLoads = async (
     OPENCODE_DISABLE_AUTOUPDATE: "1",
     OPENCODE_DISABLE_CLAUDE_CODE: "1",
     OPENCODE_DISABLE_MODELS_FETCH: "1",
-    PATH: process.env.PATH,
+    PATH: process.env["PATH"],
     TERM: "xterm-256color",
     TMPDIR: root,
     USERPROFILE: home,
@@ -619,7 +619,7 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
       yield* Effect.promise(() => assertDesktopBundleLoads(guiSource));
       yield* Effect.promise(() => assertPackedTuiLoads(archive, stagingRoot));
 
-      const realOpenCode = process.env.DIRECTORATE_REAL_OPENCODE;
+      const realOpenCode = process.env["DIRECTORATE_REAL_OPENCODE"];
 
       if (realOpenCode !== undefined) {
         yield* Effect.promise(() =>

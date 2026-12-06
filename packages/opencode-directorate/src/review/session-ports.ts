@@ -62,7 +62,10 @@ type ClearMarker = (session: SessionId, sealId: SealId) => Effect.Effect<void>;
 interface SessionMarkersService {
   readonly clearWith: (clear: ClearMarker) => Effect.Effect<void>;
   readonly close: (seal: Seal) => Effect.Effect<void>;
-  readonly putMarker: Base["putMarker"];
+  readonly putMarker: (
+    sessionID: SessionId,
+    seal: Seal
+  ) => ReturnType<Base["putMarker"]>;
   readonly recordedMarker: (
     sessionID: SessionId
   ) => Effect.Effect<SealId | undefined>;

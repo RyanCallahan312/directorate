@@ -9,7 +9,7 @@ import { bindingOf, effectExportPath, nameOf, unwrap } from "./syntax.ts";
 const isNode = (value: unknown): value is ESTree.Node =>
   Predicate.isObject(value) &&
   "type" in value &&
-  Predicate.isString(value.type);
+  Predicate.isString(value["type"]);
 
 const children = function* children(source: SourceCode, node: ESTree.Node) {
   const keys = source.visitorKeys[node.type] ?? [];

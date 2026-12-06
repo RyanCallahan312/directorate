@@ -455,7 +455,7 @@ export const resolvedCallback = (
 };
 
 const isSyntaxNode = (value: unknown): value is ESTree.Node =>
-  Predicate.isObject(value) && Predicate.isString(value.type);
+  Predicate.isObject(value) && Predicate.isString(value["type"]);
 
 export const syntaxChildren = function* syntaxChildren(
   source: SourceCode,

@@ -47,6 +47,7 @@ import { heardTable } from "../../src/platform/station/heard.ts";
 import { TAP_BACKOFF } from "../../src/platform/station/protocol.ts";
 import { tapsTable } from "../../src/platform/station/taps.ts";
 import { LeaseTokenSchema } from "../../src/records/lease/token.ts";
+import type { LeaseToken } from "../../src/records/lease/token.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 import { readersFor } from "../machine-protocol/family-readers.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";

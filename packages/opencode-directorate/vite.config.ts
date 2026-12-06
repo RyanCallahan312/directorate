@@ -111,10 +111,10 @@ const normalizeId = (id: string) =>
 
 const packageNameFromNodeModules = (id: string) =>
   /.*(?:^|\/)node_modules\/(?<pkg>@[^/]+\/[^/]+|[^/]+)(?:\/|$)/u.exec(id)
-    ?.groups?.pkg;
+    ?.groups?.["pkg"];
 
 const barePackageName = (id: string) =>
-  /^(?<pkg>@[^/]+\/[^/]+|[^./][^/]*)(?:\/|$)/u.exec(id)?.groups?.pkg;
+  /^(?<pkg>@[^/]+\/[^/]+|[^./][^/]*)(?:\/|$)/u.exec(id)?.groups?.["pkg"];
 
 const isSliceEntry = (rel: string) => {
   const parts = rel.split("/");

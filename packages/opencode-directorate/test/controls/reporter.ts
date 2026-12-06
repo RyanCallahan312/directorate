@@ -37,10 +37,11 @@ export const stableId = /^[a-z][a-z0-9-]*$/u;
 const caseMarker = /(?:^| )\[case:(?<id>[a-z][a-z0-9-]*)\] /u;
 const assertionMarker = /^\[assert:(?<id>[a-z][a-z0-9-]*)\] /u;
 
-export const caseIdOf = (title: string) => caseMarker.exec(title)?.groups?.id;
+export const caseIdOf = (title: string) =>
+  caseMarker.exec(title)?.groups?.["id"];
 
 export const assertionIdOf = (message: string) =>
-  assertionMarker.exec(message)?.groups?.id;
+  assertionMarker.exec(message)?.groups?.["id"];
 
 /** Bun prints a finished case immediately, even if an afterAll hook never returns. */
 export const assertionsBeforeTeardown = (stderr: string) => {
@@ -53,7 +54,7 @@ export const assertionsBeforeTeardown = (stderr: string) => {
 
     const failure =
       /^AssertionError(?: \[[^\]]+\])?: (?<message>[^\r\n]+)/mu.exec(body)
-        ?.groups?.message;
+        ?.groups?.["message"];
 
     const assertionId =
       failure === undefined ? undefined : assertionIdOf(failure);
@@ -170,7 +171,7 @@ const reportedWatchdog = (type: string, message: string, body: string) =>
     ? message
     : /^HarnessWatchdogError: (?<message>Harness watchdog \[[^\r\n]+)/mu.exec(
         body
-      )?.groups?.message;
+      )?.groups?.["message"];
 
 const reportedAssertionId = (
   type: string,
