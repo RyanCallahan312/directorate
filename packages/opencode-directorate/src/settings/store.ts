@@ -75,6 +75,10 @@ const globalSettingsFile = Effect.fnUntraced(function* globalSettingsFile(
           )
         )
       )
+    ).pipe(
+      Effect.mapError(
+        (cause) => new SettingsUnavailable({ cause, message: cause.message })
+      )
     )
   );
 });
@@ -281,5 +285,5 @@ export class SettingsStore extends Context.Service<
   SettingsStore,
   Effect.Success<typeof make>
 >()("directorate/Settings") {
-  static readonly layer = Layer.effect(SettingsStore, make.pipe(Effect.orDie));
+  static readonly layer = Layer.effect(SettingsStore, make);
 }

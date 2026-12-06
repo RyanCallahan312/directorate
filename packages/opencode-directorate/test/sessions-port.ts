@@ -43,7 +43,7 @@ export type PortServices =
   | Records;
 
 /** Builds the implementation under test over a host and a state directory, as the plugin's composition root would. */
-export type MakePortLayer = <E>(
+export type MakePortLayer<E = never> = (
   host: Plugin.Context,
   stateDir: string
 ) => Layer.Layer<PortServices, E>;
@@ -133,7 +133,10 @@ const storeSeal = (at: DateTime.Utc, minutes: number) =>
  * Registers the suite under `name` for the implementation `makeLayer` builds. Each test builds it afresh, over a new
  * host and the suite's state directory.
  */
-export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
+export const sessionsPortSuite = <LE>(
+  name: string,
+  makeLayer: MakePortLayer<LE>
+) => {
   const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-port-"));
 
   afterAll(() => rmSync(stateDir, { force: true, recursive: true }));

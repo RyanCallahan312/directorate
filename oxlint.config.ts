@@ -34,6 +34,9 @@ export default defineConfig({
       // The modeling rules of packages/opencode-directorate/src/AGENTS.md that a syntax tree can check.
       files: ["packages/opencode-directorate/src/**/*.{ts,tsx,cts,mts}"],
       rules: {
+        "anti-slop-effect/no-ordie-in-service-construction": "error",
+        "anti-slop-effect/no-test-code-in-src": "error",
+        "anti-slop-effect/throw-in-effect-gen": "error",
         "directorate/module-boundaries": "error",
         "directorate/no-agent-id-in-string": "error",
         "directorate/no-anonymous-table": "error",
@@ -43,6 +46,78 @@ export default defineConfig({
         "directorate/no-raw-time": "error",
         "directorate/no-target-outside-machine": "error",
         "directorate/prefer-source-imports": "error",
+      },
+    },
+    {
+      // Native waits and raw promises bypass Effect's Clock, TestClock, Deferred, Latch, and interruption semantics.
+      files: [
+        "packages/opencode-directorate/src/**/*.{ts,tsx,cts,mts}",
+        "packages/opencode-directorate/test/**/*.{ts,tsx,cts,mts}",
+      ],
+      rules: {
+        "eslint/no-restricted-globals": [
+          "error",
+          {
+            message:
+              "Use Effect Clock/TestClock, machine delays, Deferred, or Latch instead of setTimeout.",
+            name: "setTimeout",
+          },
+          {
+            message:
+              "Use Effect Clock/TestClock, Schedule, or machine delays instead of setInterval.",
+            name: "setInterval",
+          },
+        ],
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              {
+                message:
+                  "Use Effect Clock/TestClock or machine delays instead of node:timers/promises.",
+                name: "node:timers/promises",
+              },
+              {
+                message:
+                  "Use Effect Clock/TestClock or machine delays instead of timers/promises.",
+                name: "timers/promises",
+              },
+            ],
+          },
+        ],
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            message:
+              "Use Effect Deferred or Latch instead of Promise.withResolvers.",
+            object: "Promise",
+            property: "withResolvers",
+          },
+          {
+            message:
+              "Use Effect Clock/TestClock or causal synchronization instead of Bun.sleep.",
+            object: "Bun",
+            property: "sleep",
+          },
+          {
+            message:
+              "Use Effect Clock/TestClock or causal synchronization instead of Bun.sleepSync.",
+            object: "Bun",
+            property: "sleepSync",
+          },
+        ],
+      },
+    },
+    {
+      // Genuine real-OS subprocess fixtures and control-harness wall-clock guards where live OS timers are the contract.
+      files: [
+        "packages/opencode-directorate/test/overlap/stuck-worker.ts",
+        "packages/opencode-directorate/test/controls/harness.test.ts",
+      ],
+      rules: {
+        "eslint/no-restricted-globals": "off",
+        "eslint/no-restricted-imports": "off",
+        "eslint/no-restricted-properties": "off",
       },
     },
   ],

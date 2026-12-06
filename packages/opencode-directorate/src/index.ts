@@ -119,7 +119,8 @@ export default Plugin.define({
     ).pipe(
       Effect.flatMap((services) =>
         register().pipe(Effect.provideContext(services))
-      )
+      ),
+      Effect.orDie
     ),
   id: "directorate",
 });

@@ -1,4 +1,12 @@
-import { Config, Context, Effect, Layer, Option, Path } from "effect";
+import { Config, Context, Effect, Layer, Option, Path, Schema } from "effect";
+
+export class StateRootUnavailable extends Schema.TaggedError<
+  StateRootUnavailable,
+  { readonly brand: unique symbol }
+>()("StateRootUnavailable", {
+  cause: Schema.optionalKey(Schema.Defect()),
+  message: Schema.String,
+}) {}
 
 export const defaultStateRoot = Effect.gen(function* defaultStateRoot() {
   const path = yield* Path.Path;
@@ -24,20 +32,22 @@ export class StateRoot extends Context.Service<StateRoot, string>()(
     StateRoot,
     Effect.gen(function* layer() {
       const custom = yield* Config.NonEmptyString("DIRECTORATE_STATE_DIR").pipe(
-        Config.option
+        Config.option,
+        Effect.mapError(
+          (cause) => new StateRootUnavailable({ cause, message: cause.message })
+        )
       );
 
       const root = Option.isSome(custom) ? custom : yield* defaultStateRoot;
 
       return yield* Option.match(root, {
         onNone: () =>
-          Effect.die(
-            new Error(
-              "Cannot find a state directory: set DIRECTORATE_STATE_DIR, XDG_STATE_HOME, or HOME"
-            )
-          ),
+          new StateRootUnavailable({
+            message:
+              "Cannot find a state directory: set DIRECTORATE_STATE_DIR, XDG_STATE_HOME, or HOME",
+          }),
         onSome: Effect.succeed,
       });
-    }).pipe(Effect.orDie)
+    })
   );
 }
