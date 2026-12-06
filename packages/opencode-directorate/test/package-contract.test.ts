@@ -5,6 +5,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   renameSync,
   symlinkSync,
@@ -320,6 +321,102 @@ const assertDesktopBundleLoads = async (guiSource: string) => {
   assert.ok(commands.includes("directorate-configure"));
 };
 
+const reviewDescription =
+  "Start a Directorate review [request, --scope branch|local|repository, or --recheck <seal>]";
+
+const changedDescription = "Reloaded Directorate review from packed source";
+
+const editPackedReviewCommand = (packed: string) => {
+  const command = path.join(packed, "src/review/command.ts");
+  const source = readFileSync(command, "utf-8");
+  assert.equal(source.split(reviewDescription).length, 2);
+  writeFileSync(command, source.replace(reviewDescription, changedDescription));
+};
+
+const serverDependencies = [
+  ["@effect/platform-node", "@effect/platform-node/NodeFileSystem", "../.."],
+  ["@opencode/schema", "@opencode/schema/package.json", ".."],
+  ["@xstate/effect", "@xstate/effect", "../.."],
+  ["xstate", "xstate/package.json", ".."],
+] as const;
+
+const linkInstalledDependencies = (
+  modules: string,
+  dependencies: readonly (readonly [string, string, string])[]
+) => {
+  // Use the frozen workspace install, including its transitive dependency tree.
+  // The packed plugin source itself is never a symlink to the workspace.
+  for (const [name, manifestOrEntry, up] of dependencies) {
+    const installed = path.resolve(
+      Bun.resolveSync(manifestOrEntry, packageRoot),
+      up
+    );
+
+    const destination = path.join(modules, name);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    symlinkSync(installed, destination, "dir");
+  }
+};
+
+const assertPackedServerReloads = async (
+  archive: Uint8Array,
+  parent: string
+) => {
+  const consumer = path.join(parent, "server-consumer");
+  const modules = path.join(consumer, "node_modules");
+  const packed = path.join(modules, "@rc312/opencode-directorate");
+  await new Bun.Archive(archive).extract(consumer);
+  mkdirSync(path.dirname(packed), { recursive: true });
+  renameSync(path.join(consumer, "package"), packed);
+  linkInstalledDependencies(modules, [
+    ...serverDependencies,
+    ["@opencode/plugin", "@opencode/plugin/package.json", ".."],
+    ["effect", "effect/package.json", ".."],
+  ]);
+
+  const worker = path.join(consumer, "server-activation.mjs");
+  cpSync(
+    new URL("package-fixtures/server-activation.mjs", import.meta.url),
+    worker
+  );
+
+  const activate = async (expected: string) => {
+    const { stderr, stdout } = await run(
+      process.execPath,
+      ["--no-install", worker],
+      {
+        cwd: consumer,
+        env: {
+          DIRECTORATE_STATE_DIR: path.join(consumer, "state"),
+          HOME: consumer,
+          PATH: process.env["PATH"],
+          XDG_CONFIG_HOME: path.join(consumer, ".config"),
+          XDG_STATE_HOME: path.join(consumer, ".local/state"),
+        },
+        timeout: 5000,
+      }
+    );
+
+    assert.equal(stderr, "");
+
+    const { pid, activation, description } =
+      /^(?<pid>\d+) (?<activation>[a-f0-9-]+) (?<description>.+)\n$/u.exec(
+        stdout
+      )?.groups ?? {};
+
+    assert.ok(pid && activation, stdout);
+    assert.equal(description, expected);
+
+    return { activation, pid };
+  };
+
+  const before = await activate(reviewDescription);
+  editPackedReviewCommand(packed);
+  const after = await activate(changedDescription);
+  assert.notEqual(after.pid, before.pid);
+  assert.notEqual(after.activation, before.activation);
+};
+
 const assertPackedTuiLoads = async (archive: Uint8Array, parent: string) => {
   const consumer = path.join(parent, "consumer");
   const modules = path.join(consumer, "node_modules");
@@ -396,7 +493,7 @@ const assertPackedTuiLoads = async (archive: Uint8Array, parent: string) => {
   );
 };
 
-const assertRealTuiLoads = async (
+const assertRealOpenCodeLoads = async (
   archive: Uint8Array,
   parent: string,
   executable: string
@@ -417,21 +514,10 @@ const assertRealTuiLoads = async (
 
   // The local server loads the source entry from the same tarball. OpenCode
   // supplies the SDK and Effect; these are Directorate's pinned dependencies.
-  for (const [name, manifestOrEntry, up] of [
-    ["@effect/platform-node", "@effect/platform-node/NodeFileSystem", "../.."],
-    ["@opencode/schema", "@opencode/schema/package.json", ".."],
-    ["@xstate/effect", "@xstate/effect", "../.."],
-    ["xstate", "xstate/package.json", ".."],
-  ] as const) {
-    const installed = path.resolve(
-      Bun.resolveSync(manifestOrEntry, packageRoot),
-      up
-    );
-
-    const destination = path.join(packed, "node_modules", name);
-    mkdirSync(path.dirname(destination), { recursive: true });
-    symlinkSync(installed, destination, "dir");
-  }
+  linkInstalledDependencies(
+    path.join(packed, "node_modules"),
+    serverDependencies
+  );
 
   const config = JSON.stringify({ plugins: [packed] });
   writeFileSync(path.join(project, "opencode.json"), config);
@@ -443,6 +529,7 @@ const assertRealTuiLoads = async (
     OPENCODE_DISABLE_AUTOUPDATE: "1",
     OPENCODE_DISABLE_CLAUDE_CODE: "1",
     OPENCODE_DISABLE_MODELS_FETCH: "1",
+    OPENCODE_PASSWORD: crypto.randomUUID(),
     PATH: process.env["PATH"],
     TERM: "xterm-256color",
     TMPDIR: root,
@@ -468,6 +555,45 @@ const assertRealTuiLoads = async (
     smoke.stdout,
     "real host registered /directorate-configure\nreal host opened Global Charter settings\n"
   );
+
+  const command = path.join(packed, "src/review/command.ts");
+  const source = readFileSync(command, "utf-8");
+  const descriptionLiteral = JSON.stringify(reviewDescription);
+  assert.ok(source.includes(descriptionLiteral));
+  writeFileSync(
+    command,
+    `const activationIdentity = process.pid + " " + crypto.randomUUID();\n${source.replace(
+      descriptionLiteral,
+      `\`${reviewDescription} [activation \${activationIdentity}]\``
+    )}`
+  );
+
+  const serve = async (expected: string) => {
+    const { stdout, stderr } = await run(
+      "python3",
+      [driver, executable, expected],
+      { ...options, timeout: 30_000 }
+    );
+
+    assert.equal(stderr, "");
+
+    const identity =
+      /^(?<server>\d+) (?<worker>\d+) (?<activation>[a-f0-9-]+)\n$/u.exec(
+        stdout
+      )?.groups;
+
+    assert.ok(identity, stdout);
+
+    return identity;
+  };
+
+  // OpenCode 2.4.4 resolves package-private specifiers but does not track their
+  // targets for invalidation. Exercise the real server with a fresh process.
+  const before = await serve(reviewDescription);
+  editPackedReviewCommand(packed);
+  const after = await serve(changedDescription);
+  assert.notEqual(after["server"], before["server"]);
+  assert.notEqual(after["activation"], before["activation"]);
 };
 
 const stageCleanWorkspace = (stagingRoot: string) => {
@@ -618,12 +744,15 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
 
       yield* Effect.promise(() => assertDesktopBundleLoads(guiSource));
       yield* Effect.promise(() => assertPackedTuiLoads(archive, stagingRoot));
+      yield* Effect.promise(() =>
+        assertPackedServerReloads(archive, stagingRoot)
+      );
 
       const realOpenCode = process.env["DIRECTORATE_REAL_OPENCODE"];
 
       if (realOpenCode !== undefined) {
         yield* Effect.promise(() =>
-          assertRealTuiLoads(archive, stagingRoot, realOpenCode)
+          assertRealOpenCodeLoads(archive, stagingRoot, realOpenCode)
         );
       }
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
