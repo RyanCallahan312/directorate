@@ -54,6 +54,7 @@ import {
 import { holdingKey, leaseRegistry } from "../src/records/lease/registry.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
+import { checkpoints } from "./sync.ts";
 
 afterEach(verifyLogs);
 
@@ -1100,27 +1101,50 @@ test.skipIf(process.platform === "win32")(
 
 test("a holding placed by one activation outlives that activation while another holds it: the heartbeat goes on, and the lease goes with the last activation's release", async () => {
   const { cleanup, state } = fresh();
+  const file = join(state, LEASE_FILE);
 
   try {
     await withTestClock(
       Effect.gen(function* handOff() {
         alive.add(1001);
+        const real = yield* FileSystem.FileSystem;
+        let placements = 0;
+        let vacates = 0;
 
-        const placing = yield* server(state, 1001);
-
-        const joining = yield* Effect.service(ServerLease).pipe(
-          Effect.provide(
-            ServerLease.layer.pipe(
-              Layer.provide(Layer.merge(StateRoot.layer, fakeProcess(1001))),
-              Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
-              Layer.provide(
-                ConfigProvider.layer(
-                  ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: state })
-                )
+        const countedFs = FileSystem.FileSystem.of({
+          ...real,
+          link: (from, to) =>
+            real.link(from, to).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  if (to === file) {
+                    placements += 1;
+                  }
+                })
               )
-            )
-          )
+            ),
+          rename: (from, to) =>
+            real.rename(from, to).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  if (from === file) {
+                    vacates += 1;
+                  }
+                })
+              )
+            ),
+        });
+
+        const buildLease = Effect.service(ServerLease).pipe(
+          Effect.provide(ServerLease.layer),
+          Effect.provideService(StateRoot, state),
+          Effect.provide(fakeProcess(1001)),
+          Effect.provideService(FileSystem.FileSystem, countedFs),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({})))
         );
+
+        const placing = yield* buildLease;
+        const joining = yield* buildLease;
 
         const beats = yield* heartbeatsIn(state, placing);
         const a = yield* beats.acquire;
@@ -1133,12 +1157,21 @@ test("a holding placed by one activation outlives that activation while another 
           a.outcome.token,
           "the other activation joined the same holding"
         );
+        assert.equal(placements, 1, "one placement for both activations");
+        assert.equal(vacates, 0, "no vacates while both hold the lease");
+
+        const sharedHolding = holdingAt(state, 1001);
+        assert.ok(sharedHolding);
 
         // The activation that placed it closes: the holding is not its.
         yield* a.release;
+        assert.equal(vacates, 0, "never vacated on first release");
         assert.equal(holderPid(state), 1001, "never vacated");
-
-        const file = join(state, LEASE_FILE);
+        assert.equal(
+          holdingAt(state, 1001),
+          sharedHolding,
+          "the shared holding stays registered for the remaining user"
+        );
 
         yield* beats.firstBeatArmed;
         yield* beats.nextBeat;
@@ -1149,10 +1182,43 @@ test("a holding placed by one activation outlives that activation while another 
           2 * HEARTBEAT_MS,
           "the heartbeat goes on"
         );
+        assert.equal(vacates, 0, "still zero vacates while heartbeat goes on");
+        assert.equal(
+          placements,
+          1,
+          "no fresh placement while the shared holding is live"
+        );
 
         yield* b.release;
+        assert.equal(vacates, 1, "exactly one vacate at last release");
         assert.equal(existsSync(file), false, "the last release vacates it");
-      }).pipe(Effect.scoped)
+        assert.equal(
+          holdingAt(state, 1001),
+          undefined,
+          "last release unregisters the holding"
+        );
+
+        const freshAfter = yield* acquireScopedIn(joining);
+        assert.ok(isGranted(freshAfter.outcome));
+        assert.notEqual(
+          freshAfter.outcome.token,
+          a.outcome.token,
+          "fresh placement happens only after last release"
+        );
+        assert.equal(
+          placements,
+          2,
+          "a second placement occurs only after last release"
+        );
+        assert.equal(holderPid(state), 1001);
+
+        yield* freshAfter.release;
+        assert.equal(vacates, 2, "releasing the fresh holding vacates it once");
+        assert.equal(existsSync(file), false);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))
+      )
     );
   } finally {
     cleanup();
@@ -1527,11 +1593,24 @@ test("an activation that found the shared holding just before its last user let 
     await runPromise(
       Effect.gen(function* letGo() {
         alive.add(1001);
+        const sync = yield* checkpoints;
         const paths = yield* Path.Path;
         const file = paths.join(state, LEASE_FILE);
         const real = yield* FileSystem.FileSystem;
-        const firstStep = yield* Deferred.make<string>();
-        const allowVacate = yield* Deferred.make<true>();
+
+        const oldHoldingCaptured = yield* sync.checkpoint<boolean>(
+          "old-holding-captured"
+        );
+
+        const lastReleaseFenced = yield* sync.checkpoint<boolean>(
+          "last-release-fenced"
+        );
+
+        const firstDecision = yield* sync.checkpoint<
+          "retained" | "waiting" | "placing"
+        >("first-decision");
+
+        const vacateGate = yield* sync.gate("vacate", { onClose: "release" });
         const events: string[] = [];
         let leaseAtFreshPlacement: boolean | undefined;
 
@@ -1545,7 +1624,7 @@ test("an activation that found the shared holding just before its last user let 
               ...real,
               rename: (from, to) =>
                 from === file
-                  ? Deferred.await(allowVacate).pipe(
+                  ? vacateGate.enter.pipe(
                       Effect.andThen(real.rename(from, to)),
                       Effect.tap(() =>
                         Effect.sync(() => events.push("vacated"))
@@ -1569,7 +1648,7 @@ test("an activation that found the shared holding just before its last user let 
                   leaseAtFreshPlacement = existsSync(file);
                   events.push("placing");
                 }).pipe(
-                  Effect.andThen(Deferred.succeed(firstStep, "placing")),
+                  Effect.andThen(firstDecision.reach("placing")),
                   Effect.andThen(real.makeDirectory(path, options))
                 ),
             })
@@ -1578,25 +1657,31 @@ test("an activation that found the shared holding just before its last user let 
 
         const a = yield* acquireIn(placing);
         assert.ok(isGranted(a.outcome));
+        const initialToken = a.outcome.token;
         const holding = holdingAt(state, 1001);
         const retain = Option.getOrThrow(registered(state, 1001));
         assert.ok(holding);
         const { released } = holding;
         const runRelease = Effect.runForkWith(yield* Effect.context<never>());
+        let releaseFiber: Fiber.Fiber<void> | undefined;
 
         Object.defineProperties(holding, {
           released: {
-            value: Deferred.succeed(firstStep, "waiting").pipe(
-              Effect.andThen(released)
-            ),
+            value: firstDecision
+              .reach("waiting")
+              .pipe(Effect.andThen(released)),
           },
           retain: {
             value: () => {
-              runRelease(a.release);
+              oldHoldingCaptured.reachUnsafe(true);
+              releaseFiber = runRelease(a.release);
+              lastReleaseFenced.reachUnsafe(
+                holdingAt(state, 1001) === undefined
+              );
               const accepted = retain();
 
               if (accepted) {
-                Deferred.doneUnsafe(firstStep, Effect.succeed("retained"));
+                firstDecision.reachUnsafe("retained");
               }
 
               return accepted;
@@ -1604,44 +1689,90 @@ test("an activation that found the shared holding just before its last user let 
           },
         });
 
-        const acquiring = yield* acquireScopedIn(joining).pipe(
-          Effect.forkChild
-        );
+        const acquiring = yield* acquireIn(joining).pipe(Effect.forkChild);
 
-        const step = yield* Deferred.await(firstStep).pipe(
-          Effect.tap(() => Effect.yieldNow),
-          Effect.ensuring(Deferred.succeed(allowVacate, true))
-        );
+        yield* Effect.gen(function* verifyFenceBeforeJoin() {
+          assert.equal(
+            yield* sync.watchdog(
+              "old-holding-captured",
+              oldHoldingCaptured.await
+            ),
+            true,
+            "the joining activation captured the old holding"
+          );
+          assert.equal(
+            yield* sync.watchdog(
+              "last-release-fenced",
+              lastReleaseFenced.await
+            ),
+            true,
+            "last release synchronously fenced and unregistered the old holding"
+          );
 
-        assert.notEqual(
-          step,
-          "retained",
-          "a holding its last user let go is not retained: its lease is being vacated"
-        );
-        assert.equal(
-          step,
-          "waiting",
-          "the joining activation waits before fresh placement"
-        );
+          const decision = yield* sync.watchdog(
+            "first-decision",
+            firstDecision.await
+          );
 
-        const b = yield* Fiber.join(acquiring);
-        assert.deepEqual(events, ["vacated", "placing"]);
-        assert.equal(
-          leaseAtFreshPlacement,
-          false,
-          "the last release vacated it"
-        );
+          assert.notEqual(
+            decision,
+            "retained",
+            "a holding its last user let go is not retained: its lease is being vacated"
+          );
+          assert.equal(
+            decision,
+            "waiting",
+            "the joining activation waits before fresh placement"
+          );
 
-        assert.ok(isGranted(b.outcome));
-        assert.notEqual(
-          b.outcome.token,
-          a.outcome.token,
-          "a fresh holding, not the one let go"
-        );
-        assert.equal(holderPid(state), 1001);
+          yield* sync.watchdog("vacate-entered", vacateGate.entered);
+          assert.deepEqual(
+            events,
+            [],
+            "neither vacate nor fresh placement ran while the vacate gate was held"
+          );
 
-        yield* b.release;
-        assert.equal(existsSync(file), false);
+          yield* vacateGate.release;
+
+          const b = yield* sync.watchdog(
+            "join-acquiring",
+            Fiber.join(acquiring)
+          );
+
+          assert.deepEqual(events, ["vacated", "placing"]);
+          assert.equal(
+            leaseAtFreshPlacement,
+            false,
+            "the last release vacated it"
+          );
+
+          assert.ok(isGranted(b.outcome));
+          assert.notEqual(
+            b.outcome.token,
+            initialToken,
+            "a fresh holding, not the one let go"
+          );
+          assert.equal(holderPid(state), 1001);
+
+          yield* b.release;
+          assert.equal(existsSync(file), false);
+        }).pipe(
+          Effect.ensuring(
+            Effect.gen(function* cleanupQ5() {
+              yield* vacateGate.release;
+
+              const acquired = yield* Fiber.await(acquiring);
+
+              if (Exit.isSuccess(acquired)) {
+                yield* acquired.value.release;
+              }
+
+              if (releaseFiber !== undefined) {
+                yield* Fiber.await(releaseFiber);
+              }
+            })
+          )
+        );
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -1650,8 +1781,7 @@ test("an activation that found the shared holding just before its last user let 
             NodePath.layer,
             ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))
           )
-        ),
-        Effect.timeout("5 seconds")
+        )
       )
     );
   } finally {

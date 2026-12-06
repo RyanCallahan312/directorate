@@ -153,6 +153,28 @@ export const station = [
   control({
     edits: [
       {
+        file: "src/platform/station/route-effect.ts",
+        find: "Option.exists(decodeId(event), ({ id }) => !firstHearing(id))",
+        replace:
+          '!firstHearing(Option.match(decodeId(event), { onNone: () => "", onSome: ({ id }) => id }))',
+      },
+    ],
+    guards: [
+      {
+        failure: "a second ID-less event is not deduplicated against the first",
+        file: "test/inmemory-runtime/station-tap.ts",
+        title:
+          "routable events without IDs both reach applyEvent without sharing a dedup slot, while a valid-ID replay is deduplicated",
+      },
+    ],
+    id: "N7c",
+    mutation:
+      "events without an ID are hashed under a shared fallback dedup key, dropping every ID-less event after the first",
+    rule: "routable events without IDs bypass first-hearing deduplication and never share a dedup slot",
+  }),
+  control({
+    edits: [
+      {
         file: "src/platform/station/boot-effect.ts",
         find: "        duration: CLOSE_DEADLINE,\n        orElse: () => Effect.fail(stillStandingDown),",
         replace:

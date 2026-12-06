@@ -32,6 +32,28 @@ export const mailroom = [
   control({
     edits: [
       {
+        file: "src/platform/mailroom.ts",
+        find: "if (Option.isNone(finished)) {",
+        replace:
+          "if (Option.isNone(finished)) {\n      yield* Scope.close(afterDrain, Exit.void);",
+      },
+    ],
+    guards: [
+      {
+        failure: "and what outlives it is still held",
+        file: "test/inmemory-runtime/mailroom.ts",
+        title:
+          "past the close's 30-second cap the closer returns, but the old writer keeps its claim until its commit lands; the next activation becomes the writer right after",
+      },
+    ],
+    id: "D3b",
+    mutation:
+      "past the close's 30-second cap, the closer closes afterDrain before the in-flight writer finishes",
+    rule: "afterDrain stays open until every draining writer commits and stops (Directive 3)",
+  }),
+  control({
+    edits: [
+      {
         file: "src/platform/mailroom/pump/delivery.ts",
         find: "envelope.reply.pipe(Effect.as(true)),",
         replace: "Effect.succeed(true),",
@@ -119,6 +141,36 @@ export const mailroom = [
   control({
     edits: [
       {
+        file: "src/platform/mailroom/pump/runtime.ts",
+        find: `claims
+            .release(claim, epoch)
+            .pipe(
+              Effect.flatMap((released) =>
+                released ? bulletin.announce(claim) : Effect.void
+              )
+            )`,
+        replace: `bulletin
+            .announce(claim)
+            .pipe(Effect.andThen(claims.release(claim, epoch)), Effect.asVoid)`,
+      },
+    ],
+    guards: [
+      {
+        failure:
+          "the review claim was already free when its stop was announced",
+        file: "test/inmemory-runtime/mailroom.ts",
+        title:
+          "a Pump announces its stop on the key's bulletin once the claim is released, for every family",
+      },
+    ],
+    id: "I3b",
+    mutation:
+      "a Pump announces its stop on the key's bulletin before releasing its claim",
+    rule: "a Pump releases its claim before announcing the stop on the bulletin, so woken observers see the claim free",
+  }),
+  control({
+    edits: [
+      {
         file: "src/platform/mailroom.ts",
         find: "postedWork.awaitCallbacks.pipe(",
         replace: "Effect.void.pipe(",
@@ -155,6 +207,12 @@ export const mailroom = [
         file: "test/inmemory-runtime/mailroom-schedules.property.ts",
         title:
           "Mailroom schedules preserve FIFO, one writer and the close join cap",
+      },
+      {
+        failure: "close stays pending until the 30-second cap",
+        file: "test/inmemory-runtime/mailroom.ts",
+        title:
+          "past the close's 30-second cap the closer returns, but the old writer keeps its claim until its commit lands; the next activation becomes the writer right after",
       },
     ],
     id: "W4",

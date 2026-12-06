@@ -41,6 +41,7 @@ import { tapsTable } from "../../src/platform/station/taps.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 import { readersFor } from "../machine-protocol/family-readers.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
+import { checkpoints } from "../sync.ts";
 
 afterEach(verifyLogs);
 
@@ -53,6 +54,17 @@ const hostEvent = (type: string, data: Readonly<Record<string, string>> = {}) =>
   Object.assign(Object.create(null) as HostEvent, {
     data,
     id: `evt-${(unique += 1)}`,
+    type,
+  });
+
+/** A routable host event with no `id` property. */
+const idlessHostEvent = (
+  type: string,
+  data: Readonly<Record<string, string>> = {}
+) =>
+  // SAFETY: the Station reads only `type`, `id`, and the session ids in `data` of a host event; ID-less events omit `id`.
+  Object.assign(Object.create(null) as HostEvent, {
+    data,
     type,
   });
 
@@ -672,6 +684,109 @@ test("an event two Locations both hear is applied only once", () =>
       );
       yield* a.close;
       yield* b.close;
+    })
+  ));
+
+test("routable events without IDs both reach applyEvent without sharing a dedup slot, while a valid-ID replay is deduplicated", () =>
+  scenario((world) =>
+    Effect.gen(function* idlessEvents() {
+      const sync = yield* checkpoints;
+      const done = yield* sync.checkpoint("sentinel-applied");
+      const seen = Array.of<HostEvent>();
+
+      const firstIdless = idlessHostEvent("session.idle", {
+        sessionID: "ses_idless_1",
+      });
+
+      const secondIdless = idlessHostEvent("session.idle", {
+        sessionID: "ses_idless_2",
+      });
+
+      const identified = hostEvent("session.idle", {
+        sessionID: "ses_identified",
+      });
+
+      const replay = { ...identified };
+
+      const sentinel = hostEvent("session.idle", {
+        sessionID: "ses_idless_sentinel",
+      });
+
+      const bothIdlessApplied = yield* sync.checkpoint("both-idless");
+      let heardSizeAfterIdless: number | undefined;
+      let heardEmptyKeyAfterIdless: boolean | undefined;
+
+      const a = yield* activate(
+        `loc-idless-${(unique += 1)}`,
+        duties(world, {
+          apply: (event) =>
+            Effect.sync(() => {
+              seen.push(event);
+
+              if (event === secondIdless) {
+                heardSizeAfterIdless = heardTable().size;
+                heardEmptyKeyAfterIdless = heardTable().has("");
+                bothIdlessApplied.reachUnsafe(true);
+              }
+
+              if (event === sentinel) {
+                done.reachUnsafe(true);
+              }
+            }),
+        })
+      );
+
+      yield* subscriptionsReach(world, 1);
+
+      const heardBefore = heardTable().size;
+
+      yield* PubSub.publish(world.host, firstIdless);
+      yield* PubSub.publish(world.host, secondIdless);
+      yield* PubSub.publish(world.host, identified);
+      yield* PubSub.publish(world.host, replay);
+      yield* PubSub.publish(world.host, sentinel);
+
+      yield* sync.watchdog("sentinel-applied", done.await);
+
+      assert.equal(
+        seen.includes(firstIdless),
+        true,
+        "the first ID-less event reached applyEvent"
+      );
+      assert.equal(
+        seen.includes(secondIdless),
+        true,
+        "a second ID-less event is not deduplicated against the first"
+      );
+      assert.equal(
+        bothIdlessApplied.isReachedUnsafe(),
+        true,
+        "both ID-less events were delivered before the sentinel"
+      );
+      assert.equal(
+        heardSizeAfterIdless,
+        heardBefore,
+        "ID-less events do not allocate a dedup slot in the heard ring"
+      );
+      assert.equal(
+        heardEmptyKeyAfterIdless,
+        false,
+        "ID-less events do not record a shared missing-ID key"
+      );
+      assert.equal(
+        seen.includes(identified),
+        true,
+        "the valid-ID event reached applyEvent"
+      );
+      assert.equal(
+        seen.includes(replay),
+        false,
+        "a replayed valid-ID event is deduplicated"
+      );
+      assert.deepEqual(seen, [firstIdless, secondIdless, identified, sentinel]);
+      assert.equal(heardTable().has(identified.id), true);
+
+      yield* a.close;
     })
   ));
 
