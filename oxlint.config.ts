@@ -18,6 +18,10 @@ export default defineConfig({
     },
     { name: "directorate", specifier: "./tools/oxlint/directorate/index.ts" },
     {
+      name: "effect-starter",
+      specifier: "@rc312/oxlint-rules/effect-starter",
+    },
+    {
       // @xstate/effect's own rule: an Effect returned from an inline enqueue callback, or inline Effect logic handed to
       // enq.spawn, is silently discarded. Loaded from the package that ships it (Bun installs it per package).
       name: "xstate-effect",
@@ -68,6 +72,7 @@ export default defineConfig({
     "anti-slop/no-widen-then-assert": "error",
     "anti-slop/require-readable-spacing": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
+    "effect-starter/no-global-this-or-declare-module": "error",
     // Slices colocate Schema.Class / Schema.TaggedClass / Schema.TaggedError definitions.
     "max-classes-per-file": "off",
     "oxc/no-accumulating-spread": "error",
