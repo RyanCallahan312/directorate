@@ -50,6 +50,12 @@ const jobs: readonly Job[] = [
   {
     args: ["--timeout", "60000"],
     command: process.execPath,
+    files: ["tools/effect-tsgo.test.ts"],
+    label: "tools/effect-tsgo.test.ts",
+  },
+  {
+    args: ["--timeout", "60000"],
+    command: process.execPath,
     cwd: ".agents/skills/model-based-testing/scripts",
     files: ["coverage-branches.test.mjs", "parity-check.test.mjs"],
     label: "skill scripts",
