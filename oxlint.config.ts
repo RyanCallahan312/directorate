@@ -184,6 +184,16 @@ export default defineConfig({
         "eslint/no-restricted-properties": "off",
       },
     },
+    {
+      // Enforce the Node built-in boundary policy independently of timer overrides.
+      files: [
+        "packages/opencode-directorate/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
+        "packages/opencode-directorate/test/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
+      ],
+      rules: {
+        "directorate/no-node-builtins": "error",
+      },
+    },
   ],
   rules: {
     "anti-slop-effect/no-manual-effect-error-tag": "error",

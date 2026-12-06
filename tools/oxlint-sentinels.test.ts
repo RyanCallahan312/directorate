@@ -1,10 +1,24 @@
 import { afterAll, test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { decodeOxlintOutput } from "../packages/opencode-directorate/test/ci/oxlint-output.ts";
+import { canonicalNodeBuiltin } from "./oxlint/directorate/rules/no-node-builtins.ts";
+import {
+  PERMANENT_ALLOWANCES,
+  RATCHET_BASELINE,
+  isGlobAllowance,
+  matchesAllowancePath,
+} from "./oxlint/directorate/rules/node-builtins-policy.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const oxlintConfig = path.join(repoRoot, "oxlint.config.ts");
@@ -43,9 +57,11 @@ const validateSentinel = (
 const runOxlintFixture = async (
   dir: string,
   filename: string,
-  content: string
+  content: string,
+  configPath = oxlintConfig
 ): Promise<SentinelOutcome> => {
   const file = path.join(dir, filename);
+  await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, content);
 
   const proc = Bun.spawn(
@@ -55,7 +71,7 @@ const runOxlintFixture = async (
       "--silent",
       "oxlint",
       "--config",
-      oxlintConfig,
+      configPath,
       "--format",
       "json",
       "--no-ignore",
@@ -243,5 +259,267 @@ test("sentinel validator rejects loader stderr, extra diagnostics, and clean exi
         ["effect-starter(no-global-this-or-declare-module)"]
       ),
     /must exit non-zero/u
+  );
+});
+
+const writeMirroredRootConfig = async (dir: string) => {
+  const configPath = path.join(dir, "oxlint.config.ts");
+
+  await writeFile(
+    configPath,
+    [
+      'import { createRequire } from "node:module";',
+      'import path from "node:path";',
+      `import rootConfig from ${JSON.stringify(oxlintConfig)};`,
+      "",
+      `const root = ${JSON.stringify(repoRoot)};`,
+      'const requireFromRoot = createRequire(path.join(root, "package.json"));',
+      "",
+      "export default {",
+      "  ...rootConfig,",
+      "  jsPlugins: rootConfig.jsPlugins?.map((plugin) =>",
+      '    typeof plugin === "string"',
+      "      ? plugin",
+      "      : {",
+      "          ...plugin,",
+      '          specifier: plugin.specifier.startsWith(".")',
+      "            ? path.resolve(root, plugin.specifier)",
+      "            : requireFromRoot.resolve(plugin.specifier),",
+      "        }",
+      "  ),",
+      "};",
+      "",
+    ].join("\n")
+  );
+
+  return configPath;
+};
+
+test.concurrent("directorate/no-node-builtins fires on .ts, .mjs, and timer-exception test files via root oxlint.config.ts", async () => {
+  const dir = await makeFixtureDir();
+  const mirroredConfig = await writeMirroredRootConfig(dir);
+
+  const cleanTs = await runOxlintFixture(
+    dir,
+    "packages/opencode-directorate/test/sentinel-clean.ts",
+    "export const value = 1;\n",
+    mirroredConfig
+  );
+
+  validateSentinel(cleanTs, []);
+
+  const violatingTs = await runOxlintFixture(
+    dir,
+    "packages/opencode-directorate/test/sentinel-violate.ts",
+    [
+      'import { readFileSync } from "node:fs";',
+      "",
+      'export const read = (file: string) => readFileSync(file, "utf-8");',
+      "",
+    ].join("\n"),
+    mirroredConfig
+  );
+
+  validateSentinel(violatingTs, ["directorate(no-node-builtins)"]);
+
+  const violatingMjs = await runOxlintFixture(
+    dir,
+    "packages/opencode-directorate/test/sentinel-violate.mjs",
+    [
+      'import { readFileSync } from "node:fs";',
+      "",
+      'export const read = (file) => readFileSync(file, "utf-8");',
+      "",
+    ].join("\n"),
+    mirroredConfig
+  );
+
+  validateSentinel(violatingMjs, ["directorate(no-node-builtins)"]);
+
+  const cleanTimerException = await runOxlintFixture(
+    dir,
+    "packages/opencode-directorate/test/overlap/stuck-worker.ts",
+    "export const timer = setTimeout(() => 1, 10);\n",
+    mirroredConfig
+  );
+
+  validateSentinel(cleanTimerException, []);
+
+  const violatingTimerException = await runOxlintFixture(
+    dir,
+    "packages/opencode-directorate/test/overlap/stuck-worker.ts",
+    [
+      'import { readFileSync } from "node:fs";',
+      "",
+      "export const timer = setTimeout(() => 1, 10);",
+      "",
+      'export const read = (file: string) => readFileSync(file, "utf-8");',
+      "",
+    ].join("\n"),
+    mirroredConfig
+  );
+
+  validateSentinel(violatingTimerException, ["directorate(no-node-builtins)"]);
+});
+
+const loaderFor = (filePath: string): "js" | "ts" | "tsx" => {
+  if (filePath.endsWith(".tsx")) {
+    return "tsx";
+  }
+
+  if (
+    filePath.endsWith(".js") ||
+    filePath.endsWith(".mjs") ||
+    filePath.endsWith(".cjs")
+  ) {
+    return "js";
+  }
+
+  return "ts";
+};
+
+const TYPE_ONLY_IMPORT_PATTERN =
+  /^\s*(?:import|export)\s+type\b[^;]*?\bfrom\s+["'](?<specifier>[^"']+)["']/gmu;
+
+const DYNAMIC_OR_TYPE_BUILTIN_PATTERN =
+  /\b(?:import|getBuiltinModule)\s*\(\s*["'](?<specifier>[^"']+)["']\s*\)/gu;
+
+const referencedNodeBuiltins = (
+  filePath: string,
+  content: string
+): ReadonlySet<string> => {
+  const transpiler = new Bun.Transpiler({ loader: loaderFor(filePath) });
+  const modules = new Set<string>();
+
+  for (const entry of transpiler.scanImports(content)) {
+    const canonical = canonicalNodeBuiltin(entry.path);
+
+    if (canonical !== undefined) {
+      modules.add(canonical);
+    }
+  }
+
+  for (const match of content.matchAll(TYPE_ONLY_IMPORT_PATTERN)) {
+    const specifier = match.groups?.["specifier"];
+
+    if (specifier !== undefined) {
+      const canonical = canonicalNodeBuiltin(specifier);
+
+      if (canonical !== undefined) {
+        modules.add(canonical);
+      }
+    }
+  }
+
+  for (const match of content.matchAll(DYNAMIC_OR_TYPE_BUILTIN_PATTERN)) {
+    const specifier = match.groups?.["specifier"];
+
+    if (specifier !== undefined) {
+      const canonical = canonicalNodeBuiltin(specifier);
+
+      if (canonical !== undefined) {
+        modules.add(canonical);
+      }
+    }
+  }
+
+  return modules;
+};
+
+test("node-builtins policy has no stale ratchet entries or stale permanent allowances", async () => {
+  const packageFiles = [
+    ...new Bun.Glob(
+      "packages/opencode-directorate/{src,test}/**/*.{ts,tsx,mts,cts,js,mjs,cjs}"
+    ).scanSync({ cwd: repoRoot }),
+  ].toSorted();
+
+  const builtinsByFile = new Map<string, ReadonlySet<string>>();
+
+  await Promise.all(
+    packageFiles.map(async (relativePath) => {
+      const content = await readFile(
+        path.join(repoRoot, relativePath),
+        "utf-8"
+      );
+
+      builtinsByFile.set(
+        relativePath,
+        referencedNodeBuiltins(relativePath, content)
+      );
+    })
+  );
+
+  const staleRatchet: string[] = [];
+  const ratchetPaths = RATCHET_BASELINE.map((entry) => entry.path);
+  assert.deepEqual(
+    ratchetPaths,
+    [...new Set(ratchetPaths)].toSorted(),
+    "RATCHET_BASELINE must be sorted alphabetically with unique file paths"
+  );
+
+  for (const entry of RATCHET_BASELINE) {
+    assert.ok(
+      entry.modules.length > 0,
+      `RATCHET_BASELINE entry for ${entry.path} must not be empty`
+    );
+    assert.deepEqual(
+      entry.modules,
+      [...new Set(entry.modules)].toSorted(),
+      `RATCHET_BASELINE modules for ${entry.path} must be sorted and unique`
+    );
+
+    const actual = builtinsByFile.get(entry.path);
+
+    for (const mod of entry.modules) {
+      if (!actual?.has(mod)) {
+        staleRatchet.push(`${entry.path} -> ${mod}`);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    staleRatchet,
+    [],
+    `Stale RATCHET_BASELINE entries (remove completed migrations): ${staleRatchet.join(", ")}`
+  );
+
+  const staleAllowances: string[] = [];
+
+  const allowanceKeys = PERMANENT_ALLOWANCES.map(
+    (entry) => `${entry.path}::${entry.module}`
+  );
+
+  assert.deepEqual(
+    allowanceKeys,
+    [...new Set(allowanceKeys)].toSorted(),
+    "PERMANENT_ALLOWANCES must be sorted alphabetically by (path, module) with unique entries"
+  );
+
+  for (const allowance of PERMANENT_ALLOWANCES) {
+    if (isGlobAllowance(allowance)) {
+      const matched = packageFiles.some(
+        (file) =>
+          matchesAllowancePath(allowance.path, file) &&
+          (builtinsByFile.get(file)?.has(allowance.module) ?? false)
+      );
+
+      if (!matched) {
+        staleAllowances.push(`${allowance.path} -> ${allowance.module}`);
+      }
+
+      continue;
+    }
+
+    const actual = builtinsByFile.get(allowance.path);
+
+    if (!actual?.has(allowance.module)) {
+      staleAllowances.push(`${allowance.path} -> ${allowance.module}`);
+    }
+  }
+
+  assert.deepEqual(
+    staleAllowances,
+    [],
+    `Stale PERMANENT_ALLOWANCES entries: ${staleAllowances.join(", ")}`
   );
 });

@@ -12,6 +12,7 @@ import { noInlineMachineEffectRule } from "./rules/no-inline-machine-effect.ts";
 import { noManualSignalRegistryRule } from "./rules/no-manual-signal-registry.ts";
 import { noNameComparisonRule } from "./rules/no-name-comparison.ts";
 import { noNativeWaitRule } from "./rules/no-native-wait.ts";
+import { noNodeBuiltinsRule } from "./rules/no-node-builtins.ts";
 import { noProcessStorageSlotRule } from "./rules/no-process-storage-slot.ts";
 import { noRawTimeRule } from "./rules/no-raw-time.ts";
 import { noTargetOutsideMachineRule } from "./rules/no-target-outside-machine.ts";
@@ -33,6 +34,7 @@ const directoratePlugin = eslintCompatPlugin({
     "no-manual-signal-registry": noManualSignalRegistryRule,
     "no-name-comparison": noNameComparisonRule,
     "no-native-wait": noNativeWaitRule,
+    "no-node-builtins": noNodeBuiltinsRule,
     "no-process-storage-slot": noProcessStorageSlotRule,
     "no-raw-time": noRawTimeRule,
     "no-target-outside-machine": noTargetOutsideMachineRule,
