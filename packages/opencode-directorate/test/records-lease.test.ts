@@ -13,9 +13,8 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -79,12 +78,14 @@ const fresh = () => {
 
 /** PIDs the fake process table reports alive. */
 const alive = new Set<number>();
+const TEST_HOST = "lease-test.local";
 
 /** A server process with `pid` on this host, judging liveness by `alive`. */
-const fakeProcess = (pid: number) =>
+const fakeProcess = (pid: number, host = TEST_HOST) =>
   Layer.succeed(
     ProcessIdentity,
     ProcessIdentity.of({
+      host,
       isAlive: (other) => Effect.sync(() => alive.has(other)),
       pid,
     })
@@ -139,7 +140,7 @@ const plant = (
     file,
     JSON.stringify({
       acquiredAt: heartbeatAt,
-      host: holder.host ?? hostname(),
+      host: holder.host ?? TEST_HOST,
       pid: holder.pid,
       token: `planted-${holder.pid}`,
     })
@@ -507,7 +508,7 @@ test("lease freshness uses an unchanged holder payload and the exact 90-second m
         assert.ok(isGranted(acquired.outcome));
         assert.deepEqual(JSON.parse(bytes), {
           acquiredAt: 0,
-          host: hostname(),
+          host: TEST_HOST,
           pid: 1001,
           token: acquired.outcome.token,
         });
@@ -729,6 +730,7 @@ test("an existing lease with unreported mtime is fresh, not absent or as old as 
           Effect.provide(ServerLease.layer),
           Effect.provideService(FileSystem.FileSystem, unreported),
           Effect.provideService(ProcessIdentity, {
+            host: TEST_HOST,
             isAlive: () => Effect.die("foreign host must not probe local PID"),
             pid: 2002,
           }),
@@ -997,7 +999,7 @@ test.skipIf(process.platform === "win32")(
       const child = Bun.spawn(
         [
           process.execPath,
-          fileURLToPath(new URL("records-lease-holder.ts", import.meta.url)),
+          join(import.meta.dirname, "records-lease-holder.ts"),
         ],
         {
           env: { ...process.env, ...env },
@@ -1398,7 +1400,7 @@ test("pending placement shares one holding and readiness waits for the actual li
         assert.equal(links, 1);
         assert.deepEqual(JSON.parse(readFileSync(file, "utf-8")), {
           acquiredAt: 0,
-          host: hostname(),
+          host: TEST_HOST,
           pid,
           token: a.outcome.token,
         });

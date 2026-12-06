@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import nodePath from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -43,6 +44,7 @@ const withLease = <A, E>(
         Effect.provideService(
           ProcessIdentity,
           ProcessIdentity.of({
+            host: hostname(),
             isAlive: (other) => Effect.succeed(other === 4242),
             pid,
           })

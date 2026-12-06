@@ -1,5 +1,3 @@
-import { hostname } from "node:os";
-
 import {
   Cause,
   Context,
@@ -140,7 +138,7 @@ const removeJudgedLease = (fs: FileSystem.FileSystem) =>
       .pipe(ignore(`removing the moved server lease ${aside}`));
   });
 
-const liveHolderCheck = (host: string, identity: ProcessIdentity["Service"]) =>
+const liveHolderCheck = (identity: ProcessIdentity["Service"]) =>
   Effect.fnUntraced(function* liveHolder(
     text: string,
     refreshed: DateTime.Utc
@@ -151,7 +149,7 @@ const liveHolderCheck = (host: string, identity: ProcessIdentity["Service"]) =>
     const incumbent = judgeIncumbent(
       lease,
       isStale(now, refreshed),
-      host,
+      identity.host,
       identity.pid
     );
 
@@ -176,13 +174,19 @@ const leaseFileSteps = (
   paths: Path.Path,
   identity: ProcessIdentity["Service"]
 ) => {
-  const host = hostname();
   const leaseIn = (root: string) => paths.join(root, LEASE_FILE);
   const read = leaseObservation(fs);
   const remove = removeJudgedLease(fs);
-  const liveHolder = liveHolderCheck(host, identity);
+  const liveHolder = liveHolderCheck(identity);
 
-  return { host, leaseIn, liveHolder, pid: identity.pid, read, remove };
+  return {
+    host: identity.host,
+    leaseIn,
+    liveHolder,
+    pid: identity.pid,
+    read,
+    remove,
+  };
 };
 
 type LeaseFileSteps = ReturnType<typeof leaseFileSteps>;

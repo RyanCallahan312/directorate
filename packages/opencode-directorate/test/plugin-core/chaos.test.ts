@@ -160,12 +160,15 @@ const otherServer = ServerLease.layer.pipe(
   Layer.provide(
     Layer.merge(
       StateRoot.layer,
-      Layer.succeed(
+      Layer.effect(
         ProcessIdentity,
-        ProcessIdentity.of({
-          isAlive: () => Effect.succeed(true),
-          pid: process.pid + 1_000_000,
-        })
+        Effect.map(Effect.service(ProcessIdentity), (identity) =>
+          ProcessIdentity.of({
+            ...identity,
+            isAlive: () => Effect.succeed(true),
+            pid: process.pid + 1_000_000,
+          })
+        )
       )
     )
   ),

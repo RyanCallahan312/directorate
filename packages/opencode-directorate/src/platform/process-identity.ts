@@ -1,3 +1,5 @@
+import { hostname } from "node:os";
+
 import { Context, Effect, Layer, Predicate, Schema } from "effect";
 
 const isNoSuchProcess = Schema.is(Schema.Literal("ESRCH"));
@@ -11,6 +13,7 @@ class ProcessProbeFailed extends Schema.TaggedError<
 >()("ProcessProbeFailed", { cause: Schema.Defect() }) {}
 
 const make = () => ({
+  host: hostname(),
   isAlive: (pid: number) =>
     Effect.try({
       catch: (cause) => new ProcessProbeFailed({ cause }),

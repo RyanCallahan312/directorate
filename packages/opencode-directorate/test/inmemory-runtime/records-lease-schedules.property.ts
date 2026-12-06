@@ -1,6 +1,5 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { hostname } from "node:os";
 import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -34,6 +33,8 @@ import { runPromise, verifyLogs } from "../logs.ts";
 import { check } from "../property.ts";
 
 afterEach(verifyLogs);
+
+const TEST_HOST = "lease-schedule.test";
 
 const Schedule = Schema.Struct({
   beats: Schema.Int.check(Schema.isBetween({ maximum: 4, minimum: 1 })),
@@ -90,6 +91,7 @@ const run = (schedule: typeof Schedule.Type) =>
               Layer.provide(StateRoot.layer),
               Layer.provide(
                 Layer.succeed(ProcessIdentity, {
+                  host: TEST_HOST,
                   isAlive: (other) => Effect.sync(() => alive.has(other)),
                   pid,
                 })
@@ -182,7 +184,7 @@ const run = (schedule: typeof Schedule.Type) =>
           file,
           JSON.stringify({
             acquiredAt: now,
-            host: hostname(),
+            host: TEST_HOST,
             pid: crashed,
             token: "crash-fixture",
           })

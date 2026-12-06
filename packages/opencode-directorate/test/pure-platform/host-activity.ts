@@ -458,6 +458,14 @@ test("host UTF-8 preserves a BOM and replaces invalid bytes; hashes still use th
 });
 
 test("only ESRCH from the local PID probe proves the process is gone", async () => {
+  const host = await runPromise(
+    ProcessIdentity.use((identity) => Effect.succeed(identity.host)).pipe(
+      Effect.provide(nodeLayer)
+    )
+  );
+
+  assert.ok(host.length > 0, "live process identity exposes a host name");
+
   const probe = ProcessIdentity.use((identity) =>
     identity.isAlive(process.pid)
   ).pipe(Effect.provide(nodeLayer));
