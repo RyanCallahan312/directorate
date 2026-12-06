@@ -65,4 +65,46 @@ export const records = [
     mutation: "the holding beats every 30 seconds instead of every 15",
     rule: "a held lease is refreshed HEARTBEAT_MS (15 s) after each heartbeat, by the holding machine's own timer (acceptance audit, heartbeat)",
   }),
+  control({
+    edits: [
+      {
+        file: "src/records/reads.ts",
+        find: "if (!opened.unchanged) {",
+        replace: "if (false) {",
+      },
+    ],
+    guards: [
+      {
+        failure: "open refuses a mixed-generation pair after retry exhaustion",
+        file: "test/records-store/records-journal.test.ts",
+        title:
+          "open fails with RecordChanged after 3 attempts when writes land between seal and ledger reads on every attempt",
+      },
+    ],
+    id: "Z2",
+    mutation:
+      "`Records.open` returns the last attempt's mixed-generation pair when all retry attempts observe concurrent changes",
+    rule: "`Records.open` fails with typed `RecordChanged` on retry exhaustion instead of returning a mixed-generation pair",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/records/reads.ts",
+        find: "times: openAttempts - 1,",
+        replace: "times: openAttempts + 2,",
+      },
+    ],
+    guards: [
+      {
+        failure:
+          "open stops at exactly 3 attempts without retrying past the bound",
+        file: "test/records-store/records-journal.test.ts",
+        title:
+          "open fails with RecordChanged after 3 attempts when writes land between seal and ledger reads on every attempt",
+      },
+    ],
+    id: "Z2b",
+    mutation: "`Records.open` retries past its 3-attempt bound",
+    rule: "`Records.open` bounds loose-file read retries to 3 attempts",
+  }),
 ];

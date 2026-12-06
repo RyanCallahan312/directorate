@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 
-import { asSealId } from "#seal/seal-id.ts";
+import { asSealId, SealIdSchema } from "#seal/seal-id.ts";
 
 export class SealNotFound extends Schema.TaggedError<
   SealNotFound,
@@ -29,6 +29,18 @@ export class RecordDamaged extends Schema.TaggedError<
     return this.detail === undefined
       ? this.what
       : `${this.what}: ${this.detail}`;
+  }
+}
+
+export class RecordChanged extends Schema.TaggedError<
+  RecordChanged,
+  { readonly brand: unique symbol }
+>()("RecordChanged", {
+  attempts: Schema.Finite,
+  id: SealIdSchema,
+}) {
+  override get message() {
+    return `Seal ${this.id} changed concurrently on all ${this.attempts} read attempts; retry.`;
   }
 }
 

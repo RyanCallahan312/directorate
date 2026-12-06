@@ -18,13 +18,17 @@ import {
   FileSystem,
   Layer,
   Option,
+  Result,
   Schema,
 } from "effect";
 import { badArgument, systemError } from "effect/PlatformError";
 
 import { Ledger, LedgerJson } from "../../src/ledger/entry.ts";
 import { ReportPublication } from "../../src/records/publication.ts";
-import { RecordDamaged } from "../../src/records/record-errors.ts";
+import {
+  RecordChanged,
+  RecordDamaged,
+} from "../../src/records/record-errors.ts";
 import { Records, sameVersion } from "../../src/records/repository.ts";
 import { StateRoot } from "../../src/records/state-root.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
@@ -731,7 +735,7 @@ test("open returns the new pair and its version when a write lands during the re
 test("open makes progress while commits keep landing during the read", async () => {
   const { review, run } = fresh();
   const ledgerPath = join(review, "ledger.json");
-  const availableWrites = 12;
+  const racingWrites = 2;
 
   await run(
     Effect.gen(function* sustainedWrites() {
@@ -749,11 +753,11 @@ test("open makes progress while commits keep landing during the read", async () 
           readFileString: (path, encoding) =>
             real.readFileString(path, encoding).pipe(
               Effect.tap(() => {
-                if (path !== ledgerPath || commits === availableWrites) {
+                if (path !== ledgerPath || commits === racingWrites) {
                   return Effect.void;
                 }
 
-                // Let each attempt read a pair, then advance it before the version check.
+                // Advance generation after each pair read on the first two attempts, then let attempt 3 settle.
                 commits += 1;
 
                 return writer
@@ -769,12 +773,94 @@ test("open makes progress while commits keep landing during the read", async () 
       );
 
       const opened = yield* reader.open(ID);
-      assert.ok(commits > 1, "multiple commits raced the same open");
-      assert.ok(
-        commits < availableWrites,
-        "open did not wait for writes to stop"
+      assert.equal(
+        commits,
+        racingWrites,
+        "multiple commits raced the same open"
       );
+      assert.equal(opened.seal.gen, racingWrites);
       assert.deepEqual(opened.ledger, ledgerForGeneration(opened.seal.gen));
+      assert.ok(sameVersion(opened.version, yield* writer.version(ID)));
+    })
+  );
+});
+
+test("open fails with RecordChanged after 3 attempts when writes land between seal and ledger reads on every attempt", async () => {
+  const { review, run } = fresh();
+  const sealPath = join(review, "seal.json");
+  const journalPath = join(review, "commit.json");
+  const availableWrites = 12;
+
+  await run(
+    Effect.gen(function* exhaustedRetries() {
+      const writer = yield* Records;
+      yield* writer.create(
+        ID,
+        writer.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
+      );
+      const real = yield* FileSystem.FileSystem;
+      let commits = 0;
+      let racing = true;
+
+      const reader = yield* recordsWith(
+        FileSystem.FileSystem.of({
+          ...real,
+          readFileString: (path, encoding) =>
+            real.readFileString(path, encoding).pipe(
+              Effect.tap(() => {
+                if (
+                  !racing ||
+                  path !== sealPath ||
+                  commits === availableWrites
+                ) {
+                  return Effect.void;
+                }
+
+                assert.equal(
+                  existsSync(journalPath),
+                  false,
+                  "loose-file reads observe no pending journal"
+                );
+
+                // Commit the next generation between reading seal.json and ledger.json on every attempt.
+                commits += 1;
+
+                return writer
+                  .commit(ID, {
+                    ledger: ledgerForGeneration(commits),
+                    seal: Seal.make({ ...g0, gen: commits }),
+                    out: undefined,
+                  })
+                  .pipe(Effect.orDie);
+              })
+            ),
+        })
+      );
+
+      const outcome = yield* Effect.result(reader.open(ID));
+
+      assert.ok(
+        Result.isFailure(outcome),
+        "open refuses a mixed-generation pair after retry exhaustion"
+      );
+      assert.ok(
+        outcome.failure instanceof RecordChanged,
+        "open fails with RecordChanged on retry exhaustion"
+      );
+      assert.equal(outcome.failure.id, ID);
+      assert.equal(outcome.failure.attempts, 3);
+      assert.equal(
+        commits,
+        3,
+        "open stops at exactly 3 attempts without retrying past the bound"
+      );
+
+      // The failure is retryable once concurrent writes stop.
+      racing = false;
+      const retried = yield* reader.open(ID);
+      assert.equal(retried.seal.gen, 3);
+      assert.deepEqual(retried.ledger, ledgerForGeneration(3));
+      assert.ok(sameVersion(retried.version, yield* writer.version(ID)));
     })
   );
 });

@@ -7,6 +7,7 @@ import { readStoredSeal } from "#records/journal.ts";
 import type { journalOf } from "#records/journal.ts";
 import {
   damagedAs,
+  RecordChanged,
   RecordDamaged,
   SealNotFound,
 } from "#records/record-errors.ts";
@@ -116,18 +117,22 @@ export const readsOf = (
   });
 
   const open = Effect.fn("Records.open")(function* open(id: SealId) {
-    const {
-      ledger,
-      seal,
-      version: after,
-    } = yield* attemptOpen(id).pipe(
+    const opened = yield* attemptOpen(id).pipe(
       Effect.repeat({
         times: openAttempts - 1,
         until: ({ unchanged }) => unchanged,
       })
     );
 
-    return { ledger, seal, version: after };
+    if (!opened.unchanged) {
+      return yield* new RecordChanged({ attempts: openAttempts, id });
+    }
+
+    return {
+      ledger: opened.ledger,
+      seal: opened.seal,
+      version: opened.version,
+    };
   });
 
   return { find, load, loadLedger, open, version };

@@ -194,7 +194,8 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
 export type DoorStepError =
   | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["loaded"]>>
   | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["admitted"]>>
-  | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["persist"]>>;
+  | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["persist"]>>
+  | Effect.Error<ReturnType<Store["open"]>>;
 
 type Base = Effect.Success<typeof sessionsBase>;
 
