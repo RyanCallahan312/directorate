@@ -1,7 +1,7 @@
 // Runs tools, CI/controls harness, skill, and oxlint-rule tests: everything runs on `bun test`
 // except `tools/oxlint/directorate/**/*.test.ts` (oxlint's `RuleTester` explicitly throws on non-Node runtimes).
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { devNull } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 
 import { Effect } from "effect";
@@ -52,6 +52,12 @@ const jobs: readonly Job[] = [
     command: process.execPath,
     files: ["tools/effect-tsgo.test.ts"],
     label: "tools/effect-tsgo.test.ts",
+  },
+  {
+    args: ["--timeout", "60000"],
+    command: process.execPath,
+    files: ["tools/oxlint-sentinels.test.ts"],
+    label: "oxlint external rule sentinels",
   },
   {
     args: ["--timeout", "60000"],
@@ -143,6 +149,7 @@ export const validateNodeTest = (
 const runJobs = async (gitPath: string, scratch: string) => {
   const env = {
     ...process.env,
+    DIRECTORATE_SYSTEM_TMPDIR: tmpdir(),
     GIT_CONFIG_GLOBAL: devNull,
     GIT_CONFIG_NOSYSTEM: "1",
     PATH: gitPath,
