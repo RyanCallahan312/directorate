@@ -6,6 +6,7 @@ import {
   calleeName,
   carriesValue,
   enclosingFunction,
+  isGlobalObject,
   memberName,
   nameOf,
 } from "./syntax.ts";
@@ -35,8 +36,26 @@ const processInstallers = new Set(["defineProperty", "set"]);
 
 const effectNamespace = /^(?:Effect|Stream|Layer)$/u;
 
-const normalized = (name: string) =>
-  name.replaceAll(/[^a-z0-9]/giu, "").toLowerCase();
+const tableWords = (name: string) =>
+  name
+    .replaceAll(/(?<lower>[a-z0-9])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter(
+      (word) => word && !/^(?:data|entries|made|map|set|table)$/u.test(word)
+    );
+
+const ownsTable = (name: string, file: readonly string[]) => {
+  const words = tableWords(name);
+
+  return (
+    file.length > 0 &&
+    words.length >= file.length &&
+    words.some((_, start) =>
+      file.every((word, index) => words[start + index] === word)
+    )
+  );
+};
 
 const isOutside = (node: ESTree.Node, owner: ESTree.Node) =>
   node.range[0] < owner.range[0] || node.range[1] > owner.range[1];
@@ -88,28 +107,6 @@ const globalCollection = (source: SourceCode, callee: ESTree.Node) => {
   }
 };
 
-const processKey = (source: SourceCode, key: ESTree.Node | undefined) => {
-  if (key?.type !== "Identifier") {
-    return;
-  }
-
-  for (const { node } of bindingOf(source, key)?.defs ?? []) {
-    if (
-      node.type === "VariableDeclarator" &&
-      node.init?.type === "CallExpression" &&
-      node.init.callee.type === "MemberExpression" &&
-      nameOf(node.init.callee.object) === "Symbol" &&
-      memberName(node.init.callee) === "for"
-    ) {
-      const [token] = node.init.arguments;
-
-      if (token) {
-        return nameOf(token)?.split("/").at(-1)?.split("@")[0];
-      }
-    }
-  }
-};
-
 const valueContainer = (parent: ESTree.Node, node: ESTree.Node) => {
   switch (parent.type) {
     case "Property": {
@@ -141,9 +138,12 @@ const tableEvidence = (
 ) => {
   const owner = enclosingFunction(allocation);
   const names = new Set<string>();
+  const moduleOwners = new Set<string>();
   const tracedData = new Set<ESTree.Node>();
   const tracedClosures = new Set<ESTree.Node>();
   let longLived = owner === undefined;
+  let processSlot = false;
+  let anonymousExport = false;
 
   const usesOf = (declaration: ESTree.Node) =>
     source
@@ -244,22 +244,36 @@ const tableEvidence = (
   };
 
   const trace = {
+    assignment(target: ESTree.Node, closure: boolean) {
+      if (
+        target.type === "MemberExpression" &&
+        isGlobalObject(source, target.object)
+      ) {
+        processSlot = true;
+        longLived = true;
+      } else if (owner && retainedBy(source, target, owner)) {
+        longLived = true;
+
+        if (
+          !closure &&
+          target.type === "MemberExpression" &&
+          target.object.type === "ThisExpression"
+        ) {
+          remember(target.property);
+        }
+      }
+    },
     argument(parent: ESTree.CallExpression, closure: boolean) {
       const method = calleeName(parent.callee) ?? "";
-      const [receiver, key] = parent.arguments;
+      const [receiver] = parent.arguments;
 
       if (
         processInstallers.has(method) &&
         receiver &&
-        nameOf(receiver) === "globalThis"
+        isGlobalObject(source, receiver)
       ) {
         longLived = true;
-
-        const slot = processKey(source, key);
-
-        if (slot) {
-          names.add(slot);
-        }
+        processSlot = true;
 
         return;
       }
@@ -285,6 +299,10 @@ const tableEvidence = (
       const moduleBinding = !enclosingFunction(parent);
 
       longLived ||= moduleBinding;
+
+      if (!closure && moduleBinding && parent.id.type === "Identifier") {
+        moduleOwners.add(parent.id.name);
+      }
 
       if (
         !closure &&
@@ -345,19 +363,9 @@ const tableEvidence = (
         trace.pipe(parent, closure);
       } else if (
         parent.type === "AssignmentExpression" &&
-        parent.right === node &&
-        owner &&
-        retainedBy(source, parent.left, owner)
+        parent.right === node
       ) {
-        longLived = true;
-
-        if (
-          !closure &&
-          parent.left.type === "MemberExpression" &&
-          parent.left.object.type === "ThisExpression"
-        ) {
-          remember(parent.left.property);
-        }
+        trace.assignment(parent.left, closure);
       } else if (
         parent.type === "PropertyDefinition" &&
         parent.value === node
@@ -406,14 +414,6 @@ const tableEvidence = (
           ? returnedFrom
           : returnedFrom.parent;
 
-      if (
-        !closure &&
-        bareAllocation(node) &&
-        (exportedDeclaration(declaration) || exportedDeclaration(returnedFrom))
-      ) {
-        longLived = true;
-      }
-
       const uses =
         declaration.type === "FunctionDeclaration" ||
         declaration.type === "VariableDeclarator"
@@ -422,10 +422,14 @@ const tableEvidence = (
 
       if (
         !closure &&
+        returnedFrom === owner &&
         bareAllocation(node) &&
-        uses.some((use) => use.parent?.type === "ExportSpecifier")
+        (exportedDeclaration(declaration) ||
+          exportedDeclaration(returnedFrom) ||
+          uses.some((use) => use.parent?.type === "ExportSpecifier"))
       ) {
         longLived = true;
+        anonymousExport = true;
       }
 
       for (const use of uses) {
@@ -468,7 +472,7 @@ const tableEvidence = (
 
   trace.value(allocation, false);
 
-  return { longLived, names };
+  return { anonymousExport, longLived, moduleOwners, names, processSlot };
 };
 
 export const noAnonymousTableRule = defineRule({
@@ -481,21 +485,18 @@ export const noAnonymousTableRule = defineRule({
           return;
         }
 
-        const { longLived, names } = tableEvidence(context.sourceCode, node);
+        const { anonymousExport, longLived, moduleOwners, names, processSlot } =
+          tableEvidence(context.sourceCode, node);
 
-        const file =
-          context.filename
-            .split(/[/\\]/u)
-            .at(-1)
-            ?.replace(/(?:-table)?\.[cm]?tsx?$/u, "") ?? "";
+        const basename = context.filename.split(/[/\\]/u).at(-1) ?? "";
+        const file = tableWords(basename.replace(/\.[cm]?tsx?$/u, ""));
+        const owners = moduleOwners.size > 0 ? moduleOwners : names;
 
         if (
           longLived &&
-          ![...names].some(
-            (name) =>
-              normalized(name) === normalized(file) &&
-              !/^(?:data|entries|made|map|set|table)$/iu.test(name)
-          )
+          (processSlot ||
+            anonymousExport ||
+            ![...owners].some((name) => ownsTable(name, file)))
         ) {
           context.report({
             data: { kind, name: [...names][0] ?? "unnamed" },
@@ -509,7 +510,7 @@ export const noAnonymousTableRule = defineRule({
   meta: {
     messages: {
       table:
-        "Move this long-lived {{kind}} ({{name}}) to a module named for the table.",
+        "Give this long-lived {{kind}} ({{name}}) an explicit owner in a module named for it. Do not retain it in a process slot or expose it through an anonymous collection factory.",
     },
     type: "problem",
   },

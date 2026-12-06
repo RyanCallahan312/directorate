@@ -185,7 +185,27 @@ tester.run("directorate/no-anonymous-table", noAnonymousTableRule, {
       filename: "src/station.ts",
     },
     {
+      code: processTable,
+      errors: [mapError],
+      filename: "src/heard.ts",
+    },
+    {
+      code: "const heard = new Set<string>(); globalThis.heard = heard;",
+      errors: [mapError],
+      filename: "src/heard.ts",
+    },
+    {
       code: "const jobs = new Map(); const cancels = new Set();",
+      errors: [mapError],
+      filename: "src/jobs.ts",
+    },
+    {
+      code: "const claimsTable = { holders: new Map(), fenced: new Set() }; const extra = { claims: new Map() };",
+      errors: [mapError],
+      filename: "src/claims-table.ts",
+    },
+    {
+      code: "export const makeJobs = () => { const jobs = new Map(); return jobs; };",
       errors: [mapError],
       filename: "src/jobs.ts",
     },
@@ -208,7 +228,18 @@ tester.run("directorate/no-anonymous-table", noAnonymousTableRule, {
       code: "const outstandingWrites = new Map();",
       filename: "src/outstanding-writes.ts",
     },
-    { code: processTable, filename: "src/heard.ts" },
+    {
+      code: "const claimsTable = { holders: new Map(), fenced: new Set() };",
+      filename: "src/claims-table.ts",
+    },
+    {
+      code: "const fresh = () => ({ holders: new Map(), fenced: new Set() }); const claims = fresh(); export const claimsTable = () => claims;",
+      filename: "src/claims-table.ts",
+    },
+    {
+      code: "const changeBulletinSubscribers = new Map(); export const subscribers = () => changeBulletinSubscribers;",
+      filename: "src/change-bulletin.ts",
+    },
     "const group = <Id>(entries: readonly Entry<Id>[]) => { const root = new Map<Id, Entry<Id>>(); const fill = (e: Entry<Id>) => root.set(e.id, e); entries.forEach(fill); return { duplicates: Map.groupBy(entries, (entry) => root.get(entry.id)), root }; };",
     "const groups = (files: string[], selected: boolean) => { const known = new Set(files); if (selected && known.has('left')) return [...known]; return files.filter((path) => known.has(path)); };",
     "const movedUnder = (files: string[]) => { const changed = new Set(files); return (path: string) => changed.has(path); }; const moved = movedUnder(files); const affected = moving.filter((path) => moved(path));",

@@ -26,7 +26,7 @@ import {
   refreshWriter,
   settleEnvelopes,
 } from "#platform/mailroom/pump/delivery.ts";
-import { send, withActor } from "#platform/mailroom/pump/handle.ts";
+import { liveActor, send, withActor } from "#platform/mailroom/pump/handle.ts";
 import type { PumpHandle } from "#platform/mailroom/pump/handle.ts";
 import { ClaimAttempt } from "#platform/mailroom/pump/protocol.ts";
 import type { Settled } from "#platform/mailroom/pump/protocol.ts";
@@ -90,16 +90,16 @@ const watchPublishedWriter = <Logic extends AnyActorLogic>(
     );
   });
 
-export interface PumpBindings<TLogic extends AnyActorLogic, K, HE, HR> {
-  readonly handle: PumpHandle<TLogic, K, HE>;
-  readonly spec: FamilySpec<TLogic, K, HE, HR>;
-  readonly services: Context.Context<Exclude<HR, Scope.Scope>>;
-  readonly runtime: ActivationRuntime;
-  readonly liveActor: (
-    handle: PumpHandle<TLogic, K, HE>
-  ) => Option.Option<EffectActor<TLogic>>;
-  readonly idle: (actor: EffectActor<TLogic>) => Effect.Effect<void>;
-}
+const pumpBindings = <TLogic extends AnyActorLogic, K, HE, HR>(
+  handle: PumpHandle<TLogic, K, HE>,
+  runtime: ActivationRuntime,
+  services: Context.Context<Exclude<HR, Scope.Scope>>,
+  spec: FamilySpec<TLogic, K, HE, HR>
+) => ({ handle, idle: spec.idle, liveActor, runtime, services, spec }) as const;
+
+export type PumpBindings<TLogic extends AnyActorLogic, K, HE, HR> = ReturnType<
+  typeof pumpBindings<TLogic, K, HE, HR>
+>;
 
 const failHydration = <TLogic extends AnyActorLogic, K, HE>(
   handle: PumpHandle<TLogic, K, HE>,
@@ -230,16 +230,23 @@ const stopWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
 ) => Scope.close(bindings.handle.resource, Exit.void);
 
 export const bindPumpDesk = <TLogic extends AnyActorLogic, K, HE, HR>(
-  bindings: PumpBindings<TLogic, K, HE, HR>
-) => ({
-  answer: (id: RequestId) => awaitAnswer(bindings, id),
-  attempt: takeClaim(bindings),
-  cancel: (id: RequestId) => cancelCommand(bindings, id),
-  fresh: (id: RequestId) => refreshWriter(bindings, id),
-  hydrate: hydrateWriter(bindings),
-  idle: (capped: boolean) => awaitIdleWriter(bindings, capped),
-  offer: (id: RequestId) => offerEnvelope(bindings, id),
-  settle: (ids: readonly RequestId[], outcome: Settled) =>
-    settleEnvelopes(bindings, ids, outcome),
-  stop: stopWriter(bindings),
-});
+  handle: PumpHandle<TLogic, K, HE>,
+  runtime: ActivationRuntime,
+  services: Context.Context<Exclude<HR, Scope.Scope>>,
+  spec: FamilySpec<TLogic, K, HE, HR>
+) => {
+  const bindings = pumpBindings(handle, runtime, services, spec);
+
+  return {
+    answer: (id: RequestId) => awaitAnswer(bindings, id),
+    attempt: takeClaim(bindings),
+    cancel: (id: RequestId) => cancelCommand(bindings, id),
+    fresh: (id: RequestId) => refreshWriter(bindings, id),
+    hydrate: hydrateWriter(bindings),
+    idle: (capped: boolean) => awaitIdleWriter(bindings, capped),
+    offer: (id: RequestId) => offerEnvelope(bindings, id),
+    settle: (ids: readonly RequestId[], outcome: Settled) =>
+      settleEnvelopes(bindings, ids, outcome),
+    stop: stopWriter(bindings),
+  };
+};

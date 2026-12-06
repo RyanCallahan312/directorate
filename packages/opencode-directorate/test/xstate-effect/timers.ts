@@ -11,7 +11,7 @@ import {
   setupEffect,
   waitFor,
 } from "@xstate/effect";
-import { Context, Deferred, Effect, Ref, Schema } from "effect";
+import { Context, Deferred, Duration, Effect, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { runPromise, verifyLogs } from "../logs.ts";
@@ -19,22 +19,21 @@ import { runPromise, verifyLogs } from "../logs.ts";
 afterEach(verifyLogs);
 
 const WindowSchema = Schema.Struct({
-  drainMs: Schema.Finite,
-  lockMs: Schema.Finite,
+  drainIn: Schema.Duration,
+  lockIn: Schema.Duration,
 });
 
 // The budget clock: `classify` picks the phase, and each phase's `after` delay is read from context when it is entered.
 const budget = setupEffect({
   delays: {
-    untilDrain: ({ context }) => context.drainMs,
-    untilLock: ({ context }) => context.lockMs,
+    untilDrain: ({ context }) => Duration.toMillis(context.drainIn),
+    untilLock: ({ context }) => Duration.toMillis(context.lockIn),
   },
   schemas: {
-    context: Schema.Struct({
-      drainMs: Schema.Finite,
+    context: WindowSchema.mapFields((fields) => ({
+      ...fields,
       entries: Schema.Finite,
-      lockMs: Schema.Finite,
-    }),
+    })),
     events: {
       PROBE: Schema.Struct({}),
       WINDOW_CHANGED: WindowSchema,
@@ -53,8 +52,8 @@ const budget = setupEffect({
             WINDOW_CHANGED: ({ context, event }) => ({
               context: {
                 ...context,
-                drainMs: event.drainMs,
-                lockMs: event.lockMs,
+                drainIn: event.drainIn,
+                lockIn: event.lockIn,
               },
               target: ".classify",
             }),
@@ -82,13 +81,13 @@ test("an `after` delay function reads context, and re-entering on WINDOW_CHANGED
   runPromise(
     Effect.gen(function* rearmed() {
       const actor = yield* createEffectActor(budget, {
-        input: { drainMs: 1000, lockMs: 500 },
+        input: { drainIn: Duration.seconds(1), lockIn: Duration.millis(500) },
       });
 
       // Every timer offers its event to the mailbox before a later probe, so a processed probe proves the timers due by
       // now have fired.
-      const at = (ms: number) =>
-        TestClock.adjust(ms).pipe(
+      const at = (elapsed: Duration.Input) =>
+        TestClock.adjust(elapsed).pipe(
           Effect.andThen(Effect.yieldNow),
           Effect.andThen(sendAndAwait(actor, { type: "PROBE" })),
           Effect.map((s) => s.value)
@@ -99,33 +98,33 @@ test("an `after` delay function reads context, and re-entering on WINDOW_CHANGED
       });
 
       // 600 ms in, the deadline moves out: the 1000 ms drain timer must not fire at 1000 ms.
-      assert.deepEqual((yield* at(600)).open.window, "normal");
+      assert.deepEqual((yield* at("600 millis")).open.window, "normal");
 
       yield* sendAndAwait(actor, {
-        drainMs: 2000,
-        lockMs: 500,
+        drainIn: Duration.seconds(2),
+        lockIn: Duration.millis(500),
         type: "WINDOW_CHANGED",
       });
 
       assert.equal(actor.getSnapshot().context.entries, 2);
 
       // At t = 1000 the old timer would have fired: it was cancelled. The new one fires at t = 600 + 2000.
-      assert.deepEqual((yield* at(400)).open.window, "normal");
-      assert.deepEqual((yield* at(1599)).open.window, "normal");
-      assert.deepEqual((yield* at(1)).open.window, "drain");
-      assert.deepEqual((yield* at(499)).open.window, "drain");
-      assert.deepEqual((yield* at(1)).open.window, "locked");
+      assert.deepEqual((yield* at("400 millis")).open.window, "normal");
+      assert.deepEqual((yield* at("1599 millis")).open.window, "normal");
+      assert.deepEqual((yield* at("1 millis")).open.window, "drain");
+      assert.deepEqual((yield* at("499 millis")).open.window, "drain");
+      assert.deepEqual((yield* at("1 millis")).open.window, "locked");
 
       // From `locked`, a later deadline re-enters `classify` and arms a fresh drain timer.
       yield* sendAndAwait(actor, {
-        drainMs: 300,
-        lockMs: 100,
+        drainIn: Duration.millis(300),
+        lockIn: Duration.millis(100),
         type: "WINDOW_CHANGED",
       });
 
       assert.deepEqual(actor.getSnapshot().value.open.window, "normal");
-      assert.deepEqual((yield* at(300)).open.window, "drain");
-      assert.deepEqual((yield* at(100)).open.window, "locked");
+      assert.deepEqual((yield* at("300 millis")).open.window, "drain");
+      assert.deepEqual((yield* at("100 millis")).open.window, "locked");
       assert.equal(actor.getSnapshot().context.entries, 3);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
   ));

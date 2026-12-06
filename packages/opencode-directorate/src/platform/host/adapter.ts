@@ -27,19 +27,25 @@ export const isSubagentTool = Schema.is(Schema.Literal("subagent"));
 
 type Editor = Parameters<Parameters<Plugin.Context["tool"]["transform"]>[0]>[0];
 
-interface ToolSpec<R, Input extends Schema.Codec<unknown, unknown>> {
-  name: string;
-  description: string;
-  input: Input;
-  execute: Body<
+const ToolMetadataSchema = Schema.Struct({
+  description: Schema.String,
+  harness: Schema.optionalKey(Schema.Boolean),
+  lockdown: Schema.optionalKey(Schema.Array(Agent)),
+  name: Schema.String,
+});
+
+type ToolSpec<
+  R,
+  Input extends Schema.Codec<unknown, unknown>,
+> = typeof ToolMetadataSchema.Type & {
+  readonly input: Input;
+  readonly execute: Body<
     [input: Input["Type"], c: Tool.Context, name: string],
     typeof ToolReplySchema.Type,
     R
   >;
-  files?: (input: Input["Type"]) => readonly (string | undefined)[];
-  lockdown?: readonly Agent[];
-  harness?: boolean;
-}
+  readonly files?: (input: Input["Type"]) => readonly (string | undefined)[];
+};
 
 export type DefineTool<R> = <Input extends Schema.Codec<unknown, unknown>>(
   spec: ToolSpec<R, Input>

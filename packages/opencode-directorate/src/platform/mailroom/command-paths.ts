@@ -1,19 +1,12 @@
-import type { EffectActor } from "@xstate/effect";
 import { DateTime, Deferred, Duration, Effect, Exit, Option } from "effect";
 import type { AnyActorLogic, EventFromLogic } from "xstate";
 
-import type { ClaimKey } from "#platform/claims/claim-key.ts";
-import type { ActivationRuntime } from "#platform/mailroom.ts";
 import { TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
+import type { CommandPaths } from "#platform/mailroom/keyed-actor-family.ts";
 import { withPostCallback } from "#platform/mailroom/posted-work.ts";
-import type { PumpHandle } from "#platform/mailroom/pump/handle.ts";
-import type { submitOnPump } from "#platform/mailroom/pump/submit.ts";
 import type { Channel, RequestId } from "#platform/mailroom/reply-channel.ts";
 import { MailroomClosed } from "#platform/mailroom/request-failures.ts";
-import type {
-  AskTimedOut,
-  MailroomError,
-} from "#platform/mailroom/request-failures.ts";
+import type { MailroomError } from "#platform/mailroom/request-failures.ts";
 
 const ask = <TLogic extends AnyActorLogic, K, HE, A, E>(
   paths: CommandPaths<TLogic, K, HE>,
@@ -134,22 +127,6 @@ const tell = <TLogic extends AnyActorLogic, K, HE>(
     TOOL_DEADLINE
   );
 };
-
-interface CommandPaths<TLogic extends AnyActorLogic, K, HE> {
-  readonly claim: (key: K) => ClaimKey;
-  readonly runtime: ActivationRuntime;
-  readonly submit: ReturnType<typeof submitOnPump<TLogic, K, HE>>;
-  readonly liveActor: (
-    handle: PumpHandle<TLogic, K, HE>
-  ) => Option.Option<EffectActor<TLogic>>;
-  readonly idle: (actor: EffectActor<TLogic>) => Effect.Effect<void>;
-  readonly bounded: <A, E>(
-    effect: Effect.Effect<A, E>,
-    key: K,
-    id: RequestId,
-    deadline: Duration.Input
-  ) => Effect.Effect<A, E | AskTimedOut>;
-}
 
 export const commandPaths = <TLogic extends AnyActorLogic, K, HE>(
   paths: CommandPaths<TLogic, K, HE>

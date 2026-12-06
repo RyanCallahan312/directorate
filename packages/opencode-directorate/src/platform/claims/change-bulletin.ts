@@ -2,20 +2,14 @@ import { Context, Effect, Layer, Queue } from "effect";
 
 import type { ClaimKey } from "#platform/claims/claim-key.ts";
 
-const makeChangeBulletin = () => {
-  const changeBulletin = new Map<ClaimKey, Set<Queue.Queue<true>>>();
+const changeBulletin = new Map<ClaimKey, Set<Queue.Queue<true>>>();
 
-  return changeBulletin;
-};
-
-const bulletins = makeChangeBulletin();
-
-export const bulletinTable = () => bulletins;
+export const bulletinTable = () => changeBulletin;
 
 const make = Effect.sync(() => ({
   announce: (key: ClaimKey) =>
     Effect.sync(() => {
-      for (const subscriber of bulletins.get(key) ?? []) {
+      for (const subscriber of changeBulletin.get(key) ?? []) {
         Queue.offerUnsafe(subscriber, true);
       }
     }),
@@ -24,26 +18,26 @@ const make = Effect.sync(() => ({
       Queue.sliding<true>(1).pipe(
         Effect.tap((queue) =>
           Effect.sync(() => {
-            const changeBulletin =
-              bulletins.get(key) ?? new Set<Queue.Queue<true>>();
+            const changeBulletinSubscribers =
+              changeBulletin.get(key) ?? new Set<Queue.Queue<true>>();
 
-            changeBulletin.add(queue);
-            bulletins.set(key, changeBulletin);
+            changeBulletinSubscribers.add(queue);
+            changeBulletin.set(key, changeBulletinSubscribers);
           })
         )
       ),
       (queue) =>
         Effect.sync(() => {
-          const changeBulletin = bulletins.get(key);
+          const subscribers = changeBulletin.get(key);
 
-          if (changeBulletin === undefined) {
+          if (subscribers === undefined) {
             return;
           }
 
-          changeBulletin.delete(queue);
+          subscribers.delete(queue);
 
-          if (changeBulletin.size === 0) {
-            bulletins.delete(key);
+          if (subscribers.size === 0) {
+            changeBulletin.delete(key);
           }
         })
     ).pipe(Effect.map((queue): Queue.Dequeue<true> => queue)),

@@ -83,6 +83,25 @@ const withDeadline =
       })
     );
 
+const commandPathBindings = <TLogic extends AnyActorLogic, K, HE>(
+  claim: (key: K) => ClaimKey,
+  idle: (actor: EffectActor<TLogic>) => Effect.Effect<void>,
+  runtime: ActivationRuntime,
+  submit: ReturnType<typeof submitOnPump<TLogic, K, HE>>
+) =>
+  ({
+    bounded: withDeadline(claim),
+    claim,
+    idle,
+    liveActor,
+    runtime,
+    submit,
+  }) as const;
+
+export type CommandPaths<TLogic extends AnyActorLogic, K, HE> = ReturnType<
+  typeof commandPathBindings<TLogic, K, HE>
+>;
+
 const start =
   <TLogic extends AnyActorLogic, K, HE, HR>(
     state: FamilyLifecycle<TLogic, K, HE, HR>
@@ -106,14 +125,7 @@ const start =
       const pump = yield* createEffectActor(pumpMachine).pipe(
         Effect.provideService(
           PumpDesk,
-          bindPumpDesk({
-            handle,
-            idle: spec.idle,
-            liveActor,
-            runtime,
-            services,
-            spec,
-          })
+          bindPumpDesk(handle, runtime, services, spec)
         ),
         Effect.provideService(Scope.Scope, scope)
       );
@@ -227,8 +239,9 @@ const observations = <TLogic extends AnyActorLogic, K, HE>(
       Effect.void
     ).pipe(
       Effect.flatMap(([, handle]) =>
-        Effect.fromOption(liveActor(handle)).pipe(
-          Effect.mapError(() => new WriterStopped({ key: handle.claim }))
+        Effect.fromOption(
+          liveActor(handle),
+          () => new WriterStopped({ key: handle.claim })
         )
       )
     );
@@ -266,14 +279,9 @@ export const keyedActorFamily =
         registration.counted
       );
 
-      const paths = commandPaths({
-        bounded: withDeadline(spec.claim),
-        claim: spec.claim,
-        idle: spec.idle,
-        liveActor,
-        runtime,
-        submit,
-      });
+      const paths = commandPaths(
+        commandPathBindings(spec.claim, spec.idle, runtime, submit)
+      );
 
       const local = localFamily(pumps, spec.claim);
 

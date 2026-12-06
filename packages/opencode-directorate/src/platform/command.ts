@@ -104,6 +104,7 @@ const collectChildOutput = (
   });
 
 const spawnAndDrain = Effect.fnUntraced(function* spawnAndDrain(
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
   name: string,
   args: readonly string[],
   {
@@ -112,8 +113,6 @@ const spawnAndDrain = Effect.fnUntraced(function* spawnAndDrain(
     maxOutputBytes = MAX_OUTPUT_BYTES,
   }: typeof ChildIOOptionsSchema.Type
 ) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-
   const child = yield* spawner.spawn(
     ChildProcess.make(name, args, {
       cwd,
@@ -151,11 +150,12 @@ const spawnAndDrain = Effect.fnUntraced(function* spawnAndDrain(
 });
 
 const childExecution = (
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
   name: string,
   args: readonly string[],
   options: typeof ChildIOOptionsSchema.Type
 ) =>
-  spawnAndDrain(name, args, options).pipe(
+  spawnAndDrain(spawner, name, args, options).pipe(
     Effect.scoped,
     Effect.catchReason(
       "PlatformError",
@@ -176,17 +176,25 @@ const withChildDeadlineFailure = (duration: Duration.Input, seconds: number) =>
       ),
   });
 
-export const runChildCommand = Effect.fn("Directorate.command")(
-  function* runChildCommand(
+export const childCommandRunner = (
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]
+) =>
+  Effect.fn("Directorate.command")(function* runChildCommand(
     name: string,
     args: readonly string[],
     options: typeof ChildCommandOptionsSchema.Type
   ) {
-    return yield* childExecution(name, args, options).pipe(
+    return yield* childExecution(spawner, name, args, options).pipe(
       withChildDeadlineFailure(
         options.timeout,
         Duration.toMillis(options.timeout) / 1000
       )
     );
-  }
-);
+  });
+
+export const runChildCommand = (
+  ...args: Parameters<ReturnType<typeof childCommandRunner>>
+) =>
+  ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+    childCommandRunner(spawner)(...args)
+  );

@@ -21,6 +21,7 @@ export default defineConfig({
       name: "effect-starter",
       specifier: "@rc312/oxlint-rules/effect-starter",
     },
+    { name: "strict", specifier: "@rc312/oxlint-rules/strict" },
     {
       // @xstate/effect's own rule: an Effect returned from an inline enqueue callback, or inline Effect logic handed to
       // enq.spawn, is silently discarded. Loaded from the package that ships it (Bun installs it per package).
@@ -34,9 +35,15 @@ export default defineConfig({
       // The modeling rules of packages/opencode-directorate/src/AGENTS.md that a syntax tree can check.
       files: ["packages/opencode-directorate/src/**/*.{ts,tsx,cts,mts}"],
       rules: {
+        "anti-slop-effect/no-manual-tagged-type": "error",
         "anti-slop-effect/no-ordie-in-service-construction": "error",
+        "anti-slop-effect/no-static-effect-service-forwarders": "error",
         "anti-slop-effect/no-test-code-in-src": "error",
+        "anti-slop-effect/no-unbounded-retry": "error",
+        "anti-slop-effect/prefer-tagged-error-handling": "error",
+        "anti-slop-effect/require-cause-when-narrowing": "error",
         "anti-slop-effect/throw-in-effect-gen": "error",
+        "anti-slop/no-reprovide-ambient-service": "error",
         "directorate/module-boundaries": "error",
         "directorate/no-agent-id-in-string": "error",
         "directorate/no-anonymous-table": "error",
@@ -46,7 +53,49 @@ export default defineConfig({
         "directorate/no-raw-time": "error",
         "directorate/no-target-outside-machine": "error",
         "directorate/prefer-source-imports": "error",
+        "strict/context-service-identifier-format": "error",
+        "strict/effect-fn-naming-convention": "error",
+        "strict/no-effect-runtime-as-never": "error",
+        "strict/no-or-die-on-try-promise": "error",
+        "strict/no-promise-without-catch": "error",
+        "strict/prefer-schema-type-property": "error",
       },
+    },
+    {
+      // These Review handoffs run a caller-supplied Effect on another fiber. Its
+      // generic R is opaque here; the worker must receive the caller's context.
+      excludeFiles: [
+        "packages/opencode-directorate/src/review/active-seal.ts",
+        "packages/opencode-directorate/src/review/capture.ts",
+        "packages/opencode-directorate/src/review/door-access.ts",
+      ],
+      files: ["packages/opencode-directorate/src/**/*.{ts,tsx,cts,mts}"],
+      rules: { "anti-slop-effect/prefer-yield-service": "error" },
+    },
+    {
+      files: ["packages/opencode-directorate/src/**/*.{ts,tsx,mts}"],
+      rules: { "typescript/no-require-imports": "error" },
+    },
+    {
+      // Effect fixtures use the same typed time and transition rules as production.
+      files: [
+        "packages/opencode-directorate/test/inmemory-runtime/**/*.ts",
+        "packages/opencode-directorate/test/sync.ts",
+        "packages/opencode-directorate/test/xstate-effect/**/*.ts",
+      ],
+      rules: { "directorate/no-raw-time": "error" },
+    },
+    {
+      files: [
+        "packages/opencode-directorate/test/controls/fixtures/nested-requirements.ts",
+        "packages/opencode-directorate/test/dispatch-services/mailroom-pump-disposition.test.ts",
+        "packages/opencode-directorate/test/inmemory-runtime/**/*.ts",
+        "packages/opencode-directorate/test/machine-checks/machines-matrix.test.ts",
+        "packages/opencode-directorate/test/machines/fixtures/**/*.{ts,cts,mts}",
+        "packages/opencode-directorate/test/machine-routing/driver.test.ts",
+        "packages/opencode-directorate/test/xstate-effect/**/*.ts",
+      ],
+      rules: { "directorate/no-target-outside-machine": "error" },
     },
     {
       // Native waits and raw promises bypass Effect's Clock, TestClock, Deferred, Latch, and interruption semantics.

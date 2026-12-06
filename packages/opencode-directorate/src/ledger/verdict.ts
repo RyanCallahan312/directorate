@@ -44,8 +44,9 @@ const lookupVerdictEntry = (ledger: Ledger, id: string) =>
   Effect.fromOption(
     Option.flatMap(asEntryId(id), (entryId) =>
       Option.fromUndefinedOr(ledger.entryById(entryId))
-    )
-  ).pipe(Effect.mapError(() => new NoEntry({ id })));
+    ),
+    () => new NoEntry({ id })
+  );
 
 const VerdictInput = Schema.Struct({
   evidence: strArr.annotate({

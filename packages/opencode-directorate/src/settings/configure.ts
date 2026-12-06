@@ -82,9 +82,10 @@ const listHostModels = (model: Host["Service"]["model"], directory: string) =>
   );
 
 const availableChatModels = Effect.fn("Directorate.models")(function* models(
+  host: Host["Service"],
   directory: string
 ) {
-  const out = yield* listHostModels((yield* Host).model, directory);
+  const out = yield* listHostModels(host.model, directory);
 
   return out.data
     .filter((m) => m.enabled)
@@ -95,50 +96,55 @@ const availableChatModels = Effect.fn("Directorate.models")(function* models(
     }));
 });
 
-const save = Effect.fn("Directorate.saveSettings")(function* save(
-  scope: SettingsScope,
-  directory: string,
-  input: Settings,
-  previous?: Settings
-) {
-  const seats = input.panel?.models ?? [];
+const saveSettings = (host: Host["Service"], store: SettingsStore["Service"]) =>
+  Effect.fn("Directorate.saveSettings")(function* save(
+    scope: SettingsScope,
+    directory: string,
+    input: Settings,
+    previous?: Settings
+  ) {
+    const seats = input.panel?.models ?? [];
 
-  if (seats.length) {
-    const available = yield* availableChatModels(directory);
+    if (seats.length) {
+      const available = yield* availableChatModels(host, directory);
 
-    const bad = seats.flatMap((s) => {
-      const m = available.find((x) => x.ref === s.model);
+      const bad = seats.flatMap((s) => {
+        const m = available.find((x) => x.ref === s.model);
 
-      if (!m) {
-        return [`${s.model} is not an available chat model`];
-      }
+        if (!m) {
+          return [`${s.model} is not an available chat model`];
+        }
 
-      if (s.variant && !m.variants.includes(s.variant)) {
-        return [
-          `${s.model} has no thinking level "${s.variant}" (it has: ${m.variants.join(", ") || "none"})`,
-        ];
-      }
+        if (s.variant && !m.variants.includes(s.variant)) {
+          return [
+            `${s.model} has no thinking level "${s.variant}" (it has: ${m.variants.join(", ") || "none"})`,
+          ];
+        }
 
-      return [];
-    });
-
-    if (bad.length) {
-      return yield* new SettingsRejected({
-        message: `Not written: ${bad.join("; ")}.`,
+        return [];
       });
+
+      if (bad.length) {
+        return yield* new SettingsRejected({
+          message: `Not written: ${bad.join("; ")}.`,
+        });
+      }
     }
-  }
 
-  const { path, effective, removed, settings } =
-    yield* (yield* SettingsStore).write(scope, directory, input, previous);
+    const { path, effective, removed, settings } = yield* store.write(
+      scope,
+      directory,
+      input,
+      previous
+    );
 
-  return {
-    effective: describe(effective) ?? "Directorate defaults",
-    path,
-    removed,
-    settings,
-  };
-});
+    return {
+      effective: describe(effective) ?? "Directorate defaults",
+      path,
+      removed,
+      settings,
+    };
+  });
 
 const ConfigureInput = Schema.Struct({
   action: ConfigureActionSchema,
@@ -170,6 +176,8 @@ const writeSettingsFromTool = Effect.fnUntraced(function* writeSettingsFromTool(
       message: `write needs scope and settings ({} removes the scope's file).`,
     });
   }
+
+  const save = saveSettings(yield* Host, yield* SettingsStore);
 
   const out = yield* save(input.scope, directory, input.settings).pipe(
     Effect.catchTag("SettingsRejected", (error) =>
@@ -205,7 +213,7 @@ const showSettingsFromTool = Effect.fnUntraced(function* showSettingsFromTool(
   if (find !== undefined) {
     const q = find.toLowerCase();
 
-    const found = (yield* availableChatModels(directory)).filter(
+    const found = (yield* availableChatModels(yield* Host, directory)).filter(
       (m) => m.ref.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)
     );
 
@@ -284,7 +292,8 @@ export const configureRpc = Effect.fn("Directorate.configureRpc")(
   function* configureRpc() {
     const host = yield* Host;
     const gate = yield* ActivationAdmission;
-    const services = yield* Effect.context<Host | SettingsStore>();
+    const store = yield* SettingsStore;
+    const save = saveSettings(host, store);
     const { directory } = host.location;
 
     const admitted = <A, E extends Error, F>(
@@ -303,16 +312,16 @@ export const configureRpc = Effect.fn("Directorate.configureRpc")(
       settings: (_, c) =>
         admitted(
           Effect.gen(function* settings() {
-            const now = yield* load(directory);
+            const now = yield* store.load(directory);
 
             return {
               effective: describe(now.effective) ?? "Directorate defaults",
               files: now.files,
               global: now.global,
-              models: yield* availableChatModels(directory),
+              models: yield* availableChatModels(host, directory),
               project: now.project,
             };
-          }).pipe(Effect.provideContext(services)),
+          }),
           (e, reason) => c.error("rejected", e.message, { reason }),
           failureOf
         ),
@@ -323,8 +332,7 @@ export const configureRpc = Effect.fn("Directorate.configureRpc")(
               effective,
               path,
               removed,
-            })),
-            Effect.provideContext(services)
+            }))
           ),
           (e, reason) => c.error("rejected", e.message, { reason }),
           failureOf

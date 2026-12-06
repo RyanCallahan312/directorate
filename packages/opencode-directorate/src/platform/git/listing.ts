@@ -55,71 +55,6 @@ const parseListing = (out: string) => {
 const lsFilesFailed = (message: string) =>
   new GitFailed({ message: `git ls-files failed: ${message}` });
 
-const listUnignoredUntracked = (repo: string, paths?: readonly string[]) =>
-  GitCommands.use((git) =>
-    git
-      .run(repo, [
-        "ls-files",
-        "--others",
-        "--exclude-standard",
-        "-z",
-        "--",
-        ...(paths ?? []),
-      ])
-      .pipe(Effect.map(listingFields))
-  );
-
-const splitListing = (repo: string, paths?: readonly string[]) =>
-  GitCommands.use((git) =>
-    Effect.all(
-      {
-        additionalUntracked: listUnignoredUntracked(repo, paths),
-        flagged: git
-          .run(repo, ["ls-files", "-v", "-s", "-z", "--", ...(paths ?? [])])
-          .pipe(Effect.map((out) => parseListing(out).flagged)),
-      },
-      { concurrency: 2 }
-    )
-  );
-
-const worktreeListing = Effect.fnUntraced(
-  function* worktreeListing(repo: string, paths?: readonly string[]) {
-    const git = yield* GitCommands;
-
-    const combined = yield* Effect.result(
-      git.execGit(repo, [
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "-v",
-        "-s",
-        "-z",
-        "--",
-        ...(paths ?? []),
-      ])
-    );
-
-    if (Result.isSuccess(combined)) {
-      return parseListing(decodeUtf8(combined.success));
-    }
-
-    if (!isChildStdoutOverflow(combined.failure)) {
-      return yield* lsFilesFailed(combined.failure.message);
-    }
-
-    return yield* splitListing(repo, paths);
-  },
-  (effect) =>
-    Effect.timeoutOrElse(effect, {
-      duration: GIT_TIMEOUT,
-      orElse: () =>
-        Effect.fail(
-          lsFilesFailed(`timed out after ${Duration.toSeconds(GIT_TIMEOUT)}s`)
-        ),
-    })
-);
-
 const baseTreeEntries = (out: string) =>
   new Map(
     listingFields(out).map((line) => {
@@ -145,124 +80,179 @@ const differsFromBase = (
   return oid !== at?.oid || entry.indexed !== `${at.mode} ${at.oid}`;
 };
 
-const listedWorktree = Effect.fnUntraced(function* listedWorktree(
-  repo: string,
-  base: string,
-  paths?: readonly string[]
-) {
-  const git = yield* GitCommands;
-  const { additionalUntracked, flagged } = yield* worktreeListing(repo, paths);
-
-  if (!flagged.length) {
-    return { additionalUntracked, hidden: [] };
-  }
-
-  const entries = baseTreeEntries(
-    yield* git.run(repo, [
-      "ls-tree",
-      "-z",
-      base,
-      "--",
-      ...flagged.map((f) => f.path),
-    ])
-  );
-
-  const changed = yield* Effect.filter(
-    flagged,
-    (entry) =>
-      git
-        .run(repo, ["hash-object", "--", entry.path], [0, 128])
-        .pipe(Effect.map((out) => differsFromBase(entry, out, entries))),
-    { concurrency: 8 }
-  );
-
-  return {
-    additionalUntracked,
-    hidden: [...new Set(changed.map((f) => f.path))],
-  };
-});
-
-const postImageChanges = (
-  tracked: string,
-  {
-    additionalUntracked,
-    hidden,
-  }: Effect.Success<ReturnType<typeof listedWorktree>>
-) => {
-  const fields = tracked.split("\0");
-  const diffed: string[] = [];
-  const deleted: string[] = [];
-
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    diffed.push(fields[i + 1] ?? "");
-
-    if (isDeletion(fields[i])) {
-      deleted.push(fields[i + 1] ?? "");
-    }
-  }
-
-  const untrackedReplacements = new Set(additionalUntracked);
-
-  return {
-    gone: new Set(deleted.filter((path) => !untrackedReplacements.has(path))),
-    hidden,
-    names: [...new Set([...diffed, ...additionalUntracked, ...hidden])]
-      .filter(Boolean)
-      .toSorted(),
-  };
-};
-
-const changes = Effect.fn("Git.changes")(function* changes(
-  repo: string,
-  base: string,
-  paths?: readonly string[]
-) {
+const make = Effect.gen(function* make() {
   const git = yield* GitCommands;
 
-  const [tracked, listing] = yield* Effect.all(
-    [
-      git.run(repo, [
-        "diff",
-        "--name-status",
+  const listUnignoredUntracked = (repo: string, paths?: readonly string[]) =>
+    git
+      .run(repo, [
+        "ls-files",
+        "--others",
+        "--exclude-standard",
         "-z",
-        "--no-renames",
-        base,
         "--",
         ...(paths ?? []),
-      ]),
-      listedWorktree(repo, base, paths),
-    ],
-    { concurrency: 2 }
-  );
+      ])
+      .pipe(Effect.map(listingFields));
 
-  return postImageChanges(tracked, listing);
-});
+  const splitListing = (repo: string, paths?: readonly string[]) =>
+    Effect.all(
+      {
+        additionalUntracked: listUnignoredUntracked(repo, paths),
+        flagged: git
+          .run(repo, ["ls-files", "-v", "-s", "-z", "--", ...(paths ?? [])])
+          .pipe(Effect.map((out) => parseListing(out).flagged)),
+      },
+      { concurrency: 2 }
+    );
 
-const changedNames = (repo: string, base: string, paths?: readonly string[]) =>
-  changes(repo, base, paths).pipe(Effect.map((c) => c.names));
-
-const diffNames = (repo: string, a: string, b: string) =>
-  a === b
-    ? Effect.succeed([])
-    : GitCommands.use((git) =>
-        git
-          .run(repo, ["diff", "--name-only", "-z", "--no-renames", a, b])
-          .pipe(Effect.map(listingFields))
+  const worktreeListing = Effect.fnUntraced(
+    function* worktreeListing(repo: string, paths?: readonly string[]) {
+      const combined = yield* Effect.result(
+        git.execGit(repo, [
+          "ls-files",
+          "--cached",
+          "--others",
+          "--exclude-standard",
+          "-v",
+          "-s",
+          "-z",
+          "--",
+          ...(paths ?? []),
+        ])
       );
 
-const make = Effect.gen(function* make() {
-  const commands = yield* GitCommands;
-  const provide = Effect.provideService(GitCommands, commands);
+      if (Result.isSuccess(combined)) {
+        return parseListing(decodeUtf8(combined.success));
+      }
+
+      if (!isChildStdoutOverflow(combined.failure)) {
+        return yield* lsFilesFailed(combined.failure.message);
+      }
+
+      return yield* splitListing(repo, paths);
+    },
+    (effect) =>
+      Effect.timeoutOrElse(effect, {
+        duration: GIT_TIMEOUT,
+        orElse: () =>
+          Effect.fail(
+            lsFilesFailed(`timed out after ${Duration.toSeconds(GIT_TIMEOUT)}s`)
+          ),
+      })
+  );
+
+  const listedWorktree = Effect.fnUntraced(function* listedWorktree(
+    repo: string,
+    base: string,
+    paths?: readonly string[]
+  ) {
+    const { additionalUntracked, flagged } = yield* worktreeListing(
+      repo,
+      paths
+    );
+
+    if (!flagged.length) {
+      return { additionalUntracked, hidden: [] };
+    }
+
+    const entries = baseTreeEntries(
+      yield* git.run(repo, [
+        "ls-tree",
+        "-z",
+        base,
+        "--",
+        ...flagged.map((f) => f.path),
+      ])
+    );
+
+    const changed = yield* Effect.filter(
+      flagged,
+      (entry) =>
+        git
+          .run(repo, ["hash-object", "--", entry.path], [0, 128])
+          .pipe(Effect.map((out) => differsFromBase(entry, out, entries))),
+      { concurrency: 8 }
+    );
+
+    return {
+      additionalUntracked,
+      hidden: [...new Set(changed.map((f) => f.path))],
+    };
+  });
+
+  const postImageChanges = (
+    tracked: string,
+    {
+      additionalUntracked,
+      hidden,
+    }: Effect.Success<ReturnType<typeof listedWorktree>>
+  ) => {
+    const fields = tracked.split("\0");
+    const diffed: string[] = [];
+    const deleted: string[] = [];
+
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      diffed.push(fields[i + 1] ?? "");
+
+      if (isDeletion(fields[i])) {
+        deleted.push(fields[i + 1] ?? "");
+      }
+    }
+
+    const untrackedReplacements = new Set(additionalUntracked);
+
+    return {
+      gone: new Set(deleted.filter((path) => !untrackedReplacements.has(path))),
+      hidden,
+      names: [...new Set([...diffed, ...additionalUntracked, ...hidden])]
+        .filter(Boolean)
+        .toSorted(),
+    };
+  };
+
+  const changes = Effect.fn("Git.changes")(function* changes(
+    repo: string,
+    base: string,
+    paths?: readonly string[]
+  ) {
+    const [tracked, listing] = yield* Effect.all(
+      [
+        git.run(repo, [
+          "diff",
+          "--name-status",
+          "-z",
+          "--no-renames",
+          base,
+          "--",
+          ...(paths ?? []),
+        ]),
+        listedWorktree(repo, base, paths),
+      ],
+      { concurrency: 2 }
+    );
+
+    return postImageChanges(tracked, listing);
+  });
+
+  const changedNames = (
+    repo: string,
+    base: string,
+    paths?: readonly string[]
+  ) => changes(repo, base, paths).pipe(Effect.map((c) => c.names));
+
+  const diffNames = (repo: string, a: string, b: string) =>
+    a === b
+      ? Effect.succeed([])
+      : git
+          .run(repo, ["diff", "--name-only", "-z", "--no-renames", a, b])
+          .pipe(Effect.map(listingFields));
 
   return {
-    changedNames: (...args: Parameters<typeof changedNames>) =>
-      changedNames(...args).pipe(provide),
-    changes: (...args: Parameters<typeof changes>) =>
-      changes(...args).pipe(provide),
-    diffNames: (...args: Parameters<typeof diffNames>) =>
-      diffNames(...args).pipe(provide),
-    untracked: (...args: Parameters<typeof listUnignoredUntracked>) =>
-      listUnignoredUntracked(...args).pipe(provide),
+    changedNames,
+    changes,
+    diffNames,
+    untracked: listUnignoredUntracked,
   };
 });
 

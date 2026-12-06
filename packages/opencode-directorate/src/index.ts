@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin/effect";
+import type { Context } from "effect";
 import { Effect, Layer } from "effect";
 
 import { registerAccess, registerBundled } from "#agents/agents.ts";
@@ -71,12 +72,13 @@ const registerHost = function* registerHost(host: Plugin.Context) {
   yield* registerAccess();
 };
 
-const register = Effect.fn("Directorate.register")(function* register() {
+const register = Effect.fn("Directorate.register")(function* register(
+  services: Context.Context<Services>
+) {
   const host = yield* Host;
   const lease = yield* ServerLease;
   const station = yield* Station;
   const store = yield* RecordDiscovery;
-  const services = yield* Effect.context<Services>();
   yield* registerHost(host);
   const { acquire, holder, lost } = stationLease(lease);
 
@@ -123,7 +125,7 @@ export default Plugin.define({
   effect: (ctx) =>
     Layer.build(productionLayer(ctx)).pipe(
       Effect.flatMap((services) =>
-        register().pipe(Effect.provideContext(services))
+        register(services).pipe(Effect.provideContext(services))
       ),
       Effect.orDie
     ),

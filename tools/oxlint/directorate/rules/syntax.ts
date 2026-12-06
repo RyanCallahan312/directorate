@@ -219,6 +219,70 @@ export const immutableVariableBinding = (
   return { declarator: def.node, init: def.node.init, path };
 };
 
+const effectImportPath = (source: SourceCode, node: NamedNode) => {
+  for (const { node: specifier } of bindingOf(source, node)?.defs ?? []) {
+    if (
+      (specifier.type !== "ImportSpecifier" &&
+        specifier.type !== "ImportNamespaceSpecifier") ||
+      specifier.parent.type !== "ImportDeclaration" ||
+      specifier.parent.importKind === "type"
+    ) {
+      continue;
+    }
+
+    const moduleName = staticStringOf(specifier.parent.source);
+
+    if (!moduleName || !/^effect(?:\/[^/]+)?$/u.test(moduleName)) {
+      continue;
+    }
+
+    if (specifier.type === "ImportNamespaceSpecifier") {
+      return moduleName;
+    }
+
+    if (specifier.importKind !== "type") {
+      return `${moduleName}/${nameOf(specifier.imported)}`;
+    }
+  }
+};
+
+/** Resolve a runtime Effect export through imports, static members, and immutable aliases. */
+export const effectExportPath = (
+  source: SourceCode,
+  expression: ESTree.Node,
+  seen = new Set<ESTree.Node>()
+): string | undefined => {
+  const node = unwrap(expression);
+
+  if (seen.has(node)) {
+    return;
+  }
+
+  seen.add(node);
+
+  if (node.type === "MemberExpression") {
+    const base = effectExportPath(source, node.object, seen);
+    const member = memberName(node);
+
+    return base && member !== undefined ? `${base}/${member}` : undefined;
+  }
+
+  if (node.type !== "Identifier") {
+    return;
+  }
+
+  const imported = effectImportPath(source, node);
+
+  if (imported) {
+    return imported;
+  }
+
+  const alias = immutableVariableBinding(source, node);
+  const base = alias && effectExportPath(source, alias.init, seen);
+
+  return base && alias ? [base, ...alias.path].join("/") : undefined;
+};
+
 export const isGlobalObject = (
   source: SourceCode,
   expression: ESTree.Node,

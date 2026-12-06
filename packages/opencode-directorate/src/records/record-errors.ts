@@ -53,10 +53,9 @@ const UNKNOWN_SEAL_HINTS = Schema.Record(SealUseSchema, Schema.String).make({
 });
 
 export const sealIdOf = (id: string, use: typeof SealUseSchema.Type) =>
-  Effect.fromOption(asSealId(id)).pipe(
-    Effect.mapError(
-      () => new SealNotFound({ hint: UNKNOWN_SEAL_HINTS[use], id })
-    )
+  Effect.fromOption(
+    asSealId(id),
+    () => new SealNotFound({ hint: UNKNOWN_SEAL_HINTS[use], id })
   );
 
 export const damagedAs =
