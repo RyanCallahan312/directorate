@@ -7,7 +7,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -15,15 +14,15 @@ import { Effect, Schedule } from "effect";
 import { API } from "typescript/async";
 import { createFileSystem } from "typescript/fs";
 
-const requireFromHere = createRequire(import.meta.url);
-
 const nativeTscBinary = () => {
-  const fromTs = createRequire(
-    requireFromHere.resolve("typescript/package.json")
+  const typescript = Bun.resolveSync(
+    "typescript/package.json",
+    import.meta.dirname
   );
 
-  const pkg = fromTs.resolve(
-    `@typescript/typescript-${process.platform}-${process.arch}/package.json`
+  const pkg = Bun.resolveSync(
+    `@typescript/typescript-${process.platform}-${process.arch}/package.json`,
+    path.dirname(typescript)
   );
 
   return path.join(

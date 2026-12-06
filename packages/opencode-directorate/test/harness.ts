@@ -7,7 +7,6 @@ import { afterEach } from "bun:test";
 // activation in a test file shares one StateRoot. Importing this module registers the hooks that close each test's
 // activations, release its holds, and verify its logs.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -50,7 +49,7 @@ import type {
 } from "./blackbox/fake-host.ts";
 import { cachedGitSpawnerLayer } from "./cached-git-spawner.ts";
 import { isolatedEnv } from "./env.ts";
-import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
+import { fixtureGit, initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import {
   inspectionDeadLetters,
   inspectionQuiet,
@@ -246,8 +245,7 @@ const repoDir = (): string => {
 };
 
 export const repo = repoTemplate(repoDir, (dir) => {
-  const g = (...a: string[]) =>
-    execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+  const g = (...a: string[]) => fixtureGit(dir, a);
 
   initFixtureRepo(dir);
   mkdirSync(path.join(dir, "src"));

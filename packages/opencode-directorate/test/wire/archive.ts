@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { Effect, Schema, Stream } from "effect";
 import { Zip } from "effect/encoding";
+
+import { runSync } from "../process.ts";
 
 export const streamedEntries = (file: string) =>
   Effect.runPromise(
@@ -38,10 +39,7 @@ export const archiveEntries = async (file: string) => {
   let central: string;
 
   try {
-    central = execFileSync("unzip", ["-Z1", file], {
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    central = runSync(["unzip", "-Z1", file]);
   } catch (error) {
     throw new Error("ZIP central directory could not be opened", {
       cause: error,

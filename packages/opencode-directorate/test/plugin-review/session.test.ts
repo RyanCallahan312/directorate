@@ -1,10 +1,10 @@
 import { test } from "bun:test";
 // One review per session: targets, starts and abandons, freshness, coverage, the budget, and the read tools.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { fixtureGit } from "../git-fixture.ts";
 import { harness, present, repo, sealOf, state } from "../harness.ts";
 import type {
   PermissionHookEvent,
@@ -20,8 +20,8 @@ test("a whole-file directory target includes unchanged files but excludes files 
     path.join(dir, "packages/nested/keep.ts"),
     "export const keep = 1\n"
   );
-  execFileSync("git", ["-C", dir, "add", "packages"]);
-  execFileSync("git", ["-C", dir, "commit", "-qm", "add package"]);
+  fixtureGit(dir, ["add", "packages"]);
+  fixtureGit(dir, ["commit", "-qm", "add package"]);
   writeFileSync(
     path.join(dir, "packages/draft.ts"),
     "export const draft = 1\n"

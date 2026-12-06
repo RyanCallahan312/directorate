@@ -1,39 +1,13 @@
-import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { resolveBunCache, validateBunCache } from "./bun-cache.ts";
+
+export { resolveBunCache } from "./bun-cache.ts";
+
 const packagePath = "packages/opencode-directorate";
-
-const validateBunCache = (cache: string) => {
-  if (
-    !path.isAbsolute(cache) ||
-    cache.includes("\n") ||
-    cache.includes("\r") ||
-    cache.includes("\0") ||
-    !statSync(cache, { throwIfNoEntry: false })?.isDirectory()
-  ) {
-    throw new Error(`Invalid Bun cache directory: ${JSON.stringify(cache)}`);
-  }
-
-  return cache;
-};
-
-export const resolveBunCache = (cwd: string) => {
-  const result = spawnSync(process.execPath, ["pm", "cache"], {
-    cwd,
-    encoding: "utf-8",
-  });
-
-  if (result.error || result.status !== 0 || result.stderr !== "") {
-    throw new Error(`bun pm cache failed: ${result.stderr ?? ""}`, {
-      cause: result.error,
-    });
-  }
-
-  return validateBunCache(result.stdout);
-};
 
 type Options = {
   readonly repoRoot: string;

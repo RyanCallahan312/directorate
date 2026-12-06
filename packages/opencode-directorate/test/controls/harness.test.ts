@@ -390,15 +390,12 @@ test.concurrent.each([
       path.join(pkg, "test", "a.test.ts"),
       `
     import { describe, test } from "bun:test";
-    import { spawn } from "node:child_process";
     describe("suite & witness", () => {
-      test("exact (guard)", { timeout: 60_000 }, () => {
-        return new Promise((resolve) => {
-          spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], {
-            stdio: "inherit",
-          }).once("exit", resolve);
-        });
-      });
+      test("exact (guard)", { timeout: 60_000 }, () =>
+        Bun.spawn([process.execPath, "-e", ${JSON.stringify(grandchild)}], {
+          stdio: ["inherit", "inherit", "inherit"],
+        }).exited
+      );
     });
     `
     );

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { resolveBunCache } from "../packages/opencode-directorate/test/wire/revision.ts";
+import { resolveBunCache } from "../packages/opencode-directorate/test/wire/bun-cache.ts";
 
 const started = performance.now();
 const stress = process.argv.includes("--stress");

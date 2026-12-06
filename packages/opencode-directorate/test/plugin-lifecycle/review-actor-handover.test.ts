@@ -1,10 +1,10 @@
 import { test } from "bun:test";
 // Overlapping activations share durable records and contend for the same writer.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { fixtureGit } from "../git-fixture.ts";
 import { harness, reload, repo, state, twoLocations } from "../harness.ts";
 import { reviewHolder as holderOf } from "../process-claims.ts";
 
@@ -57,15 +57,7 @@ test("a competing activation is refused while the first holds the review; a clea
 test("two linked worktrees sharing the state root can write independent reviews", async () => {
   const primary = repo();
   const linked = path.join(primary, "linked");
-  execFileSync("git", [
-    "-C",
-    primary,
-    "worktree",
-    "add",
-    "-q",
-    "--detach",
-    linked,
-  ]);
+  fixtureGit(primary, ["worktree", "add", "-q", "--detach", linked]);
   writeFileSync(path.join(linked, "src/b.ts"), "export const b = 9\n");
   const { first, second } = await twoLocations(primary, linked);
   const target = { kind: "local" };

@@ -1,13 +1,13 @@
 import { test } from "bun:test";
 // A review through the plugin: ownership, the full and panel flows, gates, notes, and directorate_wait.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { DateTime, Effect, Schema } from "effect";
 
 import { LedgerJson } from "../../src/ledger/entry.ts";
+import { fixtureGit } from "../git-fixture.ts";
 import {
   harness,
   present,
@@ -892,9 +892,7 @@ test("a Seat that returns normally after reading only one region cannot make a c
 
 test("a panel with nothing to review misses no Seat", async () => {
   const dir = repo();
-  execFileSync("git", ["-C", dir, "commit", "-qam", "clean"], {
-    stdio: "pipe",
-  });
+  fixtureGit(dir, ["commit", "-qam", "clean"]);
   const { call } = await harness(dir);
 
   const sealed = await call("directorate_seal", {

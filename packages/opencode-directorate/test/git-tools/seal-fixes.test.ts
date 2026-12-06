@@ -1,6 +1,5 @@
 import { afterAll, afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -25,7 +24,7 @@ import { RawDiff } from "../../src/seal/raw-diff.ts";
 import { Anchor } from "../../src/seal/region.ts";
 import { history, listFiles, readLines } from "../../src/seal/views.ts";
 import { createSeal } from "../capture-fixtures.ts";
-import { initFixtureRepo } from "../git-fixture.ts";
+import { fixtureGit, initFixtureRepo } from "../git-fixture.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
@@ -51,8 +50,7 @@ const testPlatform = platformLayer.pipe(
 const run = <A, E>(effect: Effect.Effect<A, E, Platform>) =>
   runPromise(effect.pipe(Effect.provide(testPlatform)));
 
-const g = (dir: string, ...a: string[]) =>
-  execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" }).toString();
+const g = (dir: string, ...a: string[]) => fixtureGit(dir, a);
 
 const write = (dir: string, p: string, c: string) => {
   fs.mkdirSync(join(dir, p, ".."), { recursive: true });

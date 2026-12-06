@@ -1,7 +1,5 @@
 // Tests run their effects through these runners, which log into memory instead of the console. Nothing here reads or
 // installs the plugin's process-wide tables: the checks after each test (`verifyLogs` in `logs.ts`) do that.
-import { inspect } from "node:util";
-
 import { Cause, Effect, Logger, Predicate } from "effect";
 import type { LogLevel } from "effect";
 
@@ -14,7 +12,7 @@ const memory = Logger.make(({ cause, logLevel, message }) => {
     level: logLevel,
     text: [
       ...parts.map((part) =>
-        Predicate.isString(part) ? part : inspect(part, { depth: 8 })
+        Predicate.isString(part) ? part : Bun.inspect(part, { depth: 8 })
       ),
       ...(cause.reasons.length > 0 ? [Cause.pretty(cause)] : []),
     ].join(" "),

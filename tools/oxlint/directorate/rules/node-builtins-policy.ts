@@ -135,11 +135,11 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/cached-git-spawner.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/changed.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/changed.ts",
   },
   {
@@ -167,7 +167,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/controls/run.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/dispatch-services/dispatch-fixes.test.ts",
   },
   {
@@ -191,7 +191,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/env.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/git-fixture.ts",
   },
   {
@@ -199,7 +199,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/git-tools/git-listing.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/git-tools/platform-git.test.ts",
   },
   {
@@ -207,15 +207,15 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/git-tools/seal-aggregate.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/git-tools/seal-fixes.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/harness.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/harness.ts",
   },
   {
@@ -259,11 +259,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/memory-fs.ts",
   },
   {
-    modules: ["node:util"],
-    path: "packages/opencode-directorate/test/memory-log.ts",
-  },
-  {
-    modules: ["node:fs", "node:module", "node:os", "node:path"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/native-compiler-lifecycle.test.ts",
   },
   {
@@ -271,7 +267,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/overlap/restart.ts",
   },
   {
-    modules: ["node:child_process", "node:events", "node:os"],
+    modules: ["node:os"],
     path: "packages/opencode-directorate/test/overlap/stuck-worker.ts",
   },
   {
@@ -279,7 +275,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/overlap/worker.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:path", "node:util"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/package-contract.test.ts",
   },
   {
@@ -295,7 +291,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/plugin-core/hook-bounds.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/plugin-core/plugin-setup.test.ts",
   },
   {
@@ -307,7 +303,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/plugin-lifecycle/plugin-root.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/plugin-lifecycle/review-actor-handover.test.ts",
   },
   {
@@ -331,7 +327,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/plugin-review/children.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/plugin-review/core.test.ts",
   },
   {
@@ -339,7 +335,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/plugin-review/recovery.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:path"],
+    modules: ["node:fs", "node:path"],
     path: "packages/opencode-directorate/test/plugin-review/session.test.ts",
   },
   {
@@ -357,10 +353,6 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
   {
     modules: ["node:path"],
     path: "packages/opencode-directorate/test/process-claims.ts",
-  },
-  {
-    modules: ["node:util"],
-    path: "packages/opencode-directorate/test/property.ts",
   },
   {
     modules: ["node:fs", "node:os", "node:path"],
@@ -419,7 +411,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/review-services/review-launches.test.ts",
   },
   {
-    modules: ["node:child_process", "node:fs", "node:os", "node:path"],
+    modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/review-support.ts",
   },
   {
@@ -451,7 +443,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/typescript-project.ts",
   },
   {
-    modules: ["node:child_process", "node:fs"],
+    modules: ["node:fs"],
     path: "packages/opencode-directorate/test/wire/archive.ts",
   },
   {
@@ -475,13 +467,7 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/wire/pair.ts",
   },
   {
-    modules: [
-      "node:child_process",
-      "node:fs",
-      "node:fs/promises",
-      "node:os",
-      "node:path",
-    ],
+    modules: ["node:fs", "node:fs/promises", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/wire/revision.ts",
   },
   {

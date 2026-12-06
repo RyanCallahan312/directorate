@@ -1,7 +1,8 @@
 // Shared change detection for the package tests and mutation controls.
-import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+
+import { inheritSync, probeSync, runSync } from "./process.ts";
 
 export const packageRoot = path.resolve(import.meta.dirname, "..");
 
@@ -9,7 +10,7 @@ export const packageRoot = path.resolve(import.meta.dirname, "..");
 export const TEST_TIMEOUT_MS = 60_000;
 
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, encoding: "utf-8" });
+  runSync(["git", ...args], { cwd });
 
 /** Compare with the configured upstream, or the remote default branch for unpublished work. */
 export const defaultRef = (cwd = packageRoot) => {
@@ -19,16 +20,14 @@ export const defaultRef = (cwd = packageRoot) => {
     "refs/remotes/origin/main",
     "refs/heads/main",
   ]) {
-    const { status, stdout } = spawnSync(
-      "git",
-      ["merge-base", "HEAD", target],
+    const { exitCode, stdout } = probeSync(
+      ["git", "merge-base", "HEAD", target],
       {
         cwd,
-        encoding: "utf-8",
       }
     );
 
-    if (status === 0) {
+    if (exitCode === 0) {
       return stdout.trim();
     }
   }
@@ -944,10 +943,9 @@ if (import.meta.main) {
     process.stdout.write(tests.map((test) => `${test}\n`).join(""));
   } else if (tests.length > 0) {
     const run = (...childArgs: string[]) =>
-      spawnSync(process.execPath, childArgs, {
+      inheritSync([process.execPath, ...childArgs], {
         cwd: packageRoot,
-        stdio: "inherit",
-      }).status ?? 1;
+      });
 
     const build = needsGuiBuild(changed, tests) ? run("run", "build") : 0;
     process.exitCode =

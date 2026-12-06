@@ -2,7 +2,6 @@ import { afterAll, afterEach, test } from "bun:test";
 // Dispatch's hooks and session-event consumer act only on what the door committed: a launch or a child link the seal
 // failed to save is neither sent on nor bound.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -41,7 +40,7 @@ import {
 import { createSeal } from "../capture-fixtures.ts";
 import { dispatchConsumer } from "../dispatch-property-support.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
-import { initFixtureRepo } from "../git-fixture.ts";
+import { fixtureGit, initFixtureRepo } from "../git-fixture.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
@@ -80,8 +79,7 @@ const testPlatform = platformLayer.pipe(
 const repo = () => {
   const dir = temp("directorate-repo-");
 
-  const g = (...a: string[]) =>
-    execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+  const g = (...a: string[]) => fixtureGit(dir, a);
 
   initFixtureRepo(dir);
   mkdirSync(path.join(dir, "src"));

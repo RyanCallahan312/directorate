@@ -1,6 +1,5 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -12,7 +11,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Effect, FileSystem, Predicate, Schema } from "effect";
@@ -26,11 +24,11 @@ import {
   validateClientBundleChunk,
 } from "../vite.config.ts";
 import { loadDesktopBundle } from "./gui-bundle.ts";
+import { runAsync } from "./process.ts";
 import { releasePin } from "./release-pin.ts";
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(packageRoot, "../..");
-const run = promisify(execFile);
 
 const DependencyMapSchema = Schema.Record(Schema.String, Schema.String);
 
@@ -380,9 +378,8 @@ const assertPackedServerReloads = async (
   );
 
   const activate = async (expected: string) => {
-    const { stderr, stdout } = await run(
-      process.execPath,
-      ["--no-install", worker],
+    const { stderr, stdout } = await runAsync(
+      [process.execPath, "--no-install", worker],
       {
         cwd: consumer,
         env: {
@@ -540,7 +537,7 @@ const assertRealOpenCodeLoads = async (
   };
 
   const options = { cwd: project, env, timeout: 25_000 };
-  const version = await run(executable, ["--version"], options);
+  const version = await runAsync([executable, "--version"], options);
   assert.equal(version.stderr, "");
   assert.equal(version.stdout.trim(), `opencode v${releasePin.opencode}`);
 
@@ -549,7 +546,7 @@ const assertRealOpenCodeLoads = async (
     "package-fixtures/opencode-pty.py"
   );
 
-  const smoke = await run("python3", [driver, executable], options);
+  const smoke = await runAsync(["python3", driver, executable], options);
   assert.equal(smoke.stderr, "");
   assert.equal(
     smoke.stdout,
@@ -569,9 +566,8 @@ const assertRealOpenCodeLoads = async (
   );
 
   const serve = async (expected: string) => {
-    const { stdout, stderr } = await run(
-      "python3",
-      [driver, executable, expected],
+    const { stdout, stderr } = await runAsync(
+      ["python3", driver, executable, expected],
       { ...options, timeout: 30_000 }
     );
 
@@ -1067,9 +1063,9 @@ const loadAlone = async (modulePath: string) => {
   const url = Bun.pathToFileURL(path.join(packageRoot, modulePath)).href;
 
   try {
-    const { stderr, stdout } = await run(
-      "node",
+    const { stderr, stdout } = await runAsync(
       [
+        "node",
         "--input-type=module",
         "--eval",
         `await import(${JSON.stringify(url)});`,

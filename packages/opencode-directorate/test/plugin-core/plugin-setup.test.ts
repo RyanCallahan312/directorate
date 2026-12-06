@@ -1,7 +1,6 @@
 import { test } from "bun:test";
 // The plugin as it loads: its tools, hooks, agents, and skill, the review scope defaults, and the export and review commands.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import {
   cpSync,
   mkdirSync,
@@ -24,6 +23,7 @@ import { PAGE_SIZE as EXPORT_PAGE_SIZE } from "../../src/records/export-list.ts"
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { fakeCommandLayer } from "../cached-git-spawner.ts";
+import { fixtureGit } from "../git-fixture.ts";
 import {
   globalSettings,
   harness,
@@ -145,7 +145,7 @@ test("registers review, export, and settings tools, four hooks, and the settings
 
 test("review scope falls back from explicit input to project, global, and branch defaults", async () => {
   const dir = repo();
-  const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args]);
+  const git = (...args: string[]) => fixtureGit(dir, args);
   git("switch", "-qc", "feature");
   git("add", "src/a.ts");
   git("commit", "-qm", "branch change");
@@ -448,7 +448,7 @@ test("directorate_export archives every generation and available session trace f
 test("/directorate-export forwards the request and the agent can list review dates across linked worktrees", async () => {
   const dir = repo();
   const linked = path.join(dir, "linked workspace");
-  execFileSync("git", ["-C", dir, "worktree", "add", "-q", "--detach", linked]);
+  fixtureGit(dir, ["worktree", "add", "-q", "--detach", linked]);
 
   const { call, commands, prompts, S } = await harness(dir);
 
@@ -476,11 +476,7 @@ test("/directorate-export forwards the request and the agent can list review dat
           createdAt,
           id,
           ownerSession: undefined,
-          repo: execFileSync(
-            "git",
-            ["-C", location, "rev-parse", "--show-toplevel"],
-            { encoding: "utf-8" }
-          ).trim(),
+          repo: fixtureGit(location, ["rev-parse", "--show-toplevel"]).trim(),
         })
       )
     );

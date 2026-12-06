@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
@@ -12,12 +11,17 @@ import {
 import path from "node:path";
 
 import { trackTemplateCopy } from "./cached-git-spawner.ts";
+import { runSync } from "./process.ts";
+
+export const fixtureGit = (
+  dir: string,
+  args: readonly string[],
+  options?: { readonly env?: NodeJS.ProcessEnv }
+) => runSync(["git", "-C", dir, ...args], options);
 
 /** Match a copied index's stat records to the worktree before sparse checkout. */
 export const refreshFixtureIndex = (dir: string) => {
-  execFileSync("git", ["-C", dir, "update-index", "-q", "--refresh"], {
-    stdio: "pipe",
-  });
+  fixtureGit(dir, ["update-index", "-q", "--refresh"]);
 };
 
 /** Only for fresh, private fixture directories, never bare repos or linked worktrees. */
@@ -32,8 +36,7 @@ export const initFixtureRepo = (dir: string, objectFormat?: "sha256") => {
   const formatArgs =
     objectFormat === undefined ? [] : [`--object-format=${objectFormat}`];
 
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-C", dir, ...args], { stdio: "pipe" });
+  const git = (...args: string[]) => fixtureGit(dir, args);
 
   git("init", "--template=", "-q", "-b", "main", ...formatArgs);
 

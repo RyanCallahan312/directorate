@@ -4,7 +4,6 @@ import { test } from "bun:test";
 // pinned here through an activation that captures the host instead of running the plugin: what each read, write and
 // admission does, how a test holds them, and that a hold the test never let go of is released at its end.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -63,7 +62,7 @@ import {
   cachedGitSpawnerLayer,
   trackedGitSpawnerLayer,
 } from "./cached-git-spawner.ts";
-import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
+import { fixtureGit, initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { nothingLive, verifyGlobals } from "./globals.ts";
 import {
   blockedWaits,
@@ -90,6 +89,7 @@ import {
   runPromiseExit,
   testSignal,
 } from "./logs.ts";
+import { probeSync } from "./process.ts";
 
 const leakOwner = ActivationIdSchema.make("leak-owner");
 const leakClaim = ClaimKeySchema.make("review:leak-test");
@@ -1218,18 +1218,12 @@ const gitPath = () => {
     return original;
   }
 
-  try {
-    // Direct runs do not get the suite runner's resolved macOS Git binary.
-    const binary = execFileSync("/usr/bin/xcrun", ["--find", "git"], {
-      encoding: "utf-8",
-      stdio: "pipe",
-    }).trim();
+  // Direct runs do not get the suite runner's resolved macOS Git binary.
+  const { exitCode, stdout } = probeSync(["/usr/bin/xcrun", "--find", "git"]);
+  const binary = stdout.trim();
 
-    if (path.isAbsolute(binary)) {
-      return [path.dirname(binary), original].join(path.delimiter);
-    }
-  } catch {
-    // Keep the launcher when xcrun cannot locate a direct binary.
+  if (exitCode === 0 && path.isAbsolute(binary)) {
+    return [path.dirname(binary), original].join(path.delimiter);
   }
 
   return original;
@@ -1250,11 +1244,7 @@ const gitEnv = (home: string) => ({
 });
 
 const git = (dir: string, ...args: string[]) =>
-  execFileSync("git", ["-C", dir, ...args], {
-    encoding: "utf-8",
-    env: gitEnv(state),
-    stdio: "pipe",
-  }).trim();
+  fixtureGit(dir, args, { env: gitEnv(state) }).trim();
 
 const nativeGitSpawner = NodeChildProcessSpawner.layer.pipe(
   Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))

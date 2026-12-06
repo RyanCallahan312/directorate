@@ -1,6 +1,5 @@
 import { onTestFinished, test } from "bun:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -24,6 +23,7 @@ import {
   selectTests,
   splitTestWrapper,
 } from "./changed.ts";
+import { runSync } from "./process.ts";
 import { planRun } from "./run.ts";
 
 const pick = (...files: string[]) => selectTests(new Set(files));
@@ -73,6 +73,7 @@ test("a moved port and renamed fixture fall back, and an updated alias reaches i
   }
 
   copyFileSync(new URL("changed.ts", import.meta.url), at("test/changed.ts"));
+  copyFileSync(new URL("process.ts", import.meta.url), at("test/process.ts"));
 
   const manifest = (target: string) =>
     write(
@@ -98,14 +99,14 @@ test("a moved port and renamed fixture fall back, and an updated alias reaches i
     );
 
   const select = (...files: string[]) => {
-    const result = execFileSync(
-      process.execPath,
+    const result = runSync(
       [
+        process.execPath,
         "-e",
         `import { selectTests } from "./test/changed.ts";
       console.log(JSON.stringify(selectTests(new Set(${JSON.stringify(files)}))));`,
       ],
-      { cwd: root, encoding: "utf-8" }
+      { cwd: root }
     );
 
     return JSON.parse(result);
@@ -444,9 +445,8 @@ test("Git changes include committed, staged, unstaged, deleted and nonignored ne
   onTestFinished(() => rmSync(root, { force: true, recursive: true }));
 
   const git = (...args: string[]) =>
-    execFileSync("git", args, {
+    runSync(["git", ...args], {
       cwd: root,
-      encoding: "utf-8",
       env: {
         ...process.env,
         GIT_CONFIG_GLOBAL: devNull,

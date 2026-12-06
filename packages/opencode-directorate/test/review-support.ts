@@ -1,7 +1,6 @@
 import { afterEach } from "bun:test";
 // What the review test files share: repositories to seal, seal and ledger builders, and the fake gh.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -37,6 +36,7 @@ import {
 } from "./cached-git-spawner.ts";
 import { createSeal } from "./capture-fixtures.ts";
 import {
+  fixtureGit,
   initFixtureRepo,
   refreshFixtureIndex,
   repoTemplate,
@@ -152,15 +152,14 @@ export const g = (dir: string, ...a: string[]) => {
     refreshFixtureIndex(dir);
   }
 
-  return execFileSync("git", ["-C", dir, ...a], {
+  return fixtureGit(dir, a, {
     env: {
       ...process.env,
       GIT_AUTHOR_DATE: process.env["GIT_AUTHOR_DATE"] ?? "2026-01-01T00:00:00Z",
       GIT_COMMITTER_DATE:
         process.env["GIT_COMMITTER_DATE"] ?? "2026-01-01T00:00:00Z",
     },
-    stdio: "pipe",
-  }).toString();
+  });
 };
 
 export const MATH =
@@ -189,13 +188,12 @@ const commitFiles = (dir: string, files: Record<string, string | Buffer>) => {
   }
 
   g(dir, "add", ".");
-  execFileSync("git", ["-C", dir, "commit", "-qm", "init"], {
+  fixtureGit(dir, ["commit", "-qm", "init"], {
     env: {
       ...process.env,
       GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
       GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
     },
-    stdio: "pipe",
   });
 };
 

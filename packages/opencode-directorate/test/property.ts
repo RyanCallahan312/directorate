@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { inspect } from "node:util";
 
 import { Arbitrary, Effect, Match } from "effect";
 
@@ -17,7 +16,7 @@ export const check = <A, E>(
           assert.fail(
             [
               Arbitrary.formatCheckFailure(falsified),
-              `minimized: ${inspect(falsified.shrunkInput, { depth: 8 })}`,
+              `minimized: ${Bun.inspect(falsified.shrunkInput, { depth: 8 })}`,
               `replay: check(arbitrary, property, { replay: ${JSON.stringify(falsified.replay)} })`,
             ].join("\n")
           )
