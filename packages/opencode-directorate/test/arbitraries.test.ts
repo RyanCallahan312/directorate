@@ -304,7 +304,7 @@ test("stored epoch fields accept exact finite numbers including raw negative zer
       Object.is(acquiredAt(holder).acquiredAt, value),
       `lease acquiredAt: ${text}`
     );
-    assert.ok(Object.is(decodeJson(leaseWritten).acquiredAt, canonical));
+    assert.ok(Object.is(decodeJson(leaseWritten)["acquiredAt"], canonical));
   }
 
   for (const invalid of ["1e309", "-1e309", "null"]) {
@@ -357,7 +357,7 @@ test("real wire decoders reject malformed models, settings and reversed windows"
     reviewStart,
     ({ held }) => {
       const valid = decodeJson(encodeSeal(held.seal));
-      const created = Date.parse(String(valid.createdAt));
+      const created = Date.parse(String(valid["createdAt"]));
       const deadline = new Date(created - 1).toISOString();
 
       assert.ok(
@@ -365,7 +365,7 @@ test("real wire decoders reject malformed models, settings and reversed windows"
       );
       assert.ok(
         Option.isSome(
-          readSeal(JSON.stringify({ ...valid, deadline: valid.createdAt }))
+          readSeal(JSON.stringify({ ...valid, deadline: valid["createdAt"] }))
         )
       );
     }

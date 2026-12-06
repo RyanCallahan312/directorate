@@ -22,7 +22,7 @@ import {
   withTypeScriptProject,
 } from "./typescript-project.ts";
 
-if (process.env.DIRECTORATE_SHARED_TS_PROJECT === "1") {
+if (process.env["DIRECTORATE_SHARED_TS_PROJECT"] === "1") {
   // This file finishes the shared compiler shard, after the codec inventory.
   afterAll(disposeSharedProjects);
 }

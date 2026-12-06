@@ -176,7 +176,7 @@ const tokenize = (source: string) => {
       const [text] = match;
       offset = SOURCE_TOKEN.lastIndex;
 
-      if (match.groups?.trivia !== undefined) {
+      if (match.groups?.["trivia"] !== undefined) {
         lineBreakBefore ||= /[\r\n\u2028\u2029]/u.test(text);
         continue;
       }
@@ -188,7 +188,7 @@ const tokenize = (source: string) => {
       if (text === "`") {
         const template = readTemplate();
         tokens.push({ ...template, lineBreakBefore });
-      } else if (match.groups?.quoted) {
+      } else if (match.groups?.["quoted"]) {
         tokens.push({
           kind: "string",
           text: text.slice(1, -1),

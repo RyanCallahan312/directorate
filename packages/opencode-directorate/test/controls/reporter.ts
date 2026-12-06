@@ -70,9 +70,9 @@ const unescapeXml = (text: string) =>
 const readAttr = (attrs: string, name: string): string | undefined => {
   const match = new RegExp(`\\b${name}="(?<val>[^"]*)"`, "u").exec(attrs);
 
-  return match?.groups?.val === undefined
+  return match?.groups?.["val"] === undefined
     ? undefined
-    : unescapeXml(match.groups.val);
+    : unescapeXml(match.groups["val"]);
 };
 
 const extractDetail = (message: string, body: string) => {
@@ -84,9 +84,9 @@ const extractDetail = (message: string, body: string) => {
     "";
 
   const frame = FRAME.exec(body)?.groups;
-  const location = frame ? ` (test/${frame.file}:${frame.line})` : "";
+  const location = frame ? ` (test/${frame["file"]}:${frame["line"]})` : "";
 
-  const tokenMatch = REPLAY.exec(`${message}\n${body}`)?.groups?.token;
+  const tokenMatch = REPLAY.exec(`${message}\n${body}`)?.groups?.["token"];
   let replay = tokenMatch;
 
   if (tokenMatch?.startsWith('"') === true) {
@@ -121,7 +121,7 @@ const expectedFailureText = (type: string, message: string, body: string) => {
       nested
     )?.groups;
 
-    return cause?.type === "AssertionError" ? cause.message : undefined;
+    return cause?.["type"] === "AssertionError" ? cause["message"] : undefined;
   }
 
   if (type === "AssertionError" || type === "Error") {
@@ -161,10 +161,10 @@ const parseTestCase = (
     return ReportedSchema.make({ detail: "", file, status: "passed", title });
   }
 
-  const failAttrs = reportedFailure.groups?.attrs ?? "";
+  const failAttrs = reportedFailure.groups?.["attrs"] ?? "";
   const failType = readAttr(failAttrs, "type") ?? "";
   const failMessage = readAttr(failAttrs, "message") ?? "";
-  const failBody = unescapeXml(reportedFailure.groups?.body ?? "");
+  const failBody = unescapeXml(reportedFailure.groups?.["body"] ?? "");
 
   if (failType === "TimeoutError" || failMessage === "test timed out") {
     return ReportedSchema.make({

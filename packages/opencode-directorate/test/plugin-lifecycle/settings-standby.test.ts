@@ -116,7 +116,7 @@ test("a standby server's settings RPC refuses to read or write, naming the lease
     const rpc = standby.client.rpc(DirectorateRpc);
 
     await assert.rejects(
-      present(rpc.write)({
+      present(rpc["write"])({
         previous: { mode: "full" },
         scope: "global",
         settings: { mode: "code-quality" },
@@ -124,7 +124,7 @@ test("a standby server's settings RPC refuses to read or write, naming the lease
       { message: elsewhere, type: "rejected" },
       "a standby server's settings RPC refuses to save, naming the holder"
     );
-    await assert.rejects(present(rpc.settings)(Function.constUndefined()), {
+    await assert.rejects(present(rpc["settings"])(Function.constUndefined()), {
       message: elsewhere,
       type: "rejected",
     });

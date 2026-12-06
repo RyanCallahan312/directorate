@@ -63,7 +63,7 @@ try {
       DIRECTORATE_SETTINGS: path.join(scratch, "settings.json"),
       DIRECTORATE_STATE_DIR: path.join(scratch, "directorate-state"),
       HOME: scratch,
-      PATH: process.env.PATH,
+      PATH: process.env["PATH"],
       XDG_CACHE_HOME: path.join(scratch, ".cache"),
       XDG_CONFIG_HOME: path.join(scratch, ".config"),
       XDG_DATA_HOME: path.join(scratch, ".data"),

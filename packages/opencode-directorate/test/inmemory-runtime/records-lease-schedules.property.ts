@@ -219,7 +219,7 @@ test("lease schedules distinguish heartbeat, stall, reclaim and PID death", () =
       yield* run({ beats: 1, crashDelay: 0, reverse: false });
       yield* check(Arbitrary.schema(Schedule), run, {
         runs: 12,
-        seed: process.env.DIRECTORATE_SCHEDULE_SEED ?? 0x6c_07,
+        seed: process.env["DIRECTORATE_SCHEDULE_SEED"] ?? 0x6c_07,
       });
     })
   ));

@@ -825,7 +825,7 @@ test("a page gives no receipt for missing, partial, or undisplayed regions", () 
     ["R1", "R2", "R3"]
   );
   assert.deepEqual(
-    updated.regions.map((r) => [r.offsets?.owner, r.readBy]),
+    updated.regions.map((r) => [r.offsets?.["owner"], r.readBy]),
     [
       [undefined, ["owner"]],
       [undefined, []],

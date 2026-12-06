@@ -131,7 +131,9 @@ const isIgnored = (repo: string, path: string) =>
 
 const indexMode = (repo: string, path: string) =>
   run(repo, ["ls-files", "--stage", "-z", "--", path]).pipe(
-    Effect.map((out) => /^(?<mode>\d+) [0-9a-f]+ 0\t/u.exec(out)?.groups?.mode)
+    Effect.map(
+      (out) => /^(?<mode>\d+) [0-9a-f]+ 0\t/u.exec(out)?.groups?.["mode"]
+    )
   );
 
 const root = (dir: string) =>

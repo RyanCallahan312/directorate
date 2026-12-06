@@ -699,18 +699,18 @@ const cacheableEnvironment = (options: ChildProcess.CommandOptions) => {
   }
 
   if (
-    env.GIT_CONFIG_GLOBAL !== devNull ||
-    env.GIT_CONFIG_NOSYSTEM !== "1" ||
-    env.GIT_OPTIONAL_LOCKS !== "0" ||
-    (env.GIT_CONFIG_PARAMETERS ?? "") !== "" ||
-    (env.GIT_EXTERNAL_DIFF ?? "") !== "" ||
+    env["GIT_CONFIG_GLOBAL"] !== devNull ||
+    env["GIT_CONFIG_NOSYSTEM"] !== "1" ||
+    env["GIT_OPTIONAL_LOCKS"] !== "0" ||
+    (env["GIT_CONFIG_PARAMETERS"] ?? "") !== "" ||
+    (env["GIT_EXTERNAL_DIFF"] ?? "") !== "" ||
     Object.entries(env).some(
       ([key, value]) =>
         value !== undefined &&
         key.startsWith("GIT_") &&
         !gitEnvironment.has(key)
     ) ||
-    env.PATH?.split(path.delimiter).some((dir) => !path.isAbsolute(dir))
+    env["PATH"]?.split(path.delimiter).some((dir) => !path.isAbsolute(dir))
   ) {
     return;
   }
@@ -721,7 +721,7 @@ const cacheableEnvironment = (options: ChildProcess.CommandOptions) => {
 const systemAttributesPaths = new Map<string | undefined, string | undefined>();
 
 const systemAttributesPath = (env: Record<string, string | undefined>) => {
-  const gitPath = env.PATH;
+  const gitPath = env["PATH"];
 
   if (!systemAttributesPaths.has(gitPath)) {
     // Resolve the compiled-in path with the same Git the child would run.
@@ -770,7 +770,8 @@ const gitConfigFiles = (
   command: string
 ) => {
   const configHome =
-    env.XDG_CONFIG_HOME || (env.HOME && path.join(env.HOME, ".config"));
+    env["XDG_CONFIG_HOME"] ||
+    (env["HOME"] && path.join(env["HOME"], ".config"));
 
   if (configHome === undefined || !path.isAbsolute(configHome)) {
     return;
@@ -780,7 +781,7 @@ const gitConfigFiles = (
     path.join(configHome, "git", name)
   );
 
-  if (env.GIT_ATTR_NOSYSTEM !== "1" && attributeReaders.has(command)) {
+  if (env["GIT_ATTR_NOSYSTEM"] !== "1" && attributeReaders.has(command)) {
     const system = systemAttributesPath(env);
 
     if (system === undefined) {
@@ -1016,7 +1017,7 @@ const replayStored = (
 // The runner owns the directory and its lifetime. Disk I/O is optional: a
 // missing directory, incomplete record, or failed write is a cache miss.
 const cacheFile = (key: string) => {
-  const dir = process.env.DIRECTORATE_GIT_CACHE_DIR;
+  const dir = process.env["DIRECTORATE_GIT_CACHE_DIR"];
 
   return dir === undefined
     ? undefined
@@ -1288,7 +1289,7 @@ const nativeSpawnerLayer = NodeChildProcessSpawner.layer.pipe(
  * caller cycles through distinct states and later returns to an earlier one.
  */
 export const fixtureGitSpawnerLayer = (repoDir: string) => {
-  if (process.env.DIRECTORATE_NATIVE_GIT === "1") {
+  if (process.env["DIRECTORATE_NATIVE_GIT"] === "1") {
     return nativeSpawnerLayer;
   }
 
@@ -1326,7 +1327,7 @@ export const trackedGitSpawnerLayer = Layer.effect(
       Effect.suspend(() => {
         const spawn = native.spawn(command);
 
-        if (process.env.DIRECTORATE_NATIVE_GIT === "1") {
+        if (process.env["DIRECTORATE_NATIVE_GIT"] === "1") {
           return spawn;
         }
 

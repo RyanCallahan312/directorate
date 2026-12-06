@@ -155,9 +155,9 @@ export const g = (dir: string, ...a: string[]) => {
   return execFileSync("git", ["-C", dir, ...a], {
     env: {
       ...process.env,
-      GIT_AUTHOR_DATE: process.env.GIT_AUTHOR_DATE ?? "2026-01-01T00:00:00Z",
+      GIT_AUTHOR_DATE: process.env["GIT_AUTHOR_DATE"] ?? "2026-01-01T00:00:00Z",
       GIT_COMMITTER_DATE:
-        process.env.GIT_COMMITTER_DATE ?? "2026-01-01T00:00:00Z",
+        process.env["GIT_COMMITTER_DATE"] ?? "2026-01-01T00:00:00Z",
     },
     stdio: "pipe",
   }).toString();

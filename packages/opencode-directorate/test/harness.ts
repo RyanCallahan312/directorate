@@ -228,7 +228,7 @@ export const registerHarnessAfterEach = (register: AfterEachRegister) => {
   });
 };
 
-if (process.env.DIRECTORATE_BUN_PRELOAD !== "1") {
+if (process.env["DIRECTORATE_BUN_PRELOAD"] !== "1") {
   registerHarnessAfterEach(afterEach);
 }
 
@@ -439,7 +439,7 @@ export const sealOf = (out: string): string => {
   const seal =
     /(?:Containment sealed|Resumed containment) `(?<seal>directorate-[^`]+)`/u.exec(
       out
-    )?.groups?.seal;
+    )?.groups?.["seal"];
 
   assert.ok(seal, out);
 

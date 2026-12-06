@@ -370,7 +370,7 @@ test("a spawned child is a plain XState actor ref, not an EffectActor", () =>
   runPromise(
     Effect.gen(function* spawned() {
       const actor = yield* createEffectActor(parent);
-      const child = actor.getSnapshot().children.kid;
+      const child = actor.getSnapshot().children["kid"];
 
       assert.ok(actor instanceof EffectActor);
       assert.ok(child);

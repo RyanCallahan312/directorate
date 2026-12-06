@@ -680,8 +680,8 @@ const exactDiagnostic = (
 
   const source = readFileSync(path.join(pkg, file), "utf-8");
   const start = source.indexOf(operation);
-  const line = Number(location.line);
-  const column = Number(location.column);
+  const line = Number(location["line"]);
+  const column = Number(location["column"]);
   const rows = source.split("\n");
   const row = rows[line - 1];
 

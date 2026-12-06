@@ -42,11 +42,16 @@
             "options": {
               "diagnosticSeverity": {
                 "abortControllerInEffect": "error",
+                "anyUnknownInErrorContext": "error",
                 "cryptoRandomUUIDInEffect": "error",
+                "effectTryWithoutCatch": "error",
                 "extendsNativeError": "error",
+                "globalDateInEffect": "error",
                 "globalFetchInEffect": "error",
+                "globalJsonInEffect": "error",
                 "globalRandomInEffect": "error",
                 "globalTimersInEffect": "error",
+                "missingConcurrencyOption": "error",
                 "newPromise": "error",
                 "processEnvInEffect": "error",
                 "serviceNotAsClass": "error"

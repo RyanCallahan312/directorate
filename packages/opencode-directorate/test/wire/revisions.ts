@@ -193,7 +193,7 @@ const ensureCachedRevision = async (ref: string, signal?: AbortSignal) => {
     await extractRevision(repoRoot, commit, archive, checkout, signal);
 
     const cache =
-      process.env.BUN_INSTALL_CACHE_DIR ?? resolveBunCache(repoRoot);
+      process.env["BUN_INSTALL_CACHE_DIR"] ?? resolveBunCache(repoRoot);
 
     await installRevision(
       checkout,
@@ -201,7 +201,7 @@ const ensureCachedRevision = async (ref: string, signal?: AbortSignal) => {
         BUN_INSTALL_CACHE_DIR: cache,
         HOME: home,
         NO_COLOR: "1",
-        PATH: process.env.PATH,
+        PATH: process.env["PATH"],
         TMPDIR: staging,
       },
       false,

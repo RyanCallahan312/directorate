@@ -92,7 +92,7 @@ const runOxlintFixture = async (
 const fixtureRoots: string[] = [];
 
 const makeFixtureDir = async () => {
-  const base = process.env.DIRECTORATE_SYSTEM_TMPDIR ?? tmpdir();
+  const base = process.env["DIRECTORATE_SYSTEM_TMPDIR"] ?? tmpdir();
 
   const dir = await mkdtemp(
     path.join(await realpath(base), "directorate-oxlint-sentinel-")

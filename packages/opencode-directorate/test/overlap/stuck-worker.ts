@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 // Use the same entrypoint filter and inherited pipes as the real overlap worker.
 test("live cross-copy reload", async () => {
   assert.equal(tmpdir(), process.cwd());
-  assert.equal(process.env.HOME, process.cwd());
+  assert.equal(process.env["HOME"], process.cwd());
 
   // Stay alive on SIGTERM so the worker can reap its own descendant before exiting.
   let terminating = false;

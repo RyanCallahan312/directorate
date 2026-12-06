@@ -53,7 +53,7 @@ const machine = setupEffect({
     delivered: { type: "final" },
     delivering: {
       invoke: {
-        input: ({ context }) => ({ parcel: context.parcel }),
+        input: ({ context }) => ({ parcel: context["parcel"] }),
         onDone: ({ context, event }) => ({
           context: { ...context, receipt: event.output },
           target: "delivered",
@@ -95,7 +95,7 @@ test("a hosted machine processes an event through its service, and closing the s
 
         const done = yield* waitFor(actor, (s) => s.matches("delivered"));
 
-        return done.context.receipt;
+        return done.context["receipt"];
       }).pipe(Effect.scoped, Effect.provideService(Carrier, answering));
 
       assert.equal(receipt, "receipt:p1");

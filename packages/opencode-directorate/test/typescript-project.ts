@@ -96,7 +96,7 @@ export const withTypeScriptProject = async <T>(
     }
   };
 
-  if (process.env.DIRECTORATE_SHARED_TS_PROJECT !== "1") {
+  if (process.env["DIRECTORATE_SHARED_TS_PROJECT"] !== "1") {
     await using api = new API({ cwd: root });
 
     return await useSnapshot(api);

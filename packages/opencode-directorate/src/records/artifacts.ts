@@ -16,7 +16,7 @@ const GENERATION =
 export const generationOf = (name: string) => {
   const groups = GENERATION.exec(name)?.groups;
 
-  return groups && Number(groups.diff ?? groups.snapshot ?? 0);
+  return groups && Number(groups["diff"] ?? groups["snapshot"] ?? 0);
 };
 
 const snapshotWriter = (

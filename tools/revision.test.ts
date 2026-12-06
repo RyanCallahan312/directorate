@@ -52,13 +52,13 @@ test.serial(
       path.join(await realpath(tmpdir()), "directorate-bun-cache-")
     );
 
-    const original = process.env.BUN_INSTALL_CACHE_DIR;
+    const original = process.env["BUN_INSTALL_CACHE_DIR"];
 
     onTestFinished(async () => {
       if (original === undefined) {
-        delete process.env.BUN_INSTALL_CACHE_DIR;
+        delete process.env["BUN_INSTALL_CACHE_DIR"];
       } else {
-        process.env.BUN_INSTALL_CACHE_DIR = original;
+        process.env["BUN_INSTALL_CACHE_DIR"] = original;
       }
 
       await rm(root, { force: true, recursive: true });
@@ -69,7 +69,7 @@ test.serial(
       /bun pm cache failed/u
     );
     await writeFile(path.join(root, "package.json"), "{}");
-    process.env.BUN_INSTALL_CACHE_DIR = "cache with spaces";
+    process.env["BUN_INSTALL_CACHE_DIR"] = "cache with spaces";
     assert.equal(resolveBunCache(root), path.join(root, "cache with spaces"));
 
     await assert.rejects(

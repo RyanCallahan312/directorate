@@ -253,7 +253,7 @@ export const withRevision = async <T>(
     }
 
     const checkout = path.join(scratch, "worktree");
-    const configuredCache = process.env.BUN_INSTALL_CACHE_DIR;
+    const configuredCache = process.env["BUN_INSTALL_CACHE_DIR"];
 
     const cache =
       configuredCache === undefined
@@ -276,7 +276,7 @@ export const withRevision = async <T>(
           BUN_INSTALL_CACHE_DIR: cache,
           HOME: home,
           NO_COLOR: "1",
-          PATH: process.env.PATH,
+          PATH: process.env["PATH"],
           TMPDIR: scratch,
         },
         options.packageOnly === true,

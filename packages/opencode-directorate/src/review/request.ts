@@ -52,7 +52,7 @@ export const recheckFlag = (text: string) => {
   return flag
     ? {
         rest: text.slice(flag[0].length).trim(),
-        seal: flag.groups?.seal,
+        seal: flag.groups?.["seal"],
       }
     : undefined;
 };
@@ -77,7 +77,7 @@ const parseRequest = (text: string) => {
     return Result.succeed(ReviewRequest.make({ body: text }));
   }
 
-  const scope = flag.groups?.value;
+  const scope = flag.groups?.["value"];
 
   return isReviewScope(scope)
     ? Result.succeed(

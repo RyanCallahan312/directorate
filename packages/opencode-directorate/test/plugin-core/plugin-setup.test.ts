@@ -229,7 +229,7 @@ test("the plugin registers bundled review agents and skill without discovery fil
   const lines = rawSkill.split(/\r?\n/u);
   assert.ok(lines.length < 500, `SKILL.md is ${lines.length} lines (<500)`);
   const fmMatch = /^---\r?\n(?<yaml>[\s\S]*?)\r?\n---\r?\n/u.exec(rawSkill);
-  assert.ok(fmMatch?.groups?.yaml, "SKILL.md has YAML frontmatter");
+  assert.ok(fmMatch?.groups?.["yaml"], "SKILL.md has YAML frontmatter");
 
   const PortableFrontmatter = Schema.Struct({
     "allowed-tools": Schema.optionalKey(Schema.String),
@@ -246,7 +246,7 @@ test("the plugin registers bundled review agents and skill without discovery fil
   });
 
   const fm = Schema.decodeUnknownSync(PortableFrontmatter)(
-    Yaml.parse(fmMatch.groups.yaml),
+    Yaml.parse(fmMatch.groups["yaml"]),
     { onExcessProperty: "error" }
   );
 

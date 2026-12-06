@@ -110,7 +110,7 @@ const extractClientSlashCommands = (source: string): ReadonlySet<string> =>
         /\bslash:\s*\{\s*name:\s*["'](?<name>directorate-[a-z0-9-]+)["']\s*\}/gu
       ),
     ].flatMap((match) =>
-      match.groups?.name === undefined ? [] : [match.groups.name]
+      match.groups?.["name"] === undefined ? [] : [match.groups["name"]]
     )
   );
 
@@ -191,7 +191,7 @@ export const verifySlashCommands = (repoRoot: string): readonly string[] => {
       for (const match of line.matchAll(
         /(?<![A-Za-z0-9_.-])\/(?<cmd>directorate-[a-z0-9-]+)/gu
       )) {
-        const cmd = match.groups?.cmd;
+        const cmd = match.groups?.["cmd"];
 
         if (cmd === undefined) {
           continue;
@@ -430,8 +430,8 @@ export const verifyDocumentedScripts = (
       for (const match of line.matchAll(
         /\bbun\s+run\s+(?:--cwd\s+(?<cwd>[^\s`"')]+)\s+)?(?<script>[A-Za-z0-9][A-Za-z0-9:_-]*)/gu
       )) {
-        const script = match.groups?.script;
-        const cwdArg = match.groups?.cwd;
+        const script = match.groups?.["script"];
+        const cwdArg = match.groups?.["cwd"];
 
         if (script === undefined) {
           continue;
@@ -481,7 +481,7 @@ const slugHeading = (heading: string) =>
     .replaceAll(/\s+/gu, "-");
 
 const updateFence = (line: string, active: string | undefined) => {
-  const marker = fencePattern.exec(line)?.groups?.marker;
+  const marker = fencePattern.exec(line)?.groups?.["marker"];
 
   if (marker === undefined) {
     return { active, isFence: false };
@@ -511,7 +511,7 @@ const markdownAnchors = (filePath: string): ReadonlySet<string> => {
       continue;
     }
 
-    const heading = headingPattern.exec(line)?.groups?.text;
+    const heading = headingPattern.exec(line)?.groups?.["text"];
 
     if (heading === undefined) {
       continue;
@@ -595,7 +595,7 @@ export const verifyMarkdownLinks = (repoRoot: string): readonly string[] => {
       const prose = line.replaceAll(/`[^`]*`/gu, "");
 
       for (const match of prose.matchAll(linkPattern)) {
-        const rawTarget = match.groups?.target;
+        const rawTarget = match.groups?.["target"];
 
         if (rawTarget === undefined) {
           continue;
@@ -686,7 +686,7 @@ const checkCatalogVersionPolicy = (
   skillText: string,
   rootManifest: typeof RootManifestSchema.Type
 ): readonly string[] => {
-  const catalogEffect = rootManifest.catalog?.effect;
+  const catalogEffect = rootManifest.catalog?.["effect"];
 
   if (catalogEffect === undefined) {
     return [];
@@ -696,7 +696,7 @@ const checkCatalogVersionPolicy = (
 
   const exactTarget = /This skill targets `effect@(?<ver>[^`]+)`\./u.exec(
     skillText
-  )?.groups?.ver;
+  )?.groups?.["ver"];
 
   if (exactTarget !== undefined && exactTarget !== catalogEffect) {
     issues.push(

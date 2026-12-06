@@ -144,9 +144,11 @@ export const validateNodeTest = (
 
   if (
     !stdout.startsWith(nodeTapBanner) ||
-    results.length !== Number(summary.groups?.tests) ||
+    results.length !== Number(summary.groups?.["tests"]) ||
     results.map(([result]) => result).join("") !== body ||
-    !results.every(({ groups }, index) => Number(groups?.index) === index + 1)
+    !results.every(
+      ({ groups }, index) => Number(groups?.["index"]) === index + 1
+    )
   ) {
     return "Node emitted unexpected TAP output.";
   }

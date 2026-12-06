@@ -74,7 +74,7 @@ const machineSuiteLeaves = (directory: string) => {
       );
     }
 
-    const specifier = statement.groups?.specifier;
+    const specifier = statement.groups?.["specifier"];
 
     if (specifier !== undefined) {
       try {
@@ -623,7 +623,7 @@ if (import.meta.main) {
       GIT_CONFIG_GLOBAL: devNull,
       GIT_CONFIG_NOSYSTEM: "1",
       PATH: gitPath,
-      XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME ?? xdgConfig,
+      XDG_CONFIG_HOME: process.env["XDG_CONFIG_HOME"] ?? xdgConfig,
     };
 
     const args = process.argv.slice(2);

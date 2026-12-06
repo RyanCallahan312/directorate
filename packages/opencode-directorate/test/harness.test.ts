@@ -1040,7 +1040,7 @@ test("a reload keeps the host's state, with and without overlap; two Locations s
 const gitDir = () => realpathSync(mkdtempSync(path.join(state, "git-parity-")));
 
 const gitPath = () => {
-  const original = process.env.PATH;
+  const original = process.env["PATH"];
 
   if (process.platform !== "darwin" || Bun.which("git") !== "/usr/bin/git") {
     return original;
@@ -1166,14 +1166,14 @@ const assertGitParity = async (
 
 const cacheTest = (name: string, run: () => Promise<void>) =>
   test.serial(name, async () => {
-    const nativeGit = process.env.DIRECTORATE_NATIVE_GIT;
-    delete process.env.DIRECTORATE_NATIVE_GIT;
+    const nativeGit = process.env["DIRECTORATE_NATIVE_GIT"];
+    delete process.env["DIRECTORATE_NATIVE_GIT"];
 
     try {
       await run();
     } finally {
       if (nativeGit !== undefined) {
-        process.env.DIRECTORATE_NATIVE_GIT = nativeGit;
+        process.env["DIRECTORATE_NATIVE_GIT"] = nativeGit;
       }
     }
   });

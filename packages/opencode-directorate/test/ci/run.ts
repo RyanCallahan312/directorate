@@ -87,15 +87,15 @@ const expectedBunSkips = (
   const matched = new Set<number>();
 
   for (const { groups } of skippedCases) {
-    if (groups?.file === undefined) {
+    if (groups?.["file"] === undefined) {
       return false;
     }
 
-    const reportedFile = resolveFile(groups.file);
+    const reportedFile = resolveFile(groups["file"]);
 
     const index = allowedSkips.findIndex(
       (allowed) =>
-        groups.name === allowed.name &&
+        groups["name"] === allowed.name &&
         allowed.files.some((file) => resolveFile(file) === reportedFile)
     );
 
@@ -114,7 +114,7 @@ const bunJunitTotals = (junit: string) => {
   const attributes = header.matchAll(/\s(?<key>[a-z]+)="(?<value>[^"]*)"/gu);
 
   const totals = new Map(
-    attributes.map(({ groups }) => [groups?.key, groups?.value])
+    attributes.map(({ groups }) => [groups?.["key"], groups?.["value"]])
   );
 
   const tests = Number(totals.get("tests"));

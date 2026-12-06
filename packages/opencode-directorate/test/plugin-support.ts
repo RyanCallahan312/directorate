@@ -83,7 +83,7 @@ export const fileShipFinding = async (
   h: Awaited<ReturnType<typeof harness>>
 ) => {
   const shipID = Schema.decodeUnknownSync(Schema.String)(
-    shipState(h.S("lead")).id
+    shipState(h.S("lead"))["id"]
   );
 
   const review = (tool: string, input: ToolInput, session = "reviewer") =>
@@ -98,7 +98,7 @@ export const fileShipFinding = async (
 
   const seal = sealOf(content);
   assert.deepEqual(
-    shipState(h.S("lead")).chain,
+    shipState(h.S("lead"))["chain"],
     [seal],
     "the initial seal links at creation"
   );
@@ -301,7 +301,7 @@ export const shipWithOpenReview = async (h: Harness) => {
   await h.ship("--scope local");
   await h.deliver();
   await h.createSession("reviewer", LIAISON, "lead");
-  const shipID = String(shipState(h.S("lead")).id);
+  const shipID = String(shipState(h.S("lead"))["id"]);
 
   const sealed = await h.call(
     "directorate_seal",
@@ -339,8 +339,8 @@ export const shipAwaitingWorker = async (h: Harness) => {
       sessionID: lead,
     },
   ]);
-  assert.equal(shipState(lead).status, "active");
-  assert.equal(shipState(lead).inbox, undefined);
+  assert.equal(shipState(lead)["status"], "active");
+  assert.equal(shipState(lead)["inbox"], undefined);
 
   return lead;
 };

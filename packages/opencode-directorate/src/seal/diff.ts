@@ -22,7 +22,7 @@ export const hunkHeader = (line: string) => {
   )?.groups;
 
   return groups
-    ? { newStart: Number(groups.new), oldStart: Number(groups.old) }
+    ? { newStart: Number(groups["new"]), oldStart: Number(groups["old"]) }
     : undefined;
 };
 

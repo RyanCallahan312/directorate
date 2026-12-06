@@ -354,8 +354,8 @@ test("settings dialogs do not save unchanged drafts or overwrite changes saved b
   const dir = repo();
   const first = await harness(dir);
   const second = await harness(dir);
-  const write = present(first.client.rpc(DirectorateRpc).write);
-  const staleWrite = present(second.client.rpc(DirectorateRpc).write);
+  const write = present(first.client.rpc(DirectorateRpc)["write"]);
+  const staleWrite = present(second.client.rpc(DirectorateRpc)["write"]);
 
   await write({
     previous: {},

@@ -818,7 +818,7 @@ test("a checked-out submodule signs its commit: moving it again after the seal i
   g(dir, "commit", "-qm", "sub at a");
   g(join(dir, "sub"), "checkout", "-q", b);
   const seal = await local(dir);
-  assert.notEqual(seal.sigs?.sub, "deleted");
+  assert.notEqual(seal.sigs?.["sub"], "deleted");
   assert.ok(!seal.deleted.includes("sub"));
   g(join(dir, "sub"), "checkout", "-q", c);
   const cur = await run(currentFingerprint(seal));

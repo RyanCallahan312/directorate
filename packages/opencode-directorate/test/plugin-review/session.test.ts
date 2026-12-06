@@ -694,7 +694,7 @@ test("a reported seal pages a long region through from, and saves nothing", asyn
   const from = new RegExp(
     `\\[${wide} continues: \\d+ more lines; call directorate_diff again with regions \\["${wide}"\\] and from (?<from>\\d+)\\]`,
     "u"
-  ).exec(first)?.groups?.from;
+  ).exec(first)?.groups?.["from"];
 
   assert.ok(from, first);
   assert.equal(await page({}), first, "nothing advanced on its own");

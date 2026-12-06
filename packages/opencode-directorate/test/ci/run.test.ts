@@ -467,7 +467,7 @@ test("second worker observes pass seed", () => {
         cwd: scratch,
         env: {
           ...process.env,
-          PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ""}`,
+          PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env["PATH"] ?? ""}`,
           SHIP_HANDOFF_REPLAY: "local replay must not leak",
           SHIP_HANDOFF_RUNS: "999",
         },
@@ -501,7 +501,7 @@ test("second worker observes pass seed", () => {
       const command =
         /Replay shard from [^:]+: (?<command>.* --shard 1 -- .*)/u.exec(
           failed.stderr
-        )?.groups?.command;
+        )?.groups?.["command"];
 
       assert.ok(command, failed.stderr);
       assert.match(command, /--stress-seed 911 --jobs 1 --shard 1/u);

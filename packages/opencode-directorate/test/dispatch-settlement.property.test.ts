@@ -882,11 +882,11 @@ const runScenario = (scenario: Scenario) =>
 
 // ---------- the specification ----------
 
-const SEED = process.env.DIRECTORATE_DISPATCH_SEED ?? 20_261_127;
+const SEED = process.env["DIRECTORATE_DISPATCH_SEED"] ?? 20_261_127;
 const RUNS = 600;
 
 const parseShard = () => {
-  const raw = process.env.DIRECTORATE_DISPATCH_SHARD;
+  const raw = process.env["DIRECTORATE_DISPATCH_SHARD"];
 
   if (raw === undefined) {
     return;
@@ -898,8 +898,8 @@ const parseShard = () => {
     throw new Error(`invalid DIRECTORATE_DISPATCH_SHARD: ${raw}`);
   }
 
-  const part = Number(match.groups.part);
-  const total = Number(match.groups.total);
+  const part = Number(match.groups["part"]);
+  const total = Number(match.groups["total"]);
 
   if (
     !Number.isSafeInteger(part) ||

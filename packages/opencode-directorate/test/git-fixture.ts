@@ -110,7 +110,7 @@ export const repoTemplate = (
 
   return (): string => {
     if (template === undefined) {
-      const cacheDir = process.env.DIRECTORATE_TEMPLATE_CACHE_DIR;
+      const cacheDir = process.env["DIRECTORATE_TEMPLATE_CACHE_DIR"];
 
       if (cacheDir === undefined) {
         const seed = newDir();
