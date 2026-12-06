@@ -532,7 +532,7 @@ export const reachedFrom = memoizeByFile((file): ReadonlySet<string> =>
 );
 
 const packageContract = "test/package-contract.test.ts";
-const overlap = "test/reload-overlap.test.ts";
+const restartUpgrade = "test/restart-upgrade.test.ts";
 const contracts = "test/contracts.test.ts";
 const wire = "test/wire-compatibility.test.ts";
 const inventory = "test/machines-inventory.test.ts";
@@ -567,7 +567,7 @@ const runtimeConsumers = {
   "skills/": ["src/agents/registration.ts", packageContract],
   "src/AGENTS.md": [inventory],
   "test/machines/fixtures/": [inventory],
-  "test/overlap/": [overlap],
+  "test/overlap/restart.ts": [restartUpgrade],
   "test/package-fixtures/": [packageContract],
   "test/stored/": [contracts, wire],
   "test/wire/": [wire],
@@ -789,9 +789,9 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
   const releaseHit = [...hits].some(
     (file) =>
       file === "test/release-pin.ts" ||
-      file.startsWith("test/overlap/") ||
+      file === "test/overlap/restart.ts" ||
       file.startsWith("test/wire/") ||
-      file === overlap ||
+      file === restartUpgrade ||
       file === wire ||
       (file.startsWith("test/stored/") && file !== "test/stored/surface.json")
   );
@@ -807,9 +807,11 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
     if (
       !complete &&
       !releaseHit &&
-      (root.file === wire || root.file === overlap)
+      (root.file === wire || root.file === restartUpgrade)
     ) {
-      deferred.add(root.file === wire ? "cross-release wire" : "hot overlap");
+      deferred.add(
+        root.file === wire ? "cross-release wire" : "restart upgrade"
+      );
 
       return [];
     }

@@ -103,7 +103,7 @@ if (isolate === undefined) {
   describe("package test selection", () => {
     const crossRelease = [
       "test/wire-compatibility.test.ts",
-      "test/reload-overlap.test.ts",
+      "test/restart-upgrade.test.ts",
     ];
 
     const compiler = [

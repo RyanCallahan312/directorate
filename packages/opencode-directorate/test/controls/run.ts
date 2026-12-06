@@ -49,7 +49,12 @@ import {
 } from "../changed.ts";
 import { controls } from "./catalog.ts";
 import type { CompileGuard, Control, Guard } from "./control.ts";
-import { parseBunReport } from "./reporter.ts";
+import {
+  assertionsBeforeTeardown,
+  caseIdOf,
+  parseBunReport,
+  stableId,
+} from "./reporter.ts";
 import type { Reported } from "./reporter.ts";
 
 const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -430,7 +435,7 @@ const runtimeGuardIssue = ({ guards, id }: Control, pkg: string) => {
     return `no guarding test is named: ${id}`;
   }
 
-  for (const { failure, file, title } of guards) {
+  for (const { assertionId, caseId, failure, file, title } of guards) {
     if (
       path.posix.normalize(file) !== file ||
       !file.startsWith("test/") ||
@@ -443,7 +448,15 @@ const runtimeGuardIssue = ({ guards, id }: Control, pkg: string) => {
       return `missing guard title: ${id} ${file}`;
     }
 
-    if (!failure?.trim()) {
+    if (caseId !== undefined || assertionId !== undefined) {
+      if (
+        !stableId.test(caseId ?? "") ||
+        !stableId.test(assertionId ?? "") ||
+        failure !== undefined
+      ) {
+        return `invalid stable case/assertion pin: ${id} ${file} "${title}"`;
+      }
+    } else if (!failure?.trim()) {
       return `missing expected failure: ${id} ${file} "${title}"`;
     }
   }
@@ -472,6 +485,7 @@ interface RunOutcome {
   readonly timedOut: boolean;
   readonly tests: readonly Reported[];
   readonly output: string;
+  readonly teardownAssertions: ReadonlyMap<string, string>;
 }
 
 interface ChildOutcome {
@@ -491,7 +505,8 @@ const spawnChecked = (
   pkg: string,
   args: readonly string[],
   timeoutMs: number,
-  env: Readonly<Record<string, string>>
+  env: Readonly<Record<string, string>>,
+  captureStderr?: (chunk: string) => void
 ): Effect.Effect<ChildOutcome> =>
   Effect.gen(function* runChild() {
     const home = path.join(pkg, "..", "..", "home");
@@ -521,7 +536,11 @@ const spawnChecked = (
       [
         child.exitCode,
         child.stdout.pipe(Stream.decodeText(), Stream.mkString),
-        child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+        child.stderr.pipe(
+          Stream.decodeText(),
+          Stream.tap((chunk) => Effect.sync(() => captureStderr?.(chunk))),
+          Stream.mkString
+        ),
       ],
       { concurrency: 3 }
     );
@@ -555,6 +574,16 @@ const childSlots = Semaphore.makeUnsafe(jobs);
 const runChecked = (...args: Parameters<typeof spawnChecked>) =>
   spawnChecked(...args).pipe(childSlots.withPermit);
 
+const matchesTitle = (guard: Guard, title: string) =>
+  guard.caseId === undefined
+    ? guard.title === title
+    : guard.caseId === caseIdOf(title);
+
+const titlePattern = (guard: Guard) =>
+  guard.caseId === undefined
+    ? escapeRegExp(guard.title)
+    : String.raw`(?:.* )?\[case:${escapeRegExp(guard.caseId)}\] .*`;
+
 const runGuards = (
   pkg: string,
   file: string,
@@ -567,7 +596,8 @@ const runGuards = (
     mkdirSync(reports, { recursive: true });
     const reportFile = path.join(reports, `${crypto.randomUUID()}.xml`);
 
-    const pattern = `^(?:${guards.map((guard) => escapeRegExp(guard.title)).join("|")})$`;
+    const pattern = `^(?:${guards.map(titlePattern).join("|")})$`;
+    const observedStderr: string[] = [];
 
     return runChecked(
       pkg,
@@ -583,7 +613,8 @@ const runGuards = (
         `./${file}`,
       ],
       timeoutMs,
-      env
+      env,
+      (chunk) => observedStderr.push(chunk)
     ).pipe(
       Effect.map(({ code, problem, stderr, stdout, timedOut }): RunOutcome => {
         const junit = existsSync(reportFile)
@@ -592,17 +623,20 @@ const runGuards = (
 
         rmSync(reportFile, { force: true });
 
+        const capturedStderr = timedOut ? observedStderr.join("") : stderr;
+
         const { complete, tests, unexpectedStderr, unexpectedStdout } =
           parseBunReport({
-            guardTitles: new Set(guards.map((guard) => guard.title)),
             junit,
-            stderr,
+            selected: (title) =>
+              guards.some((guard) => matchesTitle(guard, title)),
+            stderr: capturedStderr,
             stdout,
           });
 
         return {
           code,
-          output: `${stdout}\n${stderr}`,
+          output: `${stdout}\n${capturedStderr}`,
           problem:
             problem ??
             (unexpectedStderr === undefined
@@ -615,6 +649,9 @@ const runGuards = (
               ? undefined
               : `reporter did not finish${stderr === "" ? "" : `: ${stderr.slice(0, 400)}`}`),
           tests,
+          teardownAssertions: timedOut
+            ? assertionsBeforeTeardown(capturedStderr)
+            : new Map(),
           timedOut,
         };
       })
@@ -739,7 +776,12 @@ const byFile = (guards: readonly Guard[]) => {
 };
 
 const matchesGuard = (guard: Guard, test: Reported) =>
-  guard.file === test.file && guard.title === test.title;
+  guard.file === test.file && matchesTitle(guard, test.title);
+
+const matchesFailure = (guard: Guard, test: Reported) =>
+  guard.assertionId === undefined
+    ? test.failure?.includes(guard.failure)
+    : test.assertionId === guard.assertionId;
 
 /** One result per exact named guard, plus any process-level issue that invalidates them. */
 const judge = (
@@ -778,16 +820,22 @@ const judge = (
     }
 
     if (test !== undefined) {
-      if (test.status === "failed" && !test.failure?.includes(guard.failure)) {
+      if (test.status === "failed" && !matchesFailure(guard, test)) {
+        const expected =
+          guard.assertionId === undefined
+            ? `failure containing ${JSON.stringify(guard.failure)}`
+            : `assertion [assert:${guard.assertionId}]`;
+
         return {
           ...test,
-          detail: `expected failure containing ${JSON.stringify(guard.failure)}; got ${test.detail}`,
+          detail: `expected ${expected}; got ${test.detail}`,
           file: guard.file,
           status: "invalid",
+          title: guard.title,
         };
       }
 
-      return { ...test, file: guard.file };
+      return { ...test, file: guard.file, title: guard.title };
     }
 
     if (run.timedOut) {
@@ -805,7 +853,21 @@ const judge = (
     };
   });
 
-  return { evidence, hung: run.timedOut, issue };
+  const hungAfterAssertion =
+    run.timedOut &&
+    guards.some(
+      (guard) =>
+        (guard.caseId !== undefined &&
+          run.teardownAssertions.get(guard.caseId) === guard.assertionId) ||
+        run.tests.some(
+          (test) =>
+            test.status === "failed" &&
+            matchesGuard(guard, test) &&
+            matchesFailure(guard, test)
+        )
+    );
+
+  return { evidence, hung: run.timedOut, hungAfterAssertion, issue };
 };
 
 const makeResult =
@@ -958,15 +1020,37 @@ const runControl = Effect.fnUntraced(function* controlRun(
   }
 
   const hung = judged.filter((j) => j.hung).map((j) => j.file);
+
+  const stuckTeardown = judged
+    .filter((j) => j.hungAfterAssertion)
+    .map((j) => j.file);
+
   const timedOut = evidence.some(({ status }) => status === "timeout");
+  const watchdogs = evidence.filter(({ status }) => status === "watchdog");
 
-  if (hung.length > 0 || timedOut) {
-    const detail =
-      hung.length > 0
-        ? `${hung.join(", ")} ran past ${timeoutMs / 1000} s`
-        : "guard timed out instead of failing";
+  if (stuckTeardown.length > 0) {
+    return result(
+      "harness failure",
+      `${stuckTeardown.join(", ")} matched the assertion but teardown ran past ${timeoutMs / 1000} s`
+    );
+  }
 
-    return result("harness failure", detail);
+  if (hung.length > 0) {
+    return result(
+      "harness failure",
+      `${hung.join(", ")} ran past ${timeoutMs / 1000} s`
+    );
+  }
+
+  if (watchdogs.length > 0) {
+    return result(
+      "harness failure",
+      watchdogs.map(({ title, detail }) => `"${title}": ${detail}`).join("; ")
+    );
+  }
+
+  if (timedOut) {
+    return result("harness failure", "guard timed out instead of failing");
   }
 
   const passes = evidence.filter(({ status }) => status === "passed");
@@ -1018,7 +1102,11 @@ const runBaseline = Effect.fnUntraced(function* baselineRun(
         idsByTitle: new Map(),
       };
 
-      if (!entry.guards.some((g) => g.title === guard.title)) {
+      if (
+        !entry.guards.some(
+          (g) => (g.caseId ?? g.title) === (guard.caseId ?? guard.title)
+        )
+      ) {
         entry.guards.push(guard);
       }
 

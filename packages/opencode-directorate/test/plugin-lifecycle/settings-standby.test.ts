@@ -104,7 +104,7 @@ const elsewhere = new RegExp(
   "u"
 );
 
-test("a standby server's settings RPC refuses to read or write, naming the lease holder, and leaves the file untouched", () =>
+test("[case:standby-settings-rpc] a standby server's settings RPC refuses to read or write, naming the lease holder, and leaves the file untouched", () =>
   onTestClock(async (load) => {
     mkdirSync(path.dirname(globalSettings), { recursive: true });
     writeFileSync(globalSettings, '{\n  "mode": "full"\n}\n');
@@ -115,14 +115,24 @@ test("a standby server's settings RPC refuses to read or write, naming the lease
     const standby = await load(repo());
     const rpc = standby.client.rpc(DirectorateRpc);
 
-    await assert.rejects(
+    const [write] = await Promise.allSettled([
       present(rpc["write"])({
         previous: { mode: "full" },
         scope: "global",
         settings: { mode: "code-quality" },
       }),
-      { message: elsewhere, type: "rejected" },
-      "a standby server's settings RPC refuses to save, naming the holder"
+    ]);
+
+    assert.equal(
+      write.status,
+      "rejected",
+      "[assert:standby-settings-write-refused] a standby server's settings RPC refuses to save, naming the holder"
+    );
+    assert.throws(
+      () => {
+        throw write.reason;
+      },
+      { message: elsewhere, type: "rejected" }
     );
     await assert.rejects(present(rpc["settings"])(Function.constUndefined()), {
       message: elsewhere,

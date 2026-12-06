@@ -1,6 +1,7 @@
 import { dispatchAgents } from "./catalog/dispatch-agents.ts";
 import { host } from "./catalog/host.ts";
 import { mailroom } from "./catalog/mailroom.ts";
+import { p1Coverage } from "./catalog/p1-coverage.ts";
 import { packageContract } from "./catalog/package-contract.ts";
 import { records } from "./catalog/records.ts";
 import { reviewBinding } from "./catalog/review-binding.ts";
@@ -28,6 +29,7 @@ import { station } from "./catalog/station.ts";
 // F2 and Q7 protect the boot that still runs after command admission opens.
 export const controls = [
   packageContract,
+  ...p1Coverage,
   ...dispatchAgents,
   ...host,
   ...mailroom,

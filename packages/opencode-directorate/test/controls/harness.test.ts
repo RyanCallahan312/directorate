@@ -271,6 +271,68 @@ test.concurrent("duplicate control IDs are rejected even outside the selection",
   }
 }, 35_000);
 
+test.concurrent("stable guard IDs distinguish the intended assertion, watchdog, unrelated assertion and stuck teardown", async () => {
+  const { catalogFile, pkg, run } = makeFixture();
+  const file = "test/stable.test.ts";
+
+  const target = `{
+    file: "${file}", caseId: "fixture-case", assertionId: "fixture-assertion",
+    title: "original human title"
+  }`;
+
+  addControls(
+    catalogFile,
+    `
+    control("A30", "caught", [${target}]),
+    control("A31", "watchdog", [${target}]),
+    control("A32", "unrelated", [${target}]),
+    control("A33", "teardown", [${target}], { timeoutMs: 1_500 })
+  `
+  );
+  writeFileSync(
+    path.join(pkg, file),
+    `
+    import { afterAll, test } from "bun:test";
+    import assert from "node:assert/strict";
+    import { Effect } from "effect";
+    import { checkpoints } from ${JSON.stringify(fileURLToPath(new URL("../sync.ts", import.meta.url)))};
+    import { mode } from "../mode.ts";
+    afterAll(() => {
+      if (mode === "teardown") return new Promise(() => setInterval(() => {}, 1000));
+    });
+    test("[case:fixture-case] renamed human title", async () => {
+      if (mode === "watchdog") {
+        await Effect.runPromise(checkpoints.pipe(
+          Effect.flatMap((sync) => sync.watchdog("fixture checkpoint", Effect.never, { duration: "5 millis" }))
+        ));
+      }
+      if (mode === "unrelated") assert.fail("[assert:different] different human assertion");
+      if (mode !== "clean") assert.fail("[assert:fixture-assertion] updated human assertion");
+    });
+  `
+  );
+
+  const result = await run("--only", "A30,A31,A32,A33");
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /4 controls, 3 failing, baseline green/u);
+  assert.match(
+    result.stdout,
+    /A30 \| .*\*\*caught\*\* \| \[assert:fixture-assertion\] updated human assertion/u
+  );
+  assert.match(
+    result.stdout,
+    /A31 \| .*\*\*harness failure\*\* \| .*Harness watchdog \[fixture checkpoint\] timed out/u
+  );
+  assert.match(
+    result.stdout,
+    /A32 \| .*\*\*harness failure\*\* \| .*expected assertion \[assert:fixture-assertion\].*different human assertion/u
+  );
+  assert.match(
+    result.stdout,
+    /A33 \| .*\*\*harness failure\*\* \| .*matched the assertion but teardown ran past/u
+  );
+}, 35_000);
+
 const assertAbsentGuards = (stdout: string) => {
   assert.match(stdout, /A1 \| .*\*\*caught\*\*/u);
   assert.match(

@@ -12,8 +12,8 @@ export const settings = [
     ],
     guards: [
       {
-        failure:
-          "Missing expected rejection: a standby server's settings RPC refuses to save, naming the holder",
+        assertionId: "standby-settings-write-refused",
+        caseId: "standby-settings-rpc",
         file: "test/plugin-lifecycle/settings-standby.test.ts",
         title:
           "a standby server's settings RPC refuses to read or write, naming the lease holder, and leaves the file untouched",

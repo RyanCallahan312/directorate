@@ -24,13 +24,26 @@ const sourceAnchor = (find: string) => {
   return new RegExp(first + continuation, "u");
 };
 
-/** A test that guards the rule, by file (relative to the package) and exact title. */
-export interface Guard {
-  /** Distinguishing text from the expected failure, independent of source location. */
-  readonly failure: string;
+/** A test that guards the rule, by file (relative to the package) and registration. */
+export type Guard = {
   readonly file: string;
+  /** Human-readable title, also the exact registration for legacy guards. */
   readonly title: string;
-}
+} & (
+  | {
+      /** Distinguishing text from the expected failure, independent of source location. */
+      readonly failure: string;
+      readonly caseId?: never;
+      readonly assertionId?: never;
+    }
+  | {
+      /** Matches a [case:...] prefix on the test title, independently of its wording. */
+      readonly caseId: string;
+      /** Matches an [assert:...] prefix on the primary assertion message. */
+      readonly assertionId: string;
+      readonly failure?: never;
+    }
+);
 
 export interface CompileGuard {
   /** Package-relative `.ts.txt` twins under `test/controls/fixtures/`. */

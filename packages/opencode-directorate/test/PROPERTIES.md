@@ -5,13 +5,13 @@ Which decision should change when a test fails? Read the expectation in its suit
 | Promise | Suites and consumer | Evidence that matters |
 | --- | --- | --- |
 | `product` | Plugin, pure, service, lifecycle, Git, records, in-memory runtime, machine routing/protocol, Dispatch settlement and Ship handoff. A caller, concurrent writer or recovering reader relies on the result. | Replies, evidence ownership, durable records, deadline and cleanup outcomes. Rendering a marker without a successful turn must not advance Ship. |
-| `compatibility` | Stored contracts and wire, hot overlap, surface, package entries, and the OpenCode host conformance witness. | The pinned release reads or resumes real data; the doubles match the published runtime trace for the probed registration, invocation, hook, storage, instruction, and inbox behaviors. Same-hook order matters when the second callback sees the first one's effects. |
-| `harness` | Test selection, host harness, and native compiler lifecycle. CI also runs mutation controls and tooling tests as harness checks. | A missed test, surviving fault, or unreaped child fails the check that owns it. |
+| `compatibility` | Stored contracts and wire, restart upgrade, surface, package entries, and the OpenCode host conformance witness. | The pinned release reads or resumes real data; the doubles match the published runtime trace for the probed registration, invocation, hook, storage, instruction, and inbox behaviors. Same-hook order matters when the second callback sees the first one's effects. |
+| `harness` | Test selection, host harness, and worker and native compiler lifecycle. CI also runs mutation controls and tooling tests as harness checks. | A missed test, surviving fault, or unreaped child fails the check that owns it. |
 | `policy` | Arbitrary coverage, machine inventory, event matrix, semantic policy, and XState/Effect runtime assumptions. Lint, typechecking, and Effect skill checks are separate engineering policy gates in CI. | A missing registration, unhandled event or discarded Effect fails its check. Moving a definition without changing the policy should pass. |
 
 `bun run test` and the test step in `bun run check` use the fast package suite. The complete package suite runs in `bun run ci` or with `bun run --cwd packages/opencode-directorate test:all` from the root (`bun test/run.ts --all` here).
 
-Use `bun test/run.ts --suite <name>` from this package to run a complete group. `--suite policy` includes the compiler architecture, arbitrary coverage, and machine inventory checks; `--suite compatibility` includes the cross-release wire and hot-overlap workers. Those checks are omitted in the fast loop. Mixed files can still contain cases with different purposes: a machine's **reply** is product behavior; discovery of that machine is policy.
+Use `bun test/run.ts --suite <name>` from this package to run a complete group. `--suite policy` includes the compiler architecture, arbitrary coverage, and machine inventory checks; `--suite compatibility` includes the cross-release wire and restart-upgrade checks. Those checks are omitted in the fast loop. Mixed files can still contain cases with different purposes: a machine's **reply** is product behavior; discovery of that machine is policy.
 
 A mutation control demonstrates sensitivity to its named defect. Use `bun run controls --tier contract` for durable product and compatibility promises or `bun run controls --tier regression` for narrower defects and internal checks. Strict CI runs both.
 
@@ -24,7 +24,7 @@ Before changing a pin or expected output, state the affected input and the indep
 | Upgrade | The candidate opens an interrupted write from the released writer, recovers a consistent seal/ledger pair, and sees the same pair on reopening. |
 | Downgrade | The released reader opens candidate data and recovers an interrupted candidate write using its own frozen install. |
 | Export | The fixtures compare exported ZIP entries and manifest JSON values across revisions. |
-| Hot overlap | Both activation orders share the supported host runtime and hand off ownership without two simultaneous writers. |
+| Restart upgrade (replaces mixed-version hot overlap) | A fresh candidate process reads and exports a review filed by the released process. Within one module version, the Station product tests cover both same-Location tap retirement orders. |
 
 Exercise each supported case before switching [`release-pin.ts`](release-pin.ts) and its layout adapter. Upgrade, downgrade, export, and hot overlap have independent decisions. Keep historical wire inputs intact; add new examples for new formats. To drop one direction, replace `true` with a titled test (`title` and `verify`) for the supported migration, backup/restore, or restart path. CI runs that test in the same compatibility suite. Adding a tool changes the reviewable surface, not the old release's wire inputs.
 

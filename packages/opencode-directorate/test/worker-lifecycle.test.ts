@@ -6,12 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { Data, Effect, Option, Schedule } from "effect";
 
-import { ActivationIdSchema } from "../src/platform/activation-id.ts";
-import { inspection } from "../src/platform/mailroom/inspect.ts";
-import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
-import { verifyLogs } from "./logs.ts";
 import { runWorker, withWorkerRoot } from "./overlap/worker.ts";
-import { keepsCompatibility } from "./release-pin.ts";
 import { withRevision } from "./wire/revision.ts";
 
 class OverlapError extends Data.TaggedError("OverlapError")<{
@@ -23,33 +18,6 @@ const candidatePackageRoot = fileURLToPath(new URL("../", import.meta.url));
 
 const stuckWorker = fileURLToPath(
   new URL("overlap/stuck-worker.ts", import.meta.url)
-);
-
-test("inspection observers track quiescence probes and dead letters", () => {
-  const table = inspection();
-  const initialDeadLetters = table.deadLetters;
-  const busy = ActivationIdSchema.make("busy");
-
-  assert.equal(inspectionDeadLetters(), initialDeadLetters);
-  assert.equal(inspectionQuiet(), true);
-
-  try {
-    table.settled.set(busy, () => false);
-    assert.equal(inspectionQuiet(), false);
-    table.settled.set(busy, () => true);
-    assert.equal(inspectionQuiet(), true);
-    table.settled.clear();
-    verifyLogs();
-    table.deadLetters += 1;
-    assert.equal(inspectionDeadLetters(), initialDeadLetters + 1);
-    assert.throws(verifyLogs, /dropped 1 events \(dead letters\)/u);
-  } finally {
-    table.settled.clear();
-  }
-});
-
-keepsCompatibility("hotOverlap", (title, verify) =>
-  test(title, { timeout: 60_000 }, verify)
 );
 
 const ready = (root: string) =>
@@ -68,7 +36,7 @@ const ready = (root: string) =>
 const abortTestTimeout = 15_000;
 
 test.concurrent(
-  "overlap abort reaps a stuck worker group before removing its roots and source",
+  "worker abort reaps a stuck worker group before removing its roots and source",
   { timeout: abortTestTimeout },
   async () => {
     const cancellation = new Error("cancel the stalled overlap worker");

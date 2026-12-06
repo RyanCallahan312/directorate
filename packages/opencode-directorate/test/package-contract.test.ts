@@ -6,7 +6,9 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  renameSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -24,6 +26,7 @@ import {
   validateClientBundleChunk,
 } from "../vite.config.ts";
 import { loadDesktopBundle } from "./gui-bundle.ts";
+import { releasePin } from "./release-pin.ts";
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const repoRoot = path.resolve(packageRoot, "../..");
@@ -317,6 +320,156 @@ const assertDesktopBundleLoads = async (guiSource: string) => {
   assert.ok(commands.includes("directorate-configure"));
 };
 
+const assertPackedTuiLoads = async (archive: Uint8Array, parent: string) => {
+  const consumer = path.join(parent, "consumer");
+  const modules = path.join(consumer, "node_modules");
+  const packed = path.join(modules, "@rc312/opencode-directorate");
+  await new Bun.Archive(archive).extract(consumer);
+  mkdirSync(path.dirname(packed), { recursive: true });
+  renameSync(path.join(consumer, "package"), packed);
+
+  // Copy only the packages that implement the runtime's provided modules.
+  // Following workspace symlinks in the worker could resolve other repo dependencies.
+  for (const name of ["effect", "@opencode/plugin", "@opencode/schema"]) {
+    const source = path.dirname(
+      Bun.resolveSync(`${name}/package.json`, packageRoot)
+    );
+
+    cpSync(source, path.join(modules, name), { recursive: true });
+  }
+
+  const worker = "tui-resolver.mjs";
+  cpSync(
+    new URL("package-fixtures/tui-resolver.mjs", import.meta.url),
+    path.join(consumer, worker)
+  );
+
+  const launch = (entry: string, mode: string) =>
+    Bun.spawnSync([process.execPath, "--no-install", worker, entry, mode], {
+      cwd: consumer,
+      env: { HOME: consumer, PATH: process.env.PATH },
+      killSignal: "SIGKILL",
+      timeout: 5000,
+    });
+
+  const positive = launch("@rc312/opencode-directorate/tui", "hook");
+  assert.equal(positive.signalCode, undefined, positive.stdout.toString());
+  assert.equal(positive.exitCode, 0, positive.stderr.toString());
+  assert.equal(positive.stderr.toString(), "");
+  assert.equal(
+    positive.stdout.toString(),
+    "plugin setup completed\n/directorate-configure registered\nsettings interaction saved\n"
+  );
+
+  // Keep this fixture inside the approved root so the only difference is
+  // the raw package-private alias; plain Bun must resolve that alias.
+  const fixture = path.join(packed, "unbundled");
+  mkdirSync(fixture);
+  writeFileSync(
+    path.join(fixture, "package.json"),
+    JSON.stringify({
+      imports: { "#fixture/settings.mjs": "./settings.mjs" },
+      type: "module",
+    })
+  );
+  writeFileSync(
+    path.join(fixture, "settings.mjs"),
+    'export default { id: "unbundled-fixture" };'
+  );
+  cpSync(
+    new URL("package-fixtures/unbundled-tui.mjs", import.meta.url),
+    path.join(fixture, "tui.mjs")
+  );
+  const entry = "./node_modules/@rc312/opencode-directorate/unbundled/tui.mjs";
+  const plain = launch(entry, "plain");
+  assert.equal(plain.exitCode, 0, plain.stderr.toString());
+  assert.equal(plain.stderr.toString(), "");
+  assert.equal(plain.stdout.toString(), "plain alias resolved\n");
+
+  const rejected = launch(entry, "hook");
+  assert.equal(rejected.signalCode, undefined, rejected.stdout.toString());
+  assert.equal(rejected.exitCode, 1, rejected.stderr.toString());
+  assert.equal(rejected.stdout.toString(), "");
+  assert.match(
+    rejected.stderr.toString(),
+    /TUI_RESOLVER_RAW_IMPORT #fixture\/settings\.mjs/u
+  );
+};
+
+const assertRealTuiLoads = async (
+  archive: Uint8Array,
+  parent: string,
+  executable: string
+) => {
+  assert.ok(
+    path.isAbsolute(executable),
+    "DIRECTORATE_REAL_OPENCODE must be the absolute path to OpenCode"
+  );
+
+  const root = path.join(parent, "real-opencode");
+  await new Bun.Archive(archive).extract(root);
+
+  const packed = path.join(root, "package");
+  const project = path.join(root, "project");
+  const home = path.join(root, "home");
+  mkdirSync(project);
+  mkdirSync(home);
+
+  // The local server loads the source entry from the same tarball. OpenCode
+  // supplies the SDK and Effect; these are Directorate's pinned dependencies.
+  for (const [name, manifestOrEntry, up] of [
+    ["@effect/platform-node", "@effect/platform-node/NodeFileSystem", "../.."],
+    ["@opencode/schema", "@opencode/schema/package.json", ".."],
+    ["@xstate/effect", "@xstate/effect", "../.."],
+    ["xstate", "xstate/package.json", ".."],
+  ] as const) {
+    const installed = path.resolve(
+      Bun.resolveSync(manifestOrEntry, packageRoot),
+      up
+    );
+
+    const destination = path.join(packed, "node_modules", name);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    symlinkSync(installed, destination, "dir");
+  }
+
+  const config = JSON.stringify({ plugins: [packed] });
+  writeFileSync(path.join(project, "opencode.json"), config);
+
+  const env = {
+    DIRECTORATE_STATE_DIR: path.join(root, "state"),
+    HOME: home,
+    OPENCODE_CLI_CONFIG_CONTENT: config,
+    OPENCODE_DISABLE_AUTOUPDATE: "1",
+    OPENCODE_DISABLE_CLAUDE_CODE: "1",
+    OPENCODE_DISABLE_MODELS_FETCH: "1",
+    PATH: process.env.PATH,
+    TERM: "xterm-256color",
+    TMPDIR: root,
+    USERPROFILE: home,
+    XDG_CACHE_HOME: path.join(home, ".cache"),
+    XDG_CONFIG_HOME: path.join(home, ".config"),
+    XDG_DATA_HOME: path.join(home, ".local/share"),
+    XDG_STATE_HOME: path.join(home, ".local/state"),
+  };
+
+  const options = { cwd: project, env, timeout: 25_000 };
+  const version = await run(executable, ["--version"], options);
+  assert.equal(version.stderr, "");
+  assert.equal(version.stdout.trim(), `opencode v${releasePin.opencode}`);
+
+  const driver = fileURLToPath(
+    new URL("package-fixtures/opencode-pty.py", import.meta.url)
+  );
+
+  const smoke = await run("python3", [driver, executable], options);
+  assert.equal(smoke.stderr, "");
+  assert.equal(
+    smoke.stdout,
+    "real host registered /directorate-configure\nreal host opened Global Charter settings\n"
+  );
+};
+
 const stageCleanWorkspace = (stagingRoot: string) => {
   const stagedPackage = path.join(stagingRoot, "packages/opencode-directorate");
 
@@ -464,6 +617,15 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
       );
 
       yield* Effect.promise(() => assertDesktopBundleLoads(guiSource));
+      yield* Effect.promise(() => assertPackedTuiLoads(archive, stagingRoot));
+
+      const realOpenCode = process.env.DIRECTORATE_REAL_OPENCODE;
+
+      if (realOpenCode !== undefined) {
+        yield* Effect.promise(() =>
+          assertRealTuiLoads(archive, stagingRoot, realOpenCode)
+        );
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
   ));
 

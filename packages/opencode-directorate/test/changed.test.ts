@@ -191,7 +191,7 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
       "test/machines-inventory.test.ts",
     ],
     ["test/wire/worker.ts", "test/wire-compatibility.test.ts"],
-    ["test/overlap/restart.ts", "test/reload-overlap.test.ts"],
+    ["test/overlap/restart.ts", "test/restart-upgrade.test.ts"],
     [
       "vite.config.ts",
       "test/package-contract.test.ts",
@@ -213,6 +213,14 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
 
     assert.match(controlReason(file) ?? "", /runtime or control input/u, file);
   }
+});
+
+test("the stuck subprocess fixture selects the worker harness without selecting restart compatibility", () => {
+  const { reason, tests } = pick("test/overlap/stuck-worker.ts");
+
+  assert.equal(reason, undefined);
+  assert.ok(tests.includes("test/worker-lifecycle.test.ts"));
+  assert.ok(!tests.includes("test/restart-upgrade.test.ts"));
 });
 
 test("computed imports and build inputs reach their callers", () => {
@@ -301,7 +309,7 @@ test("missing, unknown, manifest, and root lockfile inputs explain the full fall
     assert.equal(controlReason(file), reason);
     assert.ok(tests.includes("test/pure-seal.test.ts"));
     assert.ok(tests.includes("test/package-contract.test.ts"));
-    assert.ok(tests.includes("test/reload-overlap.test.ts"));
+    assert.ok(tests.includes("test/restart-upgrade.test.ts"));
     assert.ok(tests.includes("test/ci/run.test.ts"));
   }
 });

@@ -5,6 +5,7 @@ import { Predicate, Schema } from "effect";
 
 /** One registered test's result, as parsed from Bun's JUnit report. */
 export const ReportedSchema = Schema.Struct({
+  assertionId: Schema.optional(Schema.String),
   detail: Schema.String,
   failure: Schema.optional(Schema.String),
   file: Schema.optional(Schema.String),
@@ -13,6 +14,7 @@ export const ReportedSchema = Schema.Struct({
     "passed",
     "failed",
     "timeout",
+    "watchdog",
     "skipped",
     "invalid",
   ]),
@@ -29,6 +31,40 @@ const CLEAN_PASS_STDERR =
 
 const REPLAY =
   /replay: check\(arbitrary, property, \{ replay: (?<token>.*) \}\)/u;
+
+export const stableId = /^[a-z][a-z0-9-]*$/u;
+
+const caseMarker = /(?:^| )\[case:(?<id>[a-z][a-z0-9-]*)\] /u;
+const assertionMarker = /^\[assert:(?<id>[a-z][a-z0-9-]*)\] /u;
+
+export const caseIdOf = (title: string) => caseMarker.exec(title)?.groups?.id;
+
+export const assertionIdOf = (message: string) =>
+  assertionMarker.exec(message)?.groups?.id;
+
+/** Bun prints a finished case immediately, even if an afterAll hook never returns. */
+export const assertionsBeforeTeardown = (stderr: string) => {
+  const completed = new Map<string, string>();
+  const reports = /(?<body>[\s\S]*?)^\(fail\) (?<title>[^\r\n]+)\r?$/gmu;
+
+  for (const report of stderr.matchAll(reports)) {
+    const { body = "", title = "" } = report.groups ?? {};
+    const caseId = caseIdOf(title);
+
+    const failure =
+      /^AssertionError(?: \[[^\]]+\])?: (?<message>[^\r\n]+)/mu.exec(body)
+        ?.groups?.message;
+
+    const assertionId =
+      failure === undefined ? undefined : assertionIdOf(failure);
+
+    if (caseId !== undefined && assertionId !== undefined) {
+      completed.set(caseId, assertionId);
+    }
+  }
+
+  return completed;
+};
 
 const FRAME = /\btest\/(?<file>[\w./-]+\.ts):(?<line>\d+)/u;
 
@@ -129,11 +165,29 @@ const expectedFailureText = (type: string, message: string, body: string) => {
   }
 };
 
+const reportedWatchdog = (type: string, message: string, body: string) =>
+  type === "HarnessWatchdogError"
+    ? message
+    : /^HarnessWatchdogError: (?<message>Harness watchdog \[[^\r\n]+)/mu.exec(
+        body
+      )?.groups?.message;
+
+const reportedAssertionId = (
+  type: string,
+  message: string,
+  failure: string | undefined
+) =>
+  failure !== undefined &&
+  (type === "AssertionError" ||
+    message === "An error occurred in Effect.tryPromise")
+    ? assertionIdOf(failure)
+    : undefined;
+
 const parseTestCase = (
   attrs: string,
   body: string,
   suites: readonly string[],
-  guardTitles: ReadonlySet<string>
+  selected: (title: string) => boolean
 ): Reported | undefined => {
   const file = readAttr(attrs, "file");
   // The outermost suite is the file, not a describe block. Bun's -t matches the
@@ -142,7 +196,7 @@ const parseTestCase = (
   const skipped = /<skipped\b/u.test(body);
 
   // Bun writes filtered-out tests as <skipped /> when `-t` is passed; only include matched guards.
-  if (skipped && !guardTitles.has(title)) {
+  if (skipped && !selected(title)) {
     return;
   }
 
@@ -175,11 +229,25 @@ const parseTestCase = (
     });
   }
 
+  const watchdog = reportedWatchdog(failType, failMessage, failBody);
+
+  if (watchdog !== undefined) {
+    return ReportedSchema.make({
+      detail: watchdog,
+      file,
+      status: "watchdog",
+      title,
+    });
+  }
+
   const failure = expectedFailureText(failType, failMessage, failBody);
 
   const { detail, replay } = extractDetail(failure ?? failMessage, failBody);
 
+  const assertionId = reportedAssertionId(failType, failMessage, failure);
+
   return ReportedSchema.make({
+    assertionId,
     detail,
     failure,
     file,
@@ -221,12 +289,12 @@ export interface ParsedBunReport {
 }
 
 export const parseBunReport = ({
-  guardTitles,
+  selected,
   junit,
   stderr,
   stdout,
 }: {
-  readonly guardTitles: ReadonlySet<string>;
+  readonly selected: (title: string) => boolean;
   readonly junit: string | undefined;
   readonly stderr: string;
   readonly stdout: string;
@@ -257,7 +325,7 @@ export const parseBunReport = ({
         continue;
       }
 
-      const parsed = parseTestCase(attrs, body ?? "", suites, guardTitles);
+      const parsed = parseTestCase(attrs, body ?? "", suites, selected);
 
       if (parsed !== undefined) {
         tests.push(parsed);
@@ -266,7 +334,8 @@ export const parseBunReport = ({
   }
 
   const hasFailures = tests.some(
-    ({ status }) => status === "failed" || status === "timeout"
+    ({ status }) =>
+      status === "failed" || status === "timeout" || status === "watchdog"
   );
 
   const unexpectedStderr = complete

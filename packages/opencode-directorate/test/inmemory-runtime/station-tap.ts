@@ -660,32 +660,66 @@ test("a handler that exceeds the event deadline is interrupted and the next even
 test("an activation a newer one superseded on its Location handles none of its events; an event two activations hear is handled once", () =>
   scenario((world) =>
     Effect.gen(function* overlap() {
-      const location = `loc-overlap-${(unique += 1)}`;
-      const old = yield* activate(location, duties(world));
-      yield* subscriptionsReach(world, 1);
+      const sync = yield* checkpoints;
 
-      const newer = yield* activate(location, duties(world));
-      yield* subscriptionsReach(world, 2);
+      for (const retireFirst of ["old", "newer"] as const) {
+        const location = `loc-overlap-${(unique += 1)}`;
 
-      const event = hostEvent("session.idle", { sessionID: "ses_both" });
-      yield* PubSub.publish(world.host, event);
-      yield* flush;
+        const together = yield* sync.checkpoint(
+          `${retireFirst}: overlap event applied`
+        );
 
-      // Both heard it from the host; the newer one handled it, wholly and once.
-      assert.deepEqual(yield* Ref.get(world.applied), [idOf(event)]);
+        const alone = yield* sync.checkpoint(
+          `${retireFirst}: survivor event applied`
+        );
 
-      // Once the newer one closes, the older one hears its Location again.
-      yield* newer.close;
+        const applied: { event: HostEvent; tap: string }[] = [];
+        const event = hostEvent("session.idle", { sessionID: "ses_both" });
+        const later = hostEvent("session.idle", { sessionID: "ses_later" });
 
-      const later = hostEvent("session.idle", { sessionID: "ses_later" });
-      yield* PubSub.publish(world.host, later);
-      yield* flush;
+        const tap = (name: string) =>
+          duties(world, {
+            apply: (heard) =>
+              Effect.sync(() => {
+                applied.push({ event: heard, tap: name });
 
-      assert.deepEqual(yield* Ref.get(world.applied), [
-        idOf(event),
-        idOf(later),
-      ]);
-      yield* old.close;
+                if (heard === event) {
+                  together.reachUnsafe(true);
+                }
+
+                if (heard === later) {
+                  alone.reachUnsafe(true);
+                }
+              }),
+          });
+
+        const before = yield* Ref.get(world.subscriptions);
+        const old = yield* activate(location, tap("old"));
+        yield* subscriptionsReach(world, before + 1);
+        const newer = yield* activate(location, tap("newer"));
+        yield* subscriptionsReach(world, before + 2);
+
+        yield* PubSub.publish(world.host, event);
+        yield* together.awaitBounded();
+
+        const [first, survivor] =
+          retireFirst === "old" ? [old, newer] : [newer, old];
+
+        yield* first.close;
+
+        yield* PubSub.publish(world.host, later);
+        yield* alone.awaitBounded();
+        yield* survivor.close;
+
+        assert.deepEqual(
+          applied,
+          [
+            { event, tap: "newer" },
+            { event: later, tap: retireFirst === "old" ? "newer" : "old" },
+          ],
+          `only the newest active tap applies each event when ${retireFirst} retires first`
+        );
+      }
     })
   ));
 

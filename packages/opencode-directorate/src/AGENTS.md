@@ -235,7 +235,7 @@ See the root [`AGENTS.md`](../../../AGENTS.md#fast-iteration-and-testing) for th
 - **Start narrow:** run `bun run oxfmt <files>`, `bun run oxlint <files>`, and `bun run --cwd packages/opencode-directorate test:file ./test/<path> [-t "<title>"]` while editing, then `bun run --cwd packages/opencode-directorate test:changed` to exercise affected tests. Add `--all` for any checks the selector reports as deferred.
 - **Test at the fastest level that proves the guarantee:** test pure policies and transitions directly (`test/pure-*`), service/actor protocols on in-memory runtimes (`test/inmemory-runtime`, `test/*-services`), and host-facing behavior through the plugin boundary (`test/plugin-*`). Drive timers with `TestClock`; never add real wall-clock sleeps.
 - **Run targeted deferred checks when your edit touches them** (omitted from `bun run test` / `bun run check` for speed):
-  - Stored schemas or wire codecs → `test:file ./test/wire-compatibility.test.ts` and `test:file ./test/reload-overlap.test.ts` (in separate invocations; keep historical wire inputs intact and add new fixtures under `test/stored/`).
+  - Stored schemas or wire codecs → `test:file ./test/wire-compatibility.test.ts` and `test:file ./test/restart-upgrade.test.ts` (in separate invocations; keep historical wire inputs intact and add new fixtures under `test/stored/`).
   - Live machines, machine schemas, or JSON/storage boundaries → `bun test/run.ts --suite policy` from `packages/opencode-directorate`.
   - Host tools, hooks, commands, agents, skills, or RPCs → `test:file ./test/surface.test.ts` (regenerate with `bun test/surface.ts` and review the diff when intentional).
   - Guarded invariants → `bun run controls --changed` (or `--only <id>`).

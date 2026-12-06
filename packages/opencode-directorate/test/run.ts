@@ -195,11 +195,14 @@ const bunShardGroups: readonly ShardSpec[] = [
     "test/plugin-core/plugin-setup.test.ts",
     "test/review-capture-suite/review-recheck.test.ts"
   ),
-  { ciOnly: true, files: ["test/reload-overlap.test.ts"] },
+  { ciOnly: true, files: ["test/restart-upgrade.test.ts"] },
   { ciOnly: true, files: ["test/wire-compatibility.test.ts"] },
   // These suites register teardown in file-local order.
   { files: ["test/ship-lifecycle.test.ts"] },
   { files: ["test/plugin-lifecycle.test.ts"] },
+  {
+    files: ["test/harness-inspection.test.ts", "test/worker-lifecycle.test.ts"],
+  },
   {
     files: [
       "test/harness.test.ts",
@@ -233,7 +236,7 @@ const priorityOrder = new Map(
     "test/pure-seal.test.ts",
     machineChecks,
     "test/plugin-lifecycle.test.ts",
-    "test/reload-overlap.test.ts",
+    "test/restart-upgrade.test.ts",
     "test/ship-lifecycle.test.ts",
     "test/contracts.test.ts",
     "test/plugin-ship/reload.test.ts",
@@ -356,15 +359,17 @@ const suiteFor = (file: string): (typeof suiteNames)[number] => {
     case "test/contracts.test.ts":
     case "test/wire-compatibility.test.ts":
     case "test/host-tool-context.test.ts":
-    case "test/reload-overlap.test.ts":
+    case "test/restart-upgrade.test.ts":
     case "test/package-contract.test.ts":
     case "test/surface.test.ts": {
       return "compatibility";
     }
 
     case "test/changed.test.ts":
+    case "test/harness-inspection.test.ts":
     case "test/harness.test.ts":
-    case "test/native-compiler-lifecycle.test.ts": {
+    case "test/native-compiler-lifecycle.test.ts":
+    case "test/worker-lifecycle.test.ts": {
       return "harness";
     }
 

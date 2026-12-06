@@ -7,15 +7,15 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
-  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Session } from "@opencode/schema/session";
-import { Effect, Exit, Option, Schema, Scope } from "effect";
+import { Effect, Exit, FileSystem, Option, Schema, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -35,6 +35,7 @@ import {
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
 import { expectWarnings, runPromise } from "../logs.ts";
+import { sealJson } from "../plugin-support.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
 
 /** Every root the server lease covers in this test file: the default root, then the state root. */
@@ -356,7 +357,45 @@ const overlap = (h: Harness) => {
 };
 
 test("repeating an explicit diff read or coverage disposition does not rewrite the seal", async () => {
-  const h = await harness(repo());
+  const dir = repo();
+  writeFileSync(
+    path.join(dir, "src/wide.ts"),
+    `${Array.from(
+      { length: 300 },
+      (_, i) => `export const v${i} = "${"x".repeat(400)}"`
+    ).join("\n")}\n`
+  );
+
+  const fs = await runPromise(
+    FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer))
+  );
+
+  let writes = 0;
+
+  const witnessed: FileSystem.FileSystem = {
+    ...fs,
+    rename: (from, to) =>
+      fs.rename(from, to).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (
+              path.basename(to) === "seal.json" &&
+              path.dirname(path.dirname(to)) === state
+            ) {
+              writes += 1;
+            }
+          })
+        )
+      ),
+  };
+
+  const run: typeof runPromise = (effect, options) =>
+    runPromise(
+      effect.pipe(Effect.provideService(FileSystem.FileSystem, witnessed)),
+      options
+    );
+
+  const h = await harness(dir, undefined, run);
 
   const opened = await h.call("directorate_seal", {
     mode: "default",
@@ -364,21 +403,20 @@ test("repeating an explicit diff read or coverage disposition does not rewrite t
   });
 
   const seal = sealOf(opened.content);
-  const filename = path.join(state, seal, "seal.json");
-
-  const stamp = () => {
-    const { ino, mtimeNs } = statSync(filename, { bigint: true });
-
-    return { ino, mtimeNs };
-  };
+  writes = 0;
 
   const diff = { regions: ["R1"], seal };
-  const beforeDiff = stamp();
   await h.call("directorate_diff", diff);
-  const afterDiff = stamp();
-  assert.notDeepEqual(afterDiff, beforeDiff);
+  assert.equal(writes, 1, "the first reader writes a receipt");
   await h.call("directorate_diff", diff);
-  assert.deepEqual(stamp(), afterDiff);
+  assert.equal(writes, 1, "an identical reader receipt writes nothing");
+  await h.call(
+    "directorate_diff",
+    diff,
+    "directorate_auditor",
+    "another-reader"
+  );
+  assert.equal(writes, 2, "a different reader writes its own receipt");
 
   const coverage = {
     disposition: "skipped",
@@ -388,10 +426,30 @@ test("repeating an explicit diff read or coverage disposition does not rewrite t
   };
 
   await h.call("directorate_coverage", coverage);
-  const afterCoverage = stamp();
-  assert.notDeepEqual(afterCoverage, afterDiff);
+  assert.equal(writes, 3, "the first disposition writes");
   await h.call("directorate_coverage", coverage);
-  assert.deepEqual(stamp(), afterCoverage);
+  assert.equal(
+    writes,
+    3,
+    "an identical coverage disposition and note writes nothing"
+  );
+  await h.call("directorate_coverage", {
+    ...coverage,
+    note: "Deferred to another review",
+  });
+  assert.equal(writes, 4, "a changed note writes");
+
+  const wide = present(
+    sealJson(seal).regions.find((r) => r.file === "src/wide.ts")
+  ).id;
+
+  const page = { regions: [wide], seal };
+  const first = await h.call("directorate_diff", page);
+  assert.match(first.content, /continues: /u);
+  assert.equal(writes, 5, "the first partial page writes its offset");
+  const second = await h.call("directorate_diff", page);
+  assert.match(second.content, /continued from body line/u);
+  assert.equal(writes, 6, "a changed offset writes");
 });
 
 test("the host's location.shutdown drains the activation: its writers stop and release their claims, and it takes no new command", async () => {
