@@ -4,8 +4,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { defineRule } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
-import type { SourceFile } from "typescript/ast";
+import { SyntaxKind } from "typescript/ast";
+import type {
+  ExportDeclaration,
+  Expression,
+  ImportDeclaration,
+  Node as TsNode,
+  PropertyName,
+  SourceFile,
+  VariableDeclaration,
+} from "typescript/ast";
 import * as ast from "typescript/ast/is";
 import { API } from "typescript/sync";
 
@@ -17,6 +25,8 @@ import {
   sourcePathOf,
   srcRoot,
 } from "./source-paths.ts";
+import { moduleReferenceVisitors } from "./syntax.ts";
+import type { ModuleReference } from "./syntax.ts";
 
 const foundations = ["seal", "records", "platform"];
 
@@ -36,15 +46,95 @@ const entryDependencies = new Map<string, readonly string[]>([
 ]);
 
 const compositionRoots = new Set(["index.ts", "composition.ts"]);
-const clients = new Set(["gui.ts", "tui.ts", "rpc.ts"]);
 
-const serviceDefinition =
-  /\bContext\.Service\b|\bLayer\.(?:effect|effectContext|succeed|scoped|merge|mergeAll|empty|unwrap)/u;
+const effectPackage = /^effect(?:\/|$)/u;
+const rpcPackage = /^@opencode\/plugin\/rpc$/u;
+const guiPackage = /^@opencode\/plugin\/gui$/u;
+const tuiPackage = /^@opencode\/plugin\/tui$/u;
 
 const primitivePackage = /^(?:effect(?:\/|$)|@opencode\/plugin\/rpc$)/u;
 
-const serverPackage =
-  /^(?:node:|@effect\/platform-node|(?:@opencode\/plugin\/effect|xstate|@xstate\/effect)(?:\/|$))/u;
+interface ClientAllowlist {
+  readonly typeOnly: readonly RegExp[];
+  readonly value: readonly RegExp[];
+}
+
+const clientAllowlists = new Map<string, ClientAllowlist>([
+  [
+    "gui.ts",
+    {
+      typeOnly: [effectPackage, rpcPackage, guiPackage],
+      value: [effectPackage, rpcPackage, guiPackage],
+    },
+  ],
+  [
+    "tui.ts",
+    {
+      typeOnly: [effectPackage, rpcPackage, tuiPackage],
+      value: [effectPackage, rpcPackage],
+    },
+  ],
+  [
+    "rpc.ts",
+    {
+      typeOnly: [effectPackage, rpcPackage],
+      value: [effectPackage, rpcPackage],
+    },
+  ],
+]);
+
+const isClientPackageAllowed = (
+  client: string,
+  specifier: string,
+  isTypeOnly: boolean
+) => {
+  const allowlist = clientAllowlists.get(client);
+
+  if (!allowlist) {
+    return false;
+  }
+
+  const patterns = isTypeOnly ? allowlist.typeOnly : allowlist.value;
+
+  return patterns.some((pattern) => pattern.test(specifier));
+};
+
+const SERVICE_CONSTRUCTORS = new Set(["Reference", "Service"]);
+
+const LAYER_CONSTRUCTORS = new Set([
+  "die",
+  "effect",
+  "effectContext",
+  "effectDiscard",
+  "fail",
+  "failCause",
+  "fresh",
+  "fromEffect",
+  "fromFunction",
+  "merge",
+  "mergeAll",
+  "mock",
+  "scoped",
+  "scopedContext",
+  "scopedDiscard",
+  "succeed",
+  "succeedContext",
+  "suspend",
+  "sync",
+  "syncContext",
+  "unwrap",
+  "unwrapEffect",
+  "unwrapScoped",
+]);
+
+type EffectBinding =
+  | "contextModule"
+  | "effectNamespace"
+  | "layerConstructor"
+  | "layerEmpty"
+  | "layerModule"
+  | "other"
+  | "serviceConstructor";
 
 const sliceOf = (file: string) => file.split("/")[0] ?? "";
 
@@ -77,78 +167,610 @@ const sourceFiles = () =>
     )
   );
 
-const localDependencies = (
-  file: string,
-  files: ReadonlySet<string>,
-  statements: SourceFile["statements"]
-) => {
-  const dependencies: string[] = [];
-
-  for (const statement of statements) {
-    if (
-      !ast.isImportDeclaration(statement) &&
-      !ast.isExportDeclaration(statement)
-    ) {
-      continue;
-    }
-
-    const source = statement.moduleSpecifier;
-
-    if (!source || !ast.isStringLiteral(source)) {
-      continue;
-    }
-
-    const target = localPathOf(file, source.text);
-
-    if (target !== undefined) {
-      dependencies.push(localTarget(target, files));
-    } else if (!primitivePackage.test(source.text)) {
-      return;
-    }
+const tsStringText = (node: TsNode | undefined): string | undefined => {
+  if (!node) {
+    return;
   }
 
-  return dependencies;
+  if (ast.isStringLiteral(node) || ast.isNoSubstitutionTemplateLiteral(node)) {
+    return node.text;
+  }
 };
 
-const primitiveCandidates = (files: ReadonlySet<string>) => {
-  const config = fileURLToPath(new URL("tsconfig.json", packageRoot));
-  const api = new API({ cwd: fileURLToPath(packageRoot) });
-  const candidates = new Map<string, readonly string[]>();
+const tsPropertyName = (name: PropertyName | undefined): string | undefined => {
+  if (!name) {
+    return;
+  }
 
-  try {
-    using snapshot = api.createSnapshot({ openProjects: [config] });
-    const project = snapshot.getConfiguredProject(config);
-    assert.ok(project);
+  if (ast.isIdentifier(name)) {
+    return name.text;
+  }
 
-    for (const file of files) {
+  if (ast.isComputedPropertyName(name)) {
+    return tsStringText(name.expression);
+  }
+
+  return tsStringText(name);
+};
+
+interface TsModuleReference {
+  readonly isTypeOnly: boolean;
+  readonly specifier: string;
+}
+
+const isImportDeclTypeOnly = (node: ImportDeclaration) => {
+  const clause = node.importClause;
+
+  if (!clause) {
+    return false;
+  }
+
+  if (clause.phaseModifier === SyntaxKind.TypeKeyword) {
+    return true;
+  }
+
+  const bindings = clause.namedBindings;
+
+  return (
+    !clause.name &&
+    bindings !== undefined &&
+    ast.isNamedImports(bindings) &&
+    bindings.elements.length > 0 &&
+    bindings.elements.every((element) => element.isTypeOnly)
+  );
+};
+
+const isExportDeclTypeOnly = (node: ExportDeclaration) => {
+  if (node.isTypeOnly) {
+    return true;
+  }
+
+  const clause = node.exportClause;
+
+  return (
+    clause !== undefined &&
+    ast.isNamedExports(clause) &&
+    clause.elements.length > 0 &&
+    clause.elements.every((element) => element.isTypeOnly)
+  );
+};
+
+const extractTsModuleReferences = (
+  source: SourceFile
+): readonly TsModuleReference[] => {
+  const references: TsModuleReference[] = [];
+
+  const record = (specifier: string | undefined, isTypeOnly: boolean) => {
+    if (specifier !== undefined) {
+      references.push({ isTypeOnly, specifier });
+    }
+  };
+
+  const visit = (node: TsNode) => {
+    if (ast.isImportDeclaration(node)) {
+      record(tsStringText(node.moduleSpecifier), isImportDeclTypeOnly(node));
+    } else if (ast.isExportDeclaration(node) && node.moduleSpecifier) {
+      record(tsStringText(node.moduleSpecifier), isExportDeclTypeOnly(node));
+    } else if (
+      ast.isImportEqualsDeclaration(node) &&
+      ast.isExternalModuleReference(node.moduleReference)
+    ) {
+      record(
+        tsStringText(node.moduleReference.expression),
+        Boolean(node.isTypeOnly)
+      );
+    } else if (
+      ast.isImportTypeNode(node) &&
+      ast.isLiteralTypeNode(node.argument)
+    ) {
+      record(tsStringText(node.argument.literal), true);
+    } else if (
+      ast.isCallExpression(node) &&
+      node.expression.kind === SyntaxKind.ImportKeyword
+    ) {
+      const [first] = node.arguments;
+      record(tsStringText(first), false);
+    }
+
+    node.forEachChild(visit);
+  };
+
+  source.forEachChild(visit);
+
+  return references;
+};
+
+const stepEffectBinding = (
+  base: EffectBinding,
+  member: string
+): EffectBinding => {
+  if (base === "effectNamespace") {
+    if (member === "Context") {
+      return "contextModule";
+    }
+
+    if (member === "Layer") {
+      return "layerModule";
+    }
+
+    return "other";
+  }
+
+  if (base === "contextModule") {
+    return SERVICE_CONSTRUCTORS.has(member) ? "serviceConstructor" : "other";
+  }
+
+  if (base === "layerModule") {
+    if (member === "empty") {
+      return "layerEmpty";
+    }
+
+    return LAYER_CONSTRUCTORS.has(member) ? "layerConstructor" : "other";
+  }
+
+  return "other";
+};
+
+const importBindingFor = (
+  moduleName: string,
+  importedName: string
+): EffectBinding | undefined => {
+  if (moduleName === "effect") {
+    if (importedName === "Context") {
+      return "contextModule";
+    }
+
+    if (importedName === "Layer") {
+      return "layerModule";
+    }
+
+    return;
+  }
+
+  if (moduleName === "effect/Context") {
+    return SERVICE_CONSTRUCTORS.has(importedName)
+      ? "serviceConstructor"
+      : undefined;
+  }
+
+  if (moduleName === "effect/Layer") {
+    if (importedName === "empty") {
+      return "layerEmpty";
+    }
+
+    return LAYER_CONSTRUCTORS.has(importedName)
+      ? "layerConstructor"
+      : undefined;
+  }
+};
+
+const namespaceBindingFor = (moduleName: string): EffectBinding | undefined => {
+  if (moduleName === "effect") {
+    return "effectNamespace";
+  }
+
+  if (moduleName === "effect/Context") {
+    return "contextModule";
+  }
+
+  if (moduleName === "effect/Layer") {
+    return "layerModule";
+  }
+};
+
+const collectEffectImportBindings = (source: SourceFile) => {
+  const bindings = new Map<string, EffectBinding>();
+
+  for (const statement of source.statements) {
+    if (ast.isImportDeclaration(statement)) {
+      const moduleName = tsStringText(statement.moduleSpecifier);
+      const clause = statement.importClause;
+
       if (
-        isEntry(file, sliceOf(file)) ||
-        (!file.includes("/") && file !== "exclusions.ts")
+        !moduleName ||
+        !clause ||
+        clause.phaseModifier === SyntaxKind.TypeKeyword
       ) {
         continue;
       }
 
-      const source = project.program.getSourceFile(path.resolve(srcRoot, file));
-      assert.ok(source, `Could not read Directorate source module ${file}`);
+      const named = clause.namedBindings;
 
-      if (!serviceDefinition.test(source.text)) {
-        const dependencies = localDependencies(file, files, source.statements);
+      if (!named) {
+        continue;
+      }
 
-        if (dependencies) {
-          candidates.set(file, dependencies);
+      if (ast.isNamespaceImport(named)) {
+        const kind = namespaceBindingFor(moduleName);
+
+        if (kind) {
+          bindings.set(named.name.text, kind);
+        }
+
+        continue;
+      }
+
+      if (ast.isNamedImports(named)) {
+        for (const element of named.elements) {
+          if (element.isTypeOnly) {
+            continue;
+          }
+
+          const imported = (element.propertyName ?? element.name).text;
+          const kind = importBindingFor(moduleName, imported);
+
+          if (kind) {
+            bindings.set(element.name.text, kind);
+          }
+        }
+      }
+
+      continue;
+    }
+
+    if (
+      ast.isImportEqualsDeclaration(statement) &&
+      !statement.isTypeOnly &&
+      ast.isExternalModuleReference(statement.moduleReference)
+    ) {
+      const moduleName = tsStringText(statement.moduleReference.expression);
+      const kind = moduleName ? namespaceBindingFor(moduleName) : undefined;
+
+      if (kind) {
+        bindings.set(statement.name.text, kind);
+      }
+    }
+  }
+
+  return bindings;
+};
+
+const unwrapTsExpression = (expression: Expression): Expression => {
+  if (
+    ast.isParenthesizedExpression(expression) ||
+    ast.isAsExpression(expression) ||
+    ast.isTypeAssertion(expression) ||
+    ast.isSatisfiesExpression(expression) ||
+    ast.isNonNullExpression(expression)
+  ) {
+    return unwrapTsExpression(expression.expression);
+  }
+
+  return expression;
+};
+
+const unwrapCallChain = (expression: Expression): Expression => {
+  let current = unwrapTsExpression(expression);
+
+  while (ast.isCallExpression(current)) {
+    current = unwrapTsExpression(current.expression);
+  }
+
+  return current;
+};
+
+const bindParameterNames = (
+  node: TsNode | undefined,
+  scope: Map<string, EffectBinding>
+) => {
+  if (!node) {
+    return;
+  }
+
+  if (ast.isIdentifier(node)) {
+    scope.set(node.text, "other");
+
+    return;
+  }
+
+  if (ast.isObjectBindingPattern(node) || ast.isArrayBindingPattern(node)) {
+    for (const element of node.elements) {
+      if (ast.isBindingElement(element)) {
+        bindParameterNames(element.name, scope);
+      }
+    }
+  }
+};
+
+const isIgnoredNode = (node: TsNode) =>
+  ast.isImportDeclaration(node) ||
+  ast.isImportEqualsDeclaration(node) ||
+  ast.isTypeAliasDeclaration(node) ||
+  ast.isInterfaceDeclaration(node) ||
+  ast.isTypeParameterDeclaration(node) ||
+  ast.isTypeNode(node);
+
+const isFunctionLike = (node: TsNode) =>
+  ast.isFunctionDeclaration(node) ||
+  ast.isFunctionExpression(node) ||
+  ast.isArrowFunction(node) ||
+  ast.isMethodDeclaration(node) ||
+  ast.isConstructorDeclaration(node) ||
+  ast.isGetAccessorDeclaration(node) ||
+  ast.isSetAccessorDeclaration(node);
+
+export const definesServiceOrLayer = (source: SourceFile): boolean => {
+  const rootBindings = collectEffectImportBindings(source);
+
+  if (rootBindings.size === 0) {
+    return false;
+  }
+
+  const scopes: Map<string, EffectBinding>[] = [rootBindings];
+  let found = false;
+
+  const lookup = (name: string): EffectBinding => {
+    for (let index = scopes.length - 1; index >= 0; index -= 1) {
+      const value = scopes[index]?.get(name);
+
+      if (value !== undefined) {
+        return value;
+      }
+    }
+
+    return "other";
+  };
+
+  const currentScope = () => {
+    const scope = scopes.at(-1);
+    assert.ok(scope);
+
+    return scope;
+  };
+
+  const resolveExpr = (expression: Expression): EffectBinding => {
+    const node = unwrapTsExpression(expression);
+
+    if (ast.isIdentifier(node)) {
+      return lookup(node.text);
+    }
+
+    if (ast.isPropertyAccessExpression(node)) {
+      return stepEffectBinding(resolveExpr(node.expression), node.name.text);
+    }
+
+    if (ast.isElementAccessExpression(node)) {
+      const prop = tsStringText(node.argumentExpression);
+
+      return prop === undefined
+        ? "other"
+        : stepEffectBinding(resolveExpr(node.expression), prop);
+    }
+
+    return "other";
+  };
+
+  const bindVariableDeclaration = (node: VariableDeclaration) => {
+    const scope = currentScope();
+
+    if (ast.isIdentifier(node.name)) {
+      scope.set(
+        node.name.text,
+        node.initializer ? resolveExpr(node.initializer) : "other"
+      );
+
+      return;
+    }
+
+    if (ast.isObjectBindingPattern(node.name)) {
+      const base = node.initializer ? resolveExpr(node.initializer) : "other";
+
+      for (const element of node.name.elements) {
+        if (element.name && ast.isIdentifier(element.name)) {
+          const prop = element.propertyName
+            ? tsPropertyName(element.propertyName)
+            : element.name.text;
+
+          scope.set(
+            element.name.text,
+            prop === undefined ? "other" : stepEffectBinding(base, prop)
+          );
+        } else {
+          bindParameterNames(element.name, scope);
+        }
+      }
+
+      return;
+    }
+
+    bindParameterNames(node.name, scope);
+  };
+
+  const visitWithScope = (
+    node: TsNode,
+    seed?: (scope: Map<string, EffectBinding>) => void
+  ) => {
+    const scope = new Map<string, EffectBinding>();
+    seed?.(scope);
+    scopes.push(scope);
+
+    try {
+      node.forEachChild(visit);
+    } finally {
+      scopes.pop();
+    }
+  };
+
+  const triggersServiceOrLayer = (node: TsNode) => {
+    if (ast.isHeritageClause(node)) {
+      return node.types.some(
+        (heritageType) =>
+          ast.isExpressionWithTypeArguments(heritageType) &&
+          resolveExpr(unwrapCallChain(heritageType.expression)) ===
+            "serviceConstructor"
+      );
+    }
+
+    if (ast.isCallExpression(node)) {
+      const calleeKind = resolveExpr(node.expression);
+
+      return (
+        calleeKind === "serviceConstructor" || calleeKind === "layerConstructor"
+      );
+    }
+
+    if (
+      ast.isPropertyAccessExpression(node) ||
+      ast.isElementAccessExpression(node)
+    ) {
+      return resolveExpr(node) === "layerEmpty";
+    }
+
+    return (
+      ast.isIdentifier(node) &&
+      lookup(node.text) === "layerEmpty" &&
+      !ast.isPropertyAccessExpression(node.parent)
+    );
+  };
+
+  const visit = (node: TsNode) => {
+    if (found || isIgnoredNode(node)) {
+      return;
+    }
+
+    if (ast.isVariableDeclaration(node)) {
+      if (node.initializer) {
+        visit(node.initializer);
+      }
+
+      bindVariableDeclaration(node);
+
+      return;
+    }
+
+    if (ast.isBlock(node)) {
+      visitWithScope(node);
+
+      return;
+    }
+
+    if (isFunctionLike(node)) {
+      if (ast.isFunctionDeclaration(node) && node.name) {
+        currentScope().set(node.name.text, "other");
+      }
+
+      visitWithScope(node, (scope) => {
+        if (ast.isFunctionExpression(node) && node.name) {
+          scope.set(node.name.text, "other");
+        }
+
+        for (const param of node.parameters) {
+          bindParameterNames(param.name, scope);
+        }
+      });
+
+      return;
+    }
+
+    if (ast.isCatchClause(node)) {
+      visitWithScope(node, (scope) => {
+        if (node.variableDeclaration) {
+          bindParameterNames(node.variableDeclaration.name, scope);
+        }
+      });
+
+      return;
+    }
+
+    if (triggersServiceOrLayer(node)) {
+      found = true;
+
+      return;
+    }
+
+    node.forEachChild(visit);
+  };
+
+  source.forEachChild(visit);
+
+  return found;
+};
+
+interface ModuleClassification {
+  readonly clientsReachingValue: ReadonlyMap<string, readonly string[]>;
+  readonly files: ReadonlySet<string>;
+  readonly primitives: ReadonlyMap<string, readonly string[]>;
+}
+
+const computeClientReachableValue = (
+  files: ReadonlySet<string>,
+  valueEdges: ReadonlyMap<string, readonly string[]>
+) => {
+  const reaching = new Map<string, string[]>();
+
+  for (const client of clientAllowlists.keys()) {
+    if (!files.has(client)) {
+      continue;
+    }
+
+    const visited = new Set<string>([client]);
+    const queue = [client];
+
+    while (queue.length > 0) {
+      const current = queue.shift();
+
+      if (current === undefined) {
+        break;
+      }
+
+      const list = reaching.get(current) ?? [];
+      list.push(client);
+      reaching.set(current, list);
+
+      for (const next of valueEdges.get(current) ?? []) {
+        if (files.has(next) && !visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
         }
       }
     }
-  } finally {
-    api.close();
   }
 
-  return candidates;
+  return reaching;
 };
 
-const classifyModules = () => {
-  const files = sourceFiles();
-  const candidates = primitiveCandidates(files);
+export const classifySourceFiles = (
+  sources: ReadonlyMap<string, SourceFile>
+): ModuleClassification => {
+  const files = new Set(sources.keys());
+  const candidates = new Map<string, readonly string[]>();
+  const valueEdges = new Map<string, readonly string[]>();
+
+  for (const [file, source] of sources) {
+    const references = extractTsModuleReferences(source);
+    const allLocal: string[] = [];
+    const valueLocal: string[] = [];
+    let onlyPrimitiveExternals = true;
+
+    for (const reference of references) {
+      const local = localPathOf(file, reference.specifier);
+
+      if (local !== undefined) {
+        const target = localTarget(local, files);
+        allLocal.push(target);
+
+        if (!reference.isTypeOnly) {
+          valueLocal.push(target);
+        }
+      } else if (!primitivePackage.test(reference.specifier)) {
+        onlyPrimitiveExternals = false;
+      }
+    }
+
+    valueEdges.set(file, valueLocal);
+
+    const eligiblePrimitive =
+      !isEntry(file, sliceOf(file)) &&
+      (file.includes("/") || file === "exclusions.ts");
+
+    if (
+      eligiblePrimitive &&
+      onlyPrimitiveExternals &&
+      !definesServiceOrLayer(source)
+    ) {
+      candidates.set(file, allLocal);
+    }
+  }
 
   // Start with every eligible file so type-only cycles can remain primitive.
   let previousSize: number;
@@ -163,78 +785,126 @@ const classifyModules = () => {
     }
   } while (candidates.size < previousSize);
 
-  return { files, primitives: candidates };
+  return {
+    clientsReachingValue: computeClientReachableValue(files, valueEdges),
+    files,
+    primitives: candidates,
+  };
 };
 
-let modules: ReturnType<typeof classifyModules> | undefined;
+const classifyRepoModules = (): ModuleClassification => {
+  const files = sourceFiles();
+  const config = fileURLToPath(new URL("tsconfig.json", packageRoot));
+  const api = new API({ cwd: fileURLToPath(packageRoot) });
 
-export const moduleBoundariesRule = defineRule({
-  create(context) {
-    const file = sourcePathOf(context.cwd, context.filename);
+  try {
+    using snapshot = api.createSnapshot({ openProjects: [config] });
+    const project = snapshot.getConfiguredProject(config);
+    assert.ok(project);
 
-    if (!isSourcePath(file)) {
-      return {};
+    const sources = new Map<string, SourceFile>();
+
+    for (const file of files) {
+      const source = project.program.getSourceFile(path.resolve(srcRoot, file));
+      assert.ok(source, `Could not read Directorate source module ${file}`);
+      sources.set(file, source);
     }
 
-    modules ??= classifyModules();
+    return classifySourceFiles(sources);
+  } finally {
+    api.close();
+  }
+};
 
-    const { files, primitives } = modules;
-    const from = sliceOf(file);
-    const client = clients.has(file);
+let cachedModules: ModuleClassification | undefined;
 
-    const check = (node: ESTree.StringLiteral | null) => {
-      if (!node) {
-        return;
+export const createModuleBoundariesRule = (
+  getModules: () => ModuleClassification
+) =>
+  defineRule({
+    create(context) {
+      const file = sourcePathOf(context.cwd, context.filename);
+
+      if (!isSourcePath(file)) {
+        return {};
       }
 
-      const local = localPathOf(file, node.value);
+      const { clientsReachingValue, files, primitives } = getModules();
+      const from = sliceOf(file);
+      const isClient = clientAllowlists.has(file);
+      const reachingClients = clientsReachingValue.get(file) ?? [];
 
-      if (local === undefined) {
-        if (client && serverPackage.test(node.value)) {
+      const check = ({ isTypeOnly, node, specifier }: ModuleReference) => {
+        const local = localPathOf(file, specifier);
+
+        if (local === undefined) {
+          if (isClient) {
+            if (!isClientPackageAllowed(file, specifier, isTypeOnly)) {
+              context.report({ messageId: "clientRuntimeImport", node });
+            }
+
+            return;
+          }
+
+          if (
+            reachingClients.length > 0 &&
+            !reachingClients.every((client) =>
+              isClientPackageAllowed(client, specifier, isTypeOnly)
+            )
+          ) {
+            context.report({ messageId: "clientRuntimeImport", node });
+          }
+
+          return;
+        }
+
+        const target = localTarget(local, files);
+        const to = sliceOf(target);
+
+        if (from !== to && entryDependencies.has(to)) {
+          if (isEntry(target, to)) {
+            if (
+              !compositionRoots.has(file) &&
+              !entryDependencies.get(from)?.includes(to)
+            ) {
+              context.report({ messageId: "disallowedEntryImport", node });
+            }
+          } else if (!primitives.has(target)) {
+            context.report({ messageId: "crossSliceInternal", node });
+          }
+        } else if (isClient && !primitives.has(target)) {
+          context.report({ messageId: "clientRuntimeImport", node });
+        } else if (
+          !isClient &&
+          reachingClients.length > 0 &&
+          !isTypeOnly &&
+          !primitives.has(target)
+        ) {
           context.report({ messageId: "clientRuntimeImport", node });
         }
+      };
 
-        return;
-      }
-
-      const target = localTarget(local, files);
-      const to = sliceOf(target);
-
-      if (from !== to && entryDependencies.has(to)) {
-        if (isEntry(target, to)) {
-          if (
-            !compositionRoots.has(file) &&
-            !entryDependencies.get(from)?.includes(to)
-          ) {
-            context.report({ messageId: "disallowedEntryImport", node });
-          }
-        } else if (!primitives.has(target)) {
-          context.report({ messageId: "crossSliceInternal", node });
-        }
-      } else if (client && !primitives.has(target)) {
-        context.report({ messageId: "clientRuntimeImport", node });
-      }
-    };
-
-    return {
-      ExportAllDeclaration: (node) => check(node.source),
-      ExportNamedDeclaration: (node) => check(node.source),
-      ImportDeclaration: (node) => check(node.source),
-    };
-  },
-  meta: {
-    docs: {
-      description:
-        "Enforce Directorate slice interfaces, runtime dependency bands, and client import boundaries.",
+      return moduleReferenceVisitors(check);
     },
-    messages: {
-      clientRuntimeImport:
-        "Client entrypoints may only import local primitive modules and client-safe packages.",
-      crossSliceInternal:
-        "Import a primitive module or the owning slice's runtime entry instead of reaching into its internals.",
-      disallowedEntryImport:
-        "This runtime entry is outside the allowed dependency bands for this module.",
+    meta: {
+      docs: {
+        description:
+          "Enforce Directorate slice interfaces, runtime dependency bands, and client import boundaries.",
+      },
+      messages: {
+        clientRuntimeImport:
+          "Client entrypoints and their reachable value graph may only import local primitive modules and explicitly allowed client packages.",
+        crossSliceInternal:
+          "Import a primitive module or the owning slice's runtime entry instead of reaching into its internals.",
+        disallowedEntryImport:
+          "This runtime entry is outside the allowed dependency bands for this module.",
+      },
+      type: "problem",
     },
-    type: "problem",
-  },
+  });
+
+export const moduleBoundariesRule = createModuleBoundariesRule(() => {
+  cachedModules ??= classifyRepoModules();
+
+  return cachedModules;
 });
