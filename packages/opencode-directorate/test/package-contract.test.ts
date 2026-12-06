@@ -1,30 +1,363 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  symlinkSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Effect, FileSystem, Schema } from "effect";
+import { Effect, FileSystem, Predicate, Schema } from "effect";
+import { build as viteBuild } from "vite";
 
+import {
+  clientBundleGuard,
+  findForbiddenInlinedModules,
+  GUI_ALLOWED_EXTERNALS,
+  TUI_ALLOWED_EXTERNALS,
+  validateClientBundleChunk,
+} from "../vite.config.ts";
 import { loadDesktopBundle } from "./gui-bundle.ts";
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
+const repoRoot = path.resolve(packageRoot, "../..");
 const run = promisify(execFile);
 
-const readExports = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      exports: Schema.Struct({
-        "./gui-experimental": Schema.String,
-        "./tui": Schema.String,
-      }),
-    })
-  )
+const DependencyMapSchema = Schema.Record(Schema.String, Schema.String);
+
+const ExportTargetSchema = Schema.Union([
+  Schema.String,
+  Schema.Record(Schema.String, Schema.String),
+]);
+
+const PackedManifestSchema = Schema.fromJsonString(
+  Schema.Struct({
+    dependencies: Schema.optionalKey(DependencyMapSchema),
+    devDependencies: Schema.optionalKey(DependencyMapSchema),
+    exports: Schema.Record(Schema.String, ExportTargetSchema),
+    optionalDependencies: Schema.optionalKey(DependencyMapSchema),
+    peerDependencies: Schema.optionalKey(DependencyMapSchema),
+  })
 );
 
-const TUI_HOST_MODULES = new Set(["@opencode/plugin/rpc", "effect"]);
+const decodeManifest = Schema.decodeUnknownSync(PackedManifestSchema);
+
+const EXPECTED_DIST_MEMBERS = [
+  "package/dist/gui-experimental.cjs",
+  "package/dist/tui.js",
+] as const;
+
+const GUI_EXPECTED_EXTERNALS = [
+  "@opencode/plugin/gui",
+  "@opencode/plugin/rpc",
+  "effect",
+] as const;
+
+const TUI_EXPECTED_EXTERNALS = ["@opencode/plugin/rpc", "effect"] as const;
+
+const scanEmittedSpecifiers = (source: string) =>
+  new Bun.Transpiler({
+    loader: "js",
+    target: "bun",
+  }).scanImports(source);
+
+const validateEmittedBundle = (
+  fileName: string,
+  source: string,
+  allowedExternals: ReadonlySet<string>,
+  requiredExternals: readonly string[] = []
+): readonly string[] => {
+  const scanned = scanEmittedSpecifiers(source);
+  const seen = new Set<string>();
+  const issues: string[] = [];
+
+  for (const item of scanned) {
+    seen.add(item.path);
+
+    if (item.path.startsWith("#")) {
+      issues.push(
+        `${fileName} contains unresolved package-private import "${item.path}" (${item.kind})`
+      );
+    } else if (!allowedExternals.has(item.path)) {
+      issues.push(
+        `${fileName} has unapproved ${item.kind} external "${item.path}" (allowed: ${[...allowedExternals].toSorted().join(", ")})`
+      );
+    }
+  }
+
+  for (const expected of requiredExternals) {
+    if (!seen.has(expected)) {
+      issues.push(
+        `${fileName} did not report expected external "${expected}" (scanner blind spot or missing host binding)`
+      );
+    }
+  }
+
+  return issues;
+};
+
+const listRelativeFiles = (
+  rootDir: string,
+  subdir: string
+): readonly string[] =>
+  readdirSync(path.join(rootDir, subdir), {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .flatMap((entry) =>
+      entry.isFile()
+        ? [
+            path
+              .relative(rootDir, path.join(entry.parentPath, entry.name))
+              .replaceAll(path.sep, "/"),
+          ]
+        : []
+    )
+    .toSorted();
+
+const requiredBundledAssets = (): readonly string[] => [
+  ...listRelativeFiles(packageRoot, "agents"),
+  ...listRelativeFiles(packageRoot, "skills"),
+];
+
+const exportTargetsOf = (
+  exportsField: Record<string, string | Record<string, string>>
+): readonly string[] =>
+  Object.values(exportsField).flatMap((entry) =>
+    Predicate.isString(entry) ? [entry] : Object.values(entry)
+  );
+
+const validateManifestExports = (
+  manifest: typeof PackedManifestSchema.Type,
+  archiveFiles: ReadonlyMap<string, string>
+): readonly string[] => {
+  const issues: string[] = [];
+
+  for (const target of exportTargetsOf(manifest.exports)) {
+    if (!target.startsWith("./")) {
+      issues.push(`export target "${target}" must be package-relative`);
+      continue;
+    }
+
+    const member = `package/${target.slice(2)}`;
+
+    if (!archiveFiles.has(member)) {
+      issues.push(
+        `export target "${target}" is missing from archive (${member})`
+      );
+    }
+  }
+
+  return issues;
+};
+
+const validateManifestCatalogRanges = (
+  manifest: typeof PackedManifestSchema.Type
+): readonly string[] => {
+  const issues: string[] = [];
+
+  for (const [section, deps] of [
+    ["dependencies", manifest.dependencies],
+    ["devDependencies", manifest.devDependencies],
+    ["peerDependencies", manifest.peerDependencies],
+    ["optionalDependencies", manifest.optionalDependencies],
+  ] as const) {
+    if (deps === undefined) {
+      continue;
+    }
+
+    for (const [name, range] of Object.entries(deps)) {
+      if (range.startsWith("catalog:")) {
+        issues.push(
+          `packed package.json retains unresolved ${section}.${name} range "${range}"`
+        );
+      }
+    }
+  }
+
+  return issues;
+};
+
+const validateArchiveClientBundles = (
+  manifest: typeof PackedManifestSchema.Type,
+  archiveFiles: ReadonlyMap<string, string>
+): readonly string[] => {
+  const issues: string[] = [];
+
+  const distMembers = [...archiveFiles.keys()]
+    .filter((key) => key.startsWith("package/dist/"))
+    .toSorted();
+
+  for (const member of distMembers) {
+    if (!EXPECTED_DIST_MEMBERS.some((expected) => expected === member)) {
+      issues.push(`unexpected extra dist output "${member}" in archive`);
+    }
+  }
+
+  const guiEntry = manifest.exports["./gui-experimental"];
+
+  if (
+    !Predicate.isString(guiEntry) ||
+    !guiEntry.startsWith("./") ||
+    !guiEntry.endsWith(".cjs")
+  ) {
+    issues.push(
+      "the packed manifest must export ./gui-experimental as a CommonJS file"
+    );
+  } else {
+    const guiSource = archiveFiles.get(`package/${guiEntry.slice(2)}`);
+
+    if (guiSource !== undefined) {
+      issues.push(
+        ...validateEmittedBundle(
+          guiEntry,
+          guiSource,
+          GUI_ALLOWED_EXTERNALS,
+          GUI_EXPECTED_EXTERNALS
+        )
+      );
+    }
+  }
+
+  const tuiEntry = manifest.exports["./tui"];
+
+  if (
+    !Predicate.isString(tuiEntry) ||
+    !tuiEntry.startsWith("./dist/") ||
+    !tuiEntry.endsWith(".js")
+  ) {
+    issues.push("the packed manifest must export ./tui from ./dist/*.js");
+  } else {
+    const tuiSource = archiveFiles.get(`package/${tuiEntry.slice(2)}`);
+
+    if (tuiSource !== undefined) {
+      issues.push(
+        ...validateEmittedBundle(
+          tuiEntry,
+          tuiSource,
+          TUI_ALLOWED_EXTERNALS,
+          TUI_EXPECTED_EXTERNALS
+        )
+      );
+    }
+  }
+
+  return issues;
+};
+
+const validatePackedArchive = (
+  archiveFiles: ReadonlyMap<string, string>,
+  requiredAssets: readonly string[]
+): readonly string[] => {
+  const manifestText = archiveFiles.get("package/package.json");
+
+  if (manifestText === undefined) {
+    return ["the tarball is missing package/package.json"];
+  }
+
+  const manifest = decodeManifest(manifestText);
+
+  const issues: string[] = [
+    ...validateManifestExports(manifest, archiveFiles),
+    ...validateManifestCatalogRanges(manifest),
+    ...validateArchiveClientBundles(manifest, archiveFiles),
+  ];
+
+  for (const asset of requiredAssets) {
+    if (!archiveFiles.has(`package/${asset}`)) {
+      issues.push(`required bundled asset "${asset}" is missing from archive`);
+    }
+  }
+
+  if (archiveFiles.has("package/src/AGENTS.md")) {
+    issues.push(
+      "package/src/AGENTS.md must be excluded from the published archive"
+    );
+  }
+
+  return issues;
+};
+
+const readArchiveTextFiles = async (archiveBytes: Uint8Array) => {
+  const entries = await new Bun.Archive(archiveBytes).files();
+
+  const resolved = await Promise.all(
+    [...entries].map(async ([name, file]) => [name, await file.text()] as const)
+  );
+
+  return new Map<string, string>(resolved);
+};
+
+const assertDesktopBundleLoads = async (guiSource: string) => {
+  const commands: string[] = [];
+
+  const plugin = await loadDesktopBundle<{
+    add: (
+      registry: { readonly id?: string },
+      command: () => { slash?: { name: string } }
+    ) => void;
+  }>(guiSource);
+
+  plugin.setup({
+    add: (_, command) => {
+      const { slash } = command();
+
+      if (slash) {
+        commands.push(slash.name);
+      }
+    },
+  });
+
+  assert.ok(commands.includes("directorate-configure"));
+};
+
+const stageCleanWorkspace = (stagingRoot: string) => {
+  const stagedPackage = path.join(stagingRoot, "packages/opencode-directorate");
+
+  mkdirSync(stagedPackage, { recursive: true });
+  cpSync(
+    path.join(repoRoot, "package.json"),
+    path.join(stagingRoot, "package.json")
+  );
+  symlinkSync(
+    path.join(repoRoot, "node_modules"),
+    path.join(stagingRoot, "node_modules"),
+    "dir"
+  );
+
+  const packageEntries = [
+    "CHANGELOG.md",
+    "README.md",
+    "agents",
+    "directorate.example.json",
+    "package.json",
+    "skills",
+    "src",
+    "vite.config.ts",
+  ];
+
+  for (const entry of packageEntries) {
+    const source = path.join(packageRoot, entry);
+
+    if (existsSync(source)) {
+      cpSync(source, path.join(stagedPackage, entry), { recursive: true });
+    }
+  }
+
+  symlinkSync(
+    path.join(packageRoot, "node_modules"),
+    path.join(stagedPackage, "node_modules"),
+    "dir"
+  );
+
+  return stagedPackage;
+};
 
 test("the packed GUI and TUI exports load with only the modules OpenCode provides", () =>
   Effect.runPromise(
@@ -55,81 +388,389 @@ test("the packed GUI and TUI exports load with only the modules OpenCode provide
         path.resolve(directory, packed.stdout.toString().trim())
       );
 
-      const files = yield* Effect.promise(() =>
-        new Bun.Archive(archive).files()
-      );
+      const files = yield* Effect.promise(() => readArchiveTextFiles(archive));
+      const assets = requiredBundledAssets();
+      const issues = validatePackedArchive(files, assets);
 
-      const manifest = files.get("package/package.json");
+      assert.deepEqual(issues, [], issues.join("\n"));
 
-      assert.ok(manifest, "the tarball contains the package manifest");
-
-      const { exports } = readExports(
-        yield* Effect.promise(() => manifest.text())
-      );
-
-      const entry = exports["./gui-experimental"];
-
+      const guiSource = files.get("package/dist/gui-experimental.cjs");
       assert.ok(
-        entry.startsWith("./") && entry.endsWith(".cjs"),
-        "the packed manifest exports the GUI as CommonJS"
+        guiSource,
+        "the tarball contains package/dist/gui-experimental.cjs"
       );
 
-      const bundle = files.get(`package/${entry.slice(2)}`);
-      assert.ok(bundle, `the tarball contains the GUI export target ${entry}`);
-
-      const commands: string[] = [];
-
-      const plugin = yield* Effect.promise(async () =>
-        loadDesktopBundle<{
-          add: (
-            registry: { readonly id?: string },
-            command: () => { slash?: { name: string } }
-          ) => void;
-        }>(await bundle.text())
-      );
-
-      plugin.setup({
-        add: (_, command) => {
-          const { slash } = command();
-
-          if (slash) {
-            commands.push(slash.name);
-          }
-        },
-      });
-
-      assert.ok(commands.includes("directorate-configure"));
-
-      const tuiEntry = exports["./tui"];
-
-      assert.ok(
-        tuiEntry.startsWith("./dist/") && tuiEntry.endsWith(".js"),
-        "the packed manifest exports the bundled TUI entrypoint"
-      );
-
-      const tuiBundle = files.get(`package/${tuiEntry.slice(2)}`);
-      assert.ok(
-        tuiBundle,
-        `the tarball contains the TUI export target ${tuiEntry}`
-      );
-
-      const tuiSource = yield* Effect.promise(() => tuiBundle.text());
-
-      const tuiImports = new Bun.Transpiler({
-        loader: "js",
-        target: "bun",
-      })
-        .scan(tuiSource)
-        .imports.map((item) => item.path);
-
-      for (const specifier of tuiImports) {
-        assert.ok(
-          TUI_HOST_MODULES.has(specifier),
-          `the TUI bundle imports ${specifier}, which should be bundled instead of left external`
-        );
-      }
+      yield* Effect.promise(() => assertDesktopBundleLoads(guiSource));
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
   ));
+
+test("a clean-staging pack builds both bundles via prepack and ships complete, resolved artifacts", () =>
+  Effect.runPromise(
+    Effect.gen(function* cleanStagingPack() {
+      const fs = yield* FileSystem.FileSystem;
+
+      const stagingRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "directorate-clean-pack-",
+      });
+
+      const outDir = path.join(stagingRoot, "tarballs");
+      mkdirSync(outDir);
+
+      const stagedPackage = stageCleanWorkspace(stagingRoot);
+      assert.equal(
+        existsSync(path.join(stagedPackage, "dist")),
+        false,
+        "clean staging must start without prebuilt dist/"
+      );
+
+      const packed = Bun.spawnSync(
+        [process.execPath, "pm", "pack", "--destination", outDir],
+        { cwd: stagedPackage, timeout: 60_000 }
+      );
+
+      const stderrText = packed.stderr.toString();
+      assert.equal(packed.exitCode, 0, stderrText);
+      assert.match(stderrText, /vite build && vite build --mode tui/u);
+
+      const unexpectedStderr = stderrText
+        .split("\n")
+        .filter((line) => line !== "" && !line.startsWith("$ "));
+
+      assert.deepEqual(unexpectedStderr, [], stderrText);
+
+      const tarballs = readdirSync(outDir).filter((name) =>
+        name.endsWith(".tgz")
+      );
+
+      assert.equal(
+        tarballs.length,
+        1,
+        `expected one tarball, found: ${tarballs.join(", ")}`
+      );
+      const [tarball] = tarballs;
+      assert.ok(tarball);
+
+      const archive = yield* fs.readFile(path.join(outDir, tarball));
+      const files = yield* Effect.promise(() => readArchiveTextFiles(archive));
+      const assets = requiredBundledAssets();
+      const issues = validatePackedArchive(files, assets);
+
+      assert.deepEqual(issues, [], issues.join("\n"));
+
+      const guiSource = files.get("package/dist/gui-experimental.cjs");
+      assert.ok(
+        guiSource,
+        "prepack produced package/dist/gui-experimental.cjs"
+      );
+
+      yield* Effect.promise(() => assertDesktopBundleLoads(guiSource));
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
+  ));
+
+test("bundle inspection rejects leaked # specifiers, unapproved CJS/ESM/dynamic externals, and extra chunks", () => {
+  const cleanGui =
+    'let e=require("@opencode/plugin/gui"),t=require("effect"),n=require("@opencode/plugin/rpc");exports.default={};';
+
+  assert.deepEqual(
+    validateEmittedBundle(
+      "./dist/gui-experimental.cjs",
+      cleanGui,
+      GUI_ALLOWED_EXTERNALS,
+      GUI_EXPECTED_EXTERNALS
+    ),
+    []
+  );
+
+  const cjsLeakedHash = validateEmittedBundle(
+    "./dist/gui-experimental.cjs",
+    `${cleanGui}const s=require("#settings/rpc.ts");`,
+    GUI_ALLOWED_EXTERNALS
+  );
+
+  assert.match(
+    cjsLeakedHash.join("\n"),
+    /unresolved package-private import "#settings\/rpc\.ts"/u
+  );
+
+  const esmLeakedHash = validateEmittedBundle(
+    "./dist/tui.js",
+    'import { Rpc } from "@opencode/plugin/rpc";\nexport { x } from "#settings/file.ts";',
+    TUI_ALLOWED_EXTERNALS
+  );
+
+  assert.match(
+    esmLeakedHash.join("\n"),
+    /unresolved package-private import "#settings\/file\.ts"/u
+  );
+
+  const dynamicLeakedHash = validateEmittedBundle(
+    "./dist/tui.js",
+    'const load = () => import("#review/window.ts");',
+    TUI_ALLOWED_EXTERNALS
+  );
+
+  assert.match(
+    dynamicLeakedHash.join("\n"),
+    /unresolved package-private import "#review\/window\.ts"/u
+  );
+
+  const cjsUnapproved = validateEmittedBundle(
+    "./dist/gui-experimental.cjs",
+    `${cleanGui}const fs=require("node:fs");`,
+    GUI_ALLOWED_EXTERNALS
+  );
+
+  assert.match(
+    cjsUnapproved.join("\n"),
+    /unapproved require-call external "node:fs"/u
+  );
+
+  const esmUnapproved = validateEmittedBundle(
+    "./dist/tui.js",
+    'import { Plugin } from "@opencode/plugin/gui";\nimport { Effect } from "effect";',
+    TUI_ALLOWED_EXTERNALS
+  );
+
+  assert.match(
+    esmUnapproved.join("\n"),
+    /unapproved import-statement external "@opencode\/plugin\/gui"/u
+  );
+
+  const dynamicUnapproved = validateEmittedBundle(
+    "./dist/gui-experimental.cjs",
+    `${cleanGui}const m=import("xstate");`,
+    GUI_ALLOWED_EXTERNALS
+  );
+
+  assert.match(
+    dynamicUnapproved.join("\n"),
+    /unapproved dynamic-import external "xstate"/u
+  );
+
+  const missingRequiredExternal = validateEmittedBundle(
+    "./dist/gui-experimental.cjs",
+    "exports.default = {};",
+    GUI_ALLOWED_EXTERNALS,
+    GUI_EXPECTED_EXTERNALS
+  );
+
+  assert.match(
+    missingRequiredExternal.join("\n"),
+    /did not report expected external "@opencode\/plugin\/gui"/u
+  );
+});
+
+test("build-time client bundle guard rejects inlined server modules and unexpected extra chunks", () => {
+  const allowedIds = [
+    path.join(packageRoot, "src/gui.ts"),
+    path.join(packageRoot, "src/settings/rpc.ts"),
+    path.join(packageRoot, "src/review/window.ts"),
+  ];
+
+  assert.deepEqual(findForbiddenInlinedModules(allowedIds, packageRoot), []);
+  assert.deepEqual(
+    validateClientBundleChunk(
+      "gui-experimental.cjs",
+      "gui-experimental.cjs",
+      ["@opencode/plugin/gui", "@opencode/plugin/rpc", "effect"],
+      allowedIds,
+      GUI_ALLOWED_EXTERNALS,
+      packageRoot
+    ),
+    []
+  );
+
+  const forbiddenInlined = findForbiddenInlinedModules(
+    [
+      path.join(
+        packageRoot,
+        "node_modules/@effect/platform-node/dist/NodeFileSystem.js"
+      ),
+      path.join(
+        packageRoot,
+        "node_modules/@opencode/plugin/dist/effect/index.js"
+      ),
+      path.join(packageRoot, "node_modules/xstate/dist/xstate.esm.js"),
+      path.join(packageRoot, "src/index.ts"),
+      path.join(packageRoot, "src/review/review.ts"),
+      path.join(packageRoot, "src/records/journal.ts"),
+      path.join(packageRoot, "src/platform/mailroom/keyed-actor-family.ts"),
+      path.join(packageRoot, "src/settings/store.ts"),
+    ],
+    packageRoot
+  );
+
+  assert.equal(forbiddenInlined.length, 8, forbiddenInlined.join("\n"));
+  assert.match(forbiddenInlined.join("\n"), /@effect\/platform-node/u);
+  assert.match(forbiddenInlined.join("\n"), /@opencode\/plugin/u);
+  assert.match(forbiddenInlined.join("\n"), /xstate/u);
+  assert.match(forbiddenInlined.join("\n"), /src\/index\.ts/u);
+  assert.match(forbiddenInlined.join("\n"), /src\/review\/review\.ts/u);
+  assert.match(forbiddenInlined.join("\n"), /src\/records\/journal\.ts/u);
+  assert.match(
+    forbiddenInlined.join("\n"),
+    /src\/platform\/mailroom\/keyed-actor-family\.ts/u
+  );
+  assert.match(forbiddenInlined.join("\n"), /src\/settings\/store\.ts/u);
+
+  const extraChunkIssues = validateClientBundleChunk(
+    "chunk-extra.js",
+    "tui.js",
+    ["effect"],
+    allowedIds,
+    TUI_ALLOWED_EXTERNALS,
+    packageRoot
+  );
+
+  assert.match(
+    extraChunkIssues.join("\n"),
+    /unexpected output chunk "chunk-extra\.js"/u
+  );
+});
+
+test("Vite build hook fails when a client bundle inlines a server module or imports an unapproved external", () =>
+  Effect.runPromise(
+    Effect.gen(function* viteInlinedWitness() {
+      const fs = yield* FileSystem.FileSystem;
+
+      const scratch = yield* fs.makeTempDirectoryScoped({
+        prefix: "directorate-vite-guard-",
+      });
+
+      const inlinedEntry = path.join(scratch, "inlined-server.ts");
+      const xstateEntry = Bun.resolveSync("xstate", packageRoot);
+
+      yield* fs.writeFileString(
+        inlinedEntry,
+        `export { createMachine } from ${JSON.stringify(xstateEntry)};\n`
+      );
+
+      yield* Effect.promise(() =>
+        assert.rejects(
+          () =>
+            viteBuild({
+              build: {
+                lib: {
+                  entry: inlinedEntry,
+                  fileName: () => "tui.js",
+                  formats: ["es"],
+                },
+                write: false,
+              },
+              configFile: false,
+              logLevel: "silent",
+              plugins: [clientBundleGuard("tui.js", TUI_ALLOWED_EXTERNALS)],
+              root: packageRoot,
+            }),
+          /inlined forbidden server package "xstate"/u
+        )
+      );
+
+      const externalEntry = path.join(scratch, "unapproved-external.ts");
+
+      yield* fs.writeFileString(
+        externalEntry,
+        'export { readFileSync } from "node:fs";\n'
+      );
+
+      yield* Effect.promise(() =>
+        assert.rejects(
+          () =>
+            viteBuild({
+              build: {
+                lib: {
+                  entry: externalEntry,
+                  fileName: () => "tui.js",
+                  formats: ["es"],
+                },
+                rolldownOptions: { external: ["node:fs"] },
+                write: false,
+              },
+              configFile: false,
+              logLevel: "silent",
+              plugins: [clientBundleGuard("tui.js", TUI_ALLOWED_EXTERNALS)],
+              root: packageRoot,
+            }),
+          /imports unapproved external "node:fs"/u
+        )
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
+  ));
+
+test("archive contract check rejects missing exports, missing assets, unresolved catalog ranges, and extra chunks", () => {
+  const validManifest = JSON.stringify({
+    dependencies: { xstate: "6.0.0-beta.5" },
+    exports: {
+      ".": "./src/index.ts",
+      "./gui-experimental": "./dist/gui-experimental.cjs",
+      "./rpc": "./src/rpc.ts",
+      "./tui": "./dist/tui.js",
+    },
+    peerDependencies: { "@opencode/plugin": "2.4.4", effect: "4.1.0" },
+  });
+
+  const baseFiles = () =>
+    new Map<string, string>([
+      ["package/package.json", validManifest],
+      ["package/src/index.ts", "export default {};"],
+      ["package/src/rpc.ts", "export const DirectorateRpc = {};"],
+      [
+        "package/dist/gui-experimental.cjs",
+        'require("@opencode/plugin/gui");require("@opencode/plugin/rpc");require("effect");',
+      ],
+      [
+        "package/dist/tui.js",
+        'import "effect";\nimport "@opencode/plugin/rpc";\nexport default {};',
+      ],
+      ["package/agents/directorate_liaison.md", "# Liaison"],
+      ["package/skills/directorate-lenses/SKILL.md", "# Lenses"],
+    ]);
+
+  const requiredAssets = [
+    "agents/directorate_liaison.md",
+    "skills/directorate-lenses/SKILL.md",
+  ];
+
+  assert.deepEqual(validatePackedArchive(baseFiles(), requiredAssets), []);
+
+  const missingExport = baseFiles();
+  missingExport.delete("package/src/rpc.ts");
+  assert.match(
+    validatePackedArchive(missingExport, requiredAssets).join("\n"),
+    /export target "\.\/src\/rpc\.ts" is missing/u
+  );
+
+  const missingAsset = baseFiles();
+  missingAsset.delete("package/skills/directorate-lenses/SKILL.md");
+  assert.match(
+    validatePackedArchive(missingAsset, requiredAssets).join("\n"),
+    /required bundled asset "skills\/directorate-lenses\/SKILL\.md" is missing/u
+  );
+
+  const catalogLeak = baseFiles();
+  catalogLeak.set(
+    "package/package.json",
+    validManifest.replace('"4.1.0"', '"catalog:"')
+  );
+  assert.match(
+    validatePackedArchive(catalogLeak, requiredAssets).join("\n"),
+    /unresolved peerDependencies\.effect range "catalog:"/u
+  );
+
+  const extraDistChunk = baseFiles();
+  extraDistChunk.set("package/dist/shared-chunk.js", "export const x = 1;");
+  assert.match(
+    validatePackedArchive(extraDistChunk, requiredAssets).join("\n"),
+    /unexpected extra dist output "package\/dist\/shared-chunk\.js"/u
+  );
+
+  const leakedAgentsMd = baseFiles();
+  leakedAgentsMd.set("package/src/AGENTS.md", "# internal");
+  assert.match(
+    validatePackedArchive(leakedAgentsMd, requiredAssets).join("\n"),
+    /package\/src\/AGENTS\.md must be excluded/u
+  );
+});
 
 const loadAlone = async (modulePath: string) => {
   const url = pathToFileURL(path.join(packageRoot, modulePath)).href;
