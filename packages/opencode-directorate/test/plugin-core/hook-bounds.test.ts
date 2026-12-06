@@ -19,6 +19,7 @@ import {
   Effect,
   Fiber,
   FileSystem,
+  Latch,
   Option,
   Schema,
   Tracer,
@@ -59,20 +60,20 @@ const STORE_SCANS = new Set([
 const scans: string[] = [];
 
 /** Whether the local disk answers reads now; `wedgeDisk` holds them until `release`. */
-let disk = Option.none<Promise<true>>();
+let disk = Option.none<Latch.Latch>();
 
 /** Lets every read the disk's wedge holds go: the wedge's own release, which `unwedged` runs too. */
 let letDiskGo = () => {};
 
 /** Every read of the local disk from now on waits until the returned thunk lets it (and every later one) go. */
 const wedgeDisk = () => {
-  const { promise, resolve } = Promise.withResolvers<true>();
+  const held = Latch.makeUnsafe();
 
-  disk = Option.some(promise);
+  disk = Option.some(held);
 
   letDiskGo = () => {
     disk = Option.none();
-    resolve(true);
+    held.openUnsafe();
   };
 
   return letDiskGo;
@@ -81,25 +82,6 @@ const wedgeDisk = () => {
 /** Runs a test's body, the disk let go however it ends: a test whose assertion failed leaves no read held. */
 const unwedged = <A, E, R>(body: Effect.Effect<A, E, R>) =>
   body.pipe(Effect.ensuring(Effect.sync(() => letDiskGo())));
-
-/** Signals the next read that meets a wedge: `next()` before the hook runs, then its promise resolves as one does. */
-const entries = () => {
-  let waiting = Option.none<PromiseWithResolvers<true>>();
-
-  return {
-    entered: () => {
-      if (Option.isSome(waiting)) {
-        waiting.value.resolve(true);
-      }
-    },
-    next: () => {
-      const made = Promise.withResolvers<true>();
-      waiting = Option.some(made);
-
-      return made.promise;
-    },
-  };
-};
 
 const DiskEntry = Context.Reference<() => void>("test/hook-bounds/DiskEntry", {
   defaultValue: () => () => {},
@@ -117,7 +99,7 @@ const onDisk = <A, E>(read: Effect.Effect<A, E>) =>
       onSome: (held) =>
         DiskEntry.pipe(
           Effect.flatMap((entered) => Effect.sync(entered)),
-          Effect.andThen(Effect.promise(() => held)),
+          Effect.andThen(held.await),
           Effect.andThen(read)
         ),
     })
@@ -186,16 +168,24 @@ const scansDuring = async (run: () => Promise<void>) => {
 
 /** A host read that never answers until the test lets it go; each read that meets it is signalled. */
 const wedge = () => {
-  const { promise, resolve } = Promise.withResolvers<true>();
-  const met = entries();
+  const held = Latch.makeUnsafe();
+  let waiting = Option.none<Latch.Latch>();
 
   return {
-    hold: async () => {
-      met.entered();
-      await promise;
+    hold: () => {
+      if (Option.isSome(waiting)) {
+        waiting.value.openUnsafe();
+      }
+
+      return runPromise(held.await);
     },
-    next: met.next,
-    release: () => resolve(true),
+    next: () => {
+      const read = Latch.makeUnsafe();
+      waiting = Option.some(read);
+
+      return read.await;
+    },
+    release: () => held.openUnsafe(),
   };
 };
 
@@ -208,15 +198,15 @@ const SETTLE_MS = 5000;
  */
 const virtualMillis = (
   hook: () => Promise<object> | Promise<void>,
-  blocked?: Promise<true> | "disk"
+  blocked?: Effect.Effect<void> | "disk"
 ) =>
   Effect.gen(function* timed() {
-    const diskRead = Promise.withResolvers<true>();
+    const diskRead = yield* Latch.make();
     const started = yield* Clock.currentTimeMillis;
 
     const invoke =
       blocked === "disk"
-        ? () => diskEntryForHook.run(() => diskRead.resolve(true), hook)
+        ? () => diskEntryForHook.run(() => diskRead.openUnsafe(), hook)
         : hook;
 
     const running = yield* Effect.promise(async () => {
@@ -232,9 +222,9 @@ const virtualMillis = (
     if (blocked !== undefined) {
       const first = yield* Effect.raceAllFirst([
         returned,
-        Effect.promise(() =>
-          blocked === "disk" ? diskRead.promise : blocked
-        ).pipe(Effect.as("blocked" as const)),
+        (blocked === "disk" ? diskRead.await : blocked).pipe(
+          Effect.as("blocked" as const)
+        ),
         realBound,
       ]);
 
@@ -258,7 +248,7 @@ const virtualMillis = (
 const returnsInTime = (
   what: string,
   hook: () => Promise<object> | Promise<void>,
-  blocked?: Promise<true> | "disk"
+  blocked?: Effect.Effect<void> | "disk"
 ) =>
   Effect.gen(function* timed() {
     const before = scans.length;

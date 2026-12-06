@@ -13,7 +13,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { setImmediate as turn } from "node:timers/promises";
 
 import {
   ConfigProvider,
@@ -22,6 +21,7 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Path,
   Result,
   Scheduler,
 } from "effect";
@@ -150,8 +150,10 @@ test("two spellings of one settings file share one save permit across independen
   const seen = await run(
     Effect.gen(function* racing() {
       const files = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
       const started = yield* Deferred.make<true>();
       const release = yield* Deferred.make<true>();
+      const resolvedPath = yield* Deferred.make<true>();
       const order: string[] = [];
 
       // The first save pauses while it writes; the second must not start writing until the first has renamed.
@@ -176,12 +178,28 @@ test("two spellings of one settings file share one save permit across independen
           ),
       });
 
+      // Preallocate the second save's staging directory so it can reach the
+      // write synchronously after path resolution if the permit lets it in.
+      const staging = yield* files.makeTempDirectoryScoped({
+        directory: paths.join(real, ".opencode"),
+        prefix: ".directorate-settings-",
+      });
+
+      const competing = FileSystem.FileSystem.of({
+        ...pausing,
+        makeTempDirectoryScoped: () => Effect.succeed(staging),
+        realPath: (path) =>
+          files
+            .realPath(path)
+            .pipe(Effect.tap(() => Deferred.succeed(resolvedPath, true))),
+      });
+
       const store = yield* activation(config, pausing);
-      const other = yield* activation(config, pausing);
+      const other = yield* activation(config, competing);
 
       assert.equal(
         (yield* store.file("global", real)) ?? "",
-        join(dir, "link", ".opencode", "directorate.json")
+        paths.join(dir, "link", ".opencode", "directorate.json")
       );
 
       const first = yield* Effect.forkChild(
@@ -191,18 +209,31 @@ test("two spellings of one settings file share one save permit across independen
       yield* Deferred.await(started);
 
       const second = yield* Effect.forkChild(
-        other.write("project", real, { mode: "code-quality" })
+        other
+          .write("project", real, { mode: "code-quality" })
+          .pipe(
+            Effect.provideService(Scheduler.PreventSchedulerYield, true),
+            Effect.result
+          )
       );
 
-      // Give the second save every chance to reach its write while the first holds the permit.
-      yield* Effect.sleep("20 millis");
-      order.push("released");
-      yield* Deferred.succeed(release, true);
+      yield* reaches(
+        "resolving the second save's path",
+        resolvedPath,
+        second
+      ).pipe(
+        Effect.andThen(Effect.yieldNow),
+        Effect.ensuring(
+          Effect.sync(() => order.push("released")).pipe(
+            Effect.andThen(Deferred.succeed(release, true))
+          )
+        )
+      );
       yield* Fiber.join(first);
-      yield* Fiber.join(second);
+      yield* Effect.fromResult(yield* Fiber.join(second));
 
       return order;
-    })
+    }).pipe(Effect.scoped)
   );
 
   assert.deepEqual(seen, [
@@ -392,15 +423,14 @@ test("two activations saving one settings file from the same read take turns: on
           )
       );
 
-      // Path resolution is the last async I/O before the permit. Drain the
-      // permit's promise callbacks: a separate permit reads the old file in
-      // this turn; the shared permit cannot read it until the first save lands.
+      // Yield back to the second save after its path signal. A separate permit
+      // reads the old file synchronously; the shared permit waits.
       yield* reaches(
         "resolving the second save's path",
         resolvedPath,
         racing
       ).pipe(
-        Effect.andThen(Effect.promise(() => turn())),
+        Effect.andThen(Effect.yieldNow),
         Effect.ensuring(Deferred.succeed(release, true))
       );
 

@@ -16,6 +16,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { Data, Effect, Schedule } from "effect";
+
+class GuardStartupError extends Data.TaggedError("GuardStartupError")<{
+  readonly cause?: unknown;
+  readonly message: string;
+}> {}
+
 const fixtureRoots: string[] = [];
 const pending: Promise<unknown>[] = [];
 
@@ -351,37 +358,65 @@ test.concurrent.each([
     let guardGroup: number | undefined;
 
     try {
-      const ready = Promise.withResolvers<undefined>();
-
-      const checkReady = () => {
-        if (existsSync(readyFile)) {
-          ready.resolve(undefined);
-        }
-      };
-
-      // A rename notification may omit the destination or be missed entirely.
-      const watcher = watch(root, checkReady).on("error", ready.reject);
-      const poll = setInterval(checkReady, 50);
-
-      const deadline = setTimeout(
-        () => ready.reject(new Error("guard did not start within 30 seconds")),
-        30_000
+      const watched = Effect.acquireUseRelease(
+        Effect.sync(() => watch(root)),
+        (watcher) =>
+          Effect.callback<undefined, GuardStartupError>((resume) => {
+            watcher.on("change", () => {
+              if (existsSync(readyFile)) {
+                resume(Effect.undefined);
+              }
+            });
+            watcher.on("error", (cause) =>
+              resume(
+                Effect.fail(
+                  new GuardStartupError({
+                    cause,
+                    message: "guard watcher failed",
+                  })
+                )
+              )
+            );
+          }),
+        (watcher) => Effect.sync(() => watcher.close())
       );
 
-      checkReady();
-
-      await Promise.race([
-        ready.promise,
-        child.exited.then(async (status) => {
-          throw new Error(
-            `controls runner exited (${status}) before the guard was ready:\n${await stderr}`
-          );
+      // A rename notification may omit the destination or be missed entirely.
+      const polled = Effect.sync(() => existsSync(readyFile)).pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced(50),
+          until: (ready) => ready,
         }),
-      ]).finally(() => {
-        clearTimeout(deadline);
-        clearInterval(poll);
-        watcher.close();
-      });
+        Effect.asVoid
+      );
+
+      const exited = Effect.promise(() => child.exited).pipe(
+        Effect.flatMap((status) =>
+          Effect.promise(() => stderr).pipe(
+            Effect.flatMap((output) =>
+              Effect.fail(
+                new GuardStartupError({
+                  message: `controls runner exited (${status}) before the guard was ready:\n${output}`,
+                })
+              )
+            )
+          )
+        )
+      );
+
+      await Effect.runPromise(
+        Effect.raceAllFirst([watched, polled, exited]).pipe(
+          Effect.timeoutOrElse({
+            duration: 30_000,
+            orElse: () =>
+              Effect.fail(
+                new GuardStartupError({
+                  message: "guard did not start within 30 seconds",
+                })
+              ),
+          })
+        )
+      );
 
       const [guardPid, grandchildPid] = readFileSync(readyFile, "utf-8")
         .split(" ")

@@ -6,14 +6,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setImmediate as turn } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { Agent } from "@opencode/schema/agent";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Tool } from "@opencode/schema/tool";
-import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import { Clock, ConfigProvider, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../../src/composition.ts";
@@ -50,15 +49,11 @@ type ToolEditor = Parameters<
 const SEAL = "directorate-20260101000000-abcdef";
 
 /** Lets event-loop and file work in flight finish without waiting on the wall clock. */
-const settle = async (done: () => boolean, left = 20): Promise<void> => {
-  if (left === 0 || done()) {
-    return;
+const settle = Effect.fnUntraced(function* settle(done: () => boolean) {
+  for (let turns = 0; turns < 20 && !done(); turns += 1) {
+    yield* Effect.yieldNow;
   }
-
-  await turn();
-
-  return settle(done, left - 1);
-};
+});
 
 /** Input each door-guarded tool decodes, so its body runs as far as the door. */
 const guarded = new Map(
@@ -155,7 +150,9 @@ test("every door-guarded tool hands the door the name it registered under", asyn
 
   await runPromise(
     Effect.gen(function* registerEvery() {
-      yield* TestClock.setTime(Date.now());
+      yield* TestClock.setTime(
+        yield* TestClock.withLive(Clock.currentTimeMillis)
+      );
       const { tools } = yield* bindHostAdapter<Layer.Success<typeof layer>>();
 
       const report = yield* registerReport();
@@ -198,9 +195,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
         // clock, not the wall clock: whatever real work the call has in flight settles first, then the clock steps a
         // second, until the call ends.
         for (;;) {
-          yield* Effect.promise(() =>
-            settle(() => call.pollUnsafe() !== undefined)
-          );
+          yield* settle(() => call.pollUnsafe() !== undefined);
 
           if (call.pollUnsafe() !== undefined) {
             break;

@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
-import { Effect, Schema, Stream } from "effect";
+import { Data, Deferred, Effect, Latch, Schema, Stream } from "effect";
 import { Zip } from "effect/encoding";
 
 import { keepsCompatibility } from "../release-pin.ts";
@@ -488,6 +488,10 @@ const verifyDirection = async (
   await journalDirection(writer, reader, root, direction);
 };
 
+class WireWorkerError extends Data.TaggedError("WireWorkerError")<{
+  readonly cause: unknown;
+}> {}
+
 export const registerWireSuite = () => {
   const upgrade = keepsCompatibility("upgrade", test);
   const downgrade = keepsCompatibility("downgrade", test);
@@ -500,29 +504,39 @@ export const registerWireSuite = () => {
   const timeout = 120_000;
 
   describe("release wire:", () => {
-    const workers = Promise.withResolvers<readonly [Worker, Worker]>();
-    const release = Promise.withResolvers<null>();
+    const workers = Deferred.makeUnsafe<readonly [Worker, Worker]>();
+    const release = Latch.makeUnsafe();
     const controller = new AbortController();
     let lifetime: Promise<void> | undefined;
 
     beforeAll(
       async () => {
-        lifetime = withWireRevisions(
+        const running = withWireRevisions(
           controller.signal,
           async (old, current) => {
-            workers.resolve([old, current]);
-            await release.promise;
+            Deferred.doneUnsafe(workers, Effect.succeed([old, current]));
+            await Effect.runPromise(release.await);
             controller.signal.throwIfAborted();
           }
         );
-        await Promise.race([workers.promise, lifetime]);
+
+        lifetime = running;
+        await Effect.runPromise(
+          Effect.raceFirst(
+            Deferred.await(workers),
+            Effect.tryPromise({
+              catch: (cause) => new WireWorkerError({ cause }),
+              try: () => running,
+            })
+          )
+        );
       },
       { timeout }
     );
 
     afterAll(
       async () => {
-        release.resolve(null);
+        release.openUnsafe();
         await lifetime;
       },
       { timeout }
@@ -532,7 +546,7 @@ export const registerWireSuite = () => {
       use: (old: Worker, current: Worker, root: string) => Promise<void>
     ) => {
       controller.signal.throwIfAborted();
-      const [old, current] = await workers.promise;
+      const [old, current] = await Effect.runPromise(Deferred.await(workers));
       const root = mkdtempSync(join(tmpdir(), "wire-revisions-"));
       let finished = false;
 

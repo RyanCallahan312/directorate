@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { Agent } from "@opencode/schema/agent";
@@ -45,6 +44,7 @@ import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { stubToolContext } from "../tool-context.ts";
+import { wallSleep } from "../wall-sleep.ts";
 
 afterEach(verifyLogs);
 
@@ -271,9 +271,7 @@ type Commit = (change: (s: Seal) => Seal | undefined) => Effect.Effect<void>;
 const within = <A, E>(effect: Effect.Effect<A, E>, what: string) =>
   Effect.raceFirst(
     effect,
-    Effect.promise((signal) =>
-      delay(1000, undefined, { ref: false, signal })
-    ).pipe(Effect.andThen(Effect.die(`${what} did not happen`)))
+    wallSleep(1000).pipe(Effect.andThen(Effect.die(`${what} did not happen`)))
   );
 
 /** The wait's result, once it returns. */
@@ -283,9 +281,6 @@ const settled = <A, E>(fiber: Fiber.Fiber<A, E>) =>
 /** The wait observing the review: its first look at the seal. */
 const observing = (shown: Queue.Queue<Seal>) =>
   within(Queue.take(shown), "observing the review");
-
-/** Lets the forked wait run as far as it can without the clock moving. */
-const settle = Effect.promise(() => delay(5));
 
 const ends = (session: typeof A) => (s: Seal) =>
   finished(
@@ -312,7 +307,7 @@ test("directorate_wait wakes on a committed run ending, with the clock standing 
       // Minutes pass with nothing committed: the wait neither returns nor reads the store.
       const loads = counts.load;
       yield* TestClock.adjust("3 minutes");
-      yield* settle;
+      yield* Effect.yieldNow;
 
       assert.equal(fiber.pollUnsafe(), undefined);
       assert.equal(counts.load, loads);
@@ -340,7 +335,7 @@ test("directorate_wait wakes when the budget phase moves on, on the test clock",
 
       yield* observing(shown);
       yield* TestClock.adjust("3 minutes");
-      yield* settle;
+      yield* Effect.yieldNow;
 
       assert.equal(fiber.pollUnsafe(), undefined);
 

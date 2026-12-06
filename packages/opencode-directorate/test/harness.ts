@@ -18,13 +18,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setImmediate as turn } from "node:timers/promises";
 
 import type { Agent, Skill } from "@opencode/plugin/effect";
 import {
   Cause,
   Clock,
   ConfigProvider,
+  Deferred,
   Effect,
   Exit,
   Layer,
@@ -128,7 +128,13 @@ export const dirs: string[] = [state];
 export const scopes: Scope.Closeable[] = [];
 
 /** Settles as each test ends, before its plugins close; a new one waits for the next test. */
-let ending = Promise.withResolvers<true>();
+const testEnd = () => {
+  const signal = Deferred.makeUnsafe<true>();
+
+  return { promise: Effect.runPromise(Deferred.await(signal)), signal };
+};
+
+let ending = testEnd();
 
 /**
  * Waits for `held`, a read, write, admission, or event a test holds, or for the test's end, whichever is first: a test
@@ -137,7 +143,7 @@ let ending = Promise.withResolvers<true>();
 export const releasable = <A>(held: Promise<A>) =>
   Promise.race([held, ending.promise]);
 
-/** `releasable` for an Effect: `held`, or the test's end, whichever is first. */
+/** `releasable` for an Effect, with the same Promise scheduling so scope close can interrupt held pulls. */
 export const orTestEnd = <A, E, R>(held: Effect.Effect<A, E, R>) =>
   Effect.raceFirst(
     held,
@@ -159,7 +165,7 @@ export const registerHarnessAfterEach = (register: AfterEachRegister) => {
   // Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals. What
   // the test still holds goes first, however it ended.
   register(async () => {
-    ending.resolve(true);
+    Deferred.doneUnsafe(ending.signal, Effect.succeed(true));
 
     await runPromise(
       Effect.forEach(
@@ -169,7 +175,7 @@ export const registerHarnessAfterEach = (register: AfterEachRegister) => {
       )
     );
 
-    ending = Promise.withResolvers<true>();
+    ending = testEnd();
   });
 
   // Global settings apply to every repository: no test leaves them for the next.
@@ -270,7 +276,7 @@ export const settled = async (
   signal?.throwIfAborted();
 
   if (quiet()) {
-    await turn();
+    await Effect.runPromise(Effect.yieldNow);
     signal?.throwIfAborted();
 
     if (quiet()) {
@@ -282,21 +288,19 @@ export const settled = async (
     await adjust("250 millis");
   }
 
-  await turn();
+  await Effect.runPromise(Effect.yieldNow);
 
   return settled(adjust, signal);
 };
 
-/** False once `left` turns of the event loop have passed. */
-const turns = async (left: number): Promise<boolean> => {
-  if (left === 0) {
-    return false;
-  }
-
-  await turn();
-
-  return turns(left - 1);
-};
+/** False once `count` turns of the event loop have passed. */
+const turns = (count: number): Promise<boolean> =>
+  Effect.runPromise(
+    (count === 0
+      ? Effect.void
+      : Effect.repeat(Effect.yieldNow, { times: count - 1 })
+    ).pipe(Effect.as(false))
+  );
 
 /** Whether `promise` has settled within `hops` turns of the event loop: no real time is waited for. */
 const settledWithin = (promise: Promise<unknown>, hops = 100) => {

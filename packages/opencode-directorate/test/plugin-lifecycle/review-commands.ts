@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import { Effect, Layer } from "effect";
+import { Deferred, Effect, Exit, Layer } from "effect";
 import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner, make } from "effect/process/ChildProcessSpawner";
 
@@ -39,18 +39,20 @@ const holdableCommands = () => {
     holdNextGit: () => {
       assert.equal(next, undefined, "no other Git command is armed");
 
-      const entered = Promise.withResolvers<undefined>();
-      const released = Promise.withResolvers<undefined>();
+      const entered = Deferred.makeUnsafe<undefined>();
+      const released = Deferred.makeUnsafe<undefined>();
 
       next = () => {
-        entered.resolve(undefined);
+        Deferred.doneUnsafe(entered, Exit.succeed(undefined));
 
-        return orTestEnd(Effect.promise(() => released.promise));
+        return orTestEnd(Deferred.await(released));
       };
 
       return {
-        entered: runPromise(orTestEnd(Effect.promise(() => entered.promise))),
-        release: () => released.resolve(undefined),
+        entered: runPromise(orTestEnd(Deferred.await(entered))),
+        release: () => {
+          Deferred.doneUnsafe(released, Exit.succeed(undefined));
+        },
       };
     },
     layer,

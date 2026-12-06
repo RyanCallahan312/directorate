@@ -5,12 +5,19 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import type { Rpc, Skill } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
-import { ConfigProvider, Effect, Exit, Schema, Scope, Stream } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  Exit,
+  Latch,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 
 import { hostRegistry } from "./blackbox/registry.ts";
 import { isolatedEnv } from "./env.ts";
@@ -56,21 +63,11 @@ interface RegisteredTool {
   options?: Schema.Json;
 }
 
-/** Resolves once `done` holds, looking every 5 ms for at most a second. */
-const subscribed = async (done: () => boolean, tries = 200): Promise<void> => {
-  if (done() || tries === 0) {
-    return;
-  }
-
-  await delay(5);
-
-  return subscribed(done, tries - 1);
-};
-
 /** Loads the plugin against a host that only records what it is handed, and returns the surface as JSON. */
 export const captureSurface = async () => {
   const hooks: string[] = [];
   const subscriptions: Schema.Json[] = [];
+  const subscribed = Latch.makeUnsafe();
 
   const commands: CommandDefinition[] = [];
   const rpcs: { definition: Rpc.Definition; handlers: object }[] = [];
@@ -109,6 +106,7 @@ export const captureSurface = async () => {
     event: {
       subscribe: (input?: { types?: readonly string[] }) => {
         subscriptions.push(input?.types ? [...input.types] : "*");
+        Latch.openUnsafe(subscribed);
 
         return Stream.never;
       },
@@ -148,7 +146,10 @@ export const captureSurface = async () => {
     );
 
     // The Station subscribes once it holds the lease, from a fiber in the load's scope: let it, before the scope closes.
-    await subscribed(() => subscriptions.length > 0);
+    // If it never subscribes, the surface comparison reports the missing registration.
+    await runPromise(
+      Latch.await(subscribed).pipe(Effect.timeoutOption("1 second"))
+    );
   } finally {
     await runPromise(Scope.close(scope, Exit.void));
     rmSync(state, { force: true, recursive: true });

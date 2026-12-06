@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -130,9 +129,6 @@ const storeSeal = (at: DateTime.Utc, minutes: number) =>
     return seal;
   });
 
-/** Waits long enough of real time that the next write to a record shows a new modification time. */
-const tick = Effect.promise(() => delay(5));
-
 /**
  * Registers the suite under `name` for the implementation `makeLayer` builds. Each test builds it afresh, over a new
  * host and the suite's state directory.
@@ -169,7 +165,6 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
 
         assert.equal(first.description, "d");
 
-        yield* tick;
         yield* door.mutate(seal.id, BackgroundWrite.make({}), (review) =>
           Effect.succeed({
             out: undefined,
@@ -181,7 +176,6 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
 
         assert.equal(changed.description, "changed");
 
-        yield* tick;
         yield* door.mutate(seal.id, BackgroundWrite.make({}), (review) =>
           Effect.succeed({
             out: undefined,
@@ -296,11 +290,16 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
               })
             )
           )
-          .pipe(Effect.forkChild);
+          .pipe(Effect.forkChild({ startImmediately: true }));
 
-        yield* Effect.promise(() => delay(15));
-        assert.equal(yield* Ref.get(wrote), false, "the write waits");
-        yield* Deferred.succeed(release, true);
+        try {
+          yield* Effect.yieldNow;
+
+          assert.equal(yield* Ref.get(wrote), false, "the write waits");
+        } finally {
+          yield* Deferred.succeed(release, true);
+        }
+
         assert.equal(
           yield* Fiber.join(copying),
           false,

@@ -20,7 +20,6 @@ import {
 } from "node:fs";
 import { devNull } from "node:os";
 import path from "node:path";
-import { setImmediate as turn } from "node:timers/promises";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -35,6 +34,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  Latch,
   Layer,
   Option,
   Predicate,
@@ -195,7 +195,7 @@ test("the harness filters raw events and resets each dropped subscription", asyn
     });
 
     await following;
-    await turn();
+    await Effect.runPromise(Effect.yieldNow);
     assert.equal(completed, false, `round ${round}: no stale drop`);
 
     bus.drop();
@@ -242,13 +242,10 @@ const bare = async (dir = repo(), ids?: string) => {
   return { ctx: present(captured), events, h };
 };
 
-const threeTurns = async () => {
-  await turn();
-  await turn();
-  await turn();
-
-  return true;
-};
+const threeTurns = Effect.yieldNow.pipe(
+  Effect.repeat({ times: 2 }),
+  Effect.as(true)
+);
 
 /** Whether `promise` is still pending after the event loop has turned a few times. */
 const pending = (promise: Promise<unknown>) => {
@@ -258,18 +255,14 @@ const pending = (promise: Promise<unknown>) => {
     return false;
   };
 
-  return Promise.race([settling(), threeTurns()]);
+  return Promise.race([settling(), Effect.runPromise(threeTurns)]);
 };
 
-const gate = () => Promise.withResolvers<null>();
-
-/** Holds until `held` settles. */
-const until = (held: Promise<unknown>) => async () => {
-  await held;
-};
+/** Adapts a latch to the fake host's Promise-based hold callbacks. */
+const until = (held: Latch.Latch) => () => Effect.runPromise(Latch.await(held));
 
 /** A hold the test never lets go of. */
-const never = until(gate().promise);
+const never = () => Effect.runPromise(Effect.never);
 
 /** The tag of the error an exit failed with. */
 const failedWith = (exit: Exit.Exit<unknown, unknown>) => {
@@ -282,20 +275,20 @@ test("the host holds a session read, an instruction read, a storage read and a s
   const { ctx, h } = await bare();
   const lead = h.S("lead");
 
-  const storageRead = gate();
-  h.beforeStorageGet(until(storageRead.promise));
+  const storageRead = Latch.makeUnsafe();
+  h.beforeStorageGet(until(storageRead));
   const read = runPromise(ctx.storage.get("k"));
   assert.equal(await pending(read), true, "the storage read waits");
-  storageRead.resolve(null);
+  Latch.openUnsafe(storageRead);
   assert.equal(await read, undefined);
   h.beforeStorageGet();
 
-  const storageWrite = gate();
+  const storageWrite = Latch.makeUnsafe();
   const seen: [string, unknown][] = [];
 
   h.beforeSet(async (key, value) => {
     seen.push([key, value]);
-    await storageWrite.promise;
+    await Effect.runPromise(Latch.await(storageWrite));
   });
 
   const write = runPromise(ctx.storage.set("k", { v: 1 }));
@@ -305,30 +298,30 @@ test("the host holds a session read, an instruction read, a storage read and a s
     false,
     "nothing is written while it waits"
   );
-  storageWrite.resolve(null);
+  Latch.openUnsafe(storageWrite);
   await write;
   assert.deepEqual(seen, [["k", { v: 1 }]]);
   assert.deepEqual(testWorld().storage.get("k"), { v: 1 });
   h.beforeSet();
 
-  const sessionRead = gate();
-  h.beforeGet(until(sessionRead.promise));
+  const sessionRead = Latch.makeUnsafe();
+  h.beforeGet(until(sessionRead));
   const got = runPromise(ctx.session.get({ sessionID: lead }));
   assert.equal(await pending(got), true, "the session read waits");
-  sessionRead.resolve(null);
+  Latch.openUnsafe(sessionRead);
   const record = await got;
   assert.equal(record.id, lead);
   h.beforeGet();
 
-  const entryRead = gate();
-  h.beforeEntries(until(entryRead.promise));
+  const entryRead = Latch.makeUnsafe();
+  h.beforeEntries(until(entryRead));
 
   const listed = runPromise(
     ctx.session.instructions.entry.list({ sessionID: lead })
   );
 
   assert.equal(await pending(listed), true, "the instruction read waits");
-  entryRead.resolve(null);
+  Latch.openUnsafe(entryRead);
   assert.deepEqual(await listed, []);
   h.beforeEntries();
 

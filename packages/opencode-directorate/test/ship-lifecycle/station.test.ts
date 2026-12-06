@@ -13,10 +13,9 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { Session } from "@opencode/schema/session";
-import { Effect, Exit, Schema, Scope } from "effect";
+import { Effect, Exit, Option, Schema, Scope } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -118,19 +117,19 @@ const onTestClock = (
     }).pipe(Effect.provide(TestClock.layer()))
   );
 
-/** Resolves once `done` holds, looking every 5 ms of real time, for at most five seconds. */
-const eventually = async (
-  done: () => boolean | Promise<boolean>,
-  tries = 1000
-): Promise<void> => {
-  if (await done()) {
-    return;
-  }
+/** Yields to real I/O with a live timeout; Station timers still run on the test's clock. */
+const eventually = async (done: () => boolean | Promise<boolean>) => {
+  const finished = await runPromise(
+    Effect.gen(function* waitForStation() {
+      const check = Effect.promise(() => Promise.resolve(done()));
 
-  assert.ok(tries > 0, "it never happened");
-  await delay(5);
+      while (!(yield* check)) {
+        yield* Effect.yieldNow;
+      }
+    }).pipe(Effect.timeoutOption("5 seconds"))
+  );
 
-  return eventually(done, tries - 1);
+  assert.ok(Option.isSome(finished), "it never happened");
 };
 
 /** What the permission hook decides for `agent` dispatching `target`. */

@@ -2,7 +2,6 @@ import { afterEach, test } from "bun:test";
 // The host's subagent hooks wait at most HOOK_DEADLINE (10 seconds) for a review busy with a long command, and what they
 // carry is not lost: the launch registered late is recorded as the child runs, and the child is linked to it.
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { DateTime, Deferred, Effect, Fiber, FileSystem, Layer } from "effect";
@@ -25,6 +24,7 @@ import {
 import { bareSeal } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
+import { wallSleep } from "../wall-sleep.ts";
 
 afterEach(verifyLogs);
 
@@ -38,20 +38,6 @@ const SEAL = SealIdSchema.make("directorate-20261011100000-dead11");
 
 /** Lets every fiber the last step woke run as far as it can, without moving any clock. */
 const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 200 }));
-
-/** Waits, in real time, until `check` holds. */
-const eventually = (check: Effect.Effect<boolean>) =>
-  Effect.gen(function* poll() {
-    for (let tries = 0; tries < 200; tries += 1) {
-      if (yield* check) {
-        return true;
-      }
-
-      yield* Effect.promise(() => delay(5));
-    }
-
-    return false;
-  });
 
 test("a launch hook returns within 10 seconds while the review is busy, and the launch and its child are still recorded", () =>
   runPromise(
@@ -164,16 +150,29 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
       yield* Deferred.succeed(release, true);
       yield* Fiber.join(long);
 
-      assert.ok(
-        yield* eventually(
-          plugin.load(SEAL).pipe(
-            Effect.map((seal) =>
-              seal.children.some(
-                (run) => run.call === "c1" && run.status === "launching"
-              )
-            ),
-            Effect.orElseSucceed(() => false)
+      // A no-op command queues behind the hook's posted write, so its reply lets us read the committed launch.
+      const registered = plugin
+        .provide(
+          ReviewDoor.use((door) =>
+            door.mutate(SEAL, BackgroundWrite.make({}), () =>
+              Effect.succeed({ out: undefined })
+            )
           )
+        )
+        .pipe(
+          Effect.andThen(plugin.load(SEAL)),
+          Effect.map((seal) =>
+            seal.children.some(
+              (run) => run.call === "c1" && run.status === "launching"
+            )
+          ),
+          Effect.orElseSucceed(() => false)
+        );
+
+      assert.ok(
+        yield* Effect.raceFirst(
+          registered,
+          wallSleep(1000).pipe(Effect.as(false))
         ),
         "the launch was registered after the hook gave up"
       );

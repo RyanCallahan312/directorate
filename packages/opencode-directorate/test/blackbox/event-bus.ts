@@ -30,7 +30,7 @@ export const hostEventBus = <Event extends { readonly type: string }>({
     Effect.map((queue) => {
       let acknowledge: (() => void) | undefined;
       let unacknowledged = 0;
-      const pulled = Promise.withResolvers<true>();
+      const pulled = Deferred.makeUnsafe<true>();
 
       /** Fails the subscription that is waiting for its next event. */
       let dropped = Deferred.makeUnsafe<true>();
@@ -75,7 +75,7 @@ export const hostEventBus = <Event extends { readonly type: string }>({
       return {
         /** The host drops the plugin's subscription; events sent from now on wait for the next one. */
         drop: () => {
-          Effect.runSync(Deferred.succeed(dropped, true));
+          Deferred.doneUnsafe(dropped, Exit.succeed(true));
         },
         /** Queues `event` and waits until the plugin has handled it. */
         emit: (event: Event) =>
@@ -93,12 +93,12 @@ export const hostEventBus = <Event extends { readonly type: string }>({
           Queue.offerUnsafe(queue, { event });
         },
         /** Settles once the plugin first asks for an event. */
-        pulled,
+        pulled: Deferred.await(pulled),
         send,
         subscribe: ({ types }: { types?: readonly string[] } = {}) =>
           Stream.fromEffectRepeat(
             Effect.gen(function* nextEvent() {
-              pulled.resolve(true);
+              yield* Deferred.succeed(pulled, true);
               const next = yield* nextPull();
 
               if (acknowledgeHeld) {

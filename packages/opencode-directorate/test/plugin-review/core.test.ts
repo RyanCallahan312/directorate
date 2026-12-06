@@ -4,9 +4,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
-import { DateTime, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 
 import { LedgerJson } from "../../src/ledger/entry.ts";
 import {
@@ -20,7 +19,7 @@ import {
   testWorld,
 } from "../harness.ts";
 import type { ToolBeforeEvent } from "../harness.ts";
-import { testSignal } from "../logs.ts";
+import { runPromise, testSignal } from "../logs.ts";
 import { add, following, onVirtualTime, sealJson } from "../plugin-support.ts";
 
 test("ownership: only the sealing session may cover or report", async () => {
@@ -1136,21 +1135,21 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
     });
 
     /** Until wait follows the review, time moves in small steps, so the Auditor's activity checks run as in real time. */
-    const followed = async (): Promise<void> => {
+    const followed = Effect.gen(function* followed() {
       assert.equal(returned, undefined, "wait returned before it followed");
 
       if (entered("directorate_wait.follow")) {
-        return;
+        return true;
       }
 
-      await adjust("50 millis");
-      await delay(1);
+      yield* Effect.promise(() => adjust("50 millis"));
+      yield* Effect.yieldNow;
 
-      return followed();
-    };
+      return false;
+    }).pipe(Effect.repeat({ until: (isFollowing) => isFollowing }));
 
     // The budget locks while wait follows the review, not before it starts.
-    await followed();
+    await runPromise(followed, { signal: testSignal() });
     await adjust("4 minutes");
     const out = await waiting;
     assert.match(out, /^The budget is locked: call directorate_report now/mu);

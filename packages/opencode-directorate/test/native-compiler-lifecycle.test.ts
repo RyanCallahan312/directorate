@@ -10,8 +10,8 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
+import { Effect, Schedule } from "effect";
 import { API } from "typescript/async";
 import { createFileSystem } from "typescript/fs";
 
@@ -42,18 +42,20 @@ const isAlive = (pid: number) => {
   return result.exitCode === 0 && result.stdout.toString().trim() !== "";
 };
 
-const waitForExit = async (pid: number, attempts = 200): Promise<void> => {
-  if (!isAlive(pid)) {
-    return;
-  }
+const waitForExit = async (pid: number) => {
+  const exited = await Effect.runPromise(
+    Effect.sync(() => !isAlive(pid)).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced(10),
+        times: 200,
+        until: (hasExited) => hasExited,
+      })
+    )
+  );
 
-  if (attempts === 0) {
+  if (!exited) {
     assert.fail(`compiler child ${pid} still alive after close`);
   }
-
-  await delay(10);
-
-  return waitForExit(pid, attempts - 1);
 };
 
 test("closing overlapping native compiler sessions reaps every child", async () => {

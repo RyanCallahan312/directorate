@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Effect, FileSystem, Layer, Option, Stream } from "effect";
+import { Deferred, Effect, FileSystem, Layer, Option, Stream } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -10,8 +10,8 @@ import plugin from "../../src/index.ts";
 import { ToolCatalog } from "../../src/platform/platform.ts";
 import {
   harness,
+  orTestEnd,
   present,
-  releasable,
   repo,
   secondsToSettle,
   settled,
@@ -47,11 +47,10 @@ test(
   { timeout: 15_000 },
   () =>
     withClock(async (run, adjust) => {
-      const entered = Promise.withResolvers<true>();
-      const release = Promise.withResolvers<true>();
-      const firstPull = Promise.withResolvers<true>();
+      const entered = Deferred.makeUnsafe<true>();
+      const release = Deferred.makeUnsafe<true>();
+      const firstPull = Deferred.makeUnsafe<true>();
       let catalogAtTransform: boolean | undefined;
-      let pulled = false;
 
       const loading = harness(
         repo(),
@@ -66,23 +65,17 @@ test(
             event: {
               ...host.event,
               subscribe: (filter) =>
-                host.event.subscribe(filter).pipe(
-                  Stream.onStart(
-                    Effect.sync(() => {
-                      pulled = true;
-                      firstPull.resolve(true);
-                    })
-                  )
-                ),
+                host.event
+                  .subscribe(filter)
+                  .pipe(Stream.onStart(Deferred.succeed(firstPull, true))),
             },
             permission: {
               ...host.permission,
               hook: (name, handler) =>
-                Effect.promise(() => {
-                  entered.resolve(true);
-
-                  return releasable(release.promise);
-                }).pipe(Effect.andThen(host.permission.hook(name, handler))),
+                Deferred.succeed(entered, true).pipe(
+                  Effect.andThen(orTestEnd(Deferred.await(release))),
+                  Effect.andThen(host.permission.hook(name, handler))
+                ),
             },
             tool: {
               ...host.tool,
@@ -103,20 +96,30 @@ test(
       );
 
       try {
-        assert.equal(await Promise.race([entered.promise, loading]), true);
+        assert.equal(
+          await Promise.race([
+            run(orTestEnd(Deferred.await(entered))),
+            loading,
+          ]),
+          true
+        );
         assert.equal(
           catalogAtTransform,
           false,
           "the real catalog already excludes configure at tool transformation"
         );
-        await secondsToSettle(firstPull.promise, adjust, 2);
+        await secondsToSettle(
+          run(orTestEnd(Deferred.await(firstPull))),
+          adjust,
+          2
+        );
         assert.equal(
-          pulled,
+          await run(Deferred.isDone(firstPull)),
           false,
           "the host has not pulled while its last real hook installation is held"
         );
       } finally {
-        release.resolve(true);
+        await run(Deferred.succeed(release, true));
         await loading;
       }
 
@@ -124,7 +127,7 @@ test(
 
       await h.deleteSession("after-registration");
       assert.equal(
-        pulled,
+        await run(Deferred.isDone(firstPull)),
         true,
         "the installed activation does pull and handle events"
       );
