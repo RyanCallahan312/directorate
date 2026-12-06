@@ -49,6 +49,7 @@ export default defineConfig({
         "directorate/no-anonymous-table": "error",
         "directorate/no-comment": "error",
         "directorate/no-handwritten-object-type": "error",
+        "directorate/no-incidental-facade": "error",
         "directorate/no-manual-signal-registry": "error",
         "directorate/no-name-comparison": "error",
         "directorate/no-raw-time": "error",

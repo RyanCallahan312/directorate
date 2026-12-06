@@ -3,6 +3,12 @@ import type { DateTime } from "effect";
 
 import { dispatchableNamed } from "#agents/agent.ts";
 import {
+  endsRun,
+  SettlementEventSchemas,
+  SettlementRunSchema,
+  SettlementStates,
+} from "#dispatch/protocol.ts";
+import {
   Dispatch,
   followUpPrompt,
   isCompleted,
@@ -12,14 +18,8 @@ import {
   isRunningStatus,
   isTerminal,
   launchTitle,
-} from "#dispatch/lifecycle.ts";
-import type { TerminalStatus } from "#dispatch/lifecycle.ts";
-import {
-  endsRun,
-  SettlementEventSchemas,
-  SettlementRunSchema,
-  SettlementStates,
-} from "#dispatch/protocol.ts";
+} from "#dispatch/run.ts";
+import type { TerminalStatus } from "#dispatch/run.ts";
 import type { MessageId } from "#platform/host-id.ts";
 
 const queuedAs = (run: Dispatch, inbox: MessageId) =>

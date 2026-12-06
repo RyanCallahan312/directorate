@@ -21,7 +21,7 @@ import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../../src/composition.ts";
 import type { Platform } from "../../src/composition.ts";
-import { Dispatch } from "../../src/dispatch/lifecycle.ts";
+import { Dispatch } from "../../src/dispatch/run.ts";
 import { LedgerJson } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { copyReview } from "../../src/records/export-copy.ts";

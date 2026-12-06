@@ -57,23 +57,106 @@
                 "serviceNotAsClass": "error"
               }
             }
+          },
+          {
+            "include": [
+              "src/records/archive.ts",
+              "test/plugin-core/plugin-setup.test.ts",
+              "test/wire/archive.ts",
+              "test/wire/suite.ts"
+            ],
+            "options": {
+              "allowedExperimentalApis": ["effect/encoding/Zip"]
+            }
+          },
+          {
+            "include": [
+              "src/platform/command.ts",
+              "src/platform/git/command.ts",
+              "src/platform/git/github.ts"
+            ],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/ByteSize#toNumber",
+                "effect/Bytes",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/PlatformError",
+                "effect/encoding/Yaml",
+                "effect/process"
+              ]
+            }
+          },
+          {
+            "include": [
+              "src/platform/git/worktree.ts",
+              "src/platform/hash.ts",
+              "src/platform/mailroom/activation-runtime.ts",
+              "src/review/lifecycle/capture.ts"
+            ],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/ByteSize#toNumber",
+                "effect/Bytes",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/PlatformError",
+                "effect/encoding/Yaml",
+                "effect/crypto"
+              ]
+            }
+          },
+          {
+            "include": ["src/platform/platform.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/ByteSize#toNumber",
+                "effect/Bytes",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/PlatformError",
+                "effect/encoding/Yaml",
+                "effect/process",
+                "@effect/platform-node/NodeFileSystem",
+                "@effect/platform-node/NodePath",
+                "@effect/platform-node-shared/NodeChildProcessSpawner",
+                "@effect/platform-node-shared/NodeCrypto"
+              ]
+            }
+          },
+          {
+            "include": [
+              "test/**/*.ts",
+              "test/**/*.tsx",
+              "test/**/*.mts",
+              "test/**/*.cts"
+            ],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/Arbitrary",
+                "effect/ByteSize#toNumber",
+                "effect/Bytes",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/PlatformError",
+                "effect/encoding/Yaml",
+                "effect/crypto",
+                "effect/process",
+                "@effect/platform-node/NodeFileSystem",
+                "@effect/platform-node/NodePath",
+                "@effect/platform-node-shared/NodeChildProcessSpawner",
+                "@effect/platform-node-shared/NodeCrypto"
+              ]
+            }
           }
         ],
-        "allowedExperimentalApis": ["effect/encoding/Zip"],
         "allowedUnstableApis": [
-          "effect/Arbitrary",
           "effect/ByteSize#toNumber",
           "effect/Bytes",
           "effect/FileSystem",
           "effect/Path",
-          "effect/crypto",
           "effect/PlatformError",
-          "effect/encoding/Yaml",
-          "effect/process",
-          "@effect/platform-node/NodeFileSystem",
-          "@effect/platform-node/NodePath",
-          "@effect/platform-node-shared/NodeChildProcessSpawner",
-          "@effect/platform-node-shared/NodeCrypto"
+          "effect/encoding/Yaml"
         ]
       }
     ]

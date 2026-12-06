@@ -1,6 +1,6 @@
 import { DateTime } from "effect";
 
-import { isLaunching } from "#dispatch/lifecycle.ts";
+import { isLaunching } from "#dispatch/run.ts";
 import type { RequestId } from "#platform/platform.ts";
 import { EpochMillis } from "#platform/stored.ts";
 import type { StoreVersion } from "#records/records.ts";

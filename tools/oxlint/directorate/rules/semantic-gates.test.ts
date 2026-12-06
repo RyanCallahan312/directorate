@@ -18,11 +18,39 @@ tester.run("directorate/no-comment", noCommentRule, {
         { line: 2, messageId: "comment" },
       ],
     },
+    {
+      code: "// Why:\n// Invariant:   \n// Compat:\t\n// Safety:",
+      errors: [
+        { line: 1, messageId: "comment" },
+        { line: 2, messageId: "comment" },
+        { line: 3, messageId: "comment" },
+        { line: 4, messageId: "comment" },
+      ],
+    },
+    {
+      code: "// Why: preserve the wire data\n// Compat:\n// no longer a continuation",
+      errors: [
+        { line: 2, messageId: "comment" },
+        { line: 3, messageId: "comment" },
+      ],
+    },
+    {
+      code: "// Why: preserve the wire data\n\n// detached\n/** separate JSDoc */\n// also detached",
+      errors: [
+        { line: 3, messageId: "comment" },
+        { line: 5, messageId: "comment" },
+      ],
+    },
+    {
+      code: "// Safety: writes finish before closure\nconst key = 1; // inline narration",
+      errors: [{ line: 2, messageId: "comment" }],
+    },
   ],
   valid: [
     'const url = "https://example.test/*"; const token = /\\/\\//u;',
     "/** JSDoc explaining an invariant */\nconst ok = 1;",
     "// Why: preserve v0.2.2 wire compatibility\n// Invariant: write report.md before seal.json\n// Compat: keep optional legacy ship field\n// Safety: bound host calls inside commit\nconst x = 1;",
+    "function open() {\n  // Why: preserve v0.2.2 wire compatibility\n  // by retaining the original encoding\n  // until the next major version.\n}",
   ],
 });
 
@@ -122,10 +150,29 @@ tester.run("directorate/no-raw-time", noRawTimeRule, {
         { messageId: "rawTime" },
       ],
     },
+    {
+      code: 'type Millis = number; interface Entry { readonly seenAt: number; waitMillis?: Millis; readyTimeout: number | null; } type Options = { ["intervalSeconds"]: number; };',
+      errors: [
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+      ],
+    },
+    {
+      code: "class Entry { #ageMs: number = 0; readonly ['lastAt']: number = 0; declare timeout: number; }",
+      errors: [
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+        { messageId: "rawTime" },
+      ],
+    },
   ],
   valid: [
     'import { Schema as S } from "effect"; const WireTime = EpochMillis; const Owed = S.Struct({ at: S.Finite, deadline: WireTime, deliveredAt: S.optionalKey(WireTime), createdAt: Time, path: S.String });',
-    "interface OwedEntry { readonly at: number; readonly seenAt: number } const read = (at: number, until: DateTime.Utc, budgetMs: Duration.Duration) => at;",
+    "interface StoredOwedEntry { readonly at: number; readonly seenAt: number } const read = (at: number, until: DateTime.Utc, budgetMs: Duration.Duration) => at;",
+    "type StoredRecord = { readonly deliveredAt: number }; type WireRecord = typeof Codec.Encoded; interface Entry { readonly seenAt: DateTime.Utc; timeout?: Duration.Duration; count: number; }",
+    "class DelayAdapter { readonly delayMs = Duration.toMillis(deadline); readonly [dynamicTimeout]: number = 0; }",
     'import { Schema } from "effect"; const WATCH = Duration.seconds(30); const input = Schema.Struct({ count: Schema.Finite, exportedAt: Schema.String });',
     'import { Schema } from "effect"; const Millis = Schema.Finite.pipe(Schema.brand("Millis")); const row = Schema.Struct({ deadline: Schema.optional(Millis) }); type Epoch = number & { readonly Epoch: unique symbol }; const read = (now: Epoch, until = 0 as Epoch, at = 0) => at;',
     'import { Schema as S } from "effect"; const Schema = { Finite: DateTime.Utc }; const row = { now: Schema.Finite }; const another = (S: OtherSchema) => ({ now: S.Finite }); const optional = makeEpochCodec; const wire = { deliveredAt: optional(S.Finite) };',

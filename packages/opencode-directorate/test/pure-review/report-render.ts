@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { DateTime } from "effect";
 
 import { Actor } from "../../src/agents/agent.ts";
-import { Dispatch } from "../../src/dispatch/lifecycle.ts";
-import type { TerminalStatus } from "../../src/dispatch/lifecycle.ts";
 import { failedDispatches } from "../../src/dispatch/obligations.ts";
+import { Dispatch } from "../../src/dispatch/run.ts";
+import type { TerminalStatus } from "../../src/dispatch/run.ts";
 import {
   Carried,
   Entry,

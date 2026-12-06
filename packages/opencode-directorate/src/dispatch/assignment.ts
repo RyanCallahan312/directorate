@@ -2,7 +2,8 @@ import { flow, Option, Schema } from "effect";
 import type { DateTime } from "effect";
 
 import { DispatchableIdSchema, SeatAgent } from "#agents/agent.ts";
-import { Dispatch, openSeat, seatName } from "#dispatch/lifecycle.ts";
+import { openSeat } from "#dispatch/panel.ts";
+import { Dispatch, seatName } from "#dispatch/run.ts";
 import { SessionIdSchema } from "#platform/host-id.ts";
 import type { CallId } from "#platform/host-id.ts";
 import type { Seal } from "#seal/record.ts";

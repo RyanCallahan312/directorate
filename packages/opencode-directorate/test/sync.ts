@@ -4,6 +4,7 @@
 import {
   Clock,
   Data,
+  DateTime,
   Deferred,
   Duration,
   Effect,
@@ -12,6 +13,7 @@ import {
   Queue,
   Scope,
 } from "effect";
+import type { Option } from "effect";
 import { TestClock } from "effect/testing";
 
 export type GateOutcome = "released" | "cancelled";
@@ -215,8 +217,8 @@ export const checkpoints = Effect.sync(() => {
 export type Checkpoints = Effect.Success<typeof checkpoints>;
 
 export interface ArmedSleep {
-  readonly dueAt: number;
-  readonly durationMs: number;
+  readonly dueAt: Option.Option<DateTime.Utc>;
+  readonly duration: Duration.Duration;
 }
 
 /**
@@ -232,14 +234,15 @@ export const sleepWitness = (diagnostics?: CheckpointDiagnostics) =>
         ...clock,
         sleep: (duration) =>
           Effect.gen(function* watchedSleep() {
-            const durationMs = Duration.toMillis(duration);
-            const dueAt = clock.currentTimeMillisUnsafe() + durationMs;
+            const dueAt = DateTime.make(
+              clock.currentTimeMillisUnsafe() + Duration.toMillis(duration)
+            );
 
             const sleeper = yield* Effect.forkChild(clock.sleep(duration), {
               startImmediately: true,
             });
 
-            yield* Queue.offer(armed, { dueAt, durationMs });
+            yield* Queue.offer(armed, { dueAt, duration });
             yield* Fiber.join(sleeper);
           }),
       };
@@ -267,13 +270,16 @@ export const sleepWitness = (diagnostics?: CheckpointDiagnostics) =>
         expected: Duration.Input,
         timeout: Duration.Input = "5 seconds"
       ) => {
-        const expectedMs = Duration.toMillis(expected);
+        const duration = Duration.fromInputUnsafe(expected);
 
         const waitForExpected: Effect.Effect<ArmedSleep, HarnessWatchdogError> =
           Effect.gen(function* next() {
-            const sleep = yield* takeArmed(`sleep:${expectedMs}ms`, timeout);
+            const sleep = yield* takeArmed(
+              `sleep:${Duration.toMillis(duration)}ms`,
+              timeout
+            );
 
-            return sleep.durationMs === expectedMs
+            return Duration.equals(sleep.duration, duration)
               ? sleep
               : yield* waitForExpected;
           });

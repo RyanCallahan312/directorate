@@ -4,7 +4,7 @@ import {
   Dispatch,
   ReturnStatusSchema,
   TerminalStatusSchema,
-} from "#dispatch/lifecycle.ts";
+} from "#dispatch/run.ts";
 import {
   CallIdSchema,
   MessageIdSchema,

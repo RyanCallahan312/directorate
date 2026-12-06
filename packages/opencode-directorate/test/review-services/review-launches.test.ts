@@ -13,7 +13,7 @@ import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
 import { platformLayer } from "../../src/composition.ts";
 import { LaunchOrigins } from "../../src/dispatch/dispatch.ts";
-import { Dispatch } from "../../src/dispatch/lifecycle.ts";
+import { Dispatch } from "../../src/dispatch/run.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host, Mailroom, reviewClaim } from "../../src/platform/platform.ts";
 import { Records } from "../../src/records/records.ts";

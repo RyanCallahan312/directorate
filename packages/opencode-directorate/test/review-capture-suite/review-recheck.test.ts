@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import type { Plugin } from "@opencode/plugin/effect";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
-import { Dispatch } from "../../src/dispatch/lifecycle.ts";
+import { Dispatch } from "../../src/dispatch/run.ts";
 import {
   EntryIdSchema,
   Ledger,

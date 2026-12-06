@@ -2,7 +2,7 @@ import { sendAndAwait } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { Effect, Option } from "effect";
 
-import { isLaunching } from "#dispatch/lifecycle.ts";
+import { isLaunching } from "#dispatch/run.ts";
 import type { CallId, SessionId } from "#platform/host-id.ts";
 import { IO_CONCURRENCY } from "#platform/platform.ts";
 import type {

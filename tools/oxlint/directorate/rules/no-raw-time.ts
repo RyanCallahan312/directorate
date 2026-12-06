@@ -2,7 +2,13 @@ import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 import { Predicate } from "effect";
 
-import { bindingOf, memberName, nameOf, unwrap } from "./syntax.ts";
+import {
+  bindingOf,
+  memberName,
+  nameOf,
+  staticStringOf,
+  unwrap,
+} from "./syntax.ts";
 import { rawTimeMessage, timeName } from "./time-name.ts";
 
 const wrappers = new Set([
@@ -282,6 +288,35 @@ const propertyType = (type: ESTree.TSType | undefined, name: string) => {
   return explicit?.typeAnnotation?.typeAnnotation;
 };
 
+const isStoredType = (node: ESTree.Node) => {
+  for (let { parent } = node; parent; { parent } = parent) {
+    if (
+      parent.type === "TSInterfaceDeclaration" ||
+      parent.type === "TSTypeAliasDeclaration" ||
+      parent.type === "ClassDeclaration"
+    ) {
+      return /^Stored[A-Z]/u.test(parent.id?.name ?? "");
+    }
+  }
+
+  return false;
+};
+
+const isTimeBinding = (
+  binding: ESTree.BindingIdentifier,
+  type?: ESTree.TSType,
+  key?: string
+) => {
+  const timeKey = timeName.test(key ?? "");
+
+  // The property visitor reports an explicit annotation on the time key.
+  if (timeKey && type && !binding.typeAnnotation) {
+    return false;
+  }
+
+  return timeKey || timeName.test(binding.name);
+};
+
 export const noRawTimeRule = defineRule({
   createOnce(context) {
     const checkBinding = (
@@ -310,7 +345,7 @@ export const noRawTimeRule = defineRule({
 
       if (
         binding.type === "Identifier" &&
-        (timeName.test(binding.name) || timeName.test(key ?? "")) &&
+        isTimeBinding(binding, type, key) &&
         (annotation
           ? rawNumber(source, annotation)
           : input.type === "AssignmentPattern" &&
@@ -339,6 +374,27 @@ export const noRawTimeRule = defineRule({
       }
     };
 
+    const checkProperty = (
+      node: ESTree.PropertyDefinition | ESTree.TSPropertySignature
+    ) => {
+      const annotation = node.typeAnnotation?.typeAnnotation;
+      const { key } = node;
+
+      const directName =
+        key.type === "PrivateIdentifier" ? key.name : nameOf(key);
+
+      const name = node.computed ? staticStringOf(key) : directName;
+
+      if (
+        annotation &&
+        timeName.test(name ?? "") &&
+        rawNumber(context.sourceCode, annotation) &&
+        !isStoredType(node)
+      ) {
+        context.report({ messageId: "rawTime", node: key });
+      }
+    };
+
     return {
       ArrowFunctionExpression: checkParameters,
       FunctionDeclaration: checkParameters,
@@ -355,6 +411,7 @@ export const noRawTimeRule = defineRule({
           context.report({ messageId: "rawTime", node: node.key });
         }
       },
+      PropertyDefinition: checkProperty,
       TSCallSignatureDeclaration: checkParameters,
       TSConstructSignatureDeclaration: checkParameters,
       TSConstructorType: checkParameters,
@@ -362,6 +419,7 @@ export const noRawTimeRule = defineRule({
       TSEmptyBodyFunctionExpression: checkParameters,
       TSFunctionType: checkParameters,
       TSMethodSignature: checkParameters,
+      TSPropertySignature: checkProperty,
       VariableDeclarator(node) {
         if (
           node.parent.type === "VariableDeclaration" &&

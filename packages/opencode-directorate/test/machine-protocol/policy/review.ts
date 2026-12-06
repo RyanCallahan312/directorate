@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { Arbitrary, Effect, Result, Schema } from "effect";
 
-import { Dispatch } from "../../../src/dispatch/lifecycle.ts";
+import { Dispatch } from "../../../src/dispatch/run.ts";
 import { Directive, Gates } from "../../../src/report/directive.ts";
 import {
   abandoned,

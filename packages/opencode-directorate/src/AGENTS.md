@@ -161,7 +161,7 @@ export const budgetLine = Effect.fnUntraced(function* budgetLine(
 
 Derive values when time is the source of truth (`Window.phaseAt`). Keep I/O outside transitions, and choose the state representation by what the data needs. A live machine (see [Live machines](#live-machines)) decides when a transition runs and who writes its result; the transition itself stays a pure function of the stored record:
 
-- `Dispatch` (`dispatch/lifecycle.ts`) carries one field set and stores its `status` directly. There is no second tag to translate.
+- `Dispatch` (`dispatch/run.ts`) carries one field set and stores its `status` directly. There is no second tag to translate.
 - Use named transitions that check their guards and rebuild through the owning class. A dispatch that cannot transition leaves the seal unchanged.
 - Dispatch's settlement machine (`dispatch/machine/machine.ts`) is rebuilt from the stored run for each step; `dispatch/settlement.ts` applies it in the Review door.
 

@@ -4,13 +4,15 @@ import assert from "node:assert/strict";
 import { DateTime } from "effect";
 
 import {
+  missingSeats,
+  openSeat,
+  panelSeats,
+} from "../../src/dispatch/panel.ts";
+import {
   Dispatch,
   followUpPrompt,
   mayBeFollowUp,
-  openSeat,
-  panelSeats,
-} from "../../src/dispatch/lifecycle.ts";
-import { missingSeats } from "../../src/dispatch/panel.ts";
+} from "../../src/dispatch/run.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Region } from "../../src/seal/region.ts";
 import { bareSeal } from "../fixtures.ts";

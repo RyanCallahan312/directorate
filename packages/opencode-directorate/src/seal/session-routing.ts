@@ -1,7 +1,7 @@
 import { Effect, Option } from "effect";
 
 import { dispatchableNamed } from "#agents/agent.ts";
-import { outstandingDispatches } from "#dispatch/lifecycle.ts";
+import { outstandingDispatches } from "#dispatch/run.ts";
 import { ignore } from "#platform/error.ts";
 import type { SessionId } from "#platform/host-id.ts";
 import { adaptHostCall, beforeHookDeadline } from "#platform/platform.ts";

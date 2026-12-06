@@ -1,7 +1,7 @@
 import { DateTime, Effect, Schema } from "effect";
 
 import { Actor } from "#agents/agent.ts";
-import { unansweredQuestions } from "#dispatch/lifecycle.ts";
+import { unansweredQuestions } from "#dispatch/obligations.ts";
 import { scopeOf } from "#exclusions.ts";
 import { reopen, unresolved } from "#ledger/decide.ts";
 import {

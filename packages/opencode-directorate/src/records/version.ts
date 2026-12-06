@@ -34,8 +34,8 @@ export class StoreVersion extends Schema.Class<
   seal: Schema.NullOr(FileStamp),
 }) {}
 
-export const sameVersion = (a: StoreVersion, b: StoreVersion) =>
-  Equal.equals(a, b);
+export const sameVersion: (a: StoreVersion, b: StoreVersion) => boolean =
+  Equal.equals;
 
 export const versionOf = (
   fs: FileSystem.FileSystem,

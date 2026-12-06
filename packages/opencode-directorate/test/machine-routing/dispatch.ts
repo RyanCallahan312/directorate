@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { DateTime, Schema } from "effect";
 
-import { Dispatch, launchTitle } from "../../src/dispatch/lifecycle.ts";
+import { Dispatch, launchTitle } from "../../src/dispatch/run.ts";
 import {
   claimed,
   finished,

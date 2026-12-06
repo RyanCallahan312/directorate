@@ -18,7 +18,7 @@ import { DateTime, Effect, Schema, Stream } from "effect";
 import type { Types } from "effect";
 import { Yaml, Zip } from "effect/encoding";
 
-import { Dispatch } from "../../src/dispatch/lifecycle.ts";
+import { Dispatch } from "../../src/dispatch/run.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { PAGE_SIZE as EXPORT_PAGE_SIZE } from "../../src/records/export-list.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";

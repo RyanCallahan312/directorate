@@ -7,7 +7,7 @@ import {
   Dispatch,
   followUpPrompt,
   launchTitle,
-} from "../../../src/dispatch/lifecycle.ts";
+} from "../../../src/dispatch/run.ts";
 import {
   claimed,
   enqueued,

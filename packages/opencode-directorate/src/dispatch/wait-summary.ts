@@ -1,13 +1,13 @@
 import { DateTime } from "effect";
 import type { Stream } from "effect";
 
+import type { ReviewObservation } from "#dispatch/ports.ts";
 import {
   dispatchName,
   outstandingDispatches,
   perSession,
-} from "#dispatch/lifecycle.ts";
-import type { Dispatch } from "#dispatch/lifecycle.ts";
-import type { ReviewObservation } from "#dispatch/ports.ts";
+} from "#dispatch/run.ts";
+import type { Dispatch } from "#dispatch/run.ts";
 import type { Ledger } from "#ledger/entry.ts";
 import { isLocked } from "#review/window.ts";
 import type { Phase } from "#review/window.ts";

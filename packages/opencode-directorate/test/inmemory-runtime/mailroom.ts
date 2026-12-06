@@ -15,6 +15,7 @@ import {
   Context,
   Data,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -28,7 +29,6 @@ import {
   Scope,
   Stream,
 } from "effect";
-import type { Duration } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -1319,7 +1319,10 @@ test("past the close's 30-second cap the closer returns, but the old writer keep
         const closing = yield* Effect.forkChild(a.close);
         const cap = yield* witness.nextArmed();
 
-        assert.ok(cap.durationMs > 0, "the close cap timer is armed");
+        assert.ok(
+          Duration.isPositive(cap.duration),
+          "the close cap timer is armed"
+        );
 
         yield* TestClock.adjust("29999 millis");
         assert.equal(
@@ -1328,7 +1331,7 @@ test("past the close's 30-second cap the closer returns, but the old writer keep
           "close stays pending until the 30-second cap"
         );
         assert.equal(
-          cap.durationMs,
+          Duration.toMillis(cap.duration),
           30_000,
           "the close's 30-second cap is armed"
         );

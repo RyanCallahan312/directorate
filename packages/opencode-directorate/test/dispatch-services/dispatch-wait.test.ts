@@ -28,7 +28,7 @@ import { TestClock } from "effect/testing";
 import { platformLayer } from "../../src/composition.ts";
 import type { Platform } from "../../src/composition.ts";
 import { ReviewObservation, waitTool } from "../../src/dispatch/dispatch.ts";
-import { Dispatch } from "../../src/dispatch/lifecycle.ts";
+import { Dispatch } from "../../src/dispatch/run.ts";
 import { finished, returned } from "../../src/dispatch/settlement.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { bindHostAdapter, Host } from "../../src/platform/platform.ts";

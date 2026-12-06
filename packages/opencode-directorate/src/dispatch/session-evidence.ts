@@ -1,7 +1,7 @@
 import { Data, DateTime, Match, Schema } from "effect";
 
 import type { SessionEvent } from "#dispatch/events.ts";
-import { mayBeFollowUp, TerminalStatusSchema } from "#dispatch/lifecycle.ts";
+import { mayBeFollowUp, TerminalStatusSchema } from "#dispatch/run.ts";
 import { MessageIdSchema, SessionIdSchema } from "#platform/host-id.ts";
 import { isShutdown, isUserInput, isUserStop } from "#platform/platform.ts";
 

@@ -1,7 +1,7 @@
 import { Effect, Option, Schema, Stream } from "effect";
 
-import { outstandingDispatches } from "#dispatch/lifecycle.ts";
 import { ReviewObservation } from "#dispatch/ports.ts";
+import { outstandingDispatches } from "#dispatch/run.ts";
 import {
   finishedSince,
   isWaitReady,

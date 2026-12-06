@@ -1,7 +1,7 @@
 import type { Effect } from "effect";
 
 import { Compliance, SeatAgent } from "#agents/agent.ts";
-import { seatName } from "#dispatch/lifecycle.ts";
+import { seatName } from "#dispatch/run.ts";
 import { currentSeverity } from "#ledger/decide.ts";
 import type { EntryId } from "#ledger/entry.ts";
 import type { prepareRecheckCapture } from "#review/lifecycle/recheck.ts";

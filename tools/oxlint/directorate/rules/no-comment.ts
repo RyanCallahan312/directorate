@@ -1,20 +1,35 @@
 import { defineRule } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
 
-/** Explicit rationale prefixes permitted on single-line comments inside src/. */
-const RATIONALE_LINE = /^\s*(?:Why|Invariant|Compat|Safety):/iu;
-
-const isAllowedComment = (comment: ESTree.Comment) =>
-  comment.type === "Block"
-    ? comment.value.startsWith("*")
-    : RATIONALE_LINE.test(comment.value);
+const rationalePrefix = /^\s*(?:Why|Invariant|Compat|Safety):/iu;
 
 export const noCommentRule = defineRule({
   createOnce(context) {
     return {
       Program() {
+        let rationaleEnd = 0;
+
         for (const comment of context.sourceCode.getAllComments()) {
-          if (!isAllowedComment(comment)) {
+          const { line, column } = comment.loc.start;
+          const prefix = rationalePrefix.exec(comment.value);
+
+          const standalone =
+            context.sourceCode.lines[line - 1]?.slice(0, column).trim() === "";
+
+          const rationale =
+            comment.type === "Line" &&
+            (prefix
+              ? comment.value.slice(prefix[0].length).trim() !== ""
+              : rationaleEnd > 0 &&
+                line === rationaleEnd + 1 &&
+                standalone &&
+                comment.value.trim() !== "");
+
+          rationaleEnd = rationale ? comment.loc.end.line : 0;
+
+          if (
+            !rationale &&
+            !(comment.type === "Block" && comment.value.startsWith("*"))
+          ) {
             context.report({ loc: comment.loc, messageId: "comment" });
           }
         }

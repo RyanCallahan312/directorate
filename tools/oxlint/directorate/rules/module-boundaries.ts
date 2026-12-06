@@ -141,6 +141,12 @@ const sliceOf = (file: string) => file.split("/")[0] ?? "";
 const isEntry = (file: string, slice: string) =>
   file === `${slice}/${slice}.ts`;
 
+export const isDeclaredSliceEntry = (file: string) => {
+  const slice = sliceOf(file);
+
+  return entryDependencies.has(slice) && isEntry(file, slice);
+};
+
 const localTarget = (target: string, files: ReadonlySet<string>) => {
   const tsTarget = target.replace(/\.js$/u, ".ts");
 

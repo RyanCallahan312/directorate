@@ -7,6 +7,7 @@ import { noAgentIdInStringRule } from "./rules/no-agent-id-in-string.ts";
 import { noAnonymousTableRule } from "./rules/no-anonymous-table.ts";
 import { noCommentRule } from "./rules/no-comment.ts";
 import { noHandwrittenObjectTypeRule } from "./rules/no-handwritten-object-type.ts";
+import { noIncidentalFacadeRule } from "./rules/no-incidental-facade.ts";
 import { noInlineMachineEffectRule } from "./rules/no-inline-machine-effect.ts";
 import { noManualSignalRegistryRule } from "./rules/no-manual-signal-registry.ts";
 import { noNameComparisonRule } from "./rules/no-name-comparison.ts";
@@ -27,6 +28,7 @@ const directoratePlugin = eslintCompatPlugin({
     "no-anonymous-table": noAnonymousTableRule,
     "no-comment": noCommentRule,
     "no-handwritten-object-type": noHandwrittenObjectTypeRule,
+    "no-incidental-facade": noIncidentalFacadeRule,
     "no-inline-machine-effect": noInlineMachineEffectRule,
     "no-manual-signal-registry": noManualSignalRegistryRule,
     "no-name-comparison": noNameComparisonRule,

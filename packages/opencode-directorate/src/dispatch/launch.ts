@@ -15,13 +15,9 @@ import {
   registeredRun,
   unassignedRun,
 } from "#dispatch/assignment.ts";
-import {
-  followUpPrompt,
-  isLaunching,
-  launchTitle,
-} from "#dispatch/lifecycle.ts";
 import { LaunchOrigins } from "#dispatch/ports.ts";
 import { awaitPostedWrite, hookWrite } from "#dispatch/post.ts";
+import { followUpPrompt, isLaunching, launchTitle } from "#dispatch/run.ts";
 import { launched, resumed, returned } from "#dispatch/settlement.ts";
 import { orWarn } from "#platform/error.ts";
 import { SessionIdSchema } from "#platform/host-id.ts";

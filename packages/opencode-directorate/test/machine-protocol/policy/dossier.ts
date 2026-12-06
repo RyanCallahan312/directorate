@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { Schema } from "effect";
 
-import { Dispatch } from "../../../src/dispatch/lifecycle.ts";
+import { Dispatch } from "../../../src/dispatch/run.ts";
 import {
   currentSeverity,
   decide,

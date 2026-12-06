@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { Dispatch } from "#dispatch/lifecycle.ts";
+import { Dispatch } from "#dispatch/run.ts";
 import { Count, sortedFields } from "#platform/stored.ts";
 import { Gates, Protocol } from "#report/directive.ts";
 import { Custody } from "#review/custody.ts";
