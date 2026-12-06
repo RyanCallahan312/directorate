@@ -51,7 +51,11 @@ import type {
 import { cachedGitSpawnerLayer } from "./cached-git-spawner.ts";
 import { isolatedEnv } from "./env.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
-import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
+import {
+  inspectionDeadLetters,
+  inspectionQuiet,
+  runChecks,
+} from "./globals.ts";
 import { runPromise, runPromiseExit, verifyLogs } from "./logs.ts";
 import { harnessWatchdogError } from "./sync.ts";
 import type { CheckpointDiagnostics, GateOutcome } from "./sync.ts";
@@ -188,43 +192,35 @@ type AfterEachRegister = (fn: () => void | Promise<void>) => void;
  * preload `bun:test`'s global `afterEach` so every file in the shard receives the same isolation.
  */
 export const registerHarnessAfterEach = (register: AfterEachRegister) => {
-  // Each test closes its plugins, so no earlier review's watch or event consumer runs into a later test's seals. What
-  // the test still holds goes first, however it ended.
-  register(async () => {
+  register(() => {
+    // Release held operations before closing every plugin, even if one
+    // activation's finalizers fail.
     Deferred.doneUnsafe(ending.signal, Effect.succeed(true));
 
-    await runPromise(
-      Effect.forEach(
-        scopes.splice(0),
-        (scope) => Scope.close(scope, Exit.void),
-        { discard: true }
-      )
+    return runChecks(
+      ...scopes
+        .splice(0)
+        .map((scope) => () => runPromise(Scope.close(scope, Exit.void))),
+      () => {
+        ending = testEnd();
+      },
+      () => {
+        if (existsSync(home)) {
+          rmSync(home, { force: true, recursive: true });
+        }
+      },
+      verifyLogs,
+      () => {
+        const deadLetters = inspectionDeadLetters();
+        const dropped = deadLetters - deadLettersBefore;
+        deadLettersBefore = deadLetters;
+        assert.equal(dropped, 0, `${dropped} dead letters`);
+      },
+      () => {
+        world = hostWorld();
+        worlds.clear();
+      }
     );
-
-    ending = testEnd();
-  });
-
-  // Global settings apply to every repository: no test leaves them for the next.
-  register(() => {
-    if (existsSync(home)) {
-      rmSync(home, { force: true, recursive: true });
-    }
-  });
-
-  register(() => {
-    const deadLetters = inspectionDeadLetters();
-    const dropped = deadLetters - deadLettersBefore;
-    deadLettersBefore = deadLetters;
-    assert.equal(dropped, 0, `${dropped} dead letters`);
-  });
-
-  // After the plugins close, so their last logs count toward the test that ran them.
-  register(verifyLogs);
-
-  // The next test starts from a host world of its own.
-  register(() => {
-    world = hostWorld();
-    worlds.clear();
   });
 };
 

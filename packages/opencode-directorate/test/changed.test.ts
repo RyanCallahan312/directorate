@@ -2,9 +2,11 @@ import { onTestFinished, test } from "bun:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -15,15 +17,138 @@ import {
   changedFiles,
   controlsFallback,
   defaultRef,
+  deferredTests,
   needsGuiBuild,
   packageRoot,
   reachedFrom,
   selectTests,
   splitTestWrapper,
 } from "./changed.ts";
+import { planRun } from "./run.ts";
 
 const pick = (...files: string[]) => selectTests(new Set(files));
 const controlReason = (file: string) => controlsFallback(new Set([file]));
+
+test("changed discovery and deferrals match the runner's package plan", () => {
+  const full = planRun(["--all"]);
+  const fallback = pick("package.json").tests;
+
+  const toolAndControlRoots = [
+    "test/ci/run.test.ts",
+    "test/controls/fixtures/boundaries.test.ts",
+    "test/controls/harness.test.ts",
+  ];
+
+  assert.deepEqual(
+    fallback.toSorted(),
+    [...full.files, ...toolAndControlRoots].toSorted()
+  );
+  assert.deepEqual(
+    planRun(["--selected", ...full.files]).jobs.map(({ job }) => job),
+    full.jobs.map(({ job }) => job)
+  );
+
+  const fastFiles = new Set(planRun([]).jobs.flatMap(({ job }) => job.files));
+
+  const deferred = full.jobs
+    .flatMap(({ job }) => job.files)
+    .filter((file) => !fastFiles.has(file));
+
+  assert.deepEqual(deferred.toSorted(), [...deferredTests.keys()].toSorted());
+  assert.deepEqual(
+    full.jobs.flatMap(({ job }) => (job.ciOnly ? job.files : [])).toSorted(),
+    deferred.toSorted()
+  );
+});
+
+test("a moved port and renamed fixture fall back, and an updated alias reaches its new target", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "directorate-alias-"));
+
+  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const at = (file: string) => path.join(root, file);
+  const write = (file: string, text: string) => writeFileSync(at(file), text);
+
+  for (const dir of ["src", "ports", "test", "test/fixtures"]) {
+    mkdirSync(at(dir));
+  }
+
+  copyFileSync(new URL("changed.ts", import.meta.url), at("test/changed.ts"));
+
+  const manifest = (target: string) =>
+    write(
+      "package.json",
+      JSON.stringify({
+        imports: { "#port/*": target, "#*": "./src/*" },
+      })
+    );
+
+  const fixture = "test/fixtures/input.json";
+  const renamedFixture = "test/fixtures/renamed.json";
+  const port = "src/contract.ts";
+  const movedPort = "ports/contract.ts";
+  const suite = "test/consumer.test.ts";
+
+  const input = (file: string) =>
+    write(
+      suite,
+      `
+    import { port } from "#port/contract.ts";
+    export const inputs = [port, new URL("./fixtures/${path.basename(file)}", import.meta.url)];
+  `
+    );
+
+  const select = (...files: string[]) => {
+    const result = execFileSync(
+      process.execPath,
+      [
+        "-e",
+        `import { selectTests } from "./test/changed.ts";
+      console.log(JSON.stringify(selectTests(new Set(${JSON.stringify(files)}))));`,
+      ],
+      { cwd: root, encoding: "utf-8" }
+    );
+
+    return JSON.parse(result);
+  };
+
+  manifest("./src/*");
+  write(port, "export const port = 1;");
+  write(fixture, "{}");
+  write("test/unrelated.test.ts", "export {};");
+  input(fixture);
+  assert.deepEqual(select(port).tests, [suite]);
+  assert.deepEqual(select(fixture).tests, [suite]);
+
+  renameSync(at(port), at(movedPort));
+  renameSync(at(fixture), at(renamedFixture));
+  manifest("./ports/*");
+  input(renamedFixture);
+  assert.deepEqual(select(movedPort, renamedFixture).tests, [suite]);
+  assert.deepEqual(
+    select(port, movedPort).reason,
+    `deleted or missing input: ${port}`
+  );
+  assert.deepEqual(
+    select(fixture, renamedFixture).reason,
+    `deleted or missing input: ${fixture}`
+  );
+  assert.deepEqual(select("package.json").reason, "shared input: package.json");
+
+  manifest("./missing/*");
+  assert.deepEqual(select(movedPort), {
+    deferred: [],
+    reason: `unresolved local import "#port/contract.ts" in ${suite}`,
+    tests: [suite, "test/unrelated.test.ts"],
+  });
+
+  write("ports/contract.js", "export const port = 2;");
+  write(suite, 'import "../ports/contract";');
+  assert.deepEqual(select(movedPort), {
+    deferred: [],
+    reason: `ambiguous local import "../ports/contract" in ${suite}: ports/contract.js, ports/contract.ts`,
+    tests: [suite, "test/unrelated.test.ts"],
+  });
+});
 
 test("an edit to a bare test leaf selects that leaf instead of its wrapper", () => {
   const leaf = "test/pure-seal/repo-path.ts";

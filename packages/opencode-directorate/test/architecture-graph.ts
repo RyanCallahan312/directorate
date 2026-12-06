@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 
+import { Predicate } from "effect";
+import type { Schema } from "effect";
 import { SyntaxKind } from "typescript/ast";
 import type { Node } from "typescript/ast";
 import {
@@ -9,11 +11,15 @@ import {
   isImportDeclaration,
   isImportTypeNode,
   isLiteralTypeNode,
+  isNamedExports,
+  isNamedImports,
+  isQualifiedName,
   isStringLiteralLikeNode,
 } from "typescript/ast/is";
 import type { Project } from "typescript/async";
 
 import { semanticFiles } from "./arbitraries/project-sources.ts";
+import { unalias } from "./resolved-types.ts";
 
 const moduleUse = (node: Node) => {
   if (isImportDeclaration(node)) {
@@ -96,6 +102,180 @@ export const resolvedEdges = async (project: Project, sourceRoot: string) => {
 
   return edges.filter((edge) => edge !== undefined);
 };
+
+// Undefined means the module object is exposed as a whole (namespace, star,
+// or dynamic import); an empty list is a side-effect-only import.
+const importedNames = (node: Node): readonly string[] | undefined => {
+  if (isImportDeclaration(node)) {
+    const clause = node.importClause;
+    const bindings = clause?.namedBindings;
+
+    if (bindings && !isNamedImports(bindings)) {
+      return;
+    }
+
+    return [
+      ...(clause?.name ? ["default"] : []),
+      ...(bindings?.elements.map(
+        (element) => (element.propertyName ?? element.name).text
+      ) ?? []),
+    ];
+  }
+
+  if (
+    isExportDeclaration(node) &&
+    node.exportClause &&
+    isNamedExports(node.exportClause)
+  ) {
+    return node.exportClause.elements.map(
+      (element) => (element.propertyName ?? element.name).text
+    );
+  }
+
+  if (isImportTypeNode(node) && node.qualifier) {
+    let name = node.qualifier;
+
+    while (isQualifiedName(name)) {
+      name = name.left;
+    }
+
+    return [name.text];
+  }
+};
+
+const exportTargets = (entry: Schema.Json): string[] => {
+  if (Predicate.isString(entry)) {
+    return [entry];
+  }
+
+  return entry !== null &&
+    !Predicate.isBoolean(entry) &&
+    !Predicate.isNumber(entry)
+    ? Object.values(entry).flatMap(exportTargets)
+    : [];
+};
+
+export const externalEntryFiles = (exports: Schema.Json) =>
+  new Set([
+    ...exportTargets(exports).map((target) => path.normalize(target)),
+    "src/index.ts",
+    "src/tui.ts",
+    "src/gui.ts",
+    "src/rpc.ts",
+  ]);
+
+export const sliceEntryExports = async (
+  project: Project,
+  packageRoot: string,
+  externalEntries: ReadonlySet<string>
+) => {
+  const { checker, program } = project;
+  const files = await semanticFiles(project, packageRoot);
+
+  const entries = new Map(
+    await Promise.all(
+      files
+        .filter(({ source }) =>
+          /^src\/(?<slice>[^/]+)\/\k<slice>\.ts$/u.test(
+            path.relative(packageRoot, source.fileName)
+          )
+        )
+        .map(async ({ source }) => {
+          const module = await checker.getSymbolOfSourceFile(source.fileName);
+          assert.ok(module, `Missing slice entry module ${source.fileName}`);
+          const exports = await checker.getExportsOfModule(module);
+          const file = path.relative(packageRoot, source.fileName);
+
+          return [
+            file,
+            await Promise.all(
+              exports.map(async (exported) => {
+                const symbol = await unalias(checker, exported);
+
+                return {
+                  file,
+                  name: exported.name,
+                  reExport: !symbol.declarations.some(
+                    (declaration) =>
+                      declaration.path ===
+                      program.getCanonicalFileName(source.fileName)
+                  ),
+                  external: externalEntries.has(file),
+                  production: new Set<string>(),
+                  tests: new Set<string>(),
+                };
+              })
+            ),
+          ] as const;
+        })
+    )
+  );
+
+  await Promise.all(
+    files.flatMap(({ nodes, source }) => {
+      const from = path.relative(packageRoot, source.fileName);
+
+      if (!/^(?:src|test)\//u.test(from)) {
+        return [];
+      }
+
+      const consumes = async (node: Node) => {
+        const target = moduleUse(node)?.target;
+
+        if (!target || !isStringLiteralLikeNode(target)) {
+          return;
+        }
+
+        const resolution = await program.getResolvedModuleFromModuleSpecifier(
+          target,
+          source.fileName
+        );
+
+        if (!resolution || resolution.resolvedFileName === source.fileName) {
+          return;
+        }
+
+        const exports = entries.get(
+          path.relative(packageRoot, resolution.resolvedFileName)
+        );
+
+        if (!exports) {
+          return;
+        }
+
+        const names = importedNames(node);
+
+        for (const entry of exports) {
+          if (names === undefined || names.includes(entry.name)) {
+            const consumers = from.startsWith("src/")
+              ? entry.production
+              : entry.tests;
+
+            consumers.add(from);
+          }
+        }
+      };
+
+      return nodes.map(consumes);
+    })
+  );
+
+  return [...entries.values()].flat();
+};
+
+export const unusedSliceEntryReExports = (
+  entries: Awaited<ReturnType<typeof sliceEntryExports>>
+) =>
+  entries
+    .filter(
+      (entry) =>
+        entry.reExport && !entry.external && entry.production.size === 0
+    )
+    .map(
+      ({ file, name, tests }) =>
+        `${file}:${name} has no production consumers${tests.size === 0 ? "" : ` (test-only: ${[...tests].toSorted().join(", ")})`}`
+    )
+    .toSorted();
 
 const platformSubdomains = ["claims", "git", "host", "mailroom", "station"];
 

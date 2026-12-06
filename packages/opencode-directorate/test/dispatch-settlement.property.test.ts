@@ -75,7 +75,7 @@ afterEach(async () => {
     pendingProperty = undefined;
   }
 
-  verifyLogs();
+  await verifyLogs();
 });
 
 // ---------- the world ----------

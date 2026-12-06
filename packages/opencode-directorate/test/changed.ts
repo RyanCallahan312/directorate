@@ -100,23 +100,51 @@ const memoizeByFile = <A>(read: (file: string) => A) => {
   };
 };
 
-const resolveImport = (file: string, specifier: string) => {
-  if (specifier === "@rc312/opencode-directorate") {
-    return "src/index.ts";
+const selfImport = /^@rc312\/opencode-directorate(?:\/|$)/u;
+
+const fileCandidates = (target: string) => {
+  const stat = statSync(path.join(packageRoot, target), {
+    throwIfNoEntry: false,
+  });
+
+  if (stat?.isFile()) {
+    return [target];
   }
 
-  const target = specifier.startsWith("#")
-    ? path.join("src", specifier.slice(1))
-    : path.join(path.dirname(file), specifier);
+  const extensions = [
+    ".ts",
+    ".tsx",
+    ".mts",
+    ".cts",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+  ];
 
-  return [
-    target,
-    `${target}.ts`,
-    `${target}.tsx`,
-    `${target}.js`,
-    `${target}.jsx`,
-    path.join(target, "index.ts"),
-  ].find(isFile);
+  const stems = stat?.isDirectory()
+    ? [target, path.join(target, "index")]
+    : [target];
+
+  return stems
+    .flatMap((stem) => extensions.map((extension) => `${stem}${extension}`))
+    .filter(isFile);
+};
+
+const resolveImport = (file: string, specifier: string) => {
+  if (specifier.startsWith("#") || selfImport.test(specifier)) {
+    try {
+      // Bun reads the actual package imports/exports map, including exact
+      // mappings, wildcard precedence and conditional targets.
+      return [
+        path.relative(packageRoot, Bun.resolveSync(specifier, packageRoot)),
+      ];
+    } catch {
+      return [];
+    }
+  }
+
+  return fileCandidates(path.join(path.dirname(file), specifier));
 };
 
 interface Token {
@@ -383,10 +411,11 @@ const sideEffectImports = (file: string, tokens: readonly Token[]) => {
       return [];
     }
 
-    const target = resolveImport(file, specifier);
+    const candidates = resolveImport(file, specifier);
+    const [target] = candidates;
     index += 2;
 
-    if (target === undefined) {
+    if (target === undefined || candidates.length !== 1) {
       return [];
     }
 
@@ -438,12 +467,25 @@ const fileUrlAt = (tokens: readonly Token[], index: number) => {
 const sourceOf = memoizeByFile((file) => {
   const filename = file.endsWith(".txt") ? file.slice(0, -4) : file;
 
-  if (!SOURCE_FILE.test(filename) || !isFile(file)) {
-    return { targets: [], wrapperImports: [], registersTests: false };
+  // These inputs are copied into package or release fixtures. Their imports
+  // resolve against the package under test rather than this checkout.
+  if (
+    file.startsWith("test/package-fixtures/") ||
+    (file.startsWith("test/wire/") && file.endsWith(".txt")) ||
+    !SOURCE_FILE.test(filename) ||
+    !isFile(file)
+  ) {
+    return {
+      targets: [],
+      issues: [],
+      wrapperImports: [],
+      registersTests: false,
+    };
   }
 
   const { tokens, expressions } = tokenize(textOf(file));
   const targets = new Set<string>();
+  const issues = new Set<string>();
   let registersTests = false;
 
   const addImport = (specifier: string | undefined) => {
@@ -451,12 +493,21 @@ const sourceOf = memoizeByFile((file) => {
       specifier !== undefined &&
       (/^\.\.?\//u.test(specifier) ||
         specifier.startsWith("#") ||
-        specifier === "@rc312/opencode-directorate")
+        selfImport.test(specifier))
     ) {
       const [pathname = specifier] = specifier.split(/(?!^)[?#]/u, 1);
-      const target = resolveImport(file, pathname);
+      const candidates = [...new Set(resolveImport(file, pathname))];
+      const [target] = candidates;
 
-      if (target !== undefined) {
+      if (target === undefined) {
+        issues.add(
+          `unresolved local import ${JSON.stringify(specifier)} in ${file}`
+        );
+      } else if (candidates.length > 1) {
+        issues.add(
+          `ambiguous local import ${JSON.stringify(specifier)} in ${file}: ${candidates.toSorted().join(", ")}`
+        );
+      } else {
         targets.add(target);
       }
     }
@@ -502,6 +553,7 @@ const sourceOf = memoizeByFile((file) => {
 
   return {
     targets: [...targets],
+    issues: [...issues],
     wrapperImports: sideEffectImports(file, tokens),
     registersTests,
   };
@@ -545,6 +597,13 @@ const compilerChecks = new Map([
   ["test/architecture-graph.test.ts", "architecture graph"],
   [architecturePolicy, "architecture type policy"],
 ]);
+
+const releaseChecks = new Map([
+  [wire, "cross-release wire"],
+  [restartUpgrade, "restart upgrade"],
+]);
+
+export const deferredTests = new Map([...compilerChecks, ...releaseChecks]);
 
 const pluginSettings = "test/plugin-settings.test.ts";
 const guiEntry = "src/gui.ts";
@@ -633,6 +692,13 @@ export const splitTestWrapper = (file: string) =>
 
 let cachedRoots: readonly TestEntry[] | undefined;
 
+/** Package runner roots. Nested package tests are reached through wrappers. */
+export const packageTestFiles = (directory = packageRoot) =>
+  readdirSync(path.join(directory, "test"), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".test.ts"))
+    .map((entry) => `test/${entry.name}`)
+    .toSorted();
+
 const entries = () => {
   if (cachedRoots !== undefined) {
     return cachedRoots;
@@ -648,11 +714,7 @@ const entries = () => {
     .toSorted()
     .map((name) => path.join("test", name));
 
-  const topLevel = tests
-    .values()
-    .filter((file) => path.dirname(file) === "test")
-    .map(testEntry)
-    .toArray();
+  const topLevel = packageTestFiles().map(testEntry);
 
   // The tools runner also owns standalone nested tests such as the CI and controls harnesses.
   cachedRoots = [
@@ -668,6 +730,14 @@ const entries = () => {
   ];
 
   return cachedRoots;
+};
+
+const dependencyIssue = (roots: readonly TestEntry[]) => {
+  const issues = [...new Set(roots.flatMap(({ reach }) => [...reach]))]
+    .flatMap((file) => sourceOf(file).issues)
+    .toSorted();
+
+  return issues.length === 0 ? undefined : issues.join("; ");
 };
 
 const broadChange = (file: string) => {
@@ -710,6 +780,12 @@ export const controlsFallback = (changed: ReadonlySet<string>) => {
       return reason;
     }
 
+    const issue = dependencyIssue(roots);
+
+    if (issue !== undefined) {
+      return issue;
+    }
+
     if (
       consumersOf(file).length > 0 ||
       (!SOURCE_FILE.test(file) && roots.some(({ reach }) => reach.has(file))) ||
@@ -735,6 +811,8 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
     tests: roots.map(({ file }) => file),
   });
 
+  const issue = changed.size === 0 ? undefined : dependencyIssue(roots);
+
   for (const file of changed) {
     if (docsOnly(file)) {
       for (const consumer of consumersOf(file)) {
@@ -748,6 +826,10 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
 
     if (reason !== undefined) {
       return full(reason);
+    }
+
+    if (issue !== undefined) {
+      return full(issue);
     }
 
     const consumers = consumersOf(file);
@@ -804,20 +886,11 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
       return [];
     }
 
-    if (
-      !complete &&
-      !releaseHit &&
-      (root.file === wire || root.file === restartUpgrade)
-    ) {
-      deferred.add(
-        root.file === wire ? "cross-release wire" : "restart upgrade"
-      );
+    const deferredLabel = deferredTests.get(root.file);
+    const deferredHit = compilerCheck === undefined ? releaseHit : policyHit;
 
-      return [];
-    }
-
-    if (!complete && !policyHit && compilerCheck !== undefined) {
-      deferred.add(compilerCheck);
+    if (!complete && !deferredHit && deferredLabel !== undefined) {
+      deferred.add(deferredLabel);
 
       return [];
     }

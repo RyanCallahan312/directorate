@@ -38,18 +38,33 @@ import {
   Layer,
   Option,
   Predicate,
+  Queue,
   Scope,
+  Semaphore,
   Stream,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
+import { ActivationIdSchema } from "../src/platform/activation-id.ts";
+import { bulletinTable } from "../src/platform/claims/change-bulletin.ts";
+import { ClaimKeySchema } from "../src/platform/claims/claim-key.ts";
+import { claimsTable } from "../src/platform/claims/claims-table.ts";
+import { HostLocationKeySchema } from "../src/platform/host/records.ts";
+import { inspection } from "../src/platform/mailroom/inspect.ts";
+import { permitsTable } from "../src/platform/permits.ts";
+import { nodeProcessIdentity } from "../src/platform/process-identity.ts";
+import { tapsTable } from "../src/platform/station/taps.ts";
+import { LEASE_FILE, openLeaseFile } from "../src/records/lease/file.ts";
+import { openHolding } from "../src/records/lease/holding.ts";
+import { holdingKey } from "../src/records/lease/registry.ts";
 import { heldEventBus, hostWorld } from "./blackbox/fake-host.ts";
 import {
   cachedGitSpawnerLayer,
   trackedGitSpawnerLayer,
 } from "./cached-git-spawner.ts";
 import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
+import { nothingLive, verifyGlobals } from "./globals.ts";
 import {
   blockedWaits,
   checkpoints,
@@ -57,6 +72,7 @@ import {
   harness,
   HarnessWatchdogError,
   present,
+  registerHarnessAfterEach,
   reload,
   repo,
   runEach,
@@ -68,7 +84,163 @@ import {
   twoLocations,
 } from "./harness.ts";
 import type { Harness, HostContext, HostWorld } from "./harness.ts";
-import { runPromise, runPromiseExit, testSignal } from "./logs.ts";
+import {
+  expectWarnings,
+  runPromise,
+  runPromiseExit,
+  testSignal,
+} from "./logs.ts";
+
+const leakOwner = ActivationIdSchema.make("leak-owner");
+const leakClaim = ClaimKeySchema.make("review:leak-test");
+const leakLocation = HostLocationKeySchema.make("leak-location");
+
+const leakCases = [
+  {
+    family: "bulletin",
+    id: leakClaim,
+    count: 2,
+    install: async () => {
+      const first = await runPromise(Queue.sliding<true>(1));
+      const second = await runPromise(Queue.sliding<true>(1));
+      bulletinTable().set(leakClaim, new Set([first, second]));
+    },
+  },
+  {
+    family: "claims",
+    id: `holders: ${leakClaim}`,
+    count: 1,
+    install: () => {
+      claimsTable().holders.set(leakClaim, leakOwner);
+    },
+  },
+  {
+    family: "inspection",
+    id: leakOwner,
+    count: 1,
+    install: () => {
+      inspection().settled.set(leakOwner, () => true);
+    },
+  },
+  {
+    family: "permits",
+    id: "leak-lock",
+    count: 3,
+    install: () => {
+      permitsTable().set("leak-lock", {
+        permit: Semaphore.makeUnsafe(1),
+        users: 3,
+      });
+    },
+  },
+  {
+    family: "taps",
+    id: leakLocation,
+    count: 2,
+    install: () => {
+      tapsTable().set(leakLocation, [leakOwner, leakOwner]);
+    },
+  },
+];
+
+const reportsLeak =
+  (family: string, id: string, count: number) => (error: Error) => {
+    const prefix = `${family}: `;
+
+    const line = error.message
+      .split("\n")
+      .find((text) => text.startsWith(prefix));
+
+    assert.ok(line, error.message);
+
+    const entry = JSON.parse(line.slice(prefix.length));
+
+    assert.equal(entry.id, id);
+    assert.equal(entry.count, count);
+
+    return true;
+  };
+
+for (const { family, id, count, install } of leakCases) {
+  test(`global verification reports ${family} resource multiplicity and cleans it`, async () => {
+    await install();
+    await assert.rejects(verifyGlobals, reportsLeak(family, id, count));
+    assert.ok(nothingLive());
+  });
+}
+
+test("global verification reports retained lease users and releases the on-disk lease", async () => {
+  const root = mkdtempSync(path.join(state, "leak-lease-"));
+  const { pid } = process;
+
+  try {
+    const file = await runPromise(
+      openLeaseFile.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            NodePath.layer,
+            nodeProcessIdentity
+          )
+        )
+      )
+    );
+
+    const { holding, placed } = await runPromise(openHolding(root, pid, file));
+
+    assert.deepEqual(await runPromise(placed), Option.none());
+    assert.ok(holding.retain());
+    assert.ok(statSync(path.join(root, LEASE_FILE)).isFile());
+
+    await assert.rejects(
+      verifyGlobals,
+      reportsLeak("lease", holdingKey(pid, root), 2)
+    );
+    assert.equal(
+      statSync(path.join(root, LEASE_FILE), { throwIfNoEntry: false }),
+      undefined
+    );
+    assert.ok(nothingLive());
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a failing finalizer and log assertion still close the next scope and clear leaks", async () => {
+  const first = await harness(repo());
+  const second = await harness(repo());
+  const original = new Error("first finalizer failed");
+  let secondClosed = false;
+  await runPromise(Scope.addFinalizer(first.scope, Effect.die(original)));
+  await runPromise(
+    Scope.addFinalizer(
+      second.scope,
+      Effect.sync(() => {
+        secondClosed = true;
+      })
+    )
+  );
+  inspection().settled.set(leakOwner, () => true);
+  expectWarnings(/missing warning for harness self-test/u);
+
+  const hooks: (() => void | Promise<void>)[] = [];
+  registerHarnessAfterEach((hook) => hooks.push(hook));
+  assert.equal(hooks.length, 1);
+
+  await assert.rejects(
+    Promise.resolve().then(present(hooks[0])),
+    (error: AggregateError) => {
+      assert.ok(error instanceof AggregateError);
+      assert.equal(error.errors[0], original);
+      assert.match(error.message, /the test logged a warning/u);
+      reportsLeak("inspection", leakOwner, 1)(error);
+
+      return true;
+    }
+  );
+  assert.equal(secondClosed, true);
+  assert.ok(nothingLive());
+});
 
 const seal = async (h: Harness) => {
   const sealed = await h.call("directorate_seal", {

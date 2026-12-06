@@ -5,8 +5,11 @@ import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { ReviewObservation } from "../../src/dispatch/dispatch.ts";
-import { MailroomTelemetry } from "../../src/platform/mailroom.ts";
-import { ClaimContested, reviewClaim } from "../../src/platform/platform.ts";
+import {
+  ClaimContested,
+  MailroomTelemetry,
+} from "../../src/platform/mailroom.ts";
+import { reviewClaim } from "../../src/platform/platform.ts";
 import { Records } from "../../src/records/records.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";

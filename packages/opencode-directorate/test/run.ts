@@ -1,19 +1,17 @@
 // Runs the fast package tests by default (sharding pure, TypeScript-project, and harness files into
 // balanced processes), with isolated Git config and resolved macOS Git binary.
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { availableParallelism, devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { Effect } from "effect";
 
-import { splitTestWrapper } from "./changed.ts";
+import {
+  deferredTests,
+  packageTestFiles,
+  splitTestWrapper,
+} from "./changed.ts";
 import { testPath } from "./ci/git-path.ts";
 import type { AllowedSkip } from "./ci/run.ts";
 import { platform, runBunTests, scheduleJobs } from "./ci/run.ts";
@@ -117,14 +115,12 @@ const splitSuites = new Set([
 
 const bunShardGroups: readonly ShardSpec[] = [
   {
-    ciOnly: true,
     files: [
       "test/architecture-graph.test.ts",
       "test/architecture-policy.test.ts",
     ],
   },
   {
-    ciOnly: true,
     concurrent: true,
     env: {
       DIRECTORATE_SHARED_TS_PROJECT: "1",
@@ -195,8 +191,8 @@ const bunShardGroups: readonly ShardSpec[] = [
     "test/plugin-core/plugin-setup.test.ts",
     "test/review-capture-suite/review-recheck.test.ts"
   ),
-  { ciOnly: true, files: ["test/restart-upgrade.test.ts"] },
-  { ciOnly: true, files: ["test/wire-compatibility.test.ts"] },
+  { files: ["test/restart-upgrade.test.ts"] },
+  { files: ["test/wire-compatibility.test.ts"] },
   // These suites register teardown in file-local order.
   { files: ["test/ship-lifecycle.test.ts"] },
   { files: ["test/plugin-lifecycle.test.ts"] },
@@ -263,6 +259,8 @@ const planJobs = (
   const jobs: ShardSpec[] = [];
 
   for (const shard of bunShardGroups) {
+    const ciOnly = shard.files.every((file) => deferredTests.has(file));
+
     const present = shard.files.flatMap((file) => {
       if (expanded.has(file)) {
         return [file];
@@ -283,7 +281,7 @@ const planJobs = (
       grouped.add(file);
     }
 
-    if (!includeCiOnly && shard.ciOnly) {
+    if (!includeCiOnly && ciOnly) {
       continue;
     }
 
@@ -296,13 +294,23 @@ const planJobs = (
         )
       );
     } else if (present.length > 0) {
-      jobs.push({ ...shard, files: present });
+      jobs.push(
+        ciOnly
+          ? { ...shard, ciOnly, files: present }
+          : { ...shard, files: present }
+      );
     }
   }
 
   for (const file of expanded) {
     if (!grouped.has(file)) {
-      jobs.push({ files: [file] });
+      if (deferredTests.has(file)) {
+        if (includeCiOnly) {
+          jobs.push({ ciOnly: true, files: [file] });
+        }
+      } else {
+        jobs.push({ files: [file] });
+      }
     }
   }
 
@@ -494,9 +502,7 @@ export const planRun = (args: string[]) => {
             )
           ),
         ]
-      : readdirSync(path.join(pkg, "test"))
-          .filter((name) => name.endsWith(".test.ts"))
-          .map((name) => `test/${name}`)
+      : packageTestFiles(pkg)
           .flatMap((file) =>
             suite !== undefined && file === machineChecks
               ? machineSuiteLeaves(pkg)
@@ -519,7 +525,7 @@ export const planRun = (args: string[]) => {
     throw new Error(`No test jobs selected (shard ${stress?.shard ?? "all"})`);
   }
 
-  return { jobs, stress };
+  return { files: allFiles, jobs, stress };
 };
 
 const runShards = async (

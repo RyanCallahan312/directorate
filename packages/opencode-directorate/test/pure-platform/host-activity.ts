@@ -26,18 +26,20 @@ import { Liaison } from "../../src/agents/agent.ts";
 import { warnUnlessInterrupted } from "../../src/platform/error.ts";
 import { sha256 } from "../../src/platform/hash.ts";
 import {
-  ActivationAdmission,
-  bindHostAdapter,
-  Host,
   hostIdleMessages,
   hostLocationKey,
   hostSessionIdleAt,
   isHostSessionIdle,
   isHostSessionOrphaned,
   isHostSessionRunning,
+  readHostSessionActivity,
+} from "../../src/platform/host/records.ts";
+import {
+  ActivationAdmission,
+  bindHostAdapter,
+  Host,
   nodeLayer,
   ProcessIdentity,
-  readHostSessionActivity,
   ToolCatalog,
 } from "../../src/platform/platform.ts";
 import { sortedFields } from "../../src/platform/stored.ts";

@@ -4,8 +4,6 @@ export {
   subscribeStationEvents,
 } from "#dispatch/events.ts";
 
-export type { SessionEvent } from "#dispatch/events.ts";
-
 export { registerLaunches as registerDispatch } from "#dispatch/launch.ts";
 
 export {

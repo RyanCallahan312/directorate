@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { Schema } from "effect";
+
 import { withFixtures } from "./arbitraries/source-fixtures.ts";
+import {
+  externalEntryFiles,
+  sliceEntryExports,
+  unusedSliceEntryReExports,
+} from "./architecture-graph.ts";
 import {
   brandViolation,
   dataBrandViolations,
@@ -27,6 +34,53 @@ import { withTypeScriptProject } from "./typescript-project.ts";
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
 const sourceRoot = path.join(packageRoot, "src");
+
+test("slice entry re-exports have production consumers", async () => {
+  const manifest = await Bun.file(
+    path.join(packageRoot, "package.json")
+  ).json();
+
+  const exports = Schema.decodeUnknownSync(Schema.Json)(manifest.exports);
+
+  await withTypeScriptProject(packageRoot, async (project) => {
+    assert.deepEqual(
+      unusedSliceEntryReExports(
+        await sliceEntryExports(
+          project,
+          packageRoot,
+          externalEntryFiles(exports)
+        )
+      ),
+      []
+    );
+  });
+});
+
+test("slice entry policy rejects unused re-exports even with related production and test imports", async () => {
+  await withFixtures(
+    {
+      "fixture/fixture.ts":
+        'export { live as publicValue, unused } from "./owner.ts"; export type { Shape, Extra } from "./owner.ts";',
+      "fixture/owner.ts":
+        "export const live = 1; export const unused = 2; export type Shape = number; export type Extra = number;",
+      "fixture-consumer.ts":
+        'import { publicValue as value, type Shape } from "./fixture/fixture.ts"; export const used: Shape = value;',
+      "../test/slice-entry-fixture.ts":
+        'export { unused } from "../src/fixture/fixture.ts";',
+    },
+    async (project) => {
+      assert.deepEqual(
+        unusedSliceEntryReExports(
+          await sliceEntryExports(project, packageRoot, externalEntryFiles({}))
+        ),
+        [
+          "src/fixture/fixture.ts:Extra has no production consumers",
+          "src/fixture/fixture.ts:unused has no production consumers (test-only: test/slice-entry-fixture.ts)",
+        ]
+      );
+    }
+  );
+});
 
 test("documented port owners and providers match the compiler policy", () => {
   const architecture = readFileSync(

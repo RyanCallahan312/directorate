@@ -15,7 +15,11 @@ import {
   placementSettled,
 } from "#records/lease/machine.ts";
 import { LeaseUnplaced, PlacementSchema } from "#records/lease/protocol.ts";
-import { holdingKey, leaseRegistry } from "#records/lease/registry.ts";
+import {
+  holdingKey,
+  holdingUserCount,
+  leaseRegistry,
+} from "#records/lease/registry.ts";
 import { LeaseTokenSchema } from "#records/lease/token.ts";
 import type { LeaseToken } from "#records/lease/token.ts";
 
@@ -82,6 +86,9 @@ const holdingUsers = (
       return true;
     },
     token,
+    get [holdingUserCount](): number {
+      return retainedUsers;
+    },
   };
 };
 

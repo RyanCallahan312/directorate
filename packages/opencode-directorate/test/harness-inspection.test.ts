@@ -8,7 +8,7 @@ import { verifyLogs } from "./logs.ts";
 
 // This deliberately creates a dead letter, so it runs outside the plugin
 // harness shard whose afterEach requires a clean inspection counter.
-test("inspection observers track quiescence probes and dead letters", () => {
+test("inspection observers track quiescence probes and dead letters", async () => {
   const table = inspection();
   const initialDeadLetters = table.deadLetters;
   const busy = ActivationIdSchema.make("busy");
@@ -22,10 +22,10 @@ test("inspection observers track quiescence probes and dead letters", () => {
     table.settled.set(busy, () => true);
     assert.equal(inspectionQuiet(), true);
     table.settled.delete(busy);
-    verifyLogs();
+    await verifyLogs();
     table.deadLetters += 1;
     assert.equal(inspectionDeadLetters(), initialDeadLetters + 1);
-    assert.throws(verifyLogs, /dropped 1 events \(dead letters\)/u);
+    await assert.rejects(verifyLogs, /dropped 1 events \(dead letters\)/u);
   } finally {
     table.settled.delete(busy);
   }

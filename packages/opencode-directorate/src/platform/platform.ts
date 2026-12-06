@@ -11,14 +11,11 @@ import { nodeProcessIdentity } from "#platform/process-identity.ts";
 export {
   bindingClaim,
   ChangeBulletin,
-  ClaimHolder,
   reviewClaim,
   SessionHints,
   writerCapabilities,
   WriterClaims,
 } from "#platform/claims.ts";
-
-export type { ClaimKey } from "#platform/claims.ts";
 
 export { runChildCommand } from "#platform/command.ts";
 
@@ -78,42 +75,17 @@ export {
   pastHookDeadline,
 } from "#platform/host/hook-deadline.ts";
 
-export {
-  hostIdleMessages,
-  hostLocationKey,
-  hostMessageCreatedAt,
-  hostSessionIdleAt,
-  isHostOutcomeFailed,
-  isHostOutcomeInterrupted,
-  isHostOutcomeSucceeded,
-  isHostSessionIdle,
-  isHostSessionOrphaned,
-  isHostSessionRunning,
-  isShutdown,
-  isSynthetic,
-  isUserInput,
-  isUserStop,
-  readHostSessionActivity,
-} from "#platform/host/records.ts";
-
-export type { HostSessionActivity } from "#platform/host/records.ts";
+export { isShutdown, isUserInput, isUserStop } from "#platform/host/records.ts";
 
 export { processLock } from "#platform/permits.ts";
 
 export {
-  AskTimedOut,
-  ClaimContested,
   KeyedActorFamily,
   Mailroom,
-  MailroomClosed,
-  MailroomTelemetry,
-  NotAdmitted,
   WriterStopped,
 } from "#platform/mailroom.ts";
 
 export type { MailroomError } from "#platform/mailroom.ts";
-
-export type { FamilySpec } from "#platform/mailroom/keyed-actor-family.ts";
 
 export { RequestIdSchema } from "#platform/mailroom/reply-channel.ts";
 

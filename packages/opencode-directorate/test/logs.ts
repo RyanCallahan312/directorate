@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 import { LogLevel } from "effect";
 
-import { inspectionDeadLetters, verifyGlobals } from "./globals.ts";
+import { inspectionDeadLetters, runChecks, verifyGlobals } from "./globals.ts";
 import { takeLogged } from "./memory-log.ts";
 
 export { runPromise, runPromiseExit } from "./memory-log.ts";
@@ -34,7 +34,7 @@ let seen = inspectionDeadLetters();
  * dropped an event, unless the test declared a dead letter on purpose; and the test left nothing in the plugin's
  * process-wide tables that the next test would see (`verifyGlobals`).
  */
-export const verifyLogs = () => {
+const verifyRecordedLogs = () => {
   const deadLetters = inspectionDeadLetters();
   const dropped = deadLetters - seen;
   seen = deadLetters;
@@ -47,24 +47,28 @@ export const verifyLogs = () => {
 
   expected = [];
 
-  assert.ok(
-    dropped === 0 ||
-      patterns.some((pattern) => pattern.source.includes("dead letter")),
-    `the test's actors dropped ${dropped} events (dead letters)`
-  );
-
-  assert.deepEqual(
-    {
-      missing: patterns
-        .filter((pattern) => !warnings.some((w) => pattern.test(w)))
-        .map(String),
-      unexpected: warnings.filter(
-        (w) => !patterns.some((pattern) => pattern.test(w))
+  return runChecks(
+    () =>
+      assert.ok(
+        dropped === 0 ||
+          patterns.some((pattern) => pattern.source.includes("dead letter")),
+        `the test's actors dropped ${dropped} events (dead letters)`
       ),
-    },
-    { missing: [], unexpected: [] },
-    "the test logged a warning it did not expect, or not one it expected"
+    () =>
+      assert.deepEqual(
+        {
+          missing: patterns
+            .filter((pattern) => !warnings.some((w) => pattern.test(w)))
+            .map(String),
+          unexpected: warnings.filter(
+            (w) => !patterns.some((pattern) => pattern.test(w))
+          ),
+        },
+        { missing: [], unexpected: [] },
+        "the test logged a warning it did not expect, or not one it expected"
+      )
   );
-
-  verifyGlobals();
 };
+
+export const verifyLogs = () =>
+  runChecks(verifyRecordedLogs, verifyGlobals, verifyRecordedLogs);
