@@ -1,7 +1,6 @@
 import { test } from "bun:test";
 // Re-checks and closing: carried findings and receipts, assume-unchanged diffs, worktree signatures, and closing a seal.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import { Deferred, Effect, Fiber, Layer } from "effect";
@@ -355,7 +354,10 @@ test("worktree signatures keep their stored form: deleted, withheld, and mode wi
   write(dir, "src/b.ts", "edited\n");
   write(dir, ".env", "TOKEN=1\n");
   const seal = await local(dir);
-  const edited = createHash("sha256").update("edited\n").digest("hex");
+
+  const edited = new Bun.CryptoHasher("sha256")
+    .update("edited\n")
+    .digest("hex");
 
   assert.deepEqual(seal.sigs, {
     ".env": "withheld",

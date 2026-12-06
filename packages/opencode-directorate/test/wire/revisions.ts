@@ -13,7 +13,6 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
-import { fileURLToPath } from "node:url";
 
 import { releasePin } from "../release-pin.ts";
 import { historicalWireInputs } from "./cases.ts";
@@ -27,8 +26,8 @@ import {
 
 const { join } = nodePath;
 
-const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
-const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+const packageRoot = nodePath.resolve(import.meta.dirname, "../..");
+const repoRoot = nodePath.resolve(import.meta.dirname, "../../../..");
 
 // The older revision is resolved against this frozen adapter, never the candidate's TypeScript graph.
 const releaseBindings = new URL("release-bindings.ts.txt", import.meta.url);
@@ -244,7 +243,7 @@ const withCandidateWorker = <T>(
 ) =>
   withSpawnedWorker(
     packageRoot,
-    fileURLToPath(new URL("worker.ts", import.meta.url)),
+    join(import.meta.dirname, "worker.ts"),
     signal,
     use
   );

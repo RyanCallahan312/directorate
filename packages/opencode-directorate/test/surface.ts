@@ -1,11 +1,9 @@
 // Record registrations before the fake host files them by name, so a duplicate remains visible. Agent transforms
 // are edits, so capture the resulting agent definitions instead. surface.test.ts decides which order matters;
 // event subscriptions start in forked fibers, independently of hook installation.
-import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import type { Rpc, Skill } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
@@ -28,10 +26,10 @@ const { default: plugin } = await import("../src/index.ts");
 
 type HostContext = Parameters<typeof plugin.effect>[0];
 
-const packageRoot = fileURLToPath(new URL("..", import.meta.url));
+const packageRoot = path.resolve(import.meta.dirname, "..");
 
 const sha256 = (text: string) =>
-  createHash("sha256").update(text).digest("hex");
+  new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
 /** Long model-facing text, as its hash and length: a change shows up without the fixture holding every prompt. */
 const digest = (text: string) => ({
@@ -200,7 +198,7 @@ export const captureSurface = async () => {
 };
 
 if (import.meta.main) {
-  const target = fileURLToPath(new URL("stored/surface.json", import.meta.url));
+  const target = path.join(import.meta.dirname, "stored/surface.json");
 
   const formatted = Bun.spawnSync(
     [process.execPath, "run", "oxfmt", "--stdin-filepath", target],

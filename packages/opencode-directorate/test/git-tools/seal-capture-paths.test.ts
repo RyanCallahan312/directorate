@@ -1,6 +1,5 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 
 import { Effect } from "effect";
 
@@ -104,7 +103,7 @@ test("paths capture enumerates scoped files, numbers chunks in file order, and l
     "numbered regions by path, including the untracked file before the tracked file"
   );
 
-  const lastKey = createHash("sha256")
+  const lastKey = new Bun.CryptoHasher("sha256")
     .update([second, "301", "β"].join("\0"))
     .digest("hex");
 

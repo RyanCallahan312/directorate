@@ -1,6 +1,5 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { Effect, Schema } from "effect";
@@ -15,7 +14,7 @@ afterEach(verifyLogs);
 const decodeRaw = Schema.decodeSync(RawDiff);
 
 const digest = (...parts: string[]) =>
-  createHash("sha256").update(parts.join("\0")).digest("hex");
+  new Bun.CryptoHasher("sha256").update(parts.join("\0")).digest("hex");
 
 const regionsOf = ({ files, text }: ReturnType<typeof assemble>) =>
   runPromise(buildRegions(files, text).pipe(Effect.provide(NodeCrypto.layer)));

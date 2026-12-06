@@ -23,7 +23,6 @@ import {
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -57,7 +56,7 @@ import {
 } from "./reporter.ts";
 import type { Reported } from "./reporter.ts";
 
-const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
+const packageRoot = path.resolve(import.meta.dirname, "../..");
 const repoRoot = path.resolve(packageRoot, "../..");
 const fixturesDir = "test/controls/fixtures";
 const baseConfig = "tsconfig.base.json";
@@ -675,7 +674,7 @@ const compile = Effect.fnUntraced(function* compileFixture(
     { flag: "wx" }
   );
 
-  const bin = fileURLToPath(
+  const bin = Bun.fileURLToPath(
     new URL("bin/tsc", import.meta.resolve("typescript/package.json"))
   );
 

@@ -2,9 +2,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-export const packageRoot = fileURLToPath(new URL("..", import.meta.url));
+export const packageRoot = path.resolve(import.meta.dirname, "..");
 
 /** The per-test timeout every `bun test` run of this package uses. */
 export const TEST_TIMEOUT_MS = 60_000;

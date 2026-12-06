@@ -14,7 +14,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { Data, Effect, Schedule } from "effect";
 
@@ -69,7 +68,7 @@ const makeFixture = () => {
   const folder = path.join(pkg, "test", "controls");
   mkdirSync(folder, { recursive: true });
   symlinkSync(
-    fileURLToPath(new URL("../../node_modules", import.meta.url)),
+    path.resolve(import.meta.dirname, "../../node_modules"),
     path.join(pkg, "node_modules")
   );
 
@@ -295,7 +294,7 @@ test.concurrent("stable guard IDs distinguish the intended assertion, watchdog, 
     import { afterAll, test } from "bun:test";
     import assert from "node:assert/strict";
     import { Effect } from "effect";
-    import { checkpoints } from ${JSON.stringify(fileURLToPath(new URL("../sync.ts", import.meta.url)))};
+    import { checkpoints } from ${JSON.stringify(new URL("../sync.ts", import.meta.url).href)};
     import { mode } from "../mode.ts";
     afterAll(() => {
       if (mode === "teardown") return new Promise(() => setInterval(() => {}, 1000));

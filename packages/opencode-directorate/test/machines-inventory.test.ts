@@ -3,7 +3,6 @@ import { afterAll, test } from "bun:test";
 import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import type { CallExpression, Node } from "typescript/ast";
 import {
@@ -29,11 +28,12 @@ if (process.env["DIRECTORATE_SHARED_TS_PROJECT"] === "1") {
   afterAll(disposeSharedProjects);
 }
 
-const packageRoot = fileURLToPath(new URL("..", import.meta.url));
-const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
+const packageRoot = path.resolve(import.meta.dirname, "..");
+const sourceRoot = path.resolve(import.meta.dirname, "../src");
 
-const aliasFixture = fileURLToPath(
-  new URL("machines/fixtures/machine-aliases.mts", import.meta.url)
+const aliasFixture = path.join(
+  import.meta.dirname,
+  "machines/fixtures/machine-aliases.mts"
 );
 
 const typeScriptFiles = (root: string) =>

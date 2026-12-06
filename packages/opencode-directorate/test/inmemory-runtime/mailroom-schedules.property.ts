@@ -1,6 +1,5 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 
 import {
   createEffectActor,
@@ -138,6 +137,7 @@ const run = (schedule: typeof Schedule.Type) =>
     expectWarnings(/closing the mailroom took longer than 30 seconds/u);
     const scope = yield* Scope.Scope;
     const claims = yield* WriterClaims;
+    const random = yield* SecureRandom.SecureRandom;
     const commitEntered = yield* Latch.make();
     const commitRelease = yield* Latch.make();
     const callbackEntered = yield* Latch.make();
@@ -146,7 +146,8 @@ const run = (schedule: typeof Schedule.Type) =>
     const histories = new Map<string, number[]>();
     const live = new Set<string>();
     const replies: Exit.Exit<number, unknown>[] = [];
-    const keys = [randomUUID(), randomUUID(), randomUUID()];
+    const namespace = yield* random.uuidV4();
+    const keys = [`${namespace}-0`, `${namespace}-1`, `${namespace}-2`];
 
     const [hot, side, spare] = [0, 1, 2].map(
       (offset) => keys[(schedule.hot + offset) % 3]
@@ -351,7 +352,11 @@ const run = (schedule: typeof Schedule.Type) =>
     return true;
   }).pipe(
     Effect.scoped,
-    Effect.provide([writerCapabilities, TestClock.layer()])
+    Effect.provide([
+      writerCapabilities,
+      TestClock.layer(),
+      SecureRandom.layerWebCrypto,
+    ])
   );
 
 test("Mailroom schedules preserve FIFO, one writer and the close join cap", () =>

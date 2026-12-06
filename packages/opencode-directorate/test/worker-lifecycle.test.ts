@@ -2,7 +2,6 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { Data, Effect, Option, Schedule } from "effect";
 
@@ -13,10 +12,10 @@ class OverlapError extends Data.TaggedError("OverlapError")<{
   readonly cause: unknown;
 }> {}
 
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
-const candidatePackageRoot = fileURLToPath(new URL("../", import.meta.url));
+const repoRoot = path.resolve(import.meta.dirname, "../../..");
+const candidatePackageRoot = path.resolve(import.meta.dirname, "..");
 
-const stuckWorker = fileURLToPath(
+const stuckWorker = Bun.fileURLToPath(
   new URL("overlap/stuck-worker.ts", import.meta.url)
 );
 

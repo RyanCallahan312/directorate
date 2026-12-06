@@ -1,6 +1,5 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 
 import type { Cause } from "effect";
 import {
@@ -46,12 +45,12 @@ const Schedule = Schema.Struct({
   reverse: Schema.Boolean,
 });
 
-const hostEvent = (name: string): HostEvent =>
+const hostEvent = (namespace: string, name: string): HostEvent =>
   // SAFETY: the tap consumes only the event identity/type, and the duties only its identity.
   Object.assign(Object.create(null) as HostEvent, {
     created: 0,
     data: {},
-    id: `schedule-${randomUUID()}-${name}`,
+    id: `schedule-${namespace}-${name}`,
     type: "session.idle",
   });
 
@@ -67,13 +66,14 @@ const run = (schedule: typeof Schedule.Type) =>
 
     const parent = yield* Scope.Scope;
     const clock = yield* Clock.Clock;
-    const shared = hostEvent("shared");
-    const other = hostEvent("other");
-    const after = hostEvent("after");
+    const random = yield* SecureRandom.SecureRandom;
+    const namespace = yield* random.uuidV4();
+    const shared = hostEvent(namespace, "shared");
+    const other = hostEvent(namespace, "other");
+    const after = hostEvent(namespace, "after");
     const failed = yield* Latch.make();
     const processedOther = yield* Latch.make();
     const processedAfter = yield* Latch.make();
-    const namespace = randomUUID();
     const log = new Array<string>();
     let failOnce = true;
 
@@ -217,7 +217,11 @@ const run = (schedule: typeof Schedule.Type) =>
     return true;
   }).pipe(
     Effect.scoped,
-    Effect.provide([writerCapabilities, TestClock.layer()])
+    Effect.provide([
+      writerCapabilities,
+      TestClock.layer(),
+      SecureRandom.layerWebCrypto,
+    ])
   );
 
 test("Station schedules preserve process-wide live dedupe across resubscription", () =>

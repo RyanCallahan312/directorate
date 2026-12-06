@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 
 import plugin from "@rc312/opencode-directorate";
 import { Effect, Stream } from "effect";
@@ -31,4 +30,4 @@ const description = commands.get("directorate-review");
 
 assert.ok(description, "server activation registered /directorate-review");
 
-console.log(`${process.pid} ${randomUUID()} ${description}`);
+console.log(`${process.pid} ${crypto.randomUUID()} ${description}`);

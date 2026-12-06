@@ -3,7 +3,6 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { Plugin } from "@opencode/plugin/effect";
@@ -544,7 +543,7 @@ test("a shallow boundary is not a root commit when sealing a commit review", asy
   g(dir, "rm", "gone.txt");
   g(dir, "commit", "-qm", "delete a file");
   const shallow = join(dir, "shallow");
-  g(dir, "clone", "-q", "--depth=1", pathToFileURL(dir).href, shallow);
+  g(dir, "clone", "-q", "--depth=1", Bun.pathToFileURL(dir).href, shallow);
 
   const reviewCommit = () =>
     run(
@@ -586,7 +585,7 @@ test("range and PR reviews in a shallow clone missing the merge base ask to deep
     "-q",
     "--depth=1",
     "--no-single-branch",
-    pathToFileURL(dir).href,
+    Bun.pathToFileURL(dir).href,
     shallow
   );
 

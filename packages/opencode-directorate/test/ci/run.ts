@@ -1,4 +1,3 @@
-import { randomInt } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +13,7 @@ import {
   Exit,
   FileSystem,
   Layer,
+  Random,
   Schema,
   Stream,
 } from "effect";
@@ -528,10 +528,13 @@ const stress = (firstSeed: number) =>
   );
 
 export const run = async (stressOnly: boolean) => {
-  const program = (stressOnly ? stress(randomInt(1, 2 ** 31)) : ci).pipe(
-    Effect.scoped,
-    Effect.provide(platform)
-  );
+  const program = (
+    stressOnly
+      ? Random.nextIntBetween(1, 2 ** 31, { halfOpen: true }).pipe(
+          Effect.flatMap(stress)
+        )
+      : ci
+  ).pipe(Effect.scoped, Effect.provide(platform));
 
   const exit = await Effect.runPromiseExit(program);
 

@@ -12,7 +12,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -29,7 +28,7 @@ import {
 import { loadDesktopBundle } from "./gui-bundle.ts";
 import { releasePin } from "./release-pin.ts";
 
-const packageRoot = fileURLToPath(new URL("..", import.meta.url));
+const packageRoot = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(packageRoot, "../..");
 const run = promisify(execFile);
 
@@ -545,8 +544,9 @@ const assertRealOpenCodeLoads = async (
   assert.equal(version.stderr, "");
   assert.equal(version.stdout.trim(), `opencode v${releasePin.opencode}`);
 
-  const driver = fileURLToPath(
-    new URL("package-fixtures/opencode-pty.py", import.meta.url)
+  const driver = path.join(
+    import.meta.dirname,
+    "package-fixtures/opencode-pty.py"
   );
 
   const smoke = await run("python3", [driver, executable], options);
@@ -1064,7 +1064,7 @@ test("archive contract check rejects missing exports, missing assets, unresolved
 });
 
 const loadAlone = async (modulePath: string) => {
-  const url = pathToFileURL(path.join(packageRoot, modulePath)).href;
+  const url = Bun.pathToFileURL(path.join(packageRoot, modulePath)).href;
 
   try {
     const { stderr, stdout } = await run(

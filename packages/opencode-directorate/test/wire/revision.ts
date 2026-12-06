@@ -3,7 +3,6 @@ import { statSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 const packagePath = "packages/opencode-directorate";
 
@@ -204,7 +203,7 @@ const revision = (
   source: string
 ): Revision => ({
   commit,
-  entry: pathToFileURL(path.join(source, "index.ts")),
+  entry: Bun.pathToFileURL(path.join(source, "index.ts")),
   packageRoot,
 });
 
