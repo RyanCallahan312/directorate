@@ -18,6 +18,42 @@
       {
         "name": "@effect/language-service",
         "ignoreEffectSuggestionsInTscExitCode": false,
+        "diagnosticSeverity": {
+          "globalErrorInEffectCatch": "error",
+          "globalErrorInEffectFailure": "error",
+          "layerMergeAllWithDependencies": "error",
+          "leakingRequirements": "error",
+          "promiseAllInEffect": "error",
+          "promiseInEffectSuccess": "error",
+          "promiseRaceInEffect": "error",
+          "schemaClassMissingBrand": "error",
+          "schemaNumber": "error",
+          "unknownInEffectCatch": "error",
+          "unsafeEffectTypeAssertion": "error"
+        },
+        "overrides": [
+          {
+            "include": [
+              "src/**/*.ts",
+              "src/**/*.tsx",
+              "src/**/*.mts",
+              "src/**/*.cts"
+            ],
+            "options": {
+              "diagnosticSeverity": {
+                "abortControllerInEffect": "error",
+                "cryptoRandomUUIDInEffect": "error",
+                "extendsNativeError": "error",
+                "globalFetchInEffect": "error",
+                "globalRandomInEffect": "error",
+                "globalTimersInEffect": "error",
+                "newPromise": "error",
+                "processEnvInEffect": "error",
+                "serviceNotAsClass": "error"
+              }
+            }
+          }
+        ],
         "allowedExperimentalApis": ["effect/encoding/Zip"],
         "allowedUnstableApis": [
           "effect/Arbitrary",

@@ -1,5 +1,5 @@
 {
   "extends": "../packages/opencode-directorate/tsconfig.json",
   "compilerOptions": { "rootDir": ".." },
-  "include": ["./*.ts", "./acceptance/*.ts"]
+  "include": ["./*.ts", "./acceptance/*.ts", "../oxlint.config.ts"]
 }
