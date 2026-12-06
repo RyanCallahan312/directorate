@@ -1,16 +1,9 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import {
-  mkdtempSync,
-  readFileSync,
-  rmdirSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import {
   createEffectActor,
   createEffectLogic,
@@ -23,6 +16,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  FileSystem,
   Latch,
   Layer,
   Queue,
@@ -50,6 +44,7 @@ import type { RequestId } from "../../src/platform/mailroom/reply-channel.ts";
 import { drained } from "../actors.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { readersFor } from "../machine-protocol/family-readers.ts";
+import { makeScratchDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
@@ -125,24 +120,17 @@ const writer = setupEffect({
   },
 });
 
+let nextScenario = 0;
+
 const scenario = Effect.gen(function* scenario() {
   const scope = yield* Scope.Scope;
-  const key = randomUUID();
+  const fs = yield* FileSystem.FileSystem;
+  nextScenario += 1;
+  const key = `disposition-${nextScenario}`;
 
-  const file = yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      const dir = mkdtempSync(path.join(tmpdir(), "directorate-disposition-"));
-      const total = path.join(dir, "total");
-      writeFileSync(total, "0");
-
-      return total;
-    }),
-    (total) =>
-      Effect.sync(() => {
-        unlinkSync(total);
-        rmdirSync(path.dirname(total));
-      })
-  );
+  const dir = yield* makeScratchDir("directorate-disposition-");
+  const file = path.join(dir, "total");
+  yield* fs.writeFileString(file, "0");
 
   const read = () => Number(readFileSync(file, "utf-8"));
   const actors = Array.of<EffectActor<typeof writer>>();
@@ -279,7 +267,7 @@ const run = <E>(
     scenario.pipe(
       Effect.flatMap(body),
       Effect.scoped,
-      Effect.provide(TestClock.layer())
+      Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))
     )
   );
 

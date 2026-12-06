@@ -5,13 +5,11 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import {
@@ -32,6 +30,7 @@ import { GitCommands } from "../../src/platform/platform.ts";
 import { SettingsStore } from "../../src/settings/settings.ts";
 import { SettingsChanged } from "../../src/settings/store.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
+import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
@@ -39,7 +38,7 @@ const { join } = nodePath;
 
 /** A platform under a fresh temporary directory, configured by `env` alone. */
 const fresh = (env: (dir: string) => Record<string, string>) => {
-  const dir = mkdtempSync(join(tmpdir(), "directorate-settings-"));
+  const dir = makeTestDir("directorate-settings-");
 
   const config = ConfigProvider.layer(
     ConfigProvider.fromEnvRecord({

@@ -3,7 +3,6 @@ import { afterEach, test } from "bun:test";
 // and seal pair commits as one, and retention never removes a review another writer made current.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import {
@@ -43,15 +42,16 @@ import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { SettingsStore } from "../../src/settings/settings.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
+import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync } = fs;
+const { existsSync, mkdirSync, readFileSync, utimesSync } = fs;
 const { join } = nodePath;
 
 /** A platform storing seals, and the global settings file, under a fresh temporary directory. */
 const fresh = () => {
-  const dir = mkdtempSync(join(tmpdir(), "directorate-records-"));
+  const dir = makeTestDir("directorate-records-");
   const state = join(dir, "state");
 
   const layer = platformLayer.pipe(
@@ -166,7 +166,7 @@ test("export copies only generations up to the committed one", async () => {
   fs.writeFileSync(join(review, "diff.g1.patch"), "g1");
   mkdirSync(join(review, "snapshot.g1"));
 
-  const staging = mkdtempSync(join(tmpdir(), "directorate-export-"));
+  const staging = makeTestDir("directorate-export-");
 
   const out = await run(
     Effect.gen(function* exported() {
@@ -194,7 +194,7 @@ test("the export copy excludes journal and epilogue records even when present", 
   const { run, state } = fresh();
   const seal = sealed(state);
   const records = join(state, ID);
-  const staging = mkdtempSync(join(tmpdir(), "directorate-export-"));
+  const staging = makeTestDir("directorate-export-");
 
   const out = await run(
     Effect.gen(function* copy() {
@@ -292,7 +292,7 @@ test("copying a saved snapshot rejects symlinks instead of following them", asyn
   const { run, state } = fresh();
   const seal = sealed(state);
   const records = join(state, ID);
-  const staging = mkdtempSync(join(tmpdir(), "directorate-export-"));
+  const staging = makeTestDir("directorate-export-");
   const snapshot = join(records, "snapshot");
 
   mkdirSync(snapshot);
@@ -994,7 +994,7 @@ test("export reads numbered generations by the names the repository writes", asy
   fs.writeFileSync(join(review, "diff.g2.patch"), "g2");
   mkdirSync(join(review, "snapshot.g2"));
 
-  const staging = mkdtempSync(join(tmpdir(), "directorate-export-"));
+  const staging = makeTestDir("directorate-export-");
 
   const out = await run(
     Effect.gen(function* exported() {

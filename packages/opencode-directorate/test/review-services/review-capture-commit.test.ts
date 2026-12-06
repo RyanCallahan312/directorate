@@ -1,9 +1,9 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import path from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import {
   Cause,
   ConfigProvider,
@@ -32,6 +32,7 @@ import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { makeHost } from "../dispatch-property-support.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { makeScratchDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
@@ -54,44 +55,40 @@ const withCapture = <A, E>(
   ) => Records["Service"]["commit"]
 ) =>
   runPromise(
-    Effect.acquireUseRelease(
-      Effect.sync(() => mkdtempSync(path.join(tmpdir(), "capture-cut-"))),
-      (root) =>
-        Effect.gen(function* captureScope() {
-          const platform = yield* Layer.build(
-            platformLayer.pipe(
-              Layer.provide(
-                ConfigProvider.layer(
-                  ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: root })
-                )
-              )
+    Effect.gen(function* captureScope() {
+      const root = yield* makeScratchDir("capture-cut-");
+
+      const platform = yield* Layer.build(
+        platformLayer.pipe(
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: root })
             )
-          );
+          )
+        )
+      );
 
-          const records = Context.get(platform, Records);
-          const { host } = yield* makeHost;
+      const records = Context.get(platform, Records);
+      const { host } = yield* makeHost;
 
-          const input = platform.pipe(
-            Context.add(Host, host),
-            Context.add(Records, {
-              ...records,
-              commit: interceptCommit?.(records) ?? records.commit,
-            })
-          );
+      const input = platform.pipe(
+        Context.add(Host, host),
+        Context.add(Records, {
+          ...records,
+          commit: interceptCommit?.(records) ?? records.commit,
+        })
+      );
 
-          const review = yield* Layer.build(
-            reviewLayer.pipe(Layer.provide(Layer.succeedContext(input)))
-          );
+      const review = yield* Layer.build(
+        reviewLayer.pipe(Layer.provide(Layer.succeedContext(input)))
+      );
 
-          return yield* check(
-            Context.get(review, ReviewCapture),
-            records,
-            Context.get(review, ReviewObservation)
-          );
-        }).pipe(Effect.scoped),
-      (root) =>
-        Effect.sync(() => rmSync(root, { force: true, recursive: true }))
-    )
+      return yield* check(
+        Context.get(review, ReviewCapture),
+        records,
+        Context.get(review, ReviewObservation)
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
   );
 
 test("an explicit capture latch cancels the uncommitted attempt but still answers its waiter", () =>

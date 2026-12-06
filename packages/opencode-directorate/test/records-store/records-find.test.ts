@@ -2,7 +2,6 @@ import { test } from "bun:test";
 // Records lookups that never decode more than they must: a missing seal is none, and a damaged one is none but logged.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import { DateTime, Effect, FileSystem, Layer, Logger, Schema } from "effect";
@@ -23,8 +22,9 @@ import { sealIdOf } from "../../src/records/repository.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
+import { makeTestDir } from "../scratch.ts";
 
-const { mkdirSync, mkdtempSync, writeFileSync } = fs;
+const { mkdirSync, writeFileSync } = fs;
 const { join } = nodePath;
 
 const GOOD = SealIdSchema.make("directorate-20260101000000-abcdef");
@@ -35,7 +35,7 @@ const ids = (seals: readonly { readonly id: SealId }[]) =>
 
 /** Records stored under a fresh temporary directory, and the warnings its runs log. */
 const fresh = () => {
-  const dir = mkdtempSync(join(tmpdir(), "directorate-find-"));
+  const dir = makeTestDir("directorate-find-");
   const state = join(dir, "state");
   const warnings: string[] = [];
 

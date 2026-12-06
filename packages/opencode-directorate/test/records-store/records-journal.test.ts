@@ -3,7 +3,6 @@ import { afterEach, test } from "bun:test";
 // reads take an unsettled pair from it, and the next single-file write finishes it before writing beside it.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -34,17 +33,18 @@ import { StateRoot } from "../../src/records/state-root.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
+import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
-const { existsSync, mkdtempSync, readFileSync } = fs;
+const { existsSync, readFileSync } = fs;
 const { join } = nodePath;
 
 const ID = SealIdSchema.make("directorate-20260101000000-abcdef");
 
 /** The real records layer over a fresh temporary directory. */
 const fresh = () => {
-  const dir = mkdtempSync(join(tmpdir(), "directorate-journal-"));
+  const dir = makeTestDir("directorate-journal-");
   const state = join(dir, "state");
 
   const layer = Records.layer.pipe(

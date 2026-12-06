@@ -3,7 +3,6 @@ import { afterEach, test } from "bun:test";
 // calls that collect session traces, and compression.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -37,6 +36,7 @@ import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { fakeCommandLayer } from "../cached-git-spawner.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
@@ -81,7 +81,7 @@ const holding = (events: string[], busy?: string) =>
   });
 
 const exported = (events: string[], busy?: string) => {
-  const dir = fs.mkdtempSync(join(tmpdir(), "directorate-export-"));
+  const dir = makeTestDir("directorate-export-");
 
   const layer = platformLayer.pipe(
     Layer.provide(
@@ -132,66 +132,58 @@ test("export frees the review before it collects the transcript and non-followin
 });
 
 test("archive refuses nonregular entries and reports its deadline as an export failure", async () => {
-  const dir = fs.mkdtempSync(join(tmpdir(), "directorate-archive-"));
+  const dir = makeTestDir("directorate-archive-");
   const destination = join(dir, "archive.zip");
   fs.writeFileSync(join(dir, "regular"), "data");
   fs.symlinkSync("regular", join(dir, "linked"));
 
-  try {
-    await runPromise(
-      Effect.gen(function* archiveFailures() {
-        const invalid = yield* zipRegularFileTree(dir, destination, [
-          "linked",
-        ]).pipe(Effect.flip);
+  await runPromise(
+    Effect.gen(function* archiveFailures() {
+      const invalid = yield* zipRegularFileTree(dir, destination, [
+        "linked",
+      ]).pipe(Effect.flip);
 
-        assert.ok(Schema.is(ExportFailed)(invalid));
-        assert.equal(invalid.message, "Not a regular export artifact: linked");
+      assert.ok(Schema.is(ExportFailed)(invalid));
+      assert.equal(invalid.message, "Not a regular export artifact: linked");
 
-        const files = yield* FileSystem.FileSystem;
-        const drained = yield* Deferred.make<true>();
+      const files = yield* FileSystem.FileSystem;
+      const drained = yield* Deferred.make<true>();
 
-        const pending = yield* zipRegularFileTree(dir, destination, [
-          "regular",
-        ]).pipe(
-          Effect.provideService(
-            FileSystem.FileSystem,
-            FileSystem.FileSystem.of({
-              ...files,
-              sink: () =>
-                Sink.drain.pipe(
-                  Sink.mapEffect(() =>
-                    Deferred.succeed(drained, true).pipe(
-                      Effect.andThen(Effect.never)
-                    )
+      const pending = yield* zipRegularFileTree(dir, destination, [
+        "regular",
+      ]).pipe(
+        Effect.provideService(
+          FileSystem.FileSystem,
+          FileSystem.FileSystem.of({
+            ...files,
+            sink: () =>
+              Sink.drain.pipe(
+                Sink.mapEffect(() =>
+                  Deferred.succeed(drained, true).pipe(
+                    Effect.andThen(Effect.never)
                   )
-                ),
-            })
-          ),
-          Effect.flip,
-          Effect.forkChild
-        );
+                )
+              ),
+          })
+        ),
+        Effect.flip,
+        Effect.forkChild
+      );
 
-        yield* Deferred.await(drained);
-        yield* TestClock.adjust("2 minutes");
-        const timedOut = yield* Fiber.join(pending);
-        assert.ok(Schema.is(ExportFailed)(timedOut));
-        assert.equal(
-          timedOut.message,
-          "Creating the export archive timed out after 2 minutes"
-        );
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            NodeFileSystem.layer,
-            NodePath.layer,
-            TestClock.layer()
-          )
-        )
+      yield* Deferred.await(drained);
+      yield* TestClock.adjust("2 minutes");
+      const timedOut = yield* Fiber.join(pending);
+      assert.ok(Schema.is(ExportFailed)(timedOut));
+      assert.equal(
+        timedOut.message,
+        "Creating the export archive timed out after 2 minutes"
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, TestClock.layer())
       )
-    );
-  } finally {
-    fs.rmSync(dir, { force: true, recursive: true });
-  }
+    )
+  );
 });
 
 test("a review that cannot be held still fails the export with ActiveSeal's words, collecting nothing", async () => {

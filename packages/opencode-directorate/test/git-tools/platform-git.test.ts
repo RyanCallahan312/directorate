@@ -2,7 +2,7 @@ import { afterEach, test } from "bun:test";
 // Git.rootOption: none only when git says the directory is outside any repository; other failures still fail.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
@@ -39,6 +39,7 @@ import {
 } from "../../src/platform/platform.ts";
 import { commandFixture } from "../capture-fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
@@ -52,7 +53,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, GitCommands>) =>
   );
 
 test("rootOption is none outside a repository", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "directorate-norepo-"));
+  const dir = makeTestDir("directorate-norepo-");
 
   assert.ok(
     Option.isNone(await run(GitCommands.use((git) => git.rootOption(dir))))
@@ -60,7 +61,7 @@ test("rootOption is none outside a repository", async () => {
 });
 
 test("rootOption is the work tree's top from inside it", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "directorate-repo-")));
+  const dir = makeTestDir("directorate-repo-", { realPath: true });
   execFileSync("git", ["init", "-q", dir]);
   const sub = join(dir, "sub");
   mkdirSync(sub);
