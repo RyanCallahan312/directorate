@@ -24,7 +24,7 @@ export const settingsLineChannel = (mailroom: Mailroom["Service"]) =>
               requestId,
               Exit.succeed(served ? Option.some(line) : Option.none())
             ),
-          { discard: true }
+          { concurrency: 1, discard: true }
         ),
       forget: lines.forget,
       open: lines.open,

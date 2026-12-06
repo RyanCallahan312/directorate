@@ -6,6 +6,7 @@ import { Location } from "@opencode/schema/location";
 import { createEffectActor, setupEffect } from "@xstate/effect";
 import {
   Context,
+  Data,
   Deferred,
   Effect,
   Exit,
@@ -21,10 +22,17 @@ import {
 import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
-import { claimKey, WriterClaims } from "../../src/platform/claims.ts";
+import {
+  bindingClaim,
+  ClaimKeySchema,
+  WriterClaims,
+} from "../../src/platform/claims.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { ActivationAdmission } from "../../src/platform/host.ts";
-import { hostLocationKey } from "../../src/platform/host/records.ts";
+import {
+  hostLocationKey,
+  HostLocationKeySchema,
+} from "../../src/platform/host/records.ts";
 import { KeyedActorFamily, Mailroom } from "../../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../../src/platform/mailroom/reply-channel.ts";
 import {
@@ -38,12 +46,17 @@ import type { HostEvent } from "../../src/platform/station.ts";
 import { heardTable } from "../../src/platform/station/heard.ts";
 import { TAP_BACKOFF } from "../../src/platform/station/protocol.ts";
 import { tapsTable } from "../../src/platform/station/taps.ts";
+import { LeaseTokenSchema } from "../../src/records/lease/token.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 import { readersFor } from "../machine-protocol/family-readers.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
 import { checkpoints } from "../sync.ts";
 
 afterEach(verifyLogs);
+
+class StationFixtureFailure extends Data.TaggedError("StationFixtureFailure")<{
+  readonly message: string;
+}> {}
 
 let unique = 0;
 
@@ -103,13 +116,14 @@ const duties = (
   world: World,
   parts: {
     readonly acquire?: Effect.Effect<Leased, never, Scope.Scope>;
-    readonly boot?: Effect.Effect<void, unknown>;
-    readonly apply?: (event: HostEvent) => Effect.Effect<void, unknown>;
+    readonly boot?: Effect.Effect<void, Error>;
+    readonly apply?: (event: HostEvent) => Effect.Effect<void, Error>;
     readonly lost?: (token: string) => Effect.Effect<void>;
   } = {}
 ) =>
   stationDuties(
-    parts.acquire ?? Effect.succeed(Leased.make({ token: "granted" })),
+    parts.acquire ??
+      Effect.succeed(Leased.make({ token: LeaseTokenSchema.make("granted") })),
     parts.lost ?? (() => Effect.never),
     parts.boot ?? Effect.void,
     Stream.unwrap(
@@ -185,7 +199,7 @@ for (const first of ["host", "Mailroom"] as const) {
         );
 
         const mailroom = Context.get(services, Mailroom);
-        const location = `close-first-${first}`;
+        const location = HostLocationKeySchema.make(`close-first-${first}`);
         const order = yield* Ref.make<string[]>([]);
 
         const note = (step: string) =>
@@ -193,7 +207,7 @@ for (const first of ["host", "Mailroom"] as const) {
 
         const base = duties(world, {
           acquire: Effect.addFinalizer(() => note("lease released")).pipe(
-            Effect.as(Leased.make({ token: "granted" }))
+            Effect.as(Leased.make({ token: LeaseTokenSchema.make("granted") }))
           ),
           boot: note("host duties"),
         });
@@ -375,7 +389,7 @@ test("the live heard ring keeps 512 distinct event IDs and does not refresh a du
 test("native taps keep first-registration order on a same-Location reopen and remove only the stopped activation", () =>
   scenario((world) =>
     Effect.gen(function* tapOrder() {
-      const location = "native-tap-order";
+      const location = HostLocationKeySchema.make("native-tap-order");
       const end = yield* Deferred.make<true>();
       let opens = 0;
 
@@ -425,7 +439,9 @@ test("standby distinguishes the peer server from local lease failure and serves 
 
       const unavailable = yield* activate("unavailable-lease", {
         ...duties(world),
-        acquire: Effect.fail("fixture disk is unavailable"),
+        acquire: Effect.fail(
+          new StationFixtureFailure({ message: "fixture disk is unavailable" })
+        ),
       });
 
       const elsewhere = yield* Effect.flip(peer.gate.admit());
@@ -504,7 +520,10 @@ test("the process fence refuses Mailroom admission and a new claim before Statio
             "the still-open Mailroom checks the process fence"
           );
 
-          const key = claimKey("binding", "new-writer-on-closed-activation");
+          const key = bindingClaim(
+            SessionIdSchema.make("ses_new-writer-on-closed-activation")
+          );
+
           yield* WriterClaims.use((writers) =>
             writers.claim(key, a.mailroom.epoch)
           );
@@ -527,7 +546,7 @@ test("losing a lease with no successor produces the lost-lease standby reason", 
     Effect.gen(function* lostWithoutSuccessor() {
       const loss = yield* Deferred.make<true>();
       const watchStarted = yield* Deferred.make<string>();
-      const token = "lease:以前";
+      const token = LeaseTokenSchema.make("lease:以前");
 
       const a = yield* activate(
         "lost-without-successor",
@@ -797,7 +816,7 @@ test("the Gate waits with deadlines: a tool is refused as still starting after 1
         `loc-wedged-${(unique += 1)}`,
         duties(world, {
           acquire: Effect.never.pipe(
-            Effect.as(Leased.make({ token: "never" }))
+            Effect.as(Leased.make({ token: LeaseTokenSchema.make("never") }))
           ),
         })
       );
@@ -844,7 +863,11 @@ test("a boot scan that fails is not ready: tools are refused, naming it, and the
           boot: Ref.updateAndGet(runs, (n) => n + 1).pipe(
             Effect.flatMap((n) =>
               n === 1
-                ? Effect.fail("the state root is unreadable")
+                ? Effect.fail(
+                    new StationFixtureFailure({
+                      message: "the state root is unreadable",
+                    })
+                  )
                 : Effect.void
             )
           ),
@@ -929,7 +952,7 @@ const officeOf = (
         () => false
       ),
       cancel: (requestId) => ({ requestId, type: "cancel" as const }),
-      claim: (key: string) => claimKey("binding", key),
+      claim: (key: string) => ClaimKeySchema.make(`binding:${key}`),
       hydrate: () =>
         Effect.addFinalizer(() => landed).pipe(
           Effect.andThen(createEffectActor(still))
@@ -962,7 +985,9 @@ test("a lease taken again while the last stand-down still drains boots only once
         `loc-release-${(unique += 1)}`,
         duties(world, {
           acquire: Ref.updateAndGet(grants, (n) => n + 1).pipe(
-            Effect.map((n) => Leased.make({ token: `grant-${n}` }))
+            Effect.map((n) =>
+              Leased.make({ token: LeaseTokenSchema.make(`grant-${n}`) })
+            )
           ),
           boot: Deferred.await(mailroomOf).pipe(
             Effect.flatMap((mailroom) => mailroom.taking),
@@ -1030,7 +1055,9 @@ test("a boot waiting for a stand-down that never finishes gives up after 30 seco
         `loc-boot-bound-${(unique += 1)}`,
         duties(world, {
           acquire: Ref.updateAndGet(grants, (n) => n + 1).pipe(
-            Effect.map((n) => Leased.make({ token: `grant-${n}` }))
+            Effect.map((n) =>
+              Leased.make({ token: LeaseTokenSchema.make(`grant-${n}`) })
+            )
           ),
           boot: Ref.update(boots, (n) => n + 1),
           lost: (token) =>

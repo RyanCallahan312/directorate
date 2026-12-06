@@ -1,11 +1,13 @@
+import type { RpcHandlers } from "@opencode/plugin/effect/rpc";
 import type { Tool } from "@opencode/schema/tool";
-import { Effect, Match, Predicate, Schema } from "effect";
+import { Effect, Match, Schema } from "effect";
 
 import { DEFAULT_PANEL } from "#dispatch/seat.ts";
 import { LensSchema } from "#ledger/entry.ts";
 import { ignore } from "#platform/error.ts";
 import {
   ActivationAdmission,
+  adaptHostCall,
   actorFromToolContext,
   Host,
   optional,
@@ -30,8 +32,8 @@ import {
 } from "#settings/file.ts";
 import type { Settings, SettingsScope } from "#settings/file.ts";
 import { DirectorateRpc } from "#settings/rpc.ts";
-import { settingsUnavailable, SettingsStore } from "#settings/store.ts";
-import type { SettingsChanged, SettingsUnavailable } from "#settings/store.ts";
+import { SettingsStore, SettingsUnavailable } from "#settings/store.ts";
+import type { SettingsChanged } from "#settings/store.ts";
 
 class SettingsRejected extends Schema.TaggedError<
   SettingsRejected,
@@ -53,6 +55,10 @@ type SettingsFailure = typeof SettingsFailureSchema.Type;
 
 const STANDBY = SettingsFailureSchema.make("unavailable");
 
+const encodeSettingsSummary = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Unknown, { space: 2 })
+);
+
 const show = (label: string, file: string, s: Settings) =>
   `${label} (${file}): ${isUnset(s) ? "not set" : `\n\`\`\`json\n${JSON.stringify(s, null, 2)}\n\`\`\``}`;
 
@@ -65,19 +71,20 @@ const isWrite = Schema.is(ConfigureActionSchema.pick(["write"]));
 const load = (directory: string) =>
   SettingsStore.use((store) => store.load(directory));
 
+const listHostModels = (model: Host["Service"]["model"], directory: string) =>
+  adaptHostCall("Cannot list models")(model.list.bind(model), {
+    location: { directory },
+    types: ["chat"],
+  }).pipe(
+    Effect.mapError(
+      ({ cause, message }) => new SettingsUnavailable({ cause, message })
+    )
+  );
+
 const availableChatModels = Effect.fn("Directorate.models")(function* models(
   directory: string
 ) {
-  const out = yield* (yield* Host).model
-    .list({ location: { directory }, types: ["chat"] })
-    .pipe(
-      Effect.mapError((error) =>
-        settingsUnavailable(
-          "Cannot list models",
-          Predicate.isError(error) ? error : new Error(String(error))
-        )
-      )
-    );
+  const out = yield* listHostModels((yield* Host).model, directory);
 
   return out.data
     .filter((m) => m.enabled)
@@ -176,7 +183,7 @@ const writeSettingsFromTool = Effect.fnUntraced(function* writeSettingsFromTool(
 
   const stored = out.removed
     ? `Removed ${out.path}.`
-    : `Wrote ${out.path}:\n\`\`\`json\n${JSON.stringify(out.settings, null, 2)}\n\`\`\``;
+    : `Wrote ${out.path}:\n\`\`\`json\n${yield* encodeSettingsSummary(out.settings)}\n\`\`\``;
 
   return { content: `${stored}\nEffective settings: ${out.effective}.` };
 });
@@ -258,6 +265,21 @@ export const configureTool = (
   });
 };
 
+const registerSettingsRpc = (
+  rpc: Host["Service"]["rpc"],
+  handlers: RpcHandlers<typeof DirectorateRpc>
+) =>
+  adaptHostCall("registering the settings RPC")(
+    (rpc.register<typeof DirectorateRpc>).bind(rpc),
+    DirectorateRpc,
+    handlers
+  ).pipe(
+    ignore(
+      "settings RPC registration failed; /directorate-configure is unavailable",
+      "Warn"
+    )
+  );
+
 export const configureRpc = Effect.fn("Directorate.configureRpc")(
   function* configureRpc() {
     const host = yield* Host;
@@ -277,43 +299,36 @@ export const configureRpc = Effect.fn("Directorate.configureRpc")(
         )
       );
 
-    yield* host.rpc
-      .register(DirectorateRpc, {
-        settings: (_, c) =>
-          admitted(
-            Effect.gen(function* settings() {
-              const now = yield* load(directory);
+    yield* registerSettingsRpc(host.rpc, {
+      settings: (_, c) =>
+        admitted(
+          Effect.gen(function* settings() {
+            const now = yield* load(directory);
 
-              return {
-                effective: describe(now.effective) ?? "Directorate defaults",
-                files: now.files,
-                global: now.global,
-                models: yield* availableChatModels(directory),
-                project: now.project,
-              };
-            }).pipe(Effect.provideContext(services)),
-            (e, reason) => c.error("rejected", e.message, { reason }),
-            failureOf
+            return {
+              effective: describe(now.effective) ?? "Directorate defaults",
+              files: now.files,
+              global: now.global,
+              models: yield* availableChatModels(directory),
+              project: now.project,
+            };
+          }).pipe(Effect.provideContext(services)),
+          (e, reason) => c.error("rejected", e.message, { reason }),
+          failureOf
+        ),
+      write: ({ previous, scope, settings }, c) =>
+        admitted(
+          save(scope, directory, settings, previous).pipe(
+            Effect.map(({ effective, path, removed }) => ({
+              effective,
+              path,
+              removed,
+            })),
+            Effect.provideContext(services)
           ),
-        write: ({ previous, scope, settings }, c) =>
-          admitted(
-            save(scope, directory, settings, previous).pipe(
-              Effect.map(({ effective, path, removed }) => ({
-                effective,
-                path,
-                removed,
-              })),
-              Effect.provideContext(services)
-            ),
-            (e, reason) => c.error("rejected", e.message, { reason }),
-            failureOf
-          ),
-      })
-      .pipe(
-        ignore(
-          "settings RPC registration failed; /directorate-configure is unavailable",
-          "Warn"
-        )
-      );
+          (e, reason) => c.error("rejected", e.message, { reason }),
+          failureOf
+        ),
+    });
   }
 );

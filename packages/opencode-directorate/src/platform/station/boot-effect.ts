@@ -26,7 +26,7 @@ export const bootLogic = createEffectLogic({
     );
 
     if (!opened) {
-      return yield* new MailroomClosed({ key: "the Directorate" });
+      return yield* new MailroomClosed({});
     }
 
     yield* duties.boot;

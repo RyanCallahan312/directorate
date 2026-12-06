@@ -35,7 +35,7 @@ import { TestClock } from "effect/testing";
 import type { EventRejection } from "xstate";
 
 import {
-  claimKey,
+  ClaimKeySchema,
   writerCapabilities,
   WriterClaims,
 } from "../../src/platform/claims.ts";
@@ -200,7 +200,7 @@ const scenario = Effect.gen(function* scenario() {
         (snapshot) => snapshot.hasTag("busy")
       ),
       cancel: (id) => ({ id, type: "CANCEL" as const }),
-      claim: (id: string) => claimKey("review", id),
+      claim: (id: string) => ClaimKeySchema.make(`review:${id}`),
       hydrate: () =>
         createEffectActor(writer).pipe(
           Effect.tap((actor) => Effect.sync(() => actors.push(actor)))

@@ -6,7 +6,12 @@ import type { Actor } from "#agents/agent.ts";
 import { Ledger } from "#ledger/entry.ts";
 import { ignore } from "#platform/error.ts";
 import type { SessionId } from "#platform/host-id.ts";
-import { Host, SessionHints, ToolCatalog } from "#platform/platform.ts";
+import {
+  adaptHostCall,
+  Host,
+  SessionHints,
+  ToolCatalog,
+} from "#platform/platform.ts";
 import type { HookDeadlinePassed, MailroomError } from "#platform/platform.ts";
 import { RecordDiscovery, Records } from "#records/records.ts";
 import type { ReportPublication } from "#records/records.ts";
@@ -39,24 +44,45 @@ const SealEntryKey = Schema.Literal("directorate-seal");
 const isSealEntryKey = Schema.is(SealEntryKey);
 
 const sessionMarkers = (host: Host["Service"]) => {
+  const entriesOf = (sessionID: SessionId) => {
+    const { entry } = host.session.instructions;
+
+    return adaptHostCall("listing seal instructions")(entry.list.bind(entry), {
+      sessionID,
+    }).pipe(Effect.orElseSucceed(() => []));
+  };
+
+  const clearEntry = (sessionID: SessionId) => {
+    const { entry } = host.session.instructions;
+
+    return adaptHostCall("removing seal instructions")(
+      entry.remove.bind(entry),
+      {
+        key: SealEntryKey.literal,
+        sessionID,
+      }
+    ).pipe(ignore("could not clear seal instructions"));
+  };
+
   const recordedMarker = Effect.fnUntraced(function* recordedMarker(
     sessionID: SessionId
   ) {
-    const entries = yield* host.session.instructions.entry
-      .list({ sessionID })
-      .pipe(Effect.orElseSucceed(() => []));
+    const entries = yield* entriesOf(sessionID);
 
     const value = entries.find((e) => isSealEntryKey(e.key))?.value;
 
     return Predicate.isString(value) ? sealIdIn(value) : undefined;
   });
 
-  const putMarker = (sessionID: SessionId, seal: Seal) =>
-    host.session.instructions.entry.put({
+  const putMarker = (sessionID: SessionId, seal: Seal) => {
+    const { entry } = host.session.instructions;
+
+    return adaptHostCall("writing seal instructions")(entry.put.bind(entry), {
       key: SealEntryKey.literal,
       sessionID,
       value: `Active Directorate containment seal ${seal.id} (${seal.mode}): ${seal.description}. Pass this seal id to every directorate_* tool and assignment.`,
     });
+  };
 
   const removeMarkerIf = Effect.fnUntraced(function* removeMarkerIf(
     sessionID: SessionId,
@@ -66,9 +92,7 @@ const sessionMarkers = (host: Host["Service"]) => {
       return;
     }
 
-    yield* host.session.instructions.entry
-      .remove({ key: SealEntryKey.literal, sessionID })
-      .pipe(ignore("could not clear seal instructions"));
+    yield* clearEntry(sessionID);
   });
 
   return { putMarker, recordedMarker, removeMarkerIf };

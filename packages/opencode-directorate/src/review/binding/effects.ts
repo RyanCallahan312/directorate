@@ -349,7 +349,7 @@ export const clearLogic = createEffectLogic({
                   .pipe(Effect.timeoutOption(markerTimeout))
               )
             ),
-        { discard: true }
+        { concurrency: 1, discard: true }
       );
 
       return input.clears.length;

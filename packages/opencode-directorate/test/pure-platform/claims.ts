@@ -9,7 +9,6 @@ import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
 import {
   bindingClaim,
   ClaimFamilySchema,
-  claimKey,
   ClaimKeySchema,
   ClaimResultSchema,
   familyOf,
@@ -106,7 +105,10 @@ test("claim keys use the two exact family prefixes, while family parsing does no
   assert.deepEqual(ClaimFamilySchema.literals, ["review", "binding"]);
   assert.equal(reviewClaim(seal), `review:${seal}`);
   assert.equal(bindingClaim(session), `binding:${session}`);
-  assert.equal(claimKey("review", "raw:値"), "review:raw:値");
+  assert.equal(
+    bindingClaim(SessionIdSchema.make("ses_raw:値")),
+    "binding:ses_raw:値"
+  );
   assert.ok(!Schema.is(ClaimKeySchema)("ship:raw:値"));
   assert.ok(!Schema.is(ClaimKeySchema)("review:"));
   assert.ok(!Schema.is(ClaimKeySchema)("other:some-id"));
@@ -126,7 +128,7 @@ test("retention sees held Review seal IDs, not invalid IDs, session keys or a se
       const session = freshSession();
 
       yield* claims.claim(reviewClaim(live), epoch);
-      yield* claims.claim(claimKey("review", "not-a-seal"), epoch);
+      yield* claims.claim(ClaimKeySchema.make("review:not-a-seal"), epoch);
       yield* claims.claim(bindingClaim(session), epoch);
       yield* claims.hintSeal(session, hintedOnly);
 

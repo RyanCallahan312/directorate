@@ -40,7 +40,7 @@ export const toolDispositionKnown = (snapshot: StationSnapshot) =>
 export const hookDispositionKnown = (snapshot: StationSnapshot) =>
   hooksServing(snapshot) || serviceUnavailable(snapshot);
 
-const stationClosing = new MailroomClosed({ key: "the Directorate" });
+const stationClosing = new MailroomClosed({});
 
 export const untilStationDecides = (
   actor: StationActor,

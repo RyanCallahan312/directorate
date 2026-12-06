@@ -29,7 +29,8 @@ const wholeFileRegions = (path: string, lines: readonly string[]) =>
       ).pipe(
         Effect.map((key) => ({ file: path, key, newEnd: end, newStart: s }))
       );
-    }
+    },
+    { concurrency: 1 }
   );
 
 const withoutRegions = (

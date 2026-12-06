@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { ClaimKeySchema } from "#platform/claims/claim-key.ts";
 import { RequestIdSchema } from "#platform/mailroom/reply-channel.ts";
 import type { RequestId } from "#platform/mailroom/reply-channel.ts";
 
@@ -75,7 +76,7 @@ export const resubmission = (
 export class Resubmit extends Schema.TaggedError<
   Resubmit,
   { readonly brand: unique symbol }
->()("Resubmit", { key: Schema.String, reason: ResubmittedSchema }) {}
+>()("Resubmit", { key: ClaimKeySchema, reason: ResubmittedSchema }) {}
 
 export const isResubmit = Schema.is(Resubmit);
 

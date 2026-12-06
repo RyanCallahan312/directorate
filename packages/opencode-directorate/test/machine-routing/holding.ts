@@ -41,6 +41,7 @@ import {
   PlaceOutputSchema,
   Placed,
 } from "../../src/records/lease/protocol.ts";
+import { LeaseTokenSchema } from "../../src/records/lease/token.ts";
 import { StateRoot } from "../../src/records/state-root.ts";
 import { runPromise } from "../logs.ts";
 import { checkInput, coverage, observe } from "../machine-routing.ts";
@@ -58,7 +59,11 @@ test("routing: releasing during placement vacates a late grant before stopping",
       const placement = yield* Deferred.make<Placed>();
       const vacating = yield* Deferred.make<undefined>();
       const vacated = yield* Deferred.make<undefined>();
-      const input = { root: "/routing", token: "late-grant" };
+
+      const input = {
+        root: "/routing",
+        token: LeaseTokenSchema.make("late-grant"),
+      };
 
       const machine = holdingMachine.provide({
         actions: {

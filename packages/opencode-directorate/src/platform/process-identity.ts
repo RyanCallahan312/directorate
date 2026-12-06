@@ -5,9 +5,17 @@ const isNoSuchProcess = Schema.is(Schema.Literal("ESRCH"));
 const isDefiniteProcessDisappearance = (cause: unknown) =>
   Predicate.hasProperty(cause, "code") && isNoSuchProcess(cause.code);
 
+class ProcessProbeFailed extends Schema.TaggedError<
+  ProcessProbeFailed,
+  { readonly brand: unique symbol }
+>()("ProcessProbeFailed", { cause: Schema.Defect() }) {}
+
 const make = () => ({
   isAlive: (pid: number) =>
-    Effect.try(() => process.kill(pid, 0)).pipe(
+    Effect.try({
+      catch: (cause) => new ProcessProbeFailed({ cause }),
+      try: () => process.kill(pid, 0),
+    }).pipe(
       Effect.match({
         onFailure: ({ cause }) => !isDefiniteProcessDisappearance(cause),
         onSuccess: () => true,

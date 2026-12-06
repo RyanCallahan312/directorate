@@ -4,6 +4,8 @@ import type { Session } from "@opencode/schema/session";
 import type { SessionMessage } from "@opencode/schema/session-message";
 import { DateTime, Duration, Effect, Match, Option, Schema } from "effect";
 
+import { adaptHostCall } from "#platform/host.ts";
+
 export const HostLocationKeySchema = Schema.String.pipe(
   Schema.brand("HostLocationKey")
 );
@@ -49,6 +51,21 @@ const classifyQuietSession = (
     : HostActivitySchema.cases.HostRunning.make({});
 };
 
+const waitForQuiet = (host: Plugin.Context, sessionID: Session.ID) =>
+  adaptHostCall("waiting for session activity")(
+    host.session.wait.bind(host.session),
+    { sessionID }
+  ).pipe(
+    Effect.timeoutOption(HOST_QUIET_PROBE),
+    Effect.orElseSucceed(Option.none)
+  );
+
+const readSession = (host: Plugin.Context, sessionID: Session.ID) =>
+  adaptHostCall("reading session activity")(
+    host.session.get.bind(host.session),
+    { sessionID }
+  );
+
 export const readHostSessionActivity = Effect.fnUntraced(
   function* readHostSessionActivity(
     host: Plugin.Context,
@@ -56,12 +73,7 @@ export const readHostSessionActivity = Effect.fnUntraced(
   ) {
     const previous = session.time.busy;
 
-    const quiet = yield* host.session
-      .wait({ sessionID: session.id })
-      .pipe(
-        Effect.timeoutOption(HOST_QUIET_PROBE),
-        Effect.orElseSucceed(Option.none)
-      );
+    const quiet = yield* waitForQuiet(host, session.id);
 
     if (Option.isNone(quiet)) {
       return {
@@ -70,7 +82,7 @@ export const readHostSessionActivity = Effect.fnUntraced(
       };
     }
 
-    const fresh = yield* host.session.get({ sessionID: session.id });
+    const fresh = yield* readSession(host, session.id);
 
     return { activity: classifyQuietSession(previous, fresh), session: fresh };
   }

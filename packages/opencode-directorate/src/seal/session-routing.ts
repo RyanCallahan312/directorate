@@ -4,7 +4,7 @@ import { dispatchableNamed } from "#agents/agent.ts";
 import { outstandingDispatches } from "#dispatch/lifecycle.ts";
 import { ignore } from "#platform/error.ts";
 import type { SessionId } from "#platform/host-id.ts";
-import { beforeHookDeadline } from "#platform/platform.ts";
+import { adaptHostCall, beforeHookDeadline } from "#platform/platform.ts";
 import type {
   HookDeadlinePassed,
   Host,
@@ -33,15 +33,16 @@ type RoutingRead<E> = <A, X>(
 
 const sessionHost = (host: Host["Service"]) => {
   const interrupt = (sessionID: SessionId) =>
-    host.session
-      .interrupt({ resume: false, sessionID })
-      .pipe(ignore(`could not interrupt ${sessionID}`));
+    adaptHostCall("interrupting a session")(
+      host.session.interrupt.bind(host.session),
+      { resume: false, sessionID }
+    ).pipe(ignore(`could not interrupt ${sessionID}`));
 
-  const info = Effect.fnUntraced(function* info(sessionID: SessionId) {
-    return Option.getOrUndefined(
-      yield* host.session.get({ sessionID }).pipe(Effect.option)
-    );
-  });
+  const info = (sessionID: SessionId) =>
+    adaptHostCall("reading session information")(
+      host.session.get.bind(host.session),
+      { sessionID }
+    ).pipe(Effect.option, Effect.map(Option.getOrUndefined));
 
   return {
     agent: (sessionID: SessionId) =>

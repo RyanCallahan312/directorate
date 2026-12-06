@@ -36,7 +36,7 @@ import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
 import type { ActivationId } from "../../src/platform/activation-id.ts";
 import {
   ChangeBulletin,
-  claimKey,
+  ClaimKeySchema,
   reviewClaim,
   WriterClaims,
 } from "../../src/platform/claims.ts";
@@ -186,11 +186,11 @@ const toy = setupEffect({
     working: {
       invoke: {
         input: ({ context }) => ({
-          fail: context.fail,
-          key: context.key,
-          n: context.n,
-          requestId: context.accepted,
-          total: context.total,
+          fail: context["fail"],
+          key: context["key"],
+          n: context["n"],
+          requestId: context["accepted"],
+          total: context["total"],
         }),
         onDone: ({ context, event }) => ({
           context: { ...context, total: event.output },
@@ -204,7 +204,7 @@ const toy = setupEffect({
         cancel: ({ context, event }) => ({
           context: {
             ...context,
-            cancelled: [...context.cancelled, event.requestId],
+            cancelled: [...context["cancelled"], event.requestId],
           },
         }),
       },
@@ -341,7 +341,7 @@ const activate = (
       family
         .register({
           ...readersFor<typeof toy>(
-            (snapshot) => snapshot.context.accepted,
+            (snapshot) => snapshot.context["accepted"],
             (snapshot) => snapshot.hasTag("busy")
           ),
           cancel: (requestId) => ({ requestId, type: "cancel" as const }),
@@ -491,7 +491,7 @@ test("ask answers with the command's typed success or failure, after the actor a
 
       const peeked = yield* a.office.peekWith(
         key,
-        (snapshot) => snapshot.context.total
+        (snapshot) => snapshot.context["total"]
       );
 
       assert.ok(Option.isSome(peeked));
@@ -591,7 +591,7 @@ test("interrupting the caller cancels its command cooperatively: the uninterrupt
       const next = yield* Effect.forkChild(a.add(key, 1));
 
       const latched = yield* a.office.observe(key).pipe(
-        Stream.filter((snapshot) => snapshot.context.cancelled.length > 0),
+        Stream.filter((snapshot) => snapshot.context["cancelled"].length > 0),
         Stream.runHead
       );
 
@@ -662,7 +662,7 @@ test("a command not answered within its channel's deadline times out and is canc
       yield* TestClock.adjust("1 second");
 
       const latched = yield* a.office.observe(key).pipe(
-        Stream.filter((snapshot) => snapshot.context.cancelled.length > 0),
+        Stream.filter((snapshot) => snapshot.context["cancelled"].length > 0),
         Stream.runHead
       );
 
@@ -736,7 +736,7 @@ test("an idle writer END releases custody without a subsequent command or close"
     })
   ));
 
-const bindingKey = (seal: SealId) => claimKey("binding", seal);
+const bindingKey = (seal: SealId) => ClaimKeySchema.make(`binding:${seal}`);
 
 test("closing an activation fences new commands and drains both families before releasing their claims", () =>
   scenario((world) =>
@@ -1550,7 +1550,10 @@ test("a timed-out command's message says it may still complete, and how its call
     ["review:directorate-x", /directorate_wait/u],
     ["binding:ses_x", /directorate_wait before starting another/u],
   ] as const) {
-    const { message } = new AskTimedOut({ key, requestId });
+    const { message } = new AskTimedOut({
+      key: ClaimKeySchema.make(key),
+      requestId,
+    });
 
     assert.match(message, /may still complete/u);
     assert.match(message, how);
@@ -1623,7 +1626,7 @@ test("direct reaches the served actor at once, past the job in flight, and never
 
       assert.ok(
         Option.exists(actor, (running) =>
-          running.getSnapshot().context.cancelled.includes(told)
+          running.getSnapshot().context["cancelled"].includes(told)
         ),
         "taken while the job still holds the actor"
       );
@@ -1682,11 +1685,11 @@ test("a Pump announces its stop on the key's bulletin once the claim is released
       const binding = yield* a.family
         .register({
           ...readersFor<typeof toy>(
-            (snapshot) => snapshot.context.accepted,
+            (snapshot) => snapshot.context["accepted"],
             (snapshot) => snapshot.hasTag("busy")
           ),
           cancel: (requestId) => ({ requestId, type: "cancel" as const }),
-          claim: (id: string) => claimKey("binding", id),
+          claim: (id: string) => ClaimKeySchema.make(`binding:${id}`),
           hydrate: (id: string) =>
             createEffectActor(toy, { input: { key: id, total: 0 } }),
         })
@@ -1710,7 +1713,7 @@ test("a Pump announces its stop on the key's bulletin once the claim is released
       );
 
       const reviewKey = reviewClaim(key);
-      const sessionKey = claimKey("binding", session);
+      const sessionKey = ClaimKeySchema.make(`binding:${session}`);
       const reviewHeard = yield* claims.subscribe(reviewKey);
       const bindingHeard = yield* claims.subscribe(sessionKey);
 

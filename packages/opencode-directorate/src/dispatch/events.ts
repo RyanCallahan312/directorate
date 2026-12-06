@@ -1,6 +1,5 @@
 import type { Plugin } from "@opencode/plugin/effect";
-import { Effect, Match, Schema } from "effect";
-import type { Stream } from "effect";
+import { Effect, Match, Schema, Stream } from "effect";
 
 import { dispatchableNamed } from "#agents/agent.ts";
 import { LaunchOrigins } from "#dispatch/ports.ts";
@@ -15,7 +14,7 @@ import {
   inboxSettled,
 } from "#dispatch/settlement.ts";
 import type { SessionId } from "#platform/host-id.ts";
-import { SessionHints } from "#platform/platform.ts";
+import { hostCallFailed, SessionHints } from "#platform/platform.ts";
 import type { HostEvent } from "#platform/platform.ts";
 import { Records } from "#records/records.ts";
 import { halted } from "#review/custody.ts";
@@ -48,9 +47,12 @@ export const isSessionEvent = (event: HostEvent): event is SessionEvent =>
   isSessionEventType(event.type);
 
 export const subscribeStationEvents = (host: Plugin.Context) =>
-  host.event.subscribe({
-    types: [...SessionEventTypeSchema.literals, "location.shutdown"],
-  });
+  Stream.mapError(
+    host.event.subscribe({
+      types: [...SessionEventTypeSchema.literals, "location.shutdown"],
+    }),
+    hostCallFailed("subscribing to station events")
+  );
 
 export const onSessionEvent =
   <E, R>(apply: (event: SessionEvent) => Effect.Effect<void, E, R>) =>

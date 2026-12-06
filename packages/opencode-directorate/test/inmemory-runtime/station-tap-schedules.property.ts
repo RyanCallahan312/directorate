@@ -30,6 +30,7 @@ import {
   stationDuties,
 } from "../../src/platform/station.ts";
 import type { HostEvent } from "../../src/platform/station.ts";
+import { LeaseTokenSchema } from "../../src/records/lease/token.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 import { check } from "../property.ts";
 
@@ -152,7 +153,7 @@ const run = (schedule: typeof Schedule.Type) =>
           });
 
         const duties = stationDuties(
-          Effect.succeed(Leased.make({ token: label })),
+          Effect.succeed(Leased.make({ token: LeaseTokenSchema.make(label) })),
           () => Effect.never,
           Effect.void,
           subscribe,
@@ -225,7 +226,7 @@ test("Station schedules preserve process-wide live dedupe across resubscription"
       yield* run({ end: false, foreignCopies: 1, reverse: true });
       yield* check(Arbitrary.schema(Schedule), run, {
         runs: 12,
-        seed: process.env.DIRECTORATE_SCHEDULE_SEED ?? 0x5b_19,
+        seed: process.env["DIRECTORATE_SCHEDULE_SEED"] ?? 0x5b_19,
       });
     })
   ));

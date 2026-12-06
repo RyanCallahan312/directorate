@@ -50,7 +50,13 @@ export type { LiveEntry } from "#platform/git/worktree.ts";
 
 export { sha256 } from "#platform/hash.ts";
 
-export { ActivationAdmission, Host } from "#platform/host.ts";
+export {
+  ActivationAdmission,
+  adaptHostCall,
+  Host,
+  hostCallFailed,
+  submitHostPrompt,
+} from "#platform/host.ts";
 
 export {
   actorFromToolContext,

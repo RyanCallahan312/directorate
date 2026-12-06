@@ -17,6 +17,7 @@ import {
   SessionIdSchema,
 } from "../../../src/platform/host-id.ts";
 import type { Host } from "../../../src/platform/host.ts";
+import { HostLocationKeySchema } from "../../../src/platform/host/records.ts";
 import { RequestIdSchema } from "../../../src/platform/mailroom/reply-channel.ts";
 import { StationTap } from "../../../src/platform/station/duties.ts";
 import type { HostEvent } from "../../../src/platform/station/protocol.ts";
@@ -36,7 +37,7 @@ afterEach(verifyLogs);
 test("the superseded Station tap never applies a same-Location event", () =>
   runPromise(
     Effect.gen(function* tapPrecedence() {
-      const location = "controls-tap-precedence";
+      const location = HostLocationKeySchema.make("controls-tap-precedence");
       const old = ActivationIdSchema.make("controls-tap-old");
       const newer = ActivationIdSchema.make("controls-tap-new");
 

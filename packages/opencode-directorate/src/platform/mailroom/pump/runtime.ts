@@ -173,7 +173,11 @@ const hydrateWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
     if (kept?.holder !== epoch) {
       yield* failHydration(
         handle,
-        new ClaimContested({ holder: kept?.holder ?? "", key: claim })
+        new ClaimContested(
+          kept === undefined
+            ? { key: claim }
+            : { holder: kept.holder, key: claim }
+        )
       );
 
       return false;

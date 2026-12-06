@@ -347,7 +347,7 @@ test("a successful quiet probe does not recover failure of the fresh record read
         Effect.flip
       );
 
-      assert.equal(error, fake.readFailure);
+      assert.equal(error.cause, fake.readFailure);
     })
   ));
 

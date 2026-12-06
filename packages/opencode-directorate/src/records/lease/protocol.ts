@@ -1,13 +1,14 @@
 import { Duration, Schema } from "effect";
 
 import { ServerElsewhere } from "#platform/platform.ts";
+import { LeaseTokenSchema } from "#records/lease/token.ts";
 
 export const leaseBeatInterval = Duration.seconds(15);
 
 export class LeaseGranted extends Schema.TaggedClass<
   LeaseGranted,
   { readonly brand: unique symbol }
->()("Granted", { token: Schema.String }) {}
+>()("Granted", { token: LeaseTokenSchema }) {}
 
 export class HeldElsewhere extends Schema.TaggedClass<
   HeldElsewhere,
@@ -46,7 +47,7 @@ export const PlacementSchema = Schema.Union([
 
 export const LeaseInputSchema = Schema.Struct({
   root: Schema.String,
-  token: Schema.String,
+  token: LeaseTokenSchema,
 });
 
 export const HoldingContextSchema = Schema.Struct({

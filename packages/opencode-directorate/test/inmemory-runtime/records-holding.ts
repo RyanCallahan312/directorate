@@ -22,11 +22,15 @@ import {
   PlaceOutputSchema,
   VacateOutputSchema,
 } from "../../src/records/lease/protocol.ts";
+import { LeaseTokenSchema } from "../../src/records/lease/token.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
 
-const leaseInput = { root: "/state/test-lease", token: "holding-token" };
+const leaseInput = {
+  root: "/state/test-lease",
+  token: LeaseTokenSchema.make("holding-token"),
+};
 
 const unusedBeat = createEffectLogic({
   effect: () => Effect.die("this placement must not arm a heartbeat"),

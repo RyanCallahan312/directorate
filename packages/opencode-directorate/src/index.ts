@@ -107,16 +107,21 @@ type Services =
   | SessionRouting
   | SessionMarkers;
 
+const productionLayer = (ctx: Plugin.Context) =>
+  Station.layer.pipe(
+    Layer.provideMerge(reviewLayer),
+    Layer.provideMerge(ServerLease.layer),
+    Layer.provideMerge(Layer.succeed(Host, ctx)),
+    Layer.provideMerge(platformLayer)
+  ) satisfies Layer.Layer<
+    Services | Station | ServerLease | RecordDiscovery,
+    unknown,
+    never
+  >;
+
 export default Plugin.define({
   effect: (ctx) =>
-    Layer.build(
-      Station.layer.pipe(
-        Layer.provideMerge(reviewLayer),
-        Layer.provideMerge(ServerLease.layer),
-        Layer.provideMerge(Layer.succeed(Host, ctx)),
-        Layer.provideMerge(platformLayer)
-      )
-    ).pipe(
+    Layer.build(productionLayer(ctx)).pipe(
       Effect.flatMap((services) =>
         register().pipe(Effect.provideContext(services))
       ),

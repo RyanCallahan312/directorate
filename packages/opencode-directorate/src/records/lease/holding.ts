@@ -16,6 +16,8 @@ import {
 } from "#records/lease/machine.ts";
 import { LeaseUnplaced, PlacementSchema } from "#records/lease/protocol.ts";
 import { holdingKey, leaseRegistry } from "#records/lease/registry.ts";
+import { LeaseTokenSchema } from "#records/lease/token.ts";
+import type { LeaseToken } from "#records/lease/token.ts";
 
 type HoldingActor = EffectActor<typeof holdingMachine>;
 
@@ -35,7 +37,7 @@ const holdingUsers = (
   releaseLastUser: Effect.Effect<void>,
   lost: Effect.Effect<void>,
   forget: () => void,
-  token: string
+  token: LeaseToken
 ) => {
   let retainedUsers = 0;
   let retainsFenced = false;
@@ -115,7 +117,11 @@ export const openHolding = Effect.fnUntraced(function* openHolding(
 ) {
   const key = holdingKey(pid, root);
   const { withPermit } = yield* processLock("serverLease");
-  const token = `${pid}-${yield* Clock.currentTimeMillis}-${yield* Random.nextIntBetween(0, 0x7f_ff_ff_ff)}`;
+
+  const token = LeaseTokenSchema.make(
+    `${pid}-${yield* Clock.currentTimeMillis}-${yield* Random.nextIntBetween(0, 0x7f_ff_ff_ff)}`
+  );
+
   const holdingScope = yield* Scope.make();
   const registered = Array.of<SharedHolding>();
   const lost = Latch.makeUnsafe(false);

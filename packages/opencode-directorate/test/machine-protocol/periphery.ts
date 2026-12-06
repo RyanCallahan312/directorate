@@ -6,6 +6,7 @@ import { Location } from "@opencode/schema/location";
 import {
   Clock,
   Context,
+  Data,
   DateTime,
   Deferred,
   Effect,
@@ -36,6 +37,7 @@ import type { HostEvent } from "../../src/platform/station.ts";
 import { ServerLease } from "../../src/records/lease.ts";
 import { LEASE_FILE } from "../../src/records/lease/file.ts";
 import { LeaseGranted } from "../../src/records/lease/protocol.ts";
+import { LeaseTokenSchema } from "../../src/records/lease/token.ts";
 import { Records } from "../../src/records/records.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
@@ -53,6 +55,10 @@ import {
 } from "../machine-protocol.ts";
 
 const HEARTBEAT_MS = 15_000;
+
+class StationHandlerFailed extends Data.TaggedError("StationHandlerFailed")<{
+  readonly message: string;
+}> {}
 
 const hostAt = Effect.fnUntraced(function* hostAt(directory: string) {
   const location = yield* Schema.decodeEffect(Location.Ref)({ directory });
@@ -103,7 +109,9 @@ test(
           });
 
         const duties = stationDuties(
-          Effect.succeed(Leased.make({ token: "protocol-station" })),
+          Effect.succeed(
+            Leased.make({ token: LeaseTokenSchema.make("protocol-station") })
+          ),
           () => Effect.never,
           Effect.void,
           Stream.fromEffectRepeat(
@@ -117,7 +125,11 @@ test(
             event === first
               ? gate.wait.pipe(
                   Effect.andThen(
-                    Effect.fail("station injected handler failure")
+                    Effect.fail(
+                      new StationHandlerFailed({
+                        message: "station injected handler failure",
+                      })
+                    )
                   )
                 )
               : add("handled two").pipe(Effect.andThen(trace.store("routed"))),

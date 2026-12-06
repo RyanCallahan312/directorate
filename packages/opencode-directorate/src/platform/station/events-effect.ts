@@ -1,5 +1,6 @@
 import { createEffectEventStreamLogic } from "@xstate/effect";
 import { Deferred, Effect, Option, Queue, Stream } from "effect";
+import type { Cause } from "effect";
 
 import { warnUnlessInterrupted } from "#platform/error.ts";
 import { StationTap } from "#platform/station/duties.ts";
@@ -29,7 +30,7 @@ const announcement = (
 const tap = Effect.gen(function* tap() {
   const items = yield* StreamItems;
   const duties = yield* StationTap;
-  const queue = yield* Queue.bounded<HostEvent, unknown>(1);
+  const queue = yield* Queue.bounded<HostEvent, Error | Cause.Done>(1);
 
   yield* duties.subscribe.pipe(
     Stream.runIntoQueue(queue),

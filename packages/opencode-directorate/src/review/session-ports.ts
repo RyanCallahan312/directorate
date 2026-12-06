@@ -1,7 +1,7 @@
 import { Context, Effect, Option, Ref } from "effect";
 
 import type { SessionId } from "#platform/host-id.ts";
-import type { Host, SessionHints } from "#platform/platform.ts";
+import type { SessionHints } from "#platform/platform.ts";
 import type { Seal } from "#seal/record.ts";
 import type { SealId } from "#seal/seal-id.ts";
 import { SessionRouting, takesPart } from "#seal/seal.ts";
@@ -63,12 +63,14 @@ type ClearMarker = (session: SessionId, sealId: SealId) => Effect.Effect<void>;
 interface SessionMarkersService {
   readonly clearWith: (clear: ClearMarker) => Effect.Effect<void>;
   readonly close: (seal: Seal) => Effect.Effect<void>;
-  putMarker: (
+  readonly putMarker: Base["putMarker"];
+  readonly recordedMarker: (
+    sessionID: SessionId
+  ) => Effect.Effect<SealId | undefined>;
+  readonly removeMarkerIf: (
     sessionID: SessionId,
-    seal: Seal
-  ) => ReturnType<Host["Service"]["session"]["instructions"]["entry"]["put"]>;
-  recordedMarker: (sessionID: SessionId) => Effect.Effect<SealId | undefined>;
-  removeMarkerIf: (sessionID: SessionId, sealId: SealId) => Effect.Effect<void>;
+    sealId: SealId
+  ) => Effect.Effect<void>;
 }
 
 export class SessionMarkers extends Context.Service<

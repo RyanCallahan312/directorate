@@ -12,6 +12,7 @@ import { TestClock } from "effect/testing";
 import { types } from "xstate";
 
 import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
+import { HostLocationKeySchema } from "../../src/platform/host/records.ts";
 import { Leased, Refused } from "../../src/platform/station.ts";
 import { stationMachine } from "../../src/platform/station/machine/machine.ts";
 import {
@@ -26,6 +27,7 @@ import {
   StationAddressSchema,
   TAP_BACKOFF,
 } from "../../src/platform/station/protocol.ts";
+import { LeaseTokenSchema } from "../../src/records/lease/token.ts";
 import { stationSubscription } from "../arbitraries.ts";
 import { runPromise } from "../logs.ts";
 import { checkInput, coverage, observe } from "../machine-routing.ts";
@@ -160,7 +162,11 @@ test("routing: Station gates subscription items, retries, deposes and then drain
                 ? Deferred.await(lease).pipe(
                     Effect.as(Refused.make({ pid: 101 }))
                   )
-                : Effect.succeed(Leased.make({ token: `lease-${claims}` }));
+                : Effect.succeed(
+                    Leased.make({
+                      token: LeaseTokenSchema.make(`lease-${claims}`),
+                    })
+                  );
             })
           ),
           boot: createEffectLogic(
@@ -228,7 +234,7 @@ test("routing: Station gates subscription items, retries, deposes and then drain
       // Shutdown is produced by routing the host item, not an externally injected internal event.
       const input = {
         activation: ActivationIdSchema.make("routing"),
-        location: "/routing",
+        location: HostLocationKeySchema.make("/routing"),
       };
 
       checkInput(stationMachine, input);

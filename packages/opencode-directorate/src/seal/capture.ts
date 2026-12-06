@@ -217,7 +217,7 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
   yield* Effect.forEach(
     files.filter((f) => f.oldPath && exclusionReason(f.oldPath)),
     (f) => store.dropSnapshot(seal, f.path),
-    { discard: true }
+    { concurrency: 1, discard: true }
   );
   yield* store.writeDiff(seal, text);
 

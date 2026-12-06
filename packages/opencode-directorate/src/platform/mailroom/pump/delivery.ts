@@ -206,6 +206,7 @@ export const settleEnvelopes = <TLogic extends AnyActorLogic, K, HE, HR>(
   const { handle } = bindings;
 
   return Effect.forEach(ids, (id) => settleOne(handle, id, outcome), {
+    concurrency: 1,
     discard: true,
   });
 };

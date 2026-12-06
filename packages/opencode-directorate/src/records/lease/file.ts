@@ -16,7 +16,7 @@ import {
 
 import { ignore } from "#platform/error.ts";
 import { ProcessIdentity } from "#platform/platform.ts";
-import { currentEpochMillis, EpochMillis } from "#platform/stored.ts";
+import { EpochMillis } from "#platform/stored.ts";
 import {
   BeatOutputSchema,
   HeldElsewhere,
@@ -24,6 +24,8 @@ import {
   Placed,
 } from "#records/lease/protocol.ts";
 import type { PlacementSchema } from "#records/lease/protocol.ts";
+import { LeaseTokenSchema } from "#records/lease/token.ts";
+import type { LeaseToken } from "#records/lease/token.ts";
 
 export const LEASE_FILE = "server.lease";
 const leaseStaleAge = Duration.seconds(90);
@@ -34,14 +36,14 @@ export const StoredLease = Schema.fromJsonString(
     acquiredAt: EpochMillis,
     host: Schema.String,
     pid: Schema.Finite,
-    token: Schema.String,
+    token: LeaseTokenSchema,
   })
 );
 
 const decodeLease = Schema.decodeUnknownOption(StoredLease);
 const encodeLease = Schema.encodeSync(StoredLease);
 
-const isHeldBy = (text: string, token: string) =>
+const isHeldBy = (text: string, token: LeaseToken) =>
   Option.exists(decodeLease(text), (lease) => lease.token === token);
 
 class LeaseContended extends Schema.TaggedError<
@@ -90,10 +92,10 @@ const leaseObservation = (fs: FileSystem.FileSystem) =>
   Effect.fnUntraced(function* read(file: string) {
     const observed = yield* DateTime.now;
 
-    return yield* Effect.all({
-      info: fs.stat(file),
-      text: fs.readFileString(file),
-    }).pipe(
+    return yield* Effect.all(
+      { info: fs.stat(file), text: fs.readFileString(file) },
+      { concurrency: 1 }
+    ).pipe(
       Effect.map(({ info, text }) =>
         Option.some({
           refreshed: Option.match(info.mtime, {
@@ -215,9 +217,13 @@ const placeLeaseOf = (fs: FileSystem.FileSystem, steps: LeaseFileSteps) => {
   const { host, leaseIn, pid } = steps;
   const tryClaimByLink = claimByLink(fs, steps);
 
-  const place = Effect.fnUntraced(function* place(root: string, token: string) {
+  const place = Effect.fnUntraced(function* place(
+    root: string,
+    token: LeaseToken
+  ) {
     const file = leaseIn(root);
-    const acquiredAt = yield* currentEpochMillis;
+    const placedAt = yield* DateTime.now;
+    const acquiredAt = EpochMillis.make(DateTime.toEpochMillis(placedAt));
 
     yield* fs.makeDirectory(root, { recursive: true });
 
@@ -230,7 +236,9 @@ const placeLeaseOf = (fs: FileSystem.FileSystem, steps: LeaseFileSteps) => {
       sibling,
       encodeLease({ acquiredAt, host, pid, token })
     );
-    yield* fs.utimes(sibling, new Date(acquiredAt), new Date(acquiredAt));
+
+    const mtime = DateTime.toDateUtc(placedAt);
+    yield* fs.utimes(sibling, mtime, mtime);
 
     return yield* tryClaimByLink(sibling, file).pipe(
       Effect.retry({
@@ -240,7 +248,7 @@ const placeLeaseOf = (fs: FileSystem.FileSystem, steps: LeaseFileSteps) => {
     );
   }, Effect.scoped);
 
-  return (root: string, token: string) =>
+  return (root: string, token: LeaseToken) =>
     place(root, token).pipe(
       Effect.map(
         Option.match({
@@ -270,7 +278,7 @@ export const openLeaseFile = Effect.gen(function* openLeaseFile() {
   });
 
   const refreshOwnedMtime = Effect.fnUntraced(
-    function* refreshOwnedMtime(file: string, token: string) {
+    function* refreshOwnedMtime(file: string, token: LeaseToken) {
       const found = yield* read(file);
 
       if (Option.isNone(found) || !isHeldBy(found.value.text, token)) {
@@ -297,7 +305,7 @@ export const openLeaseFile = Effect.gen(function* openLeaseFile() {
 
   const vacate = Effect.fnUntraced(function* vacate(
     root: string,
-    token: string
+    token: LeaseToken
   ) {
     const file = leaseIn(root);
     const found = yield* read(file);
@@ -308,11 +316,11 @@ export const openLeaseFile = Effect.gen(function* openLeaseFile() {
   });
 
   return {
-    beat: (root: string, token: string) =>
+    beat: (root: string, token: LeaseToken) =>
       refreshOwnedMtime(leaseIn(root), token),
     holderAt,
     place: placeLeaseOf(fs, steps),
-    vacate: (root: string, token: string) =>
+    vacate: (root: string, token: LeaseToken) =>
       vacate(root, token).pipe(ignore(`releasing the server lease in ${root}`)),
   };
 });

@@ -2,14 +2,15 @@ import { Context } from "effect";
 import type { Effect, Option, Scope, Stream } from "effect";
 
 import type { HostEvent, Leased, Refused } from "#platform/station/protocol.ts";
+import type { LeaseToken } from "#records/lease/token.ts";
 
 export const stationDuties = (
-  acquire: Effect.Effect<Leased | Refused, unknown, Scope.Scope>,
-  lost: (token: string) => Effect.Effect<void>,
-  boot: Effect.Effect<void, unknown>,
-  subscribe: Stream.Stream<HostEvent, unknown>,
-  applyEvent: (event: HostEvent) => Effect.Effect<void, unknown>,
-  holder: Effect.Effect<Option.Option<Refused>, unknown>
+  acquire: Effect.Effect<Leased | Refused, Error, Scope.Scope>,
+  lost: (token: LeaseToken) => Effect.Effect<void>,
+  boot: Effect.Effect<void, Error>,
+  subscribe: Stream.Stream<HostEvent, Error>,
+  applyEvent: (event: HostEvent) => Effect.Effect<void, Error>,
+  holder: Effect.Effect<Option.Option<Refused>, Error>
 ) => ({ acquire, applyEvent, boot, holder, lost, subscribe });
 
 type Duties = ReturnType<typeof stationDuties>;

@@ -16,7 +16,9 @@ interface LaunchOriginsService {
     seal: SealId,
     parent: SessionId
   ) => Effect.Effect<void>;
-  readonly launchesBy: (parent: SessionId) => Effect.Effect<Set<SealId>>;
+  readonly launchesBy: (
+    parent: SessionId
+  ) => Effect.Effect<ReadonlySet<SealId>>;
   readonly lingering: (sealId: SealId) => Effect.Effect<boolean>;
   readonly takeOrigin: (call: CallId) => Effect.Effect<SealId | undefined>;
 }

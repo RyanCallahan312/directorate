@@ -198,12 +198,18 @@ const registerTools = <R>(install: ReturnType<typeof installTool<R>>) =>
     };
   });
 
+type DirectorateCommand = Omit<CommandDefinition, "execute"> & {
+  readonly execute: (
+    invocation: Parameters<CommandDefinition["execute"]>[0]
+  ) => Effect.Effect<void, Error>;
+};
+
 const wrapHostCommand =
   (admit: () => Effect.Effect<void, Error>) =>
-  (definition: CommandDefinition): CommandDefinition => ({
+  (definition: DirectorateCommand): DirectorateCommand => ({
     ...definition,
     execute: (invocation) =>
-      admit().pipe(Effect.andThen(definition.execute(invocation))),
+      admit().pipe(Effect.andThen(() => definition.execute(invocation))),
   });
 
 export const bindHostAdapter = <R>() =>

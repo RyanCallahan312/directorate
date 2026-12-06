@@ -13,7 +13,7 @@ export const ClaimKeySchema = Schema.String.check(
 
 export type ClaimKey = typeof ClaimKeySchema.Type;
 
-export const claimKey = (family: ClaimFamily, id: string) =>
+const claimKey = (family: ClaimFamily, id: string) =>
   ClaimKeySchema.make(`${family}:${id}`);
 
 const decodeFamily = Schema.decodeUnknownOption(ClaimFamilySchema);

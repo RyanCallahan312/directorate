@@ -3,6 +3,8 @@ import { Duration, Schema } from "effect";
 import type { Stream } from "effect";
 
 import { ActivationIdSchema } from "#platform/activation-id.ts";
+import { HostLocationKeySchema } from "#platform/host/records.ts";
+import { LeaseTokenSchema } from "#records/lease/token.ts";
 
 export const STANDBY_RECHECK = Duration.seconds(15);
 export const TAP_BACKOFF = Duration.seconds(5);
@@ -35,7 +37,7 @@ export class StationNotReady extends Schema.TaggedError<
 export class Leased extends Schema.TaggedClass<
   Leased,
   { readonly brand: unique symbol }
->()("Leased", { token: Schema.String }) {}
+>()("Leased", { token: LeaseTokenSchema }) {}
 
 export class Refused extends Schema.TaggedClass<
   Refused,
@@ -85,12 +87,12 @@ export type HostEvent = Stream.Success<
 
 export const ItemSchema = Schema.Struct({ item: Schema.Finite });
 export const StationEvents = { ITEM: ItemSchema, SUBSCRIBED: ItemSchema };
-export const LeaseTokenSchema = Schema.Struct({ lease: Schema.String });
+export const LeaseGuardInputSchema = Schema.Struct({ lease: LeaseTokenSchema });
 export const StandbyInputSchema = Schema.Struct({ standing: StandingSchema });
 
 export const StationAddressSchema = Schema.Struct({
   activation: ActivationIdSchema,
-  location: Schema.String,
+  location: HostLocationKeySchema,
 });
 
 export const RouteItemSchema = Schema.Struct({
@@ -122,7 +124,7 @@ export const stationStates = {
         states: {
           holding: {
             id: "stationHolding" as const,
-            schemas: { input: LeaseTokenSchema },
+            schemas: { input: LeaseGuardInputSchema },
           },
         },
       },

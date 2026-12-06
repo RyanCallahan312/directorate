@@ -22,6 +22,8 @@ import type { SharedHolding } from "#records/lease/holding.ts";
 import { LeaseGranted, LeaseOutcomeSchema } from "#records/lease/protocol.ts";
 import type { HeldElsewhere } from "#records/lease/protocol.ts";
 import { holdingKey, leaseRegistry } from "#records/lease/registry.ts";
+import { LeaseTokenSchema } from "#records/lease/token.ts";
+import type { LeaseToken } from "#records/lease/token.ts";
 import { defaultStateRoot, StateRoot } from "#records/state-root.ts";
 
 const coveredRoots = Effect.gen(function* coveredRoots() {
@@ -36,7 +38,7 @@ const coveredRoots = Effect.gen(function* coveredRoots() {
   ].filter((root, index, all) => all.indexOf(root) === index);
 });
 
-type RootTake = Result.Result<string, HeldElsewhere>;
+type RootTake = Result.Result<LeaseToken, HeldElsewhere>;
 
 const startHolding = (root: string, pid: number, files: LeaseFile["Service"]) =>
   Effect.acquireRelease(
@@ -142,7 +144,7 @@ const make = Effect.gen(function* make() {
 
   const acquire = Effect.gen(function* acquire() {
     const scope = yield* Scope.fork(yield* Effect.scope);
-    const tokens: string[] = [];
+    const tokens: LeaseToken[] = [];
 
     for (const root of roots) {
       const taken = yield* take(root).pipe(
@@ -159,7 +161,7 @@ const make = Effect.gen(function* make() {
       tokens.push(taken.success);
     }
 
-    return new LeaseGranted({ token: tokens.join(" ") });
+    return new LeaseGranted({ token: LeaseTokenSchema.make(tokens.join(" ")) });
   });
 
   const holder = Effect.gen(function* holder() {
@@ -205,5 +207,5 @@ export const stationLease = (lease: ServerLease["Service"]) => ({
       )
     )
   ),
-  lost: (token: string) => lease.lost(LeaseGranted.make({ token })),
+  lost: (token: LeaseToken) => lease.lost(LeaseGranted.make({ token })),
 });

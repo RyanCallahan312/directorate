@@ -5,6 +5,7 @@ import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { tapWrite } from "../../src/dispatch/post.ts";
+import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
 import { reviewClaim } from "../../src/platform/claims.ts";
 import { ClaimContested } from "../../src/platform/mailroom.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
@@ -21,7 +22,7 @@ test("a timed-out tap releases delivery, and the posted callback logs its later 
   return runPromise(
     Effect.gen(function* postedRefusal() {
       const failure = new ClaimContested({
-        holder: "elsewhere",
+        holder: ActivationIdSchema.make("elsewhere"),
         key: reviewClaim(seal),
       });
 

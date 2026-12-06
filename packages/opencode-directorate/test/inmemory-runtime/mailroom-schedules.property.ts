@@ -25,7 +25,7 @@ import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import {
-  claimKey,
+  ClaimKeySchema,
   writerCapabilities,
   WriterClaims,
 } from "../../src/platform/claims.ts";
@@ -129,7 +129,7 @@ const Schedule = Schema.Struct({
   reverse: Schema.Boolean,
 });
 
-const keyClaim = (key: string) => claimKey("review", key);
+const keyClaim = (key: string) => ClaimKeySchema.make(`review:${key}`);
 
 const settleQueueing = Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
 
@@ -360,7 +360,7 @@ test("Mailroom schedules preserve FIFO, one writer and the close join cap", () =
       yield* run({ amount: 1, hot: 0, postBeforeTell: true, reverse: false });
       yield* check(Arbitrary.schema(Schedule), run, {
         runs: 12,
-        seed: process.env.DIRECTORATE_SCHEDULE_SEED ?? 0x4a_23,
+        seed: process.env["DIRECTORATE_SCHEDULE_SEED"] ?? 0x4a_23,
       });
     })
   ));

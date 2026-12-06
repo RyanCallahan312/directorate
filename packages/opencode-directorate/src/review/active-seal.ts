@@ -45,11 +45,14 @@ export const reviewActiveSeal = (
     });
 
   const claimed = (sealId: SealId) =>
-    Effect.all([
-      claims.holderOf(reviewClaim(sealId)),
-      localWriter(sealId),
-      base.hintedSeals,
-    ]).pipe(
+    Effect.all(
+      [
+        claims.holderOf(reviewClaim(sealId)),
+        localWriter(sealId),
+        base.hintedSeals,
+      ],
+      { concurrency: 1 }
+    ).pipe(
       Effect.map(
         ([holder, local, bound]) =>
           holder !== undefined || Option.isSome(local) || bound.has(sealId)

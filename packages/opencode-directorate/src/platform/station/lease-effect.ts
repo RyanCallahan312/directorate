@@ -9,7 +9,7 @@ import {
 } from "#platform/station/lease-scope.ts";
 import {
   isLeased,
-  LeaseTokenSchema,
+  LeaseGuardInputSchema,
   standbyWithoutLeaseHolder,
   OutcomeSchema,
   StandingSchema,
@@ -46,7 +46,7 @@ export const acquireLogic = createEffectLogic({
 
 export const guardLogic = createEffectLogic({
   effect: ({ input }) => StationLease.use((duties) => duties.lost(input.lease)),
-  schemas: { input: LeaseTokenSchema, output: Schema.Void },
+  schemas: { input: LeaseGuardInputSchema, output: Schema.Void },
 });
 
 export const deposeLogic = createEffectLogic({

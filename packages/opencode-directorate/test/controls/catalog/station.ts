@@ -71,7 +71,7 @@ export const station = [
     edits: [
       {
         file: "src/platform/station/boot-effect.ts",
-        find: '    const opened = yield* mailroom.opened.pipe(\n      Effect.timeoutOrElse({\n        duration: CLOSE_DEADLINE,\n        orElse: () => Effect.fail(stillStandingDown),\n      })\n    );\n\n    if (!opened) {\n      return yield* new MailroomClosed({ key: "the Directorate" });\n    }\n',
+        find: "    const opened = yield* mailroom.opened.pipe(\n      Effect.timeoutOrElse({\n        duration: CLOSE_DEADLINE,\n        orElse: () => Effect.fail(stillStandingDown),\n      })\n    );\n\n    if (!opened) {\n      return yield* new MailroomClosed({});\n    }\n",
         replace: "",
       },
     ],

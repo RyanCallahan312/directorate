@@ -264,11 +264,14 @@ const storageFamily = async (project: Project, call: CallExpression) => {
   );
 };
 
-// Public/private wire codec roles and the two external input readers.
+// Persisted codecs, external input readers, and output-only presentation codecs.
 const classified = [
   "json:LedgerJson",
   "json:SettingsJson",
   "json:decodePr",
+  "json:encodeExportPage",
+  "json:encodeReturnedContent",
+  "json:encodeSettingsSummary",
   "json:ExportManifest",
   "json:transcriptId",
   "json:StoredLease",

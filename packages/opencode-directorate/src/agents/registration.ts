@@ -40,7 +40,7 @@ export const parseMarkdown = Effect.fnUntraced(function* parseMarkdown(
   text: string
 ) {
   const match = /^---\r?\n(?<yaml>[\s\S]*?)\r?\n---\r?\n/u.exec(text);
-  const yaml = match?.groups?.yaml;
+  const yaml = match?.groups?.["yaml"];
 
   if (!match || yaml === undefined) {
     return yield* invalid(path)("missing YAML frontmatter");
@@ -144,8 +144,10 @@ export const registerBundled = Effect.fn("Directorate.registerBundled")(
   function* registerBundled() {
     const host = yield* Host;
 
-    const agents = yield* Effect.forEach([...AgentIdSchema.literals], (id) =>
-      loadAgent(id)
+    const agents = yield* Effect.forEach(
+      [...AgentIdSchema.literals],
+      loadAgent,
+      { concurrency: 1 }
     );
 
     const lenses = yield* loadLenses();

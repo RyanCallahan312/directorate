@@ -23,6 +23,7 @@ import {
 import { LaunchOrigins } from "#dispatch/ports.ts";
 import { awaitPostedWrite, hookWrite } from "#dispatch/post.ts";
 import { launched, resumed, returned } from "#dispatch/settlement.ts";
+import { orWarn } from "#platform/error.ts";
 import { SessionIdSchema } from "#platform/host-id.ts";
 import type { CallId, SessionId } from "#platform/host-id.ts";
 import {
@@ -51,6 +52,10 @@ const decodeChildMeta = Schema.decodeUnknownOption(
 const ChildStatusSchema = Schema.Literals(["completed", "failed"]);
 const reportsCompleted = Schema.is(ChildStatusSchema.pick(["completed"]));
 const reportsFailed = Schema.is(ChildStatusSchema.pick(["failed"]));
+
+const encodeReturnedContent = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Unknown)
+);
 
 const callResult = Match.type<ToolHooks["execute.after"]>().pipe(
   Match.discriminatorsExhaustive("status")({
@@ -257,7 +262,7 @@ const bindReturnedChild =
         child ? ports.routing.hintSession(child, seal) : Effect.void,
         ports.origins.takeOrigin(call),
       ],
-      { discard: true }
+      { concurrency: 1, discard: true }
     );
 
 const recordReturn = Effect.fnUntraced(function* recordReturn(
@@ -268,7 +273,7 @@ const recordReturn = Effect.fnUntraced(function* recordReturn(
   const { errored, result } = callResult(ev);
 
   const returnMetadata = Option.getOrElse(
-    decodeChildMeta(result?.metadata?.metadata ?? result?.metadata),
+    decodeChildMeta(result?.metadata?.["metadata"] ?? result?.metadata),
     () => ({ sessionID: undefined, status: undefined })
   );
 
@@ -288,10 +293,14 @@ const recordReturn = Effect.fnUntraced(function* recordReturn(
     );
   }
 
+  const content = yield* encodeReturnedContent(result?.content ?? "").pipe(
+    orWarn("could not serialize the subagent result", "")
+  );
+
   const outcome = subagentOutcome(
     errored,
     returnMetadata.status,
-    JSON.stringify(result?.content ?? "")
+    content ?? ""
   );
 
   const endedAt = yield* DateTime.now;

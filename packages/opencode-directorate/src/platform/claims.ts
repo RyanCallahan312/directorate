@@ -10,14 +10,16 @@ import type {
 import { claimsTable } from "#platform/claims/claims-table.ts";
 import type { ClaimsTable } from "#platform/claims/claims-table.ts";
 import { SessionHints } from "#platform/claims/session-hints.ts";
+import { asSessionId } from "#platform/host-id.ts";
+import type { SessionId } from "#platform/host-id.ts";
 import { asSealId } from "#seal/seal-id.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 export { ChangeBulletin } from "#platform/claims/change-bulletin.ts";
 
 export {
   bindingClaim,
   ClaimFamilySchema,
-  claimKey,
   ClaimKeySchema,
   familyOf,
   reviewClaim,
@@ -28,6 +30,20 @@ export type { ClaimKey } from "#platform/claims/claim-key.ts";
 export { SessionHints } from "#platform/claims/session-hints.ts";
 
 type ClaimFamily = typeof ClaimFamilySchema.Type;
+
+interface ClaimIds {
+  readonly binding: SessionId;
+  readonly review: SealId;
+}
+
+type ClaimIdDecoders = {
+  readonly [F in ClaimFamily]: (id: string) => Option.Option<ClaimIds[F]>;
+};
+
+const claimIdDecoders: ClaimIdDecoders = {
+  binding: asSessionId,
+  review: asSealId,
+};
 
 export class ClaimHolder extends Schema.Class<
   ClaimHolder,
@@ -66,12 +82,19 @@ const holderOfUnsafe = (table: ClaimsTable, key: ClaimKey) => {
     : ClaimHolder.make({ epoch: holder, holder });
 };
 
-const claimedUnsafe = (table: ClaimsTable, family: ClaimFamily) => {
+const claimedUnsafe = <F extends ClaimFamily>(
+  table: ClaimsTable,
+  family: F
+) => {
   const prefix = `${family}:`;
+  const decode = claimIdDecoders[family];
 
-  return [...table.holders.keys()].flatMap((key) =>
-    key.startsWith(prefix) ? [key.slice(prefix.length)] : []
-  );
+  return table.holders
+    .keys()
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => decode(key.slice(prefix.length)))
+    .flatMap(Option.toArray)
+    .toArray();
 };
 
 const releaseUnsafe = (
@@ -116,14 +139,7 @@ const releaseAll = (table: ClaimsTable, epoch: ActivationId) =>
 
 const writerClaimsOf = (table: ClaimsTable) => ({
   claim: (key: ClaimKey, holder: ActivationId) => claim(table, key, holder),
-  claimedSeals: Effect.sync(
-    () =>
-      new Set(
-        claimedUnsafe(table, "review").flatMap((id) =>
-          Option.toArray(asSealId(id))
-        )
-      )
-  ),
+  claimedSeals: Effect.sync(() => new Set(claimedUnsafe(table, "review"))),
   fence: (epoch: ActivationId) =>
     Effect.sync(() => {
       table.fenced.add(epoch);

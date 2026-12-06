@@ -32,7 +32,7 @@ const copyArtifact: (
     yield* Effect.forEach(
       names,
       (name) => copyArtifact(paths.join(source, name), paths.join(dest, name)),
-      { discard: true }
+      { concurrency: 1, discard: true }
     );
   });
 
@@ -92,7 +92,7 @@ export const copyReview = Effect.fn("Directorate.copyReview")(
           names,
           (name) =>
             copyArtifact(paths.join(source, name), paths.join(artifacts, name)),
-          { discard: true }
+          { concurrency: 1, discard: true }
         );
 
         return { files: names, seal: saved };
