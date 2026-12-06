@@ -11,7 +11,7 @@ Which decision should change when a test fails? Read the expectation in its suit
 
 `bun run test` and the test step in `bun run check` use the fast package suite. The complete package suite runs in `bun run ci` or with `bun run --cwd packages/opencode-directorate test:all` from the root (`bun test/run.ts --all` here).
 
-Use `bun test/run.ts --suite <name>` from this package to run a complete group. `--suite policy` includes the `tsgo` arbitrary coverage and machine inventory checks; `--suite compatibility` includes the cross-release wire and hot-overlap workers. Those checks are omitted in the fast loop. Mixed files can still contain cases with different purposes: a machine's **reply** is product behavior; discovery of that machine is policy.
+Use `bun test/run.ts --suite <name>` from this package to run a complete group. `--suite policy` includes the compiler architecture, arbitrary coverage, and machine inventory checks; `--suite compatibility` includes the cross-release wire and hot-overlap workers. Those checks are omitted in the fast loop. Mixed files can still contain cases with different purposes: a machine's **reply** is product behavior; discovery of that machine is policy.
 
 A mutation control demonstrates sensitivity to its named defect. Use `bun run controls --tier contract` for durable product and compatibility promises or `bun run controls --tier regression` for narrower defects and internal checks. Strict CI runs both.
 

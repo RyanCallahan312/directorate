@@ -10,11 +10,13 @@ import {
   Scope,
 } from "effect";
 import type { Duration } from "effect";
-import { SecureRandom } from "effect/crypto";
 import type { AnyActorLogic } from "xstate";
 
-import { ActivationIdSchema } from "#platform/activation-id.ts";
-import { ChangeBulletin, WriterClaims } from "#platform/claims.ts";
+import { activationScopes } from "#platform/mailroom/activation-runtime.ts";
+import type {
+  ActivationRuntime as FamilyActivationRuntime,
+  ActivationScopes,
+} from "#platform/mailroom/activation-runtime.ts";
 import {
   ActivationDesk,
   activationDesk,
@@ -29,7 +31,6 @@ import {
   isStandDownComplete,
 } from "#platform/mailroom/activation/machine/selectors.ts";
 import type { ActivationSnapshot } from "#platform/mailroom/activation/machine/selectors.ts";
-import { activationRegistration } from "#platform/mailroom/activation/registration.ts";
 import { CLOSE_DEADLINE, TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
 import {
   registerSettled,
@@ -37,11 +38,7 @@ import {
 } from "#platform/mailroom/inspect.ts";
 import { keyedActorFamily } from "#platform/mailroom/keyed-actor-family.ts";
 import type { FamilySpec } from "#platform/mailroom/keyed-actor-family.ts";
-import { postedWorkIn } from "#platform/mailroom/posted-work.ts";
-import {
-  channelOf,
-  RequestIdSchema,
-} from "#platform/mailroom/reply-channel.ts";
+import { channelOf } from "#platform/mailroom/reply-channel.ts";
 
 export { CLOSE_DEADLINE, TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
 
@@ -56,37 +53,6 @@ export {
 } from "#platform/mailroom/request-failures.ts";
 
 export type { MailroomError } from "#platform/mailroom/request-failures.ts";
-
-const makeActivationScopes = Effect.gen(function* activationScopes() {
-  const claims = yield* WriterClaims;
-  const bulletin = yield* ChangeBulletin;
-  const random = yield* SecureRandom.SecureRandom;
-  const epoch = ActivationIdSchema.make(yield* random.uuidV4());
-  const root = yield* Scope.make();
-  const afterDrain = yield* Scope.make();
-  const lifetime = yield* Scope.make();
-  const deadLetterCount = yield* Ref.make(0);
-  const registration = yield* activationRegistration;
-  const postedWork = yield* postedWorkIn(root);
-
-  let count = 0;
-  const nextId = () => RequestIdSchema.make(`${epoch}:${(count += 1)}`);
-
-  return {
-    afterDrain,
-    bulletin,
-    claims,
-    deadLetterCount,
-    epoch,
-    lifetime,
-    nextId,
-    postedWork,
-    registration,
-    root,
-  };
-});
-
-type ActivationScopes = Effect.Success<typeof makeActivationScopes>;
 
 const controlActivation = Effect.fnUntraced(function* activationControl(
   scopes: ActivationScopes
@@ -194,14 +160,16 @@ const closeActivation = Effect.fnUntraced(function* close(
 });
 
 const acquireActivation = Effect.gen(function* activationRuntime() {
-  const scopes = yield* makeActivationScopes;
+  const scopes = yield* activationScopes;
   const control = yield* controlActivation(scopes);
   const probe = () => scopes.registration.isQuiescent(control.isQuiet);
 
   yield* registerSettled(scopes.epoch, probe);
   yield* Effect.addFinalizer(() => closeActivation(scopes, control));
 
-  return { ...scopes, ...control, isQuiescent: Effect.sync(probe) };
+  const runtime = { ...scopes, ...control, isQuiescent: Effect.sync(probe) };
+
+  return runtime satisfies FamilyActivationRuntime;
 });
 
 export type ActivationRuntime = Effect.Success<typeof acquireActivation>;

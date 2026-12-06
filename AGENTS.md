@@ -20,7 +20,7 @@ Work from the narrowest check outward; do not run full suites while iterating on
    - `bun run test` runs the fast inner-loop package suite and `test:tools`.
    - `bun run check` runs lint, typecheck, fast tests, `test:tools`, and `controls --applies`.
 3. **Deferred checks and local pre-merge gate:**
-   - The fast loop omits four slow checks: `tsgo` arbitrary/machine inventory (`--suite policy`) and cross-release `v0.2.2` wire/hot-overlap workers (`--suite compatibility`).
+   - The fast loop omits the compiler architecture, arbitrary, and machine checks (`--suite policy`) and cross-release `v0.2.2` wire/hot-overlap workers (`--suite compatibility`).
    - Run targeted checks when relevant: `bun run controls --changed` (or `--only <id>`, `--tier contract|regression`), `bun test/run.ts --suite <product|compatibility|harness|policy>` from `packages/opencode-directorate`, or `bun run --cwd packages/opencode-directorate test:all` for the complete package suite.
    - Run `bun run ci` locally as the complete verification gate before merge.
    - Do not run `bun run ci:stress` unless the user explicitly asks for it, even for concurrency or test-harness changes.

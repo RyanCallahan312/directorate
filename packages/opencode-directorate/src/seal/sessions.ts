@@ -287,7 +287,7 @@ interface ReviewDoorService extends Record<"mutate", Mutate> {
 
 interface SessionRoutingService extends Record<
   "hintedSeals",
-  Effect.Effect<Set<SealId>>
+  Effect.Effect<ReadonlySet<SealId>>
 > {
   active: (
     sessionID: SessionId

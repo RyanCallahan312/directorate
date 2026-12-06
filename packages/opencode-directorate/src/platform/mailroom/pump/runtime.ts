@@ -15,7 +15,7 @@ import type { AnyActorLogic } from "xstate";
 
 import { ClaimResultSchema } from "#platform/claims.ts";
 import type { ClaimKey } from "#platform/claims/claim-key.ts";
-import type { ActivationRuntime } from "#platform/mailroom.ts";
+import type { ActivationRuntime } from "#platform/mailroom/activation-runtime.ts";
 import { CLOSE_DEADLINE } from "#platform/mailroom/deadlines.ts";
 import { recordDeadLetter } from "#platform/mailroom/inspect.ts";
 import type { FamilySpec } from "#platform/mailroom/keyed-actor-family.ts";

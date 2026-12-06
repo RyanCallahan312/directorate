@@ -14,8 +14,8 @@ import {
 
 import { Actor, Agent, agentNamed } from "#agents/agent.ts";
 import { warnUnlessInterrupted } from "#platform/error.ts";
-import { ActivationAdmission, Host } from "#platform/host.ts";
 import { asHook } from "#platform/host/hook-deadline.ts";
+import { ActivationAdmission, Host } from "#platform/host/services.ts";
 
 type Body<Args extends unknown[], A, R> = (
   ...args: Args

@@ -31,7 +31,7 @@ export class LaunchOrigins extends Context.Service<
 type Store = Records["Service"];
 
 interface ReviewObservationService {
-  readonly states: (sealId: SealId) => Stream.Stream<string[]>;
+  readonly states: (sealId: SealId) => Stream.Stream<readonly string[]>;
   readonly observe: (
     sealId: SealId
   ) => Stream.Stream<

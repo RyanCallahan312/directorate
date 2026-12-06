@@ -537,6 +537,15 @@ const contracts = "test/contracts.test.ts";
 const wire = "test/wire-compatibility.test.ts";
 const inventory = "test/machines-inventory.test.ts";
 const codecInventory = "test/arbitraries-inventory.test.ts";
+const architecturePolicy = "test/architecture-policy.test.ts";
+
+const compilerChecks = new Map([
+  [inventory, "machine inventory"],
+  [codecInventory, "codec inventory"],
+  ["test/architecture-graph.test.ts", "architecture graph"],
+  [architecturePolicy, "architecture type policy"],
+]);
+
 const pluginSettings = "test/plugin-settings.test.ts";
 const guiEntry = "src/gui.ts";
 
@@ -548,6 +557,7 @@ const guiTests = [
 
 // Runtime consumers whose paths cannot be inferred from their imports or literal file URLs.
 const runtimeConsumers = {
+  "ARCHITECTURE.md": [inventory, architecturePolicy],
   "agents/": [
     "src/agents/registration.ts",
     "test/plugin-review/children.test.ts",
@@ -555,6 +565,7 @@ const runtimeConsumers = {
   ],
   "dist/": guiTests,
   "skills/": ["src/agents/registration.ts", packageContract],
+  "src/AGENTS.md": [inventory],
   "test/machines/fixtures/": [inventory],
   "test/overlap/": [overlap],
   "test/package-fixtures/": [packageContract],
@@ -726,6 +737,10 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
 
   for (const file of changed) {
     if (docsOnly(file)) {
+      for (const consumer of consumersOf(file)) {
+        hits.add(consumer);
+      }
+
       continue;
     }
 
@@ -755,18 +770,20 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
   const reached = ({ reach }: TestEntry) =>
     [...hits].some((file) => reach.has(file));
 
-  // A source edit could add the very boundary these inventories scan for.
+  // A source edit could add the very boundary these compiler checks scan for.
   // Their whole-program checks belong to the complete lane, regardless of
   // whether the changed file was in the previous static import graph.
   const sourceChanged = [...hits].some((file) => file.startsWith("src/"));
+  const compilerTests = roots.filter(({ file }) => compilerChecks.has(file));
 
   const policyHit = [...hits].some(
     (file) =>
       file.startsWith("test/arbitraries/") ||
-      file === codecInventory ||
-      file === inventory ||
+      compilerChecks.has(file) ||
       file === "test/typescript-project.ts" ||
-      file.startsWith("test/machines/")
+      file.startsWith("test/machines/") ||
+      (file.startsWith("test/") &&
+        compilerTests.some(({ reach }) => reach.has(file)))
   );
 
   const releaseHit = [...hits].some(
@@ -780,9 +797,8 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
   );
 
   const tests = roots.flatMap((root) => {
-    const sourcePolicy =
-      sourceChanged &&
-      (root.file === inventory || root.file === codecInventory);
+    const compilerCheck = compilerChecks.get(root.file);
+    const sourcePolicy = sourceChanged && compilerCheck !== undefined;
 
     if (!sourcePolicy && !reached(root)) {
       return [];
@@ -798,14 +814,8 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
       return [];
     }
 
-    if (
-      !complete &&
-      !policyHit &&
-      (root.file === inventory || root.file === codecInventory)
-    ) {
-      deferred.add(
-        root.file === inventory ? "machine inventory" : "codec inventory"
-      );
+    if (!complete && !policyHit && compilerCheck !== undefined) {
+      deferred.add(compilerCheck);
 
       return [];
     }

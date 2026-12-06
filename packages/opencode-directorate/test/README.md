@@ -4,7 +4,7 @@ Run these from `packages/opencode-directorate`. The per-test timeout defaults to
 
 ## While you work: the fast loop or targeted tests
 
-`bun run test` (also used by the repository's `bun run check`) runs the fast package suite. It includes all product and harness tests, the surface, package and host conformance checks, and the JS policy checks. It leaves the `tsgo` arbitrary coverage and machine inventory checks and the cross-release wire and hot-overlap workers to the complete suite.
+`bun run test` (also used by the repository's `bun run check`) runs the fast package suite. It includes all product and harness tests, the surface, package and host conformance checks, and the JS policy checks. It leaves the compiler architecture, arbitrary coverage, and machine inventory checks and the cross-release wire and hot-overlap workers to the complete suite.
 
 - `bun run test:file ./test/contracts.test.ts`: run one file (`bun test --timeout 60000`). Keep the `./` prefix for leaves such as `./test/pure-seal/repo-path.ts`. Add `-t "<title fragment>"` to run one test.
 - `bun run test:changed [<git-ref>] [--all]`: run affected tests against the merge base with the branch's tracked upstream, falling back to the remote default branch or `main`. Pass the integration base explicitly to check a whole PR, or `HEAD` for working-tree changes only. Selection includes runtime inputs and preserves test shards. It lists the compiler inventories and cross-release tests it defers; use `--all` to include them. Direct edits to those tests or their fixtures still select them. Known documentation-only paths do not select tests; unknown or deleted runtime inputs select the full suite and print why. `bun test/changed.ts [<git-ref>] [--all]` previews the selection.
@@ -37,7 +37,7 @@ Use `bun run controls` for a current report and per-tier counts. A runtime contr
 - `contract`: a user-, host-, or storage-visible safety, security, fail-closed, or durability promise that must survive sweeping internal refactors unless the product contract intentionally changes.
 - `regression`: a historical bug-site or internal-wiring guard for a specific past failure mode. If a refactor replaces that mechanism, a regression control may be retired; record its replacement or why it is obsolete in [`test/controls/catalog.ts`](controls/catalog.ts).
 
-The [property matrix](PROPERTIES.md) distinguishes `product`, `compatibility`, `harness`, and `policy`. Run one complete group with `bun test/run.ts --suite <name>`. The `policy` group includes the compiler inventory; the `compatibility` group includes the cross-release wire and hot-overlap workers. Upgrade and downgrade are separate wire tests using each revision's own frozen install; hot overlap tests the two activation orders in one shared runtime. Run the compatibility group when changing stored records or process tables.
+The [property matrix](PROPERTIES.md) distinguishes `product`, `compatibility`, `harness`, and `policy`. Run one complete group with `bun test/run.ts --suite <name>`. The `policy` group includes the compiler inventory and architecture checks; the `compatibility` group includes the cross-release wire and hot-overlap workers. Upgrade and downgrade are separate wire tests using each revision's own frozen install; hot overlap tests the two activation orders in one shared runtime. Run the compatibility group when changing stored records or process tables.
 
 Each package pass gets a private home and XDG directories so your global Git ignore file cannot hide files from a test fixture.
 

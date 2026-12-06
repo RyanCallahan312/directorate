@@ -46,16 +46,18 @@ Composition builds Layers in the activation Scope, registers the host surface in
 
 Declare each upward port in the **consumer slice** that actually needs it (avoid pooling higher-slice ports in `seal/sessions.ts` when adding or refactoring capabilities); composition provides it. Use a service for I/O or state and a registration parameter for a callback produced at registration.
 
-| Port | Declared by | Supplied by |
-| --- | --- | --- |
-| `ReviewDoor`: guarded mutations, posts, filing, abandonment and committed reads | `seal/` | Review bureau |
-| `SessionRouting`: authoritative lookup for tools and the tap, hinted lookup for hooks | `seal/` | Review session routing |
-| `ReviewObservation`: committed seals and phases; `LaunchOrigins`: register and consume launch origins | `dispatch/` (`dispatch/ports.ts`) | Review bureau |
-| `ActiveSeal`: active seal and directory, quiesced export, live-writer protection for retention | `records/` | Review bureau |
-| `StationDuties`: lease, boot cleanup, stream subscription and event application | `platform/` | `index.ts`, with Records and Dispatch |
-| `abandon`: explicitly file the prior seal during a replacement | Review tool registration | `registerReport().abandon`, via `ReviewDoor.abandon` |
+| Port | Declared in `src/` | Bound in `src/` | Responsibility |
+| --- | --- | --- | --- |
+| `ReviewDoor` | `seal/sessions.ts` | `review/bureau.ts` | Guarded mutations, posts, filing, abandonment and committed reads |
+| `SessionRouting` | `seal/sessions.ts` | `review/bureau.ts` | Authoritative lookup for tools and the tap, hinted lookup for hooks |
+| `ReviewObservation` | `dispatch/ports.ts` | `review/bureau.ts` | Committed seals and phases |
+| `LaunchOrigins` | `dispatch/ports.ts` | `review/bureau.ts` | Register and consume launch origins |
+| `ActiveSeal` | `records/active-seal.ts` | `review/bureau.ts` | Active seal and directory, quiesced export, live-writer protection for retention |
+| `SessionMarkers` | `review/session-ports.ts` | `review/bureau.ts` | Read, write and conditionally clear host instruction markers; Binding serializes clears |
+| `StationDuties` | `platform/station/duties.ts` | `index.ts` | Lease, boot cleanup, stream subscription and event application; `acquire` runs in the caller-owned Station lease scope |
+| `ActivationAdmission` | `platform/host/services.ts` | `platform/station.ts` | Gate host tools, hooks, commands and settings RPC on Station admission |
 
-`review/` owns `SessionMarkers` for reading, writing and conditionally clearing host instruction markers. Binding serializes clears, and `review/review.ts` exports the service for composition.
+The Review tool registration takes `registerReport().abandon` as a callback; it files the prior seal during replacement through `ReviewDoor.abandon`.
 
 ## Live machines
 
@@ -168,6 +170,7 @@ The Review prefix composes harness withholding, the frozen settings line and bud
 - The [event matrix](test/machine-checks/machines-matrix.test.ts) covers each live machine's events in reachable configurations. An unhandled event can be silently dropped even when dead-letter checks pass. Use explicit exemptions for impossible deliveries. Routing witnesses check state selection with stub effects, and protocol tests check admission, commit, reply and adoption against the real effects.
 - [`test/contracts.test.ts`](test/contracts.test.ts) and [`test/surface.test.ts`](test/surface.test.ts) pin stored shapes and the registered surface. Use stored fixtures for legacy inputs and intentional encoded changes.
 - `bun run lint` runs `directorate/module-boundaries` on `src/` imports and re-exports. It checks internal slice access, runtime entry dependency bands, and client runtime imports. Primitive eligibility is derived from imports and re-exports transitively; service and Layer definitions and runtime entries are excluded.
+- `bun test/run.ts --suite policy` from the package root uses the resolved TypeScript project to check eager runtime cycles, facade back-edges and platform subdomain privacy. It also checks consumer-owned port bindings, data types at designated boundaries, client signatures, and the compiler machine inventory against these docs and `src/AGENTS.md`.
 - [`test/README.md`](test/README.md) documents the verification ladder and mutation controls.
 
 ### Where new code goes

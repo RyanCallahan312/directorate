@@ -225,16 +225,23 @@ test("computed imports and build inputs reach their callers", () => {
   assert.ok(gui.tests.includes("test/plugin-settings.test.ts"));
   assert.ok(gui.deferred.includes("machine inventory"));
   assert.ok(gui.deferred.includes("codec inventory"));
-  assert.ok(
-    selectTests(new Set(["src/gui.ts"]), true).tests.includes(
-      "test/machines-inventory.test.ts"
-    )
-  );
-  assert.ok(
-    selectTests(new Set(["src/gui.ts"]), true).tests.includes(
-      "test/arbitraries-inventory.test.ts"
-    )
-  );
+  assert.ok(gui.deferred.includes("architecture graph"));
+  assert.ok(gui.deferred.includes("architecture type policy"));
+  const complete = selectTests(new Set(["src/gui.ts"]), true);
+  assert.ok(complete.tests.includes("test/machines-inventory.test.ts"));
+  assert.ok(complete.tests.includes("test/arbitraries-inventory.test.ts"));
+  assert.ok(complete.tests.includes("test/architecture-graph.test.ts"));
+  assert.ok(complete.tests.includes("test/architecture-policy.test.ts"));
+});
+
+test("machine and port documentation edits select their compiler joins", () => {
+  assert.deepEqual(pick("ARCHITECTURE.md").tests, [
+    "test/architecture-policy.test.ts",
+    "test/machines-inventory.test.ts",
+  ]);
+  assert.deepEqual(pick("src/AGENTS.md").tests, [
+    "test/machines-inventory.test.ts",
+  ]);
 });
 
 test("a changed GUI bundle selects its consumers even if removed", () => {

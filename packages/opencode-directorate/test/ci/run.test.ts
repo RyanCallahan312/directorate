@@ -107,6 +107,8 @@ if (isolate === undefined) {
     ];
 
     const compiler = [
+      "test/architecture-graph.test.ts",
+      "test/architecture-policy.test.ts",
       "test/arbitraries-inventory.test.ts",
       "test/machines-inventory.test.ts",
     ];
@@ -174,7 +176,7 @@ if (isolate === undefined) {
       const stress = ["--stress-seed", "911", "--jobs", "2"];
       assert.deepEqual(filesFor(stress), filesFor(["--all"]));
 
-      for (const file of [...crossRelease, "test/machines-inventory.test.ts"]) {
+      for (const file of [...crossRelease, ...compiler]) {
         assert.deepEqual(filesFor(["--selected", file]), [file]);
         assert.deepEqual(filesFor([...stress, "--", file]), [file]);
       }

@@ -118,6 +118,13 @@ const splitSuites = new Set([
 const bunShardGroups: readonly ShardSpec[] = [
   {
     ciOnly: true,
+    files: [
+      "test/architecture-graph.test.ts",
+      "test/architecture-policy.test.ts",
+    ],
+  },
+  {
+    ciOnly: true,
     concurrent: true,
     env: {
       DIRECTORATE_SHARED_TS_PROJECT: "1",
@@ -362,6 +369,8 @@ const suiteFor = (file: string): (typeof suiteNames)[number] => {
     }
 
     case "test/arbitraries.test.ts":
+    case "test/architecture-graph.test.ts":
+    case "test/architecture-policy.test.ts":
     case "test/arbitraries-inventory.test.ts":
     case "test/machine-checks/machines-matrix.test.ts":
     case "test/machine-checks/semantic-policy.test.ts":

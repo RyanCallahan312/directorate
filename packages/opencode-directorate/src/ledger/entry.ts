@@ -286,7 +286,7 @@ export class Ledger extends Schema.Class<
     return followDuplicateRoot(this, entry, new Set());
   }
 
-  unresolvedEntries() {
+  unresolvedEntries(): readonly Entry[] {
     return this.entries.filter(
       (entry) =>
         entry.isOpen ||
@@ -300,7 +300,7 @@ export class Ledger extends Schema.Class<
     );
 
     if (!entry.isRefuted && !entry.isResolved) {
-      return { ledger: beforeReopening, reopened: [] };
+      return { ledger: beforeReopening, reopened: [] as const };
     }
 
     const duplicatesToReopen = beforeReopening.entries.filter(
@@ -312,6 +312,10 @@ export class Ledger extends Schema.Class<
     const reopening = new Set(duplicatesToReopen);
     const reason = `the entry it duplicated (${entry.id}) was ${entry.status}; decide it on its own`;
 
+    const reopened: readonly EntryId[] = duplicatesToReopen.map(
+      (candidate) => candidate.id
+    );
+
     return {
       ledger: beforeReopening.withEntries(
         beforeReopening.entries.map((candidate) =>
@@ -320,7 +324,7 @@ export class Ledger extends Schema.Class<
             : candidate
         )
       ),
-      reopened: duplicatesToReopen.map((candidate) => candidate.id),
+      reopened,
     };
   }
 

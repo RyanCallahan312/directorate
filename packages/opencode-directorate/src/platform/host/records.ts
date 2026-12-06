@@ -4,7 +4,7 @@ import type { Session } from "@opencode/schema/session";
 import type { SessionMessage } from "@opencode/schema/session-message";
 import { DateTime, Duration, Effect, Match, Option, Schema } from "effect";
 
-import { adaptHostCall } from "#platform/host.ts";
+import { adaptHostCall } from "#platform/host/services.ts";
 
 export const HostLocationKeySchema = Schema.String.pipe(
   Schema.brand("HostLocationKey")

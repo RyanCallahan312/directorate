@@ -1,7 +1,7 @@
 import { afterAll, test } from "bun:test";
 // Every live XState machine must be registered in the event-matrix inventory.
 import assert from "node:assert/strict";
-import { globSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,7 +16,9 @@ import {
 import { SignatureKind } from "typescript/async";
 import type { Project, Signature } from "typescript/async";
 
+import { machineContexts } from "./boundary-types.ts";
 import { machines, pureMachines } from "./machines/fixtures.ts";
+import { resolvedCalls } from "./port-policy.ts";
 import {
   disposeSharedProjects,
   withTypeScriptProject,
@@ -111,7 +113,7 @@ const factorySymbols = async ({ checker, program }: Project) => {
 const factoryProbes = new WeakMap<Project, ReturnType<typeof factorySymbols>>();
 
 const collectMachines = async (project: Project, fixture?: string) => {
-  const names: string[] = [];
+  const definitions: { readonly name: string; readonly file: string }[] = [];
   const { checker, program } = project;
   let probes = factoryProbes.get(project);
 
@@ -215,11 +217,16 @@ const collectMachines = async (project: Project, fixture?: string) => {
         binding && isVariableDeclaration(binding) && isIdentifier(binding.name),
         `Unlisted createMachine call without a named binding in ${call.getSourceFile().fileName}`
       );
-      names.push(binding.name.text);
+      definitions.push({
+        file: path.relative(sourceRoot, call.getSourceFile().fileName),
+        name: binding.name.text,
+      });
     }
   }
 
-  return names.toSorted();
+  return definitions.toSorted((left, right) =>
+    left.name.localeCompare(right.name)
+  );
 };
 
 /** Visit construction calls, regardless of where their setup or individual state configs are defined. */
@@ -243,7 +250,8 @@ const assertRegistered = (found: readonly string[]) =>
 
 test("discovery finds aliased constructors in TypeScript variants, not unrelated methods", async () => {
   assert.ok(typeScriptFiles(discoveryFixtures).includes(aliasFixture));
-  const aliases = await definedMachines(aliasFixture);
+  const definitions = await definedMachines(aliasFixture);
+  const aliases = definitions.map(({ name }) => name);
   assert.deepEqual(aliases, [
     "aliasProbe",
     "effectAliasProbe",
@@ -265,6 +273,77 @@ test("discovery rejects an unnamed machine returned by a factory", async () => {
   });
 });
 
-test("every machine the plugin defines has a live or pure registration", async () => {
-  assertRegistered(await definedMachines());
+const documentSection = (file: string, title: string) => {
+  const document = readFileSync(path.join(packageRoot, file), "utf-8");
+  const section = document.split(`\n## ${title}\n`)[1]?.split("\n## ")[0];
+  assert.ok(section, `Missing ${title} section in ${file}`);
+
+  return section;
+};
+
+test("compiler machine definitions agree with registrations and architecture docs", async () => {
+  const { found, contextSurfaces } = await withTypeScriptProject(
+    packageRoot,
+    async (project) => {
+      const [definitions, calls] = await Promise.all([
+        collectMachines(project),
+        resolvedCalls(project, sourceRoot),
+      ]);
+
+      const contexts = await machineContexts(project, calls);
+
+      return {
+        found: definitions,
+        contextSurfaces: contexts.map(({ name }) => name),
+      };
+    }
+  );
+
+  assertRegistered(found.map(({ name }) => name));
+  assert.deepEqual(
+    contextSurfaces.toSorted(),
+    found.map(({ file }) => `${file} context`).toSorted(),
+    "Each machine definition must have a context schema covered by the boundary policy"
+  );
+  const liveNames = new Set(machines.map(({ exported }) => exported));
+
+  const inventory = found.map((definition) => ({
+    ...definition,
+    kind: liveNames.has(definition.name) ? "live" : "pure",
+  }));
+
+  const architecture = documentSection("ARCHITECTURE.md", "Live machines");
+
+  const liveRows = [
+    ...architecture.matchAll(/^\| `(?<name>[^`]+)` \| `(?<file>[^`]+)` \|/gmu),
+  ].map(([, name, file]) => ({ file, kind: "live", name }));
+
+  const pureRows = [
+    ...architecture.matchAll(
+      /The `(?<name>[^`]+)` machine in `(?<file>[^`]+)` is pure/gu
+    ),
+  ].map(([, name, file]) => ({ file, kind: "pure", name }));
+
+  assert.deepEqual(
+    [...liveRows, ...pureRows].toSorted((left, right) =>
+      (left.name ?? "").localeCompare(right.name ?? "")
+    ),
+    inventory,
+    "Update the machine definition paths and classifications in ARCHITECTURE.md"
+  );
+
+  const guidance = documentSection("src/AGENTS.md", "Live machines");
+  const overview = guidance.trim().split("\n\n")[0] ?? "";
+
+  const references = overview
+    .matchAll(/`(?<name>\w+)`/gu)
+    .map(([, name]) => name)
+    .filter((name) => name !== "createMachine")
+    .toArray();
+
+  assert.deepEqual(
+    references.toSorted(),
+    found.map(({ name }) => name),
+    "Update the machine references in the src/AGENTS.md overview"
+  );
 });

@@ -6,7 +6,7 @@ import type { AnyActorLogic, EventFromLogic, SnapshotFrom } from "xstate";
 
 import type { ClaimKey } from "#platform/claims/claim-key.ts";
 import { warnUnlessInterrupted } from "#platform/error.ts";
-import type { ActivationRuntime } from "#platform/mailroom.ts";
+import type { ActivationRuntime } from "#platform/mailroom/activation-runtime.ts";
 import { commandPaths } from "#platform/mailroom/command-paths.ts";
 import { TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
 import { keyedLock } from "#platform/mailroom/keyed-lock.ts";
