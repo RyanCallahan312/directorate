@@ -1,9 +1,7 @@
 import {
   Context,
-  Deferred,
   Effect,
   Exit,
-  Function,
   Layer,
   Option,
   Path,
@@ -20,10 +18,10 @@ import {
 import { openLeaseFile } from "#records/lease/file.ts";
 import type { LeaseFile } from "#records/lease/file.ts";
 import { openHolding } from "#records/lease/holding.ts";
+import type { SharedHolding } from "#records/lease/holding.ts";
 import { LeaseGranted, LeaseOutcomeSchema } from "#records/lease/protocol.ts";
 import type { HeldElsewhere } from "#records/lease/protocol.ts";
 import { holdingKey, leaseRegistry } from "#records/lease/registry.ts";
-import type { SharedHolding } from "#records/lease/registry.ts";
 import { defaultStateRoot, StateRoot } from "#records/state-root.ts";
 
 const coveredRoots = Effect.gen(function* coveredRoots() {
@@ -41,15 +39,16 @@ const coveredRoots = Effect.gen(function* coveredRoots() {
 type RootTake = Result.Result<string, HeldElsewhere>;
 
 const startHolding = (root: string, pid: number, files: LeaseFile["Service"]) =>
-  Effect.acquireRelease(openHolding(root, pid, files), ({ holding }) =>
-    Effect.promise(holding.release)
+  Effect.acquireRelease(
+    openHolding(root, pid, files),
+    ({ holding }) => holding.release
   ).pipe(
     Effect.map(({ holding, placed }) =>
       placed.pipe(
         Effect.map((refused): Option.Option<RootTake> =>
           Option.some(
             Option.match(refused, {
-              onNone: () => Result.succeed(holding.token()),
+              onNone: () => Result.succeed(holding.token),
               onSome: (holder) => Result.fail(holder),
             })
           )
@@ -60,96 +59,80 @@ const startHolding = (root: string, pid: number, files: LeaseFile["Service"]) =>
 
 const joinHolding = (current: SharedHolding) =>
   Effect.acquireRelease(Effect.sync(current.retain), (retained) =>
-    retained ? Effect.promise(current.release) : Effect.void
+    retained ? current.release : Effect.void
   ).pipe(
     Effect.map((retained) =>
       retained
-        ? Effect.promise(current.ready).pipe(
+        ? current.ready.pipe(
             Effect.map((ready): Option.Option<RootTake> =>
-              ready
-                ? Option.some(Result.succeed(current.token()))
-                : Option.none()
+              ready ? Option.some(Result.succeed(current.token)) : Option.none()
             )
           )
-        : Effect.promise(current.released).pipe(
-            Effect.as(Option.none<RootTake>())
-          )
+        : current.released.pipe(Effect.as(Option.none<RootTake>()))
     )
   );
 
-const rootAcquisition = (pid: number, files: LeaseFile["Service"]) =>
-  Effect.gen(function* prepareAcquisition() {
-    const { withPermit } = yield* processLock("serverLease");
+const rootAcquisition = Effect.fnUntraced(function* prepareAcquisition(
+  pid: number,
+  files: LeaseFile["Service"]
+) {
+  const { withPermit } = yield* processLock("serverLease");
 
-    const attempt = Effect.fnUntraced(function* attempt(
-      root: string,
-      key: string
-    ) {
-      const scope = yield* Scope.fork(yield* Effect.scope);
+  const attempt = Effect.fnUntraced(function* attempt(
+    root: string,
+    key: string
+  ) {
+    const scope = yield* Scope.fork(yield* Effect.scope);
 
-      return yield* withPermit(
-        key,
-        Effect.suspend(() => {
-          const current = leaseRegistry()[key];
+    return yield* withPermit(
+      key,
+      Effect.suspend(() => {
+        const current = leaseRegistry().get(key);
 
-          return current === undefined
-            ? startHolding(root, pid, files)
-            : joinHolding(current);
-        })
-      ).pipe(
-        Scope.provide(scope),
-        Effect.flatten,
-        Effect.onExit((exit) =>
-          Exit.isSuccess(exit) && Option.isSome(exit.value)
-            ? Effect.void
-            : Scope.close(scope, Exit.void)
-        )
-      );
-    });
-
-    return (root: string) =>
-      attempt(root, holdingKey(pid, root)).pipe(
-        Effect.repeat({ until: Option.isSome }),
-        Effect.map(Option.getOrThrow)
-      );
+        return current === undefined
+          ? startHolding(root, pid, files)
+          : joinHolding(current);
+      })
+    ).pipe(
+      Scope.provide(scope),
+      Effect.flatten,
+      Effect.onExit((exit) =>
+        Exit.isSuccess(exit) && Option.isSome(exit.value)
+          ? Effect.void
+          : Scope.close(scope, Exit.void)
+      )
+    );
   });
 
-const grantLoss =
-  (pid: number, roots: readonly string[]) => (grant: LeaseGranted) =>
-    Effect.gen(function* awaitLoss() {
-      const holdings = roots.map(
-        (root) => leaseRegistry()[holdingKey(pid, root)]
-      );
+  return (root: string) =>
+    attempt(root, holdingKey(pid, root)).pipe(
+      Effect.repeat({ until: Option.isSome }),
+      Effect.map(Option.getOrThrow)
+    );
+});
 
-      if (
-        holdings.map((holding) => holding?.token() ?? "").join(" ") !==
-        grant.token
-      ) {
-        return;
-      }
+const grantLoss = (pid: number, roots: readonly string[]) =>
+  Effect.fnUntraced(function* awaitLoss(grant: LeaseGranted) {
+    const holdings = roots.map((root) =>
+      leaseRegistry().get(holdingKey(pid, root))
+    );
 
-      const lost = yield* Deferred.make<undefined>();
-      const run = Effect.runSyncWith(yield* Effect.context<never>());
+    if (
+      holdings.map((holding) => holding?.token ?? "").join(" ") !== grant.token
+    ) {
+      return;
+    }
 
-      const finish = () => {
-        run(Deferred.succeed(lost, undefined));
-      };
+    const losses = holdings.flatMap((holding) =>
+      holding === undefined ? [] : [holding.lost]
+    );
 
-      yield* Effect.acquireUseRelease(
-        Effect.sync(() =>
-          holdings.map(
-            (holding) => holding?.onLost(finish) ?? Function.constVoid
-          )
-        ),
-        () => Deferred.await(lost),
-        (stops) =>
-          Effect.sync(() => {
-            for (const stop of stops) {
-              stop();
-            }
-          })
-      );
-    });
+    if (losses.length === 0) {
+      return;
+    }
+
+    yield* Effect.raceAll(losses);
+  });
 
 const make = Effect.gen(function* make() {
   const { pid } = yield* ProcessIdentity;

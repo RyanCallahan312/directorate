@@ -1,60 +1,57 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Queue } from "effect";
 
 import type { ClaimKey } from "#platform/claims/claim-key.ts";
 
-const BULLETIN = Symbol.for("@rc312/opencode-directorate/bulletin@1");
-
-const bulletins = (): Map<string, Set<() => void>> => {
-  const found: unknown = Object.getOwnPropertyDescriptor(
-    globalThis,
-    BULLETIN
-  )?.value;
-
-  if (found instanceof Map) {
-    return found;
-  }
-
-  const changeBulletin = new Map<string, Set<() => void>>();
-  Object.defineProperty(globalThis, BULLETIN, { value: changeBulletin });
+const makeChangeBulletin = () => {
+  const changeBulletin = new Map<ClaimKey, Set<Queue.Queue<true>>>();
 
   return changeBulletin;
 };
 
-export const bulletinService = {
+const bulletins = makeChangeBulletin();
+
+export const bulletinTable = () => bulletins;
+
+const make = Effect.sync(() => ({
   announce: (key: ClaimKey) =>
     Effect.sync(() => {
-      for (const listener of bulletins().get(key) ?? []) {
-        try {
-          listener();
-        } catch {
-          continue;
-        }
+      for (const subscriber of bulletins.get(key) ?? []) {
+        Queue.offerUnsafe(subscriber, true);
       }
     }),
-  subscribe: (key: ClaimKey, listener: () => void) => {
-    const entry = () => listener();
+  subscribe: (key: ClaimKey) =>
+    Effect.acquireRelease(
+      Queue.sliding<true>(1).pipe(
+        Effect.tap((queue) =>
+          Effect.sync(() => {
+            const changeBulletin =
+              bulletins.get(key) ?? new Set<Queue.Queue<true>>();
 
-    return Effect.sync(() => {
-      const table = bulletins();
-      const changeBulletin = table.get(key) ?? new Set<() => void>();
+            changeBulletin.add(queue);
+            bulletins.set(key, changeBulletin);
+          })
+        )
+      ),
+      (queue) =>
+        Effect.sync(() => {
+          const changeBulletin = bulletins.get(key);
 
-      changeBulletin.add(entry);
-      table.set(key, changeBulletin);
+          if (changeBulletin === undefined) {
+            return;
+          }
 
-      return () => {
-        changeBulletin.delete(entry);
+          changeBulletin.delete(queue);
 
-        if (changeBulletin.size === 0 && table.get(key) === changeBulletin) {
-          table.delete(key);
-        }
-      };
-    });
-  },
-};
+          if (changeBulletin.size === 0) {
+            bulletins.delete(key);
+          }
+        })
+    ).pipe(Effect.map((queue): Queue.Dequeue<true> => queue)),
+}));
 
 export class ChangeBulletin extends Context.Service<
   ChangeBulletin,
-  typeof bulletinService
+  Effect.Success<typeof make>
 >()("directorate/ChangeBulletin") {
-  static readonly layer = Layer.succeed(ChangeBulletin, bulletinService);
+  static readonly layer = Layer.effect(ChangeBulletin, make);
 }

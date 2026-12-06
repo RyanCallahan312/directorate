@@ -5,11 +5,24 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Deferred, Effect, Exit, FileSystem, Layer, Scope } from "effect";
-import type { Duration } from "effect";
+import * as NodePath from "@effect/platform-node/NodePath";
+import {
+  Clock,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Latch,
+  Layer,
+  Path,
+  Queue,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { nodeLayer } from "../../src/platform/platform.ts";
@@ -21,7 +34,6 @@ import {
   globalSettings,
   harness,
   orTestEnd,
-  releasable,
   reload,
   repo,
   sealOf,
@@ -50,20 +62,25 @@ const holdingCommits = () => {
 
   const layer = Layer.effect(
     FileSystem.FileSystem,
-    Effect.map(Effect.service(FileSystem.FileSystem), (fs) => ({
-      ...fs,
-      rename: (from: string, to: string) =>
-        armed && path.basename(to) === "seal.json"
-          ? Effect.sync(() => {
-              armed = false;
-            }).pipe(
-              Effect.andThen(Deferred.succeed(entered, true)),
-              Effect.andThen(orTestEnd(Deferred.await(release))),
-              Effect.andThen(fs.rename(from, to))
-            )
-          : fs.rename(from, to),
-    }))
-  ).pipe(Layer.provide(NodeFileSystem.layer));
+    Effect.gen(function* holdingFileSystem() {
+      const fs = yield* FileSystem.FileSystem;
+      const files = yield* Path.Path;
+
+      return {
+        ...fs,
+        rename: (from: string, to: string) =>
+          armed && files.basename(to) === "seal.json"
+            ? Effect.sync(() => {
+                armed = false;
+              }).pipe(
+                Effect.andThen(Deferred.succeed(entered, true)),
+                Effect.andThen(orTestEnd(Deferred.await(release))),
+                Effect.andThen(fs.rename(from, to))
+              )
+            : fs.rename(from, to),
+      };
+    })
+  ).pipe(Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)));
 
   return {
     arm: () => {
@@ -77,6 +94,20 @@ const holdingCommits = () => {
 
 const reviewDiff = (h: Awaited<ReturnType<typeof harness>>, seal: string) =>
   h.call("directorate_diff", { seal });
+
+const assertCloseWaitsForCommit = async (closing: Promise<void>) => {
+  const status = await runPromise(
+    Effect.promise(() => closing).pipe(
+      Effect.as("closed"),
+      Effect.timeoutOrElse({
+        duration: "15 millis",
+        orElse: () => Effect.succeed("waiting"),
+      })
+    )
+  );
+
+  assert.equal(status, "waiting", "the close waits for the commit in flight");
+};
 
 test("closing an activation mid receipt commit waits for it, and the next activation reads it settled", async () => {
   const fs = holdingCommits();
@@ -104,14 +135,7 @@ test("closing an activation mid receipt commit waits for it, and the next activa
 
   const closing = runPromise(Scope.close(h.scope, Exit.void));
 
-  assert.equal(
-    await Promise.race([
-      closing.then(() => "closed"),
-      delay(15, "waiting", { ref: false }),
-    ]),
-    "waiting",
-    "the close waits for the commit in flight"
-  );
+  await assertCloseWaitsForCommit(closing);
 
   await fs.release();
   await closing;
@@ -185,14 +209,7 @@ test("closing the last activation mid commit keeps the server lease until the co
 
   const closing = runPromise(Scope.close(h.scope, Exit.void));
 
-  assert.equal(
-    await Promise.race([
-      closing.then(() => "closed"),
-      delay(15, "waiting", { ref: false }),
-    ]),
-    "waiting",
-    "the close waits for the commit in flight"
-  );
+  await assertCloseWaitsForCommit(closing);
   assert.ok(existsSync(leaseFile), "the lease stays while a writer commits");
 
   const taken = await otherServerTakes();
@@ -211,16 +228,54 @@ test("closing the last activation mid commit keeps the server lease until the co
   );
 });
 
+/** Signal only once the 30-second cap is registered on the virtual clock. */
+const watchCloseCap = Effect.gen(function* watchCloseCap() {
+  const clock = yield* Clock.Clock;
+  const context = yield* Effect.context<never>();
+  const cap = yield* Latch.make();
+  let watching = false;
+
+  const run = Effect.runPromiseWith(
+    Context.add(context, Clock.Clock, {
+      ...clock,
+      sleep: Effect.fnUntraced(function* sleepAtCap(
+        duration: Duration.Duration
+      ) {
+        if (!watching || Duration.toMillis(duration) !== 30_000) {
+          return yield* clock.sleep(duration);
+        }
+
+        watching = false;
+
+        const sleeping = yield* Effect.forkChild(clock.sleep(duration), {
+          startImmediately: true,
+        });
+
+        yield* cap.open;
+        yield* Fiber.join(sleeping);
+      }),
+    })
+  );
+
+  return {
+    arm: () => {
+      watching = true;
+    },
+    registered: () => run(cap.await),
+    run,
+  };
+});
+
 test("past the close's 30-second cap a replacement activation cannot become the review's writer until the old commit lands, and does right after", () => {
   expectWarnings(/closing the mailroom took longer than 30 seconds/u);
 
   return runPromise(
     Effect.gen(function* overCap() {
-      yield* TestClock.setTime(Date.now());
-      const context = yield* Effect.context<never>();
-
-      const run = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.runPromiseWith(context)(effect);
+      yield* TestClock.setTime(
+        yield* TestClock.withLive(Clock.currentTimeMillis)
+      );
+      const cap = yield* watchCloseCap;
+      const { run } = cap;
 
       const adjust = (duration: Duration.Input) =>
         run(TestClock.adjust(duration));
@@ -254,8 +309,9 @@ test("past the close's 30-second cap a replacement activation cannot become the 
         const before = await reviewHolder(seal);
         assert.ok(before, "the review's writer runs in the old activation");
 
+        cap.arm();
         const closing = run(Scope.close(h.scope, Exit.void));
-        await delay(20);
+        await cap.registered();
         await adjust("30 seconds");
         await closing;
 
@@ -303,12 +359,11 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
 
   return runPromise(
     Effect.gen(function* deposed() {
-      yield* TestClock.setTime(Date.now());
-      const context = yield* Effect.context<never>();
-      const runSync = Effect.runSyncWith(context);
-
-      const run = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.runPromiseWith(context)(effect);
+      yield* TestClock.setTime(
+        yield* TestClock.withLive(Clock.currentTimeMillis)
+      );
+      const cap = yield* watchCloseCap;
+      const { run } = cap;
 
       const adjust = (duration: Duration.Input) =>
         run(TestClock.adjust(duration));
@@ -353,10 +408,10 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
           rmSync(leaseFileAt(root), { force: true });
         }
 
+        cap.arm();
         await adjust("15 seconds");
-        await delay(25);
+        await cap.registered();
         await adjust("30 seconds");
-        await delay(5);
 
         // The Station waited at most 30 seconds for the writers: it stands by, though one still commits.
         await assert.rejects(
@@ -370,28 +425,31 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
         );
 
         const key = reviewClaimKey(seal);
-        const released = Promise.withResolvers<true>();
 
-        const unsubscribe = await runPromise(
+        await runPromise(
           useProcessClaims((claims) =>
-            claims.subscribe(key, () => {
-              if (runSync(claims.holderOf(key)) === undefined) {
-                released.resolve(true);
-              }
-            })
+            Effect.gen(function* awaitRelease() {
+              const heard = yield* claims.subscribe(key);
+
+              yield* Effect.promise(() => fs.release());
+              const diff = yield* Effect.promise(() => diffing);
+              assert.match(diff.content, /export const b = 2/u);
+
+              // The command's answer is not the Pump's claim release.
+              yield* orTestEnd(
+                Queue.take(heard).pipe(
+                  Effect.andThen(claims.holderOf(key)),
+                  Effect.repeat({ until: (holder) => holder === undefined })
+                )
+              );
+              assert.equal(
+                yield* claims.holderOf(key),
+                undefined,
+                "then it lets go"
+              );
+            }).pipe(Effect.scoped)
           ).pipe(Effect.provide(writerCapabilities))
         );
-
-        try {
-          await fs.release();
-          const diff = await diffing;
-          assert.match(diff.content, /export const b = 2/u);
-          // The command's answer is not the Pump's claim release.
-          await releasable(released.promise);
-          assert.equal(await reviewHolder(seal), undefined, "then it lets go");
-        } finally {
-          unsubscribe();
-        }
       });
     }).pipe(Effect.provide(TestClock.layer()))
   );

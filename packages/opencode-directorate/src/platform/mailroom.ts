@@ -10,6 +10,7 @@ import {
   Scope,
 } from "effect";
 import type { Duration } from "effect";
+import { SecureRandom } from "effect/crypto";
 import type { AnyActorLogic } from "xstate";
 
 import { ActivationIdSchema } from "#platform/activation-id.ts";
@@ -30,7 +31,10 @@ import {
 import type { ActivationSnapshot } from "#platform/mailroom/activation/machine/selectors.ts";
 import { activationRegistration } from "#platform/mailroom/activation/registration.ts";
 import { CLOSE_DEADLINE, TOOL_DEADLINE } from "#platform/mailroom/deadlines.ts";
-import { inspection } from "#platform/mailroom/inspect.ts";
+import {
+  registerSettled,
+  unregisterSettled,
+} from "#platform/mailroom/inspect.ts";
 import { keyedActorFamily } from "#platform/mailroom/keyed-actor-family.ts";
 import type { FamilySpec } from "#platform/mailroom/keyed-actor-family.ts";
 import { postedWorkIn } from "#platform/mailroom/posted-work.ts";
@@ -56,7 +60,8 @@ export type { MailroomError } from "#platform/mailroom/request-failures.ts";
 const makeActivationScopes = Effect.gen(function* activationScopes() {
   const claims = yield* WriterClaims;
   const bulletin = yield* ChangeBulletin;
-  const epoch = ActivationIdSchema.make(crypto.randomUUID());
+  const random = yield* SecureRandom.SecureRandom;
+  const epoch = ActivationIdSchema.make(yield* random.uuidV4());
   const root = yield* Scope.make();
   const afterDrain = yield* Scope.make();
   const lifetime = yield* Scope.make();
@@ -83,121 +88,117 @@ const makeActivationScopes = Effect.gen(function* activationScopes() {
 
 type ActivationScopes = Effect.Success<typeof makeActivationScopes>;
 
-const controlActivation = (scopes: ActivationScopes) =>
-  Effect.gen(function* activationControl() {
-    const { claims, epoch, lifetime, registration } = scopes;
+const controlActivation = Effect.fnUntraced(function* activationControl(
+  scopes: ActivationScopes
+) {
+  const { claims, epoch, lifetime, registration } = scopes;
 
-    const activation = yield* createEffectActor(activationMachine).pipe(
-      Effect.provideService(
-        ActivationDesk,
-        ActivationDesk.of(activationDesk(registration.drain))
-      ),
-      Effect.provideService(Scope.Scope, lifetime)
+  const activation = yield* createEffectActor(activationMachine).pipe(
+    Effect.provideService(
+      ActivationDesk,
+      ActivationDesk.of(activationDesk(registration.drain))
+    ),
+    Effect.provideService(Scope.Scope, lifetime)
+  );
+
+  const tellActivation = (event: Parameters<typeof activation.send>[0]) =>
+    Effect.suspend(() =>
+      isActivationActive(activation.getSnapshot())
+        ? sendAndAwait(activation, event).pipe(Effect.ignore)
+        : Effect.void
     );
 
-    const tellActivation = (event: Parameters<typeof activation.send>[0]) =>
-      Effect.suspend(() =>
-        isActivationActive(activation.getSnapshot())
-          ? sendAndAwait(activation, event).pipe(Effect.ignore)
-          : Effect.void
-      );
+  const refusing = claims
+    .isFenced(epoch)
+    .pipe(
+      Effect.map(
+        (fenced) => fenced || !isActivationOpen(activation.getSnapshot())
+      )
+    );
 
-    const refusing = claims
-      .isFenced(epoch)
-      .pipe(
-        Effect.map(
-          (fenced) => fenced || !isActivationOpen(activation.getSnapshot())
+  const until = (pass: (snapshot: ActivationSnapshot) => boolean) =>
+    waitFor(activation, pass).pipe(
+      Effect.catchTag("ActorStoppedError", () => Effect.void),
+      Effect.asVoid
+    );
+
+  const fence = claims
+    .fence(epoch)
+    .pipe(Effect.andThen(tellActivation({ type: "FENCE" })));
+
+  return {
+    drained: until(isActivationDrained),
+    fence,
+    isQuiet: () => isActivationQuiet(activation.getSnapshot()),
+    opened: until(isActivationOpenOrFenced).pipe(
+      Effect.andThen(
+        Effect.sync(
+          () =>
+            isActivationActive(activation.getSnapshot()) &&
+            isActivationOpen(activation.getSnapshot())
         )
-      );
-
-    const until = (pass: (snapshot: ActivationSnapshot) => boolean) =>
-      waitFor(activation, pass).pipe(
-        Effect.catchTag("ActorStoppedError", () => Effect.void),
-        Effect.asVoid
-      );
-
-    const fence = claims
-      .fence(epoch)
-      .pipe(Effect.andThen(tellActivation({ type: "FENCE" })));
-
-    return {
-      drained: until(isActivationDrained),
-      fence,
-      isQuiet: () => isActivationQuiet(activation.getSnapshot()),
-      opened: until(isActivationOpenOrFenced).pipe(
-        Effect.andThen(
-          Effect.sync(
-            () =>
-              isActivationActive(activation.getSnapshot()) &&
-              isActivationOpen(activation.getSnapshot())
-          )
-        )
-      ),
-      refusing,
-      resume: tellActivation({ type: "RESUME" }),
-      suspend: tellActivation({ type: "SUSPEND" }).pipe(
-        Effect.andThen(until(isStandDownComplete))
-      ),
-      taking: refusing.pipe(Effect.map((refused) => !refused)),
-    };
-  });
+      )
+    ),
+    refusing,
+    resume: tellActivation({ type: "RESUME" }),
+    suspend: tellActivation({ type: "SUSPEND" }).pipe(
+      Effect.andThen(until(isStandDownComplete))
+    ),
+    taking: refusing.pipe(Effect.map((refused) => !refused)),
+  };
+});
 
 type ActivationControl = Effect.Success<ReturnType<typeof controlActivation>>;
 
-const closeActivation = (
+const closeActivation = Effect.fnUntraced(function* close(
   scopes: ActivationScopes,
   control: ActivationControl
-) =>
-  Effect.gen(function* close() {
-    const {
-      afterDrain,
-      claims,
-      epoch,
-      lifetime,
-      postedWork,
-      registration,
-      root,
-    } = scopes;
+) {
+  const {
+    afterDrain,
+    claims,
+    epoch,
+    lifetime,
+    postedWork,
+    registration,
+    root,
+  } = scopes;
 
-    const { drained, fence } = control;
+  const { drained, fence } = control;
 
-    yield* registration.closeIngress;
-    yield* fence;
+  yield* registration.closeIngress;
+  yield* fence;
 
-    const finishing = yield* drained.pipe(
-      Effect.andThen(
-        postedWork.awaitCallbacks.pipe(Effect.timeoutOption(CLOSE_DEADLINE))
-      ),
-      Effect.andThen(Scope.close(root, Exit.void)),
-      Effect.andThen(claims.releaseAll(epoch)),
-      Effect.andThen(
-        Effect.sync(() => {
-          inspection().settled.delete(epoch);
-        })
-      ),
-      Effect.ensuring(Scope.close(afterDrain, Exit.void)),
-      Effect.ensuring(Scope.close(lifetime, Exit.void)),
-      Effect.uninterruptible,
-      Effect.forkDetach
+  const finishing = yield* drained.pipe(
+    Effect.andThen(
+      postedWork.awaitCallbacks.pipe(Effect.timeoutOption(CLOSE_DEADLINE))
+    ),
+    Effect.andThen(Scope.close(root, Exit.void)),
+    Effect.andThen(claims.releaseAll(epoch)),
+    Effect.andThen(unregisterSettled(epoch)),
+    Effect.ensuring(Scope.close(afterDrain, Exit.void)),
+    Effect.ensuring(Scope.close(lifetime, Exit.void)),
+    Effect.uninterruptible,
+    Effect.forkDetach
+  );
+
+  const finished = yield* Fiber.join(finishing).pipe(
+    Effect.timeoutOption(CLOSE_DEADLINE)
+  );
+
+  if (Option.isNone(finished)) {
+    yield* Effect.logWarning(
+      "[directorate] closing the mailroom took longer than 30 seconds; its writers finish in the background and keep their claims until they stop"
     );
-
-    const finished = yield* Fiber.join(finishing).pipe(
-      Effect.timeoutOption(CLOSE_DEADLINE)
-    );
-
-    if (Option.isNone(finished)) {
-      yield* Effect.logWarning(
-        "[directorate] closing the mailroom took longer than 30 seconds; its writers finish in the background and keep their claims until they stop"
-      );
-    }
-  });
+  }
+});
 
 const acquireActivation = Effect.gen(function* activationRuntime() {
   const scopes = yield* makeActivationScopes;
   const control = yield* controlActivation(scopes);
   const probe = () => scopes.registration.isQuiescent(control.isQuiet);
 
-  inspection().settled.set(scopes.epoch, probe);
+  yield* registerSettled(scopes.epoch, probe);
   yield* Effect.addFinalizer(() => closeActivation(scopes, control));
 
   return { ...scopes, ...control, isQuiescent: Effect.sync(probe) };

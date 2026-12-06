@@ -2,20 +2,14 @@ import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { ActivationIdSchema } from "#platform/activation-id.ts";
 import type { ActivationId } from "#platform/activation-id.ts";
-import {
-  bulletinService,
-  ChangeBulletin,
-} from "#platform/claims/change-bulletin.ts";
+import { ChangeBulletin } from "#platform/claims/change-bulletin.ts";
 import type {
   ClaimFamilySchema,
   ClaimKey,
 } from "#platform/claims/claim-key.ts";
 import { claimsTable } from "#platform/claims/claims-table.ts";
 import type { ClaimsTable } from "#platform/claims/claims-table.ts";
-import {
-  SessionHints,
-  sessionHintsOf,
-} from "#platform/claims/session-hints.ts";
+import { SessionHints } from "#platform/claims/session-hints.ts";
 import { asSealId } from "#seal/seal-id.ts";
 
 export { ChangeBulletin } from "#platform/claims/change-bulletin.ts";
@@ -40,7 +34,7 @@ export class ClaimHolder extends Schema.Class<
   { readonly brand: unique symbol }
 >("directorate/ClaimHolder")({
   epoch: ActivationIdSchema,
-  holder: Schema.String,
+  holder: ActivationIdSchema,
 }) {}
 
 export class ClaimGranted extends Schema.TaggedClass<
@@ -51,7 +45,7 @@ export class ClaimGranted extends Schema.TaggedClass<
 class HeldBy extends Schema.TaggedClass<
   HeldBy,
   { readonly brand: unique symbol }
->()("HeldBy", { epoch: ActivationIdSchema, holder: Schema.String }) {}
+>()("HeldBy", { epoch: ActivationIdSchema, holder: ActivationIdSchema }) {}
 
 class Fenced extends Schema.TaggedClass<
   Fenced,
@@ -69,10 +63,7 @@ const holderOfUnsafe = (table: ClaimsTable, key: ClaimKey) => {
 
   return holder === undefined
     ? undefined
-    : ClaimHolder.make({
-        epoch: ActivationIdSchema.make(table.epochs.get(key) ?? ""),
-        holder,
-      });
+    : ClaimHolder.make({ epoch: holder, holder });
 };
 
 const claimedUnsafe = (table: ClaimsTable, family: ClaimFamily) => {
@@ -83,13 +74,16 @@ const claimedUnsafe = (table: ClaimsTable, family: ClaimFamily) => {
   );
 };
 
-const releaseUnsafe = (table: ClaimsTable, key: ClaimKey, holder: string) => {
+const releaseUnsafe = (
+  table: ClaimsTable,
+  key: ClaimKey,
+  holder: ActivationId
+) => {
   if (table.holders.get(key) !== holder) {
     return false;
   }
 
   table.holders.delete(key);
-  table.epochs.delete(key);
 
   return true;
 };
@@ -103,14 +97,10 @@ const claim = (table: ClaimsTable, key: ClaimKey, holder: ActivationId) =>
     const current = table.holders.get(key);
 
     if (current !== undefined) {
-      return HeldBy.make({
-        epoch: ActivationIdSchema.make(table.epochs.get(key) ?? ""),
-        holder: current,
-      });
+      return HeldBy.make({ epoch: current, holder: current });
     }
 
     table.holders.set(key, holder);
-    table.epochs.set(key, holder);
 
     return ClaimGranted.make({});
   });
@@ -119,15 +109,9 @@ const releaseAll = (table: ClaimsTable, epoch: ActivationId) =>
   Effect.sync(() => {
     table.fenced.delete(epoch);
 
-    return [...table.epochs].flatMap(([key, of]) => {
-      const holder = table.holders.get(key);
-
-      return of === epoch &&
-        holder !== undefined &&
-        releaseUnsafe(table, key, holder)
-        ? [key]
-        : [];
-    });
+    return [...table.holders].flatMap(([key, holder]) =>
+      holder === epoch && releaseUnsafe(table, key, holder) ? [key] : []
+    );
   });
 
 const writerClaimsOf = (table: ClaimsTable) => ({
@@ -160,15 +144,8 @@ export class WriterClaims extends Context.Service<
   );
 }
 
-export const writerCapabilities = Layer.effectContext(
-  Effect.sync(() => {
-    const table = claimsTable();
-    const writers = writerClaimsOf(table);
-    const hints = sessionHintsOf(table);
-
-    return Context.make(WriterClaims, writers).pipe(
-      Context.add(SessionHints, hints),
-      Context.add(ChangeBulletin, bulletinService)
-    );
-  })
+export const writerCapabilities = Layer.mergeAll(
+  WriterClaims.layer,
+  SessionHints.layer,
+  ChangeBulletin.layer
 );

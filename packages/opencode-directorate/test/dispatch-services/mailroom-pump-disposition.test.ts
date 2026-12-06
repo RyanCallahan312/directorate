@@ -30,6 +30,7 @@ import {
   Schema,
   Scope,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 import type { EventRejection } from "xstate";
 
@@ -181,7 +182,8 @@ const scenario = Effect.gen(function* scenario() {
                 : claims.claim(...args);
             }),
         })
-      )
+      ),
+      Layer.provide(SecureRandom.layerWebCrypto)
     ),
     scope
   ).pipe(Effect.provideContext(capabilities));

@@ -1,48 +1,22 @@
-import { Schema } from "effect";
-
 const HEARD_KEPT = 512;
 
-const HEARD = Symbol.for("@rc312/opencode-directorate/heard@1");
+const heard = new Set<string>();
 
-const freshHeard = () => ({
-  ids: new Set<string>(),
-  layout: 1,
-  order: Array.of<string>(),
-});
-
-type Heard = ReturnType<typeof freshHeard>;
-
-const isHeard = (u: unknown): u is Heard =>
-  Schema.is(Schema.Struct({ layout: Schema.Literal(1) }))(u);
-
-const heard = () => {
-  const found = Object.getOwnPropertyDescriptor(globalThis, HEARD)?.value;
-
-  if (isHeard(found)) {
-    return found;
-  }
-
-  const made = freshHeard();
-  Object.defineProperty(globalThis, HEARD, { value: made });
-
-  return made;
-};
+export const heardTable = () => heard;
 
 export const firstHearing = (id: string) => {
-  const ring = heard();
-
-  if (ring.ids.has(id)) {
+  if (heard.has(id)) {
     return false;
   }
 
-  ring.ids.add(id);
-  ring.order.push(id);
+  heard.add(id);
 
-  for (const old of ring.order.splice(
-    0,
-    Math.max(0, ring.order.length - HEARD_KEPT)
-  )) {
-    ring.ids.delete(old);
+  for (const oldest of heard) {
+    if (heard.size <= HEARD_KEPT) {
+      break;
+    }
+
+    heard.delete(oldest);
   }
 
   return true;

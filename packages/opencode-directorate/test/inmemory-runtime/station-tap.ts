@@ -1,8 +1,6 @@
 import { afterEach, test } from "bun:test";
 // Station admission, subscription lifetime, live event delivery, and process-wide deduplication.
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 
 import { Location } from "@opencode/schema/location";
 import { createEffectActor, setupEffect } from "@xstate/effect";
@@ -14,13 +12,13 @@ import {
   Fiber,
   Layer,
   Option,
-  Predicate,
   PubSub,
   Ref,
   Schema,
   Scope,
   Stream,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import { claimKey, WriterClaims } from "../../src/platform/claims.ts";
@@ -37,7 +35,9 @@ import {
   stationDuties,
 } from "../../src/platform/station.ts";
 import type { HostEvent } from "../../src/platform/station.ts";
+import { heardTable } from "../../src/platform/station/heard.ts";
 import { TAP_BACKOFF } from "../../src/platform/station/protocol.ts";
+import { tapsTable } from "../../src/platform/station/taps.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 import { readersFor } from "../machine-protocol/family-readers.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
@@ -118,7 +118,8 @@ const activate = (location: string, given: ReturnType<typeof duties>) =>
     const services = yield* Layer.buildWithScope(
       Station.layerAt(location).pipe(
         Layer.provideMerge(Mailroom.layer),
-        Layer.provideMerge(writerCapabilities)
+        Layer.provideMerge(writerCapabilities),
+        Layer.provide(SecureRandom.layerWebCrypto)
       ),
       scope
     );
@@ -164,7 +165,10 @@ for (const first of ["host", "Mailroom"] as const) {
         const host = yield* Scope.fork(root, "sequential");
 
         const services = yield* Layer.buildWithScope(
-          Mailroom.layer.pipe(Layer.provideMerge(writerCapabilities)),
+          Mailroom.layer.pipe(
+            Layer.provideMerge(writerCapabilities),
+            Layer.provide(SecureRandom.layerWebCrypto)
+          ),
           mailbox
         );
 
@@ -210,19 +214,7 @@ for (const first of ["host", "Mailroom"] as const) {
           Station
         );
 
-        const tapRegistered = () => {
-          const value: unknown = Object.getOwnPropertyDescriptor(
-            globalThis,
-            Symbol.for("@rc312/opencode-directorate/taps@1")
-          )?.value;
-
-          assert.ok(
-            Predicate.hasProperty(value, "locations") &&
-              value.locations instanceof Map
-          );
-
-          return value.locations.has(location);
-        };
+        const tapRegistered = () => tapsTable().has(location);
 
         yield* Effect.addFinalizer(() =>
           Effect.gen(function* earlierRegistration() {
@@ -284,22 +276,12 @@ for (const first of ["host", "Mailroom"] as const) {
     ));
 }
 
-const checkLazyHearing = () =>
+test("the live heard ring records only ID-bearing events that reach deduplication", () =>
   scenario((world) =>
     Effect.gen(function* lazyHearing() {
-      const symbol = Symbol.for("@rc312/opencode-directorate/heard@1");
-
-      const descriptor = () =>
-        Object.getOwnPropertyDescriptor(globalThis, symbol);
-
-      assert.equal(descriptor(), undefined, "import did not install it");
       const a = yield* activate("lazy-live-ring", duties(world));
       yield* subscriptionsReach(world, 1);
-      assert.equal(
-        descriptor(),
-        undefined,
-        "opening the tap did not install it"
-      );
+      assert.equal(heardTable().size, 0, "opening the tap records no IDs");
 
       yield* PubSub.publish(
         world.host,
@@ -308,51 +290,19 @@ const checkLazyHearing = () =>
       yield* flush;
       assert.deepEqual(yield* Ref.get(world.applied), [""]);
       assert.equal(
-        descriptor(),
-        undefined,
-        "an event without an ID did not install it"
+        heardTable().size,
+        0,
+        "an event without an ID is not recorded"
       );
 
-      yield* PubSub.publish(world.host, hostEvent("session.idle"));
+      const event = hostEvent("session.idle");
+      yield* PubSub.publish(world.host, event);
       yield* flush;
-      const installed = descriptor();
-      assert.ok(installed);
-      assert.deepEqual(
-        [installed.writable, installed.enumerable, installed.configurable],
-        [false, false, false]
-      );
+      assert.equal(heardTable().has(event.id), true);
       yield* a.close;
-      assert.equal(descriptor()?.value, installed.value);
+      assert.equal(heardTable().has(event.id), true);
     })
-  );
-
-const runBun = promisify(execFile);
-
-test("the live heard slot installs only on an ID-bearing event that reaches deduplication", async () => {
-  if (process.env.DIRECTORATE_HEARD_PROBE === "1") {
-    await checkLazyHearing();
-
-    return;
-  }
-
-  // The nonconfigurable slot can already be installed by any test sharing this process.
-  const { stderr } = await runBun(
-    process.execPath,
-    [
-      "test",
-      "--only-failures",
-      "--test-name-pattern",
-      "^the live heard slot installs only on an ID-bearing event that reaches deduplication$",
-      import.meta.filename,
-    ],
-    {
-      env: { ...process.env, DIRECTORATE_HEARD_PROBE: "1" },
-      timeout: 30_000,
-    }
-  );
-
-  assert.match(stderr, /^\s*1 pass$/mu);
-});
+  ));
 
 test("the live heard ring keeps 512 distinct event IDs and does not refresh a duplicate", () =>
   scenario((world) =>
@@ -432,24 +382,7 @@ test("native taps keep first-registration order on a same-Location reopen and re
       const second = yield* activate(location, duties(world));
       yield* subscriptionsReach(world, 1);
 
-      const slot = Object.getOwnPropertyDescriptor(
-        globalThis,
-        Symbol.for("@rc312/opencode-directorate/taps@1")
-      );
-
-      assert.ok(slot);
-      assert.deepEqual(
-        [slot.configurable, slot.enumerable, slot.writable],
-        [false, false, false]
-      );
-      const value: unknown = slot.value;
-      assert.ok(Predicate.hasProperty(value, "layout"));
-      assert.equal(value.layout, 1);
-      assert.ok(
-        Predicate.hasProperty(value, "locations") &&
-          value.locations instanceof Map
-      );
-      const { locations } = value;
+      const locations = tapsTable();
       const expected = [first.mailroom.epoch, second.mailroom.epoch];
       assert.deepEqual(locations.get(location), expected);
 

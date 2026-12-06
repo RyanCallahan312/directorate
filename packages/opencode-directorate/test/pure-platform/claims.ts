@@ -1,6 +1,6 @@
 import { afterEach, test } from "bun:test";
-// The process-wide Claims table: exclusive claims, compare-and-release, fencing, session hints, and
-// two independently evaluated copies of the module sharing one table.
+// The shared Claims table: exclusive claims, compare-and-release, fencing, session hints, and
+// independent activations sharing one table.
 import assert from "node:assert/strict";
 
 import { Effect, Option, Schema } from "effect";
@@ -8,6 +8,7 @@ import { Effect, Option, Schema } from "effect";
 import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
 import {
   bindingClaim,
+  ClaimFamilySchema,
   claimKey,
   ClaimKeySchema,
   ClaimResultSchema,
@@ -17,18 +18,11 @@ import {
   writerCapabilities,
   WriterClaims,
 } from "../../src/platform/claims.ts";
-import type * as ClaimsCopy from "../../src/platform/claims.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
-
-type ClaimsModule = typeof ClaimsCopy;
-
-/** A fresh evaluation of claims.ts, as a second module revision or a second plugin copy in the process loads it. */
-const loadCopy = (copy: string): Promise<ClaimsModule> =>
-  import(`../../src/platform/claims.ts?copy=${copy}`);
 
 let unique = 0;
 
@@ -105,8 +99,7 @@ test("each hint map evicts its oldest entry at 4096 and updating an entry refres
     })
   ));
 
-test("claim keys use the two exact family prefixes, while family parsing does not require a valid claim", async () => {
-  const { ClaimFamilySchema } = await loadCopy("family-inventory");
+test("claim keys use the two exact family prefixes, while family parsing does not require a valid claim", () => {
   const seal = freshSeal();
   const session = freshSession();
 
@@ -322,33 +315,30 @@ test("a drained activation's fence is forgotten with its claims: the table keeps
     })
   ));
 
-test("independently evaluated copies share authority without disturbing the incumbent", async () => {
-  const a = await loadCopy("a");
-  const b = await loadCopy("b");
-  assert.notEqual(a.WriterClaims, b.WriterClaims);
-  const key = a.reviewClaim(freshSeal());
-  const first = activation("copy-first");
-  const second = activation("copy-second");
+test("independent activations share authority without disturbing the incumbent", async () => {
+  const key = reviewClaim(freshSeal());
+  const first = activation("activation-first");
+  const second = activation("activation-second");
 
   await runPromise(
     Effect.gen(function* sharedAuthority() {
-      const owner = yield* a.WriterClaims.pipe(
-        Effect.provide(a.WriterClaims.layer)
+      const owner = yield* WriterClaims.pipe(
+        Effect.provide(WriterClaims.layer)
       );
 
-      const contender = yield* b.WriterClaims.pipe(
-        Effect.provide(b.WriterClaims.layer)
+      const contender = yield* WriterClaims.pipe(
+        Effect.provide(WriterClaims.layer)
       );
 
       assert.ok(
-        a.ClaimResultSchema.guards.Granted(yield* owner.claim(key, first))
+        ClaimResultSchema.guards.Granted(yield* owner.claim(key, first))
       );
       const held = yield* contender.claim(key, second);
-      assert.ok(b.ClaimResultSchema.guards.HeldBy(held));
+      assert.ok(ClaimResultSchema.guards.HeldBy(held));
       assert.equal(held.holder, first);
       assert.equal(yield* owner.release(key, first), true);
       assert.ok(
-        b.ClaimResultSchema.guards.Granted(yield* contender.claim(key, second))
+        ClaimResultSchema.guards.Granted(yield* contender.claim(key, second))
       );
       assert.equal(yield* contender.release(key, second), true);
     })

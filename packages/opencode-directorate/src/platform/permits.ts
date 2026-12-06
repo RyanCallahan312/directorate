@@ -1,75 +1,48 @@
-import { Effect, Predicate } from "effect";
+import { Effect, Semaphore } from "effect";
 
-const PERMITS = Symbol.for("@rc312/opencode-directorate/permits@1");
+const makeEntry = () => ({ permit: Semaphore.makeUnsafe(1), users: 0 });
 
-const LAYOUT = 1;
+export type PermitEntry = ReturnType<typeof makeEntry>;
 
-const freshPermits = () => ({
-  layout: LAYOUT,
-  tails: new Map<string, Promise<void>>(),
-  users: new Map<string, number>(),
-});
+export const keyedLockOver = (table: Map<string, PermitEntry>, prefix = "") => {
+  const withPermit = <A, E, R>(key: string, body: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const at = `${prefix}${key}`;
+        const entry = table.get(at) ?? makeEntry();
 
-type Permits = ReturnType<typeof freshPermits>;
+        entry.users += 1;
+        table.set(at, entry);
 
-const isTable = (u: unknown): u is Permits =>
-  Predicate.hasProperty(u, "layout") && u.layout === LAYOUT;
+        return { at, entry };
+      }),
+      ({ entry }) => entry.permit.withPermit(body),
+      ({ at, entry }) =>
+        Effect.sync(() => {
+          entry.users -= 1;
 
-const shared = () => {
-  const found = Object.getOwnPropertyDescriptor(globalThis, PERMITS)?.value;
+          if (entry.users === 0 && table.get(at) === entry) {
+            table.delete(at);
+          }
+        })
+    );
 
-  if (isTable(found)) {
-    return found;
-  }
+  const size = Effect.sync(() =>
+    prefix === ""
+      ? table.size
+      : [...table.keys()].filter((at) => at.startsWith(prefix)).length
+  );
 
-  const permits = freshPermits();
-  Object.defineProperty(globalThis, PERMITS, { value: permits });
-
-  return permits;
+  return { size, withPermit };
 };
+
+const permits = new Map<string, PermitEntry>();
+
+export const permitsTable = () => permits;
 
 export const processLock = (family: string) =>
   Effect.sync(() => {
-    const permits = shared();
-    const prefix = `${family}:`;
+    const table = permits;
 
-    const withPermit = <A, E, R>(key: string, body: Effect.Effect<A, E, R>) =>
-      Effect.acquireUseRelease(
-        Effect.sync(() => {
-          const at = `${prefix}${key}`;
-          const ahead = permits.tails.get(at) ?? Promise.resolve();
-          const left = Promise.withResolvers<true>();
-
-          const tail = (async () => {
-            await ahead;
-            await left.promise;
-          })();
-
-          permits.tails.set(at, tail);
-          permits.users.set(at, (permits.users.get(at) ?? 0) + 1);
-
-          return { ahead, at, leave: () => left.resolve(true) };
-        }),
-        ({ ahead }) => Effect.promise(() => ahead).pipe(Effect.andThen(body)),
-        ({ at, leave }) =>
-          Effect.sync(() => {
-            leave();
-
-            const users = (permits.users.get(at) ?? 1) - 1;
-
-            if (users === 0) {
-              permits.users.delete(at);
-              permits.tails.delete(at);
-            } else {
-              permits.users.set(at, users);
-            }
-          })
-      );
-
-    const size = Effect.sync(
-      () =>
-        [...permits.users.keys()].filter((at) => at.startsWith(prefix)).length
-    );
-
-    return { size, withPermit };
+    return keyedLockOver(table, `${family}:`);
   });

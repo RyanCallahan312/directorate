@@ -1,12 +1,11 @@
-import { Context, Effect, Layer, Schema } from "effect";
-import type { Option } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 
-import { claimsTable } from "#platform/claims/claims-table.ts";
+import { claimsTable, LaunchHint } from "#platform/claims/claims-table.ts";
 import type { ClaimsTable } from "#platform/claims/claims-table.ts";
-import { SessionIdSchema } from "#platform/host-id.ts";
 import type { CallId, SessionId } from "#platform/host-id.ts";
-import { SealIdSchema } from "#seal/seal-id.ts";
 import type { SealId } from "#seal/seal-id.ts";
+
+export { LaunchHint } from "#platform/claims/claims-table.ts";
 
 const RETAINED_ENTRIES = 4096;
 
@@ -23,16 +22,6 @@ const retainNewest = <K, V>(entries: Map<K, V>, key: K, value: V) => {
   }
 };
 
-export class LaunchHint extends Schema.Class<
-  LaunchHint,
-  { readonly brand: unique symbol }
->("directorate/LaunchHint")({
-  seal: SealIdSchema,
-  session: SessionIdSchema,
-}) {}
-
-const decodeLaunch = Schema.decodeUnknownOption(LaunchHint);
-
 export const sessionHintsOf = (
   table: Pick<ClaimsTable, "launches" | "parents" | "seals">
 ) => ({
@@ -46,13 +35,13 @@ export const sessionHintsOf = (
         table.seals.delete(session);
       }
     }),
+  hintLaunch: (call: CallId, seal: SealId, session: SessionId) =>
+    Effect.sync(() => {
+      retainNewest(table.launches, call, LaunchHint.make({ seal, session }));
+    }),
   hintParent: (child: SessionId, parent: SessionId) =>
     Effect.sync(() => {
       retainNewest(table.parents, child, parent);
-    }),
-  hintLaunch: (call: CallId, seal: SealId, session: SessionId) =>
-    Effect.sync(() => {
-      retainNewest(table.launches, call, { seal, session });
     }),
   hintSeal: (session: SessionId, seal: SealId) =>
     Effect.sync(() => {
@@ -67,12 +56,12 @@ export const sessionHintsOf = (
     }),
   sealHint: (session: SessionId) => Effect.sync(() => table.seals.get(session)),
   sealHints: Effect.sync(() => new Map(table.seals)),
-  takeLaunchHint: (call: CallId): Effect.Effect<Option.Option<LaunchHint>> =>
+  takeLaunchHint: (call: CallId) =>
     Effect.sync(() => {
       const hint = table.launches.get(call);
       table.launches.delete(call);
 
-      return decodeLaunch(hint);
+      return Option.fromUndefinedOr(hint);
     }),
 });
 

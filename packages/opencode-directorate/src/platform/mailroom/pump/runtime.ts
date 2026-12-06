@@ -17,7 +17,7 @@ import { ClaimResultSchema } from "#platform/claims.ts";
 import type { ClaimKey } from "#platform/claims/claim-key.ts";
 import type { ActivationRuntime } from "#platform/mailroom.ts";
 import { CLOSE_DEADLINE } from "#platform/mailroom/deadlines.ts";
-import { inspection } from "#platform/mailroom/inspect.ts";
+import { recordDeadLetter } from "#platform/mailroom/inspect.ts";
 import type { FamilySpec } from "#platform/mailroom/keyed-actor-family.ts";
 import {
   awaitAnswer,
@@ -68,11 +68,7 @@ const watchPublishedWriter = <Logic extends AnyActorLogic>(
     yield* deadLetters(actor).pipe(
       Stream.runForEach((rejection) =>
         Ref.update(deadLetterCount, (n) => n + 1).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              inspection().deadLetters += 1;
-            })
-          ),
+          Effect.andThen(recordDeadLetter),
           Effect.andThen(
             Effect.logWarning(
               `[directorate] ${claim}: dead letter ${rejection.event.type} (${rejection.reason})`

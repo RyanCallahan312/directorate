@@ -1,22 +1,15 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { setImmediate as turn } from "node:timers/promises";
 
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 
 import { keyedLock } from "../../src/platform/mailroom/keyed-lock.ts";
-import { processLock } from "../../src/platform/permits.ts";
-import type * as PermitsCopy from "../../src/platform/permits.ts";
+import { permitsTable, processLock } from "../../src/platform/permits.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
-import { slotMap } from "../overlap/slots.ts";
 
 afterEach(verifyLogs);
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => runPromise(effect);
-
-/** A fresh evaluation of permits.ts, as a second module revision or a second plugin copy in the process loads it. */
-const loadCopy = (copy: string): Promise<typeof PermitsCopy> =>
-  import(`../../src/platform/permits.ts?copy=${copy}`);
 
 let unique = 0;
 
@@ -128,18 +121,16 @@ test("one start at a time per session; other sessions do not wait", () =>
     })
   ));
 
-test("a process lock is shared by two activations and by two module copies: one holder per key, FIFO, others free", () =>
+test("a process lock is shared across activations: one holder per key, FIFO, others free", () =>
   run(
-    Effect.gen(function* sharedAcrossCopies() {
+    Effect.gen(function* sharedAcrossActivations() {
       const family = freshFamily();
-      const copy = yield* Effect.promise(() => loadCopy(family));
-      // Two activations, one of them built from another copy of the module.
       const first = yield* processLock(family);
-      const second = yield* copy.processLock(family);
-      assert.notEqual(copy.processLock, processLock, "separate module copies");
+      const second = yield* processLock(family);
       const release = yield* Deferred.make<boolean>();
       const releaseSecond = yield* Deferred.make<boolean>();
       const entered = yield* Deferred.make<boolean>();
+      const secondEntered = yield* Deferred.make<boolean>();
       const order: string[] = [];
 
       const holder = yield* Effect.forkChild(
@@ -159,6 +150,7 @@ test("a process lock is shared by two activations and by two module copies: one 
         second.withPermit(
           "settings.json",
           Effect.sync(() => order.push("second")).pipe(
+            Effect.andThen(Deferred.succeed(secondEntered, true)),
             Effect.andThen(Deferred.await(releaseSecond))
           )
         ),
@@ -174,7 +166,7 @@ test("a process lock is shared by two activations and by two module copies: one 
       );
 
       // Another key, and the same key of another family, do not wait.
-      const otherFamily = yield* copy.processLock(freshFamily());
+      const otherFamily = yield* processLock(freshFamily());
 
       const other = yield* Effect.forkChild(
         second.withPermit(
@@ -192,8 +184,6 @@ test("a process lock is shared by two activations and by two module copies: one 
         { startImmediately: true }
       );
 
-      yield* Effect.promise(() => turn());
-
       assert.deepEqual(
         order,
         ["first", "other", "other family"],
@@ -203,7 +193,7 @@ test("a process lock is shared by two activations and by two module copies: one 
 
       yield* Deferred.succeed(release, true);
       yield* Fiber.join(holder);
-      yield* Effect.promise(() => turn());
+      yield* Deferred.await(secondEntered);
       assert.deepEqual(
         order,
         ["first", "other", "other family", "first done", "second"],
@@ -262,19 +252,18 @@ test("a process lock's waiter interrupted in line passes its turn on without let
         { startImmediately: true }
       );
 
-      const users = slotMap("permits@1", "users");
       assert.equal(
-        users.get(`${family}:k`),
+        permitsTable().get(`${family}:k`)?.users,
         3,
         "the middle fiber is queued before interruption"
       );
       yield* Fiber.interrupt(cancelled);
       assert.equal(
-        users.get(`${family}:k`),
+        permitsTable().get(`${family}:k`)?.users,
         2,
         "interruption removes only the middle user"
       );
-      yield* Effect.promise(() => turn());
+      yield* Effect.yieldNow;
       assert.deepEqual(order, [], "the successor still waits for the holder");
 
       yield* Deferred.succeed(release, true);
@@ -324,11 +313,11 @@ test("a process lock's holder killed mid-permit lets every waiter in, in order, 
           lock.withPermit(
             "k",
             Effect.sync(() => order.push(name))
-          )
+          ),
+          { startImmediately: true }
         )
       );
 
-      yield* Effect.sleep("20 millis");
       assert.deepEqual(order, [], "the waiters wait for the holder");
 
       // The holder's fiber is killed while it holds the permit: its release still runs.
@@ -358,11 +347,10 @@ test("an activation that closes releases every permit its fibers hold or wait fo
       yield* Deferred.await(entered);
       yield* lock
         .withPermit("ses_a", Effect.never)
-        .pipe(Effect.forkIn(activation));
+        .pipe(Effect.forkIn(activation, { startImmediately: true }));
       yield* lock
         .withPermit("ses_b", Effect.never)
-        .pipe(Effect.forkIn(activation));
-      yield* Effect.sleep("20 millis");
+        .pipe(Effect.forkIn(activation, { startImmediately: true }));
       assert.equal(yield* lock.size, 2);
 
       yield* Scope.close(activation, Exit.void);

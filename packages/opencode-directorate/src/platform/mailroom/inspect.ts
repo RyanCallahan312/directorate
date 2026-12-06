@@ -1,27 +1,24 @@
-import { Predicate } from "effect";
+import { Effect } from "effect";
 
-const INSPECT = Symbol.for("@rc312/opencode-directorate/inspect@1");
+import type { ActivationId } from "#platform/activation-id.ts";
 
-const freshInspection = () => ({
+const inspect = {
   deadLetters: 0,
-  layout: 1,
-  settled: new Map<string, () => boolean>(),
+  settled: new Map<ActivationId, () => boolean>(),
+};
+
+export const inspection = () => inspect;
+
+export const recordDeadLetter = Effect.sync(() => {
+  inspect.deadLetters += 1;
 });
 
-type Inspection = ReturnType<typeof freshInspection>;
+export const registerSettled = (epoch: ActivationId, probe: () => boolean) =>
+  Effect.sync(() => {
+    inspect.settled.set(epoch, probe);
+  });
 
-const isInspection = (u: unknown): u is Inspection =>
-  Predicate.hasProperty(u, "layout") && u.layout === 1;
-
-export const inspection = () => {
-  const found = Object.getOwnPropertyDescriptor(globalThis, INSPECT)?.value;
-
-  if (isInspection(found)) {
-    return found;
-  }
-
-  const made = freshInspection();
-  Object.defineProperty(globalThis, INSPECT, { value: made });
-
-  return made;
-};
+export const unregisterSettled = (epoch: ActivationId) =>
+  Effect.sync(() => {
+    inspect.settled.delete(epoch);
+  });

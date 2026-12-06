@@ -21,6 +21,7 @@ import {
   Layer,
   Option,
   Predicate,
+  Queue,
   Ref,
   Result,
   Schema,
@@ -28,6 +29,7 @@ import {
   Stream,
 } from "effect";
 import type { Duration } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import { ActivationIdSchema } from "../../src/platform/activation-id.ts";
@@ -300,7 +302,10 @@ const activate = (
     const scope = yield* Scope.make();
 
     const services = yield* Layer.buildWithScope(
-      Mailroom.layer.pipe(Layer.provide(capabilities)),
+      Mailroom.layer.pipe(
+        Layer.provide(capabilities),
+        Layer.provide(SecureRandom.layerWebCrypto)
+      ),
       scope
     );
 
@@ -1528,29 +1533,34 @@ test("a Pump announces its stop on the key's bulletin once the claim is released
         Effect.provide(writerCapabilities)
       );
 
-      /** What an observer in another activation hears: whether the claim was free when it heard. */
-      const listen = (claim: ClaimKey) =>
-        Effect.gen(function* listening() {
-          const heard = Array.of<boolean>();
-          const runSync = Effect.runSyncWith(yield* Effect.context<never>());
-
-          const unsubscribe = yield* claims.subscribe(claim, () => {
-            heard.push(runSync(claims.holderOf(claim)) === undefined);
-          });
-
-          yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
-
-          return heard;
-        });
-
-      const reviewHeard = yield* listen(reviewClaim(key));
-      const bindingHeard = yield* listen(claimKey("binding", session));
+      const reviewKey = reviewClaim(key);
+      const sessionKey = claimKey("binding", session);
+      const reviewHeard = yield* claims.subscribe(reviewKey);
+      const bindingHeard = yield* claims.subscribe(sessionKey);
 
       yield* a.office.evict(key);
-      yield* binding.evict(session);
+      assert.equal(
+        yield* Queue.size(reviewHeard),
+        1,
+        "the review's stop, claim free"
+      );
+      assert.equal(
+        yield* claims.holderOf(reviewKey),
+        undefined,
+        "the review's claim is free"
+      );
 
-      assert.deepEqual(reviewHeard, [true], "the review's stop, claim free");
-      assert.deepEqual(bindingHeard, [true], "the binding's stop, claim free");
+      yield* binding.evict(session);
+      assert.equal(
+        yield* Queue.size(bindingHeard),
+        1,
+        "the binding's stop, claim free"
+      );
+      assert.equal(
+        yield* claims.holderOf(sessionKey),
+        undefined,
+        "the binding's claim is free"
+      );
 
       yield* a.close;
     })

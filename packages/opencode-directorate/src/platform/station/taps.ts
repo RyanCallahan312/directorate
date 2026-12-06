@@ -1,56 +1,35 @@
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
 import type { ActivationId } from "#platform/activation-id.ts";
 
-const TAPS = Symbol.for("@rc312/opencode-directorate/taps@1");
+const taps = new Map<string, ActivationId[]>();
 
-const freshTaps = () => ({ layout: 1, locations: new Map<string, string[]>() });
-
-type Taps = ReturnType<typeof freshTaps>;
-
-const isTaps = (u: unknown): u is Taps =>
-  Schema.is(Schema.Struct({ layout: Schema.Literal(1) }))(u);
-
-const taps = () => {
-  const found = Object.getOwnPropertyDescriptor(globalThis, TAPS)?.value;
-
-  if (isTaps(found)) {
-    return found;
-  }
-
-  const made = freshTaps();
-  Object.defineProperty(globalThis, TAPS, { value: made });
-
-  return made;
-};
+export const tapsTable = () => taps;
 
 export const tapping = (location: string, activation: ActivationId) =>
   Effect.sync(() => {
-    const { locations } = taps();
-    const tappers = locations.get(location) ?? [];
+    const tappers = taps.get(location) ?? [];
 
     if (!tappers.includes(activation)) {
-      locations.set(location, [...tappers, activation]);
+      taps.set(location, [...tappers, activation]);
     }
   });
 
 export const untapping = (location: string, activation: ActivationId) =>
   Effect.sync(() => {
-    const { locations } = taps();
-
-    const rest = (locations.get(location) ?? []).filter(
+    const rest = (taps.get(location) ?? []).filter(
       (tapper) => tapper !== activation
     );
 
     if (rest.length) {
-      locations.set(location, rest);
+      taps.set(location, rest);
     } else {
-      locations.delete(location);
+      taps.delete(location);
     }
   });
 
 export const superseded = (location: string, activation: ActivationId) => {
-  const tappers = taps().locations.get(location) ?? [];
+  const tappers = taps.get(location) ?? [];
 
   return tappers.includes(activation) && tappers.at(-1) !== activation;
 };

@@ -2,14 +2,21 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { Data, Effect, Option, Schedule } from "effect";
+
+import { ActivationIdSchema } from "../src/platform/activation-id.ts";
+import { inspection } from "../src/platform/mailroom/inspect.ts";
 import { inspectionDeadLetters, inspectionQuiet } from "./globals.ts";
 import { verifyLogs } from "./logs.ts";
 import { runWorker, withWorkerRoot } from "./overlap/worker.ts";
 import { keepsCompatibility } from "./release-pin.ts";
 import { withRevision } from "./wire/revision.ts";
+
+class OverlapError extends Data.TaggedError("OverlapError")<{
+  readonly cause: unknown;
+}> {}
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const candidatePackageRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -18,62 +25,26 @@ const stuckWorker = fileURLToPath(
   new URL("overlap/stuck-worker.ts", import.meta.url)
 );
 
-test("inspection observers never install a slot or accept a malformed one", () => {
-  const slot = Symbol.for("@rc312/opencode-directorate/inspect@1");
-  const settled = new Map<string, unknown>();
-  const table = { deadLetters: 0, layout: 1, settled };
+test("inspection observers track quiescence probes and dead letters", () => {
+  const table = inspection();
+  const initialDeadLetters = table.deadLetters;
+  const busy = ActivationIdSchema.make("busy");
 
-  assert.equal(inspectionDeadLetters(), 0);
+  assert.equal(inspectionDeadLetters(), initialDeadLetters);
   assert.equal(inspectionQuiet(), true);
-  assert.equal(Object.hasOwn(globalThis, slot), false);
 
   try {
-    for (const [value, message] of [
-      [undefined, /inspect@1\.layout/u],
-      [{ ...table, layout: 2 }, /inspect@1\.layout/u],
-      [{ layout: 1, settled }, /inspect@1\.deadLetters/u],
-      [{ ...table, deadLetters: "0" }, /inspect@1\.deadLetters/u],
-      [
-        { deadLetters: 0, layout: 1 },
-        /inspect@1\.settled must be a native Map/u,
-      ],
-      [{ ...table, settled: [] }, /inspect@1\.settled must be a native Map/u],
-    ] as const) {
-      Object.defineProperty(globalThis, slot, { configurable: true, value });
-      assert.throws(inspectionQuiet, message);
-      assert.throws(verifyLogs, message);
-    }
-
-    Object.defineProperty(globalThis, slot, {
-      configurable: true,
-      value: table,
-    });
-    settled.set("busy", () => false);
+    table.settled.set(busy, () => false);
     assert.equal(inspectionQuiet(), false);
-    settled.set("broken", 0);
-    assert.throws(
-      inspectionQuiet,
-      /inspect@1\.settled probe for broken must be a function/u
-    );
-    assert.throws(
-      verifyLogs,
-      /inspect@1\.settled probe for broken must be a function/u
-    );
-    settled.delete("broken");
-    settled.set("busy", () => "quiet");
-    assert.throws(
-      inspectionQuiet,
-      /inspect@1\.settled probe for busy must return boolean/u
-    );
-    settled.set("busy", () => true);
+    table.settled.set(busy, () => true);
     assert.equal(inspectionQuiet(), true);
-    settled.clear();
+    table.settled.clear();
     verifyLogs();
     table.deadLetters += 1;
-    assert.equal(inspectionDeadLetters(), 1);
+    assert.equal(inspectionDeadLetters(), initialDeadLetters + 1);
     assert.throws(verifyLogs, /dropped 1 events \(dead letters\)/u);
   } finally {
-    Reflect.deleteProperty(globalThis, slot);
+    table.settled.clear();
   }
 });
 
@@ -81,26 +52,18 @@ keepsCompatibility("hotOverlap", (title, verify) =>
   test(title, { timeout: 60_000 }, verify)
 );
 
-const ready = async (root: string, signal: AbortSignal): Promise<string> => {
-  try {
-    return await readFile(path.join(root, "ready"), {
-      encoding: "utf-8",
-      signal,
-    });
-  } catch (error) {
-    if (!(
-      error instanceof Error &&
-      "code" in error &&
-      error.code === "ENOENT"
-    )) {
-      throw error;
-    }
-
-    await delay(10, undefined, { signal });
-
-    return ready(root, signal);
-  }
-};
+const ready = (root: string) =>
+  Effect.tryPromise({
+    catch: (cause) => new OverlapError({ cause }),
+    try: (signal) =>
+      readFile(path.join(root, "ready"), { encoding: "utf-8", signal }),
+  }).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced(10),
+      while: ({ cause }) =>
+        cause instanceof Error && "code" in cause && cause.code === "ENOENT",
+    })
+  );
 
 const abortTestTimeout = 15_000;
 
@@ -136,10 +99,9 @@ test.concurrent(
             const stopped = Promise.allSettled([running]);
 
             try {
-              const record = await ready(
-                root,
-                AbortSignal.any([signal, AbortSignal.timeout(3000)])
-              );
+              const record = await Effect.runPromise(ready(root), {
+                signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+              });
 
               const [workerPid, childPid] = record.split(" ").map(Number);
 
@@ -153,11 +115,15 @@ test.concurrent(
               const interrupted = assert.rejects(running, /interrupt/iu);
               controller.abort(cancellation);
 
+              const completion = await Effect.runPromise(
+                Effect.tryPromise({
+                  catch: (cause) => new OverlapError({ cause }),
+                  try: () => interrupted,
+                }).pipe(Effect.timeoutOption(3000))
+              );
+
               assert.equal(
-                await Promise.race([
-                  interrupted.then(() => true),
-                  delay(3000, false, { ref: false }),
-                ]),
+                Option.isSome(completion),
                 true,
                 "abort did not finish while the descendant was holding the output pipes"
               );

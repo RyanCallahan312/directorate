@@ -1,23 +1,21 @@
-import { afterEach, onTestFinished, test } from "bun:test";
+import { afterEach, test } from "bun:test";
 // The single-server lease: activations in one process share it, another server process is refused until the holder
 // releases, dies, or stops heartbeating for 90 s, and a holder finds out it lost the lease.
 import assert from "node:assert/strict";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import nodePath from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -32,7 +30,7 @@ import {
   FileSystem,
   Layer,
   Option,
-  Predicate,
+  Path,
   Queue,
   Schedule,
   Schema,
@@ -47,14 +45,13 @@ import {
   ProcessIdentity,
 } from "../src/platform/process-identity.ts";
 import { ServerLease } from "../src/records/lease.ts";
-import type * as LeaseCopy from "../src/records/lease.ts";
 import { LEASE_FILE } from "../src/records/lease/file.ts";
 import {
   HeldElsewhere,
   LeaseGranted,
   LeaseUnplaced,
 } from "../src/records/lease/protocol.ts";
-import type * as ProtocolCopy from "../src/records/lease/protocol.ts";
+import { holdingKey, leaseRegistry } from "../src/records/lease/registry.ts";
 import { StateRoot } from "../src/records/state-root.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
@@ -63,44 +60,7 @@ afterEach(verifyLogs);
 const HEARTBEAT_MS = 15_000;
 const STALE_MS = 90_000;
 
-/** The copy's lease service, and the grant class its outcomes are instances of. */
-type LeaseModule = Pick<typeof LeaseCopy, "ServerLease"> &
-  Pick<typeof ProtocolCopy, "LeaseGranted">;
-
 const { join } = nodePath;
-
-const loadCopy = async (): Promise<LeaseModule> => {
-  const copy = mkdtempSync(join(tmpdir(), "directorate-lease-copy-"));
-
-  onTestFinished(() => rmSync(copy, { force: true, recursive: true }));
-  symlinkSync(
-    fileURLToPath(new URL("../node_modules", import.meta.url)),
-    join(copy, "node_modules"),
-    "junction"
-  );
-  cpSync(
-    new URL("../package.json", import.meta.url),
-    join(copy, "package.json")
-  );
-  cpSync(new URL("../src", import.meta.url), join(copy, "src"), {
-    recursive: true,
-  });
-
-  const replica: typeof LeaseCopy = await import(
-    pathToFileURL(join(copy, "src/records/lease.ts")).href
-  );
-
-  const protocol: typeof ProtocolCopy = await import(
-    pathToFileURL(join(copy, "src/records/lease/protocol.ts")).href
-  );
-
-  assert.notEqual(replica.ServerLease, ServerLease);
-
-  return {
-    LeaseGranted: protocol.LeaseGranted,
-    ServerLease: replica.ServerLease,
-  };
-};
 
 const isGranted = Schema.is(LeaseGranted);
 const isHeldElsewhere = Schema.is(HeldElsewhere);
@@ -588,10 +548,11 @@ test("reclaim restores the lease moved after judgment unless a third owner alrea
       Effect.gen(function* reclaim() {
         yield* TestClock.setTime(now);
         const real = yield* FileSystem.FileSystem;
+        const paths = yield* Path.Path;
 
         for (const winner of ["replacement", "third"] as const) {
-          const root = join(dir, winner);
-          const file = join(root, "server.lease");
+          const root = paths.join(dir, winner);
+          const file = paths.join(root, "server.lease");
           const pid = winner === "replacement" ? 3002 : 3003;
           let moved = false;
 
@@ -654,6 +615,7 @@ test("placement removes each raced orphan and reports the third failed link, the
     await withTestClock(
       Effect.gen(function* contention() {
         const real = yield* FileSystem.FileSystem;
+        const paths = yield* Path.Path;
         const links: string[] = [];
 
         const racing = FileSystem.FileSystem.of({
@@ -661,7 +623,7 @@ test("placement removes each raced orphan and reports the third failed link, the
           link: (from, to) =>
             Effect.suspend(() => {
               assert.equal(to, file);
-              assert.ok(from.startsWith(`${state}${nodePath.sep}`), from);
+              assert.ok(from.startsWith(`${state}${paths.sep}`), from);
               assert.ok(readFileSync(from, "utf-8").includes('"pid":2002'));
               assert.equal(
                 existsSync(file),
@@ -1029,7 +991,7 @@ test.skipIf(process.platform === "win32")(
     };
 
     try {
-      const ready = Promise.withResolvers<unknown>();
+      const ready = await runPromise(Deferred.make<unknown>());
 
       const child = Bun.spawn(
         [
@@ -1038,7 +1000,9 @@ test.skipIf(process.platform === "win32")(
         ],
         {
           env: { ...process.env, ...env },
-          ipc: ready.resolve,
+          ipc: (message) => {
+            Deferred.doneUnsafe(ready, Effect.succeed(message));
+          },
           killSignal: "SIGKILL",
           stderr: "pipe",
           stdout: "pipe",
@@ -1053,16 +1017,21 @@ test.skipIf(process.platform === "win32")(
 
       try {
         assert.equal(
-          await Promise.race([
-            ready.promise,
-            child.exited.then(async (code) => {
-              const [stdout, stderr] = await output;
+          await runPromise(
+            Effect.raceFirst(
+              Deferred.await(ready),
+              Effect.gen(function* exitedBeforeAcquiring() {
+                const code = yield* Effect.promise(() => child.exited);
+                const [stdout, stderr] = yield* Effect.promise(() => output);
 
-              throw new Error(
-                `holder exited before acquiring (${code}): ${stdout}${stderr}`
-              );
-            }),
-          ]),
+                return yield* Effect.die(
+                  new Error(
+                    `holder exited before acquiring (${code}): ${stdout}${stderr}`
+                  )
+                );
+              })
+            )
+          ),
           "granted"
         );
 
@@ -1129,10 +1098,8 @@ test.skipIf(process.platform === "win32")(
   20_000
 );
 
-test("a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release", async () => {
+test("a holding placed by one activation outlives that activation while another holds it: the heartbeat goes on, and the lease goes with the last activation's release", async () => {
   const { cleanup, state } = fresh();
-  // A reload's copy of this module: its own classes and its own holding machine code, sharing only the registry.
-  const copy = await loadCopy();
 
   try {
     await withTestClock(
@@ -1141,9 +1108,9 @@ test("a holding placed by one module copy outlives that copy's activation while 
 
         const placing = yield* server(state, 1001);
 
-        const joining = yield* Effect.service(copy.ServerLease).pipe(
+        const joining = yield* Effect.service(ServerLease).pipe(
           Effect.provide(
-            copy.ServerLease.layer.pipe(
+            ServerLease.layer.pipe(
               Layer.provide(Layer.merge(StateRoot.layer, fakeProcess(1001))),
               Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
               Layer.provide(
@@ -1160,14 +1127,14 @@ test("a holding placed by one module copy outlives that copy's activation while 
         const b = yield* acquireScopedIn(joining);
 
         assert.ok(isGranted(a.outcome));
-        assert.equal(Schema.is(copy.LeaseGranted)(b.outcome), true);
+        assert.ok(isGranted(b.outcome));
         assert.equal(
-          Schema.is(copy.LeaseGranted)(b.outcome) ? b.outcome.token : "",
+          b.outcome.token,
           a.outcome.token,
-          "the other copy joined the same holding"
+          "the other activation joined the same holding"
         );
 
-        // The activation of the copy that placed it closes: the holding is not its.
+        // The activation that placed it closes: the holding is not its.
         yield* a.release;
         assert.equal(holderPid(state), 1001, "never vacated");
 
@@ -1192,37 +1159,24 @@ test("a holding placed by one module copy outlives that copy's activation while 
   }
 });
 
-/** The holding this process keeps of `state`'s lease for `pid`, as every module copy finds it in the registry. */
-const holdingAt = (state: string, pid: number) => {
-  const registry: unknown = Object.getOwnPropertyDescriptor(
-    globalThis,
-    Symbol.for("@rc312/opencode-directorate/lease@1")
-  )?.value;
-
-  const key = `${pid}:${nodePath.resolve(state)}`;
-
-  const holding =
-    Predicate.isObject(registry) && Predicate.hasProperty(registry, key)
-      ? registry[key]
-      : undefined;
-
-  return Predicate.isObject(holding) ? holding : undefined;
-};
+/** The holding this process keeps of `state`'s lease for `pid`, as every activation finds it in the registry. */
+const holdingAt = (state: string, pid: number) =>
+  leaseRegistry().get(holdingKey(pid, nodePath.resolve(state)));
 
 const registered = (state: string, pid: number) => {
   const holding = holdingAt(state, pid);
 
-  const retain = Predicate.hasProperty(holding, "retain")
-    ? holding.retain
-    : undefined;
+  if (holding === undefined) {
+    return Option.none<() => boolean>();
+  }
 
-  return Predicate.isFunction(retain)
-    ? Option.some(() => retain() === true)
-    : Option.none<() => boolean>();
+  const { retain } = holding;
+
+  return Option.some(() => retain());
 };
 
 test(
-  "native loss listeners unsubscribe, fire once on a lost lease, and are not notified by ordinary release",
+  "holding loss latch supports fiber cancellation, opens once on a lost lease, and stays closed on ordinary release",
   { timeout: 10_000 },
   async () => {
     const { cleanup, state } = fresh();
@@ -1239,14 +1193,23 @@ test(
           assert.ok(isGranted(active.outcome));
           const holding = holdingAt(state, pid);
           const retain = Option.getOrThrow(registered(state, pid));
-          assert.ok(
-            Predicate.hasProperty(holding, "onLost") &&
-              Predicate.isFunction(holding.onLost)
+          assert.ok(holding);
+
+          const cancelled = yield* Effect.forkChild(
+            holding.lost.pipe(
+              Effect.andThen(Effect.sync(() => calls.push("removed")))
+            ),
+            { startImmediately: true }
           );
-          const unsubscribe = holding.onLost(() => calls.push("removed"));
-          assert.ok(Predicate.isFunction(unsubscribe));
-          unsubscribe();
-          holding.onLost(() => calls.push("lost"));
+
+          yield* Fiber.interrupt(cancelled);
+
+          const observer = yield* Effect.forkChild(
+            holding.lost.pipe(
+              Effect.andThen(Effect.sync(() => calls.push("lost")))
+            ),
+            { startImmediately: true }
+          );
 
           const waiting = yield* Effect.forkChild(lease.lost(active.outcome), {
             startImmediately: true,
@@ -1256,13 +1219,16 @@ test(
           rmSync(file);
           yield* TestClock.adjust(HEARTBEAT_MS);
           yield* Fiber.join(waiting);
+          yield* Fiber.join(observer);
           assert.equal(
             retain(),
             false,
             "a terminal lost holding refuses retain"
           );
           assert.deepEqual(calls, ["lost"]);
-          holding.onLost(() => calls.push("late"));
+          yield* holding.lost.pipe(
+            Effect.andThen(Effect.sync(() => calls.push("late")))
+          );
           assert.deepEqual(calls, ["lost", "late"]);
           yield* active.release;
           assert.deepEqual(calls, ["lost", "late"]);
@@ -1270,12 +1236,18 @@ test(
           const ordinary = yield* acquireScopedIn(lease);
           assert.ok(isGranted(ordinary.outcome));
           const current = holdingAt(state, pid);
-          assert.ok(
-            Predicate.hasProperty(current, "onLost") &&
-              Predicate.isFunction(current.onLost)
+          assert.ok(current);
+
+          const onOrdinary = yield* Effect.forkChild(
+            current.lost.pipe(
+              Effect.andThen(Effect.sync(() => calls.push("ordinary release")))
+            ),
+            { startImmediately: true }
           );
-          current.onLost(() => calls.push("ordinary release"));
+
           yield* ordinary.release;
+          assert.equal(onOrdinary.pollUnsafe(), undefined);
+          yield* Fiber.interrupt(onOrdinary);
           assert.deepEqual(calls, ["lost", "late"]);
           yield* lease.lost(ordinary.outcome);
         }).pipe(Effect.scoped)
@@ -1286,7 +1258,7 @@ test(
   }
 );
 
-test("pending placement shares one native holding and readiness waits for the actual link", async () => {
+test("pending placement shares one holding and readiness waits for the actual link", async () => {
   const { cleanup, state } = fresh();
   const pid = 1001;
   const file = join(state, LEASE_FILE);
@@ -1328,38 +1300,30 @@ test("pending placement shares one native holding and readiness waits for the ac
         const first = yield* acquireScopedIn(lease).pipe(Effect.forkChild);
         yield* Deferred.await(entered);
         const holding = holdingAt(state, pid);
+        assert.ok(
+          holding,
+          "placement publishes the shared entry while the link is blocked"
+        );
 
-        const ready =
-          Predicate.hasProperty(holding, "ready") &&
-          Predicate.isFunction(holding.ready)
-            ? holding.ready
-            : undefined;
-
-        const observed: unknown = ready?.();
+        const observed = yield* Effect.forkChild(holding.ready, {
+          startImmediately: true,
+        });
 
         const other = yield* acquireScopedIn(lease).pipe(
           Effect.forkChild({ startImmediately: true })
         );
 
-        const before = yield* Effect.promise(() =>
-          Promise.race([Promise.resolve(observed), Promise.resolve("pending")])
-        );
-
+        const before = observed.pollUnsafe();
         const existing = existsSync(file);
         yield* Deferred.succeed(proceed, true);
 
-        assert.ok(
-          holding,
-          "placement publishes the shared entry while the link is blocked"
-        );
         assert.equal(
           before,
-          "pending",
+          undefined,
           "ready does not settle before placement"
         );
         assert.equal(existing, false);
-        assert.ok(observed instanceof Promise);
-        assert.equal(yield* Effect.promise(() => observed), true);
+        assert.equal(yield* Fiber.join(observed), true);
         const a = yield* Fiber.join(first);
         const b = yield* Fiber.join(other);
         assert.ok(isGranted(a.outcome) && isGranted(b.outcome));
@@ -1375,11 +1339,7 @@ test("pending placement shares one native holding and readiness waits for the ac
         yield* a.release;
         assert.equal(holderPid(state), pid);
         yield* b.release;
-        assert.ok(ready);
-        assert.equal(
-          yield* Effect.promise(() => Promise.resolve(ready())),
-          false
-        );
+        assert.equal(yield* holding.ready, false);
         assert.equal(existsSync(file), false);
       }).pipe(
         Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
@@ -1478,36 +1438,25 @@ test("last release fences the native holding before vacate and waits for the fil
   }
 });
 
-test("lease acquisition installs the native registry lazily and reuses its existing object", async () => {
+test("lease acquisition registers holdings per root and removes them on last release", async () => {
   const { cleanup, dir, state } = fresh();
-  const slot = Symbol.for("@rc312/opencode-directorate/lease@1");
-  const saved = Object.getOwnPropertyDescriptor(globalThis, slot);
   const second = join(dir, "second");
   const pid = 1001;
 
   try {
-    assert.ok(Reflect.deleteProperty(globalThis, slot));
-
     await runPromise(
       Effect.gen(function* registrySlot() {
         const first = yield* server(state, pid);
         const other = yield* server(second, pid);
-        assert.equal(
-          Object.getOwnPropertyDescriptor(globalThis, slot),
-          undefined
-        );
+        assert.equal(holdingAt(state, pid), undefined);
+        assert.equal(holdingAt(second, pid), undefined);
 
         const a = yield* acquireScopedIn(first);
         assert.ok(isGranted(a.outcome));
-        const installed = Object.getOwnPropertyDescriptor(globalThis, slot);
-        assert.ok(installed, "acquire installs the slot");
-        assert.equal(installed.configurable, true);
-        assert.equal(installed.enumerable, true);
-        assert.equal(installed.writable, true);
         const current = holdingAt(state, pid);
         assert.ok(current);
         assert.deepEqual(Object.keys(current).toSorted(), [
-          "onLost",
+          "lost",
           "ready",
           "release",
           "released",
@@ -1517,29 +1466,15 @@ test("lease acquisition installs the native registry lazily and reuses its exist
 
         const b = yield* acquireScopedIn(other);
         assert.ok(isGranted(b.outcome));
-        assert.equal(
-          Object.getOwnPropertyDescriptor(globalThis, slot)?.value,
-          installed.value
-        );
         assert.equal(holdingAt(state, pid), current);
         assert.ok(holdingAt(second, pid));
         yield* a.release;
         yield* b.release;
-        assert.equal(
-          Object.getOwnPropertyDescriptor(globalThis, slot)?.value,
-          installed.value
-        );
         assert.equal(holdingAt(state, pid), undefined);
         assert.equal(holdingAt(second, pid), undefined);
       }).pipe(Effect.scoped)
     );
   } finally {
-    if (saved) {
-      Object.defineProperty(globalThis, slot, saved);
-    } else {
-      Reflect.deleteProperty(globalThis, slot);
-    }
-
     cleanup();
   }
 });
@@ -1585,19 +1520,18 @@ test("releasing a lost holding cannot forget the fresh holding at the same regis
   }
 });
 
-test("a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one", async () => {
+test("an activation that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that activation places a fresh one", async () => {
   const { cleanup, state } = fresh();
-  // A reload's copy of this module, which joins the holding the first copy placed.
-  const copy = await loadCopy();
 
   try {
     await runPromise(
       Effect.gen(function* letGo() {
         alive.add(1001);
-        const file = join(state, LEASE_FILE);
+        const paths = yield* Path.Path;
+        const file = paths.join(state, LEASE_FILE);
         const real = yield* FileSystem.FileSystem;
-        const firstStep = Promise.withResolvers<string>();
-        const allowVacate = Promise.withResolvers<true>();
+        const firstStep = yield* Deferred.make<string>();
+        const allowVacate = yield* Deferred.make<true>();
         const events: string[] = [];
         let leaseAtFreshPlacement: boolean | undefined;
 
@@ -1611,7 +1545,7 @@ test("a module copy that found the shared holding just before its last user let 
               ...real,
               rename: (from, to) =>
                 from === file
-                  ? Effect.promise(() => allowVacate.promise).pipe(
+                  ? Deferred.await(allowVacate).pipe(
                       Effect.andThen(real.rename(from, to)),
                       Effect.tap(() =>
                         Effect.sync(() => events.push("vacated"))
@@ -1622,8 +1556,8 @@ test("a module copy that found the shared holding just before its last user let 
           )
         );
 
-        const joining = yield* Effect.service(copy.ServerLease).pipe(
-          Effect.provide(copy.ServerLease.layer),
+        const joining = yield* Effect.service(ServerLease).pipe(
+          Effect.provide(ServerLease.layer),
           Effect.provideService(StateRoot, state),
           Effect.provide(fakeProcess(1001)),
           Effect.provideService(
@@ -1634,8 +1568,10 @@ test("a module copy that found the shared holding just before its last user let 
                 Effect.sync(() => {
                   leaseAtFreshPlacement = existsSync(file);
                   events.push("placing");
-                  firstStep.resolve("placing");
-                }).pipe(Effect.andThen(real.makeDirectory(path, options))),
+                }).pipe(
+                  Effect.andThen(Deferred.succeed(firstStep, "placing")),
+                  Effect.andThen(real.makeDirectory(path, options))
+                ),
             })
           )
         );
@@ -1644,20 +1580,15 @@ test("a module copy that found the shared holding just before its last user let 
         assert.ok(isGranted(a.outcome));
         const holding = holdingAt(state, 1001);
         const retain = Option.getOrThrow(registered(state, 1001));
-        assert.ok(
-          Predicate.hasProperty(holding, "released") &&
-            Predicate.isFunction(holding.released)
-        );
+        assert.ok(holding);
         const { released } = holding;
         const runRelease = Effect.runForkWith(yield* Effect.context<never>());
 
         Object.defineProperties(holding, {
           released: {
-            value: () => {
-              firstStep.resolve("waiting");
-
-              return released();
-            },
+            value: Deferred.succeed(firstStep, "waiting").pipe(
+              Effect.andThen(released)
+            ),
           },
           retain: {
             value: () => {
@@ -1665,7 +1596,7 @@ test("a module copy that found the shared holding just before its last user let 
               const accepted = retain();
 
               if (accepted) {
-                firstStep.resolve("retained");
+                Deferred.doneUnsafe(firstStep, Effect.succeed("retained"));
               }
 
               return accepted;
@@ -1677,8 +1608,9 @@ test("a module copy that found the shared holding just before its last user let 
           Effect.forkChild
         );
 
-        const step = yield* Effect.promise(() => firstStep.promise).pipe(
-          Effect.ensuring(Effect.sync(() => allowVacate.resolve(true)))
+        const step = yield* Deferred.await(firstStep).pipe(
+          Effect.tap(() => Effect.yieldNow),
+          Effect.ensuring(Deferred.succeed(allowVacate, true))
         );
 
         assert.notEqual(
@@ -1689,7 +1621,7 @@ test("a module copy that found the shared holding just before its last user let 
         assert.equal(
           step,
           "waiting",
-          "the joining copy waits before fresh placement"
+          "the joining activation waits before fresh placement"
         );
 
         const b = yield* Fiber.join(acquiring);
@@ -1700,16 +1632,16 @@ test("a module copy that found the shared holding just before its last user let 
           "the last release vacated it"
         );
 
-        assert.equal(Schema.is(copy.LeaseGranted)(b.outcome), true);
+        assert.ok(isGranted(b.outcome));
         assert.notEqual(
-          Schema.is(copy.LeaseGranted)(b.outcome) ? b.outcome.token : "",
+          b.outcome.token,
           a.outcome.token,
           "a fresh holding, not the one let go"
         );
         assert.equal(holderPid(state), 1001);
 
         yield* b.release;
-        assert.equal(existsSync(join(state, LEASE_FILE)), false);
+        assert.equal(existsSync(file), false);
       }).pipe(
         Effect.scoped,
         Effect.provide(

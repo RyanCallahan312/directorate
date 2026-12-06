@@ -21,6 +21,7 @@ import {
   Schema,
   Scope,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import {
@@ -156,7 +157,10 @@ const run = (schedule: typeof Schedule.Type) =>
     const activate = Effect.gen(function* activate() {
       const lifetime = yield* Scope.fork(scope);
 
-      const services = yield* Layer.buildWithScope(Mailroom.layer, lifetime);
+      const services = yield* Layer.buildWithScope(
+        Mailroom.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
+        lifetime
+      );
 
       const mailroom = Context.get(services, Mailroom);
       const channel = yield* mailroom.channel<number, Declined>();

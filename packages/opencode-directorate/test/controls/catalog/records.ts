@@ -14,13 +14,13 @@ export const records = [
         failure: "never vacated",
         file: "test/records-lease.test.ts",
         title:
-          "a holding placed by one module copy outlives that copy's activation while another copy holds it: the heartbeat goes on, and the lease goes with the last copy's release",
+          "a holding placed by one activation outlives that activation while another holds it: the heartbeat goes on, and the lease goes with the last activation's release",
       },
     ],
     id: "Z1",
     mutation:
-      "any release of the shared holding vacates the lease, though another module copy's activation still holds it",
-    rule: "the lease file is vacated only by the process's last release, across module copies (lease holding machine)",
+      "any release of the shared holding vacates the lease, though another activation still holds it",
+    rule: "the lease file is vacated only by the process's last release, across activations (lease holding machine)",
   }),
   control({
     edits: [
@@ -36,13 +36,13 @@ export const records = [
           "a holding its last user let go is not retained: its lease is being vacated",
         file: "test/records-lease.test.ts",
         title:
-          "a module copy that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that copy places a fresh one",
+          "an activation that found the shared holding just before its last user let it go cannot retain it: the lease is vacated only on the last release, and that activation places a fresh one",
       },
     ],
     id: "Q5",
     mutation:
       "`retain` reads only the holding machine's snapshot, which hears the last release only later, through its mailbox",
-    rule: "the lease file is vacated only on the process's last release: no copy retains a holding its last user let go (acceptance audit defect 5)",
+    rule: "the lease file is vacated only on the process's last release: no activation retains a holding its last user let go (acceptance audit defect 5)",
   }),
   regression({
     edits: [

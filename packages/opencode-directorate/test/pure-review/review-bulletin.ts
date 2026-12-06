@@ -1,21 +1,16 @@
 import { afterEach, test } from "bun:test";
-// The Claims change bulletin: a key's holder announces each committed change, and an observer in any activation or
-// module copy hears it without looking at the store on a timer.
+// The Claims change bulletin: a key's holder announces each committed change, and an observer in any activation
+// hears it without looking at the store on a timer.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Exit, Queue, Scope } from "effect";
 
 import { reviewClaim } from "../../src/platform/claims.ts";
-import type * as BulletinCopy from "../../src/platform/claims/change-bulletin.ts";
+import { ChangeBulletin } from "../../src/platform/claims/change-bulletin.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
-
-type BulletinModule = typeof BulletinCopy;
-
-const loadCopy = (copy: string): Promise<BulletinModule> =>
-  import(`../../src/platform/claims/change-bulletin.ts?bulletin=${copy}`);
 
 let unique = 0;
 
@@ -24,104 +19,111 @@ const freshSeal = () =>
     `directorate-20261128000000-${(unique += 1).toString(16).padStart(6, "0")}`
   );
 
-const bulletinOf = (copy: BulletinModule) =>
+const bulletinOf = () =>
   runPromise(
-    Effect.service(copy.ChangeBulletin).pipe(
-      Effect.provide(copy.ChangeBulletin.layer)
-    )
+    Effect.service(ChangeBulletin).pipe(Effect.provide(ChangeBulletin.layer))
   );
 
-test("an announcement in one module copy wakes a subscriber in another, until it unsubscribes", async () => {
-  const a = await loadCopy("a");
-  const b = await loadCopy("b");
-  const inA = await bulletinOf(a);
-  const inB = await bulletinOf(b);
+test("an announcement in one activation wakes a subscriber in another, until its scope closes", async () => {
+  const inA = await bulletinOf();
+  const inB = await bulletinOf();
   const key = reviewClaim(freshSeal());
   const other = reviewClaim(freshSeal());
-  let heard = 0;
 
-  const unsubscribe = await runPromise(
-    inB.subscribe(key, () => {
-      heard += 1;
+  await runPromise(
+    Effect.gen(function* wakeup() {
+      const scope = yield* Scope.make();
+      const heard = yield* inB.subscribe(key).pipe(Scope.provide(scope));
+
+      yield* inA.announce(key);
+      assert.equal(yield* Queue.size(heard), 1, "B hears A's announcement");
+      yield* Queue.take(heard);
+
+      yield* inA.announce(other);
+      assert.equal(
+        yield* Queue.size(heard),
+        0,
+        "another key's announcement is not heard"
+      );
+
+      yield* Scope.close(scope, Exit.void);
+      yield* inA.announce(key);
+      assert.equal(
+        yield* Queue.size(heard),
+        0,
+        "a closed subscription hears nothing more"
+      );
     })
   );
-
-  await runPromise(inA.announce(key));
-  assert.equal(heard, 1, "B hears A's announcement");
-
-  await runPromise(inA.announce(other));
-  assert.equal(heard, 1, "another key's announcement is not heard");
-
-  unsubscribe();
-  await runPromise(inA.announce(key));
-  assert.equal(heard, 1, "an unsubscribed listener hears nothing more");
 });
 
-test("a listener that throws breaks neither the announcer nor the other listeners", async () => {
-  const a = await loadCopy("c");
-  const inA = await bulletinOf(a);
+test("burst announcements coalesce into one wakeup without blocking the announcer", async () => {
+  const bulletin = await bulletinOf();
   const key = reviewClaim(freshSeal());
-  let heard = 0;
 
-  const failing = await runPromise(
-    inA.subscribe(key, () => {
-      throw new Error("a listener's own failure");
-    })
+  await runPromise(
+    Effect.gen(function* coalesce() {
+      const heard = yield* bulletin.subscribe(key);
+
+      yield* bulletin.announce(key);
+      yield* bulletin.announce(key);
+      yield* bulletin.announce(key);
+      assert.equal(yield* Queue.size(heard), 1);
+      yield* Queue.take(heard);
+      assert.equal(yield* Queue.size(heard), 0);
+    }).pipe(Effect.scoped)
   );
-
-  const counting = await runPromise(
-    inA.subscribe(key, () => {
-      heard += 1;
-    })
-  );
-
-  await runPromise(inA.announce(key));
-  assert.equal(heard, 1);
-
-  failing();
-  counting();
 });
 
-test("repeated registration of one bulletin listener has independent unsubscribe identity", async () => {
-  const bulletin = await bulletinOf(await loadCopy("identity"));
+test("repeated subscriptions to one key have independent scope lifetimes", async () => {
+  const bulletin = await bulletinOf();
   const key = reviewClaim(freshSeal());
-  let deliveries = 0;
 
-  const listener = (...payload: readonly unknown[]) => {
-    assert.deepEqual(
-      payload,
-      [],
-      "a bulletin sends invalidation, not a payload"
-    );
-    deliveries += 1;
-  };
+  await runPromise(
+    Effect.gen(function* independent() {
+      const firstScope = yield* Scope.make();
+      const secondScope = yield* Scope.make();
 
-  const first = await runPromise(bulletin.subscribe(key, listener));
-  const second = await runPromise(bulletin.subscribe(key, listener));
-  assert.notEqual(first, second);
-  await runPromise(bulletin.announce(key));
-  assert.equal(deliveries, 2, "each registration delivers");
+      const first = yield* bulletin
+        .subscribe(key)
+        .pipe(Scope.provide(firstScope));
 
-  first();
-  await runPromise(bulletin.announce(key));
-  assert.equal(
-    deliveries,
-    3,
-    "the second registration survives first unsubscribe"
+      const second = yield* bulletin
+        .subscribe(key)
+        .pipe(Scope.provide(secondScope));
+
+      yield* bulletin.announce(key);
+      assert.equal(yield* Queue.size(first), 1, "first hears announcement");
+      assert.equal(yield* Queue.size(second), 1, "second hears announcement");
+      yield* Queue.take(first);
+      yield* Queue.take(second);
+
+      yield* Scope.close(firstScope, Exit.void);
+      yield* bulletin.announce(key);
+      assert.equal(yield* Queue.size(first), 0);
+      assert.equal(
+        yield* Queue.size(second),
+        1,
+        "the second subscription survives closing the first"
+      );
+      yield* Queue.take(second);
+
+      yield* Scope.close(secondScope, Exit.void);
+      const replacementScope = yield* Scope.make();
+
+      const replacement = yield* bulletin
+        .subscribe(key)
+        .pipe(Scope.provide(replacementScope));
+
+      yield* Scope.close(firstScope, Exit.void);
+      yield* bulletin.announce(key);
+      assert.equal(
+        yield* Queue.size(replacement),
+        1,
+        "re-closing an earlier scope cannot delete a replacement bucket"
+      );
+
+      yield* Scope.close(replacementScope, Exit.void);
+    })
   );
-
-  second();
-  const replacement = await runPromise(bulletin.subscribe(key, listener));
-
-  first();
-  await runPromise(bulletin.announce(key));
-  assert.equal(
-    deliveries,
-    4,
-    "a stale unsubscribe cannot delete a replacement bucket"
-  );
-
-  replacement();
-  await runPromise(bulletin.announce(key));
-  assert.equal(deliveries, 4);
 });

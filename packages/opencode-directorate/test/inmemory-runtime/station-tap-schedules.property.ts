@@ -18,6 +18,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import { writerCapabilities } from "../../src/platform/claims.ts";
@@ -109,7 +110,11 @@ const run = (schedule: typeof Schedule.Type) =>
         };
 
         const services = yield* Layer.buildWithScope(
-          Station.layerAt(location).pipe(Layer.provideMerge(Mailroom.layer)),
+          Station.layerAt(location).pipe(
+            Layer.provideMerge(
+              Mailroom.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto))
+            )
+          ),
           scope
         ).pipe(Effect.provideService(Clock.Clock, observedClock));
 

@@ -1,7 +1,7 @@
 import { onTestFinished } from "bun:test";
 // The checks after each test: a warning or error the test's effects logged (through the runners in `memory-log.ts`) fails
 // the test, through `afterEach(verifyLogs)`, unless the test declared it with `expectWarnings`; so does a dead letter, or
-// a live entry it left in the plugin's process-wide tables, which this reads only through their global symbols.
+// a live entry it left in the plugin's shared tables.
 import assert from "node:assert/strict";
 
 import { LogLevel } from "effect";

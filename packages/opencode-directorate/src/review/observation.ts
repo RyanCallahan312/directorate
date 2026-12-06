@@ -63,28 +63,27 @@ const announcedOr = (
         Effect.asVoid
       );
 
-const readCommittedUnlessUnchanged = (
+const readCommittedUnlessUnchanged = Effect.fnUntraced(function* readCommitted(
   store: Records["Service"],
   sealId: SealId,
   last: Option.Option<typeof SeenSchema.Type>
-) =>
-  Effect.gen(function* readCommitted() {
-    const probedVersion = yield* store
-      .version(sealId)
-      .pipe(Effect.orElseSucceed(Function.constUndefined));
+) {
+  const probedVersion = yield* store
+    .version(sealId)
+    .pipe(Effect.orElseSucceed(Function.constUndefined));
 
-    if (
-      Option.isSome(last) &&
-      probedVersion !== undefined &&
-      sameVersion(probedVersion, last.value.version)
-    ) {
-      return [last.value.seal, last] as const;
-    }
+  if (
+    Option.isSome(last) &&
+    probedVersion !== undefined &&
+    sameVersion(probedVersion, last.value.version)
+  ) {
+    return [last.value.seal, last] as const;
+  }
 
-    const { seal, version } = yield* store.open(sealId);
+  const { seal, version } = yield* store.open(sealId);
 
-    return [seal, Option.some(SeenSchema.make({ seal, version }))] as const;
-  });
+  return [seal, Option.some(SeenSchema.make({ seal, version }))] as const;
+});
 
 const elsewhere = (
   store: Records["Service"],
@@ -94,14 +93,7 @@ const elsewhere = (
 ) =>
   Stream.unwrap(
     Effect.gen(function* subscribed() {
-      const key = reviewClaim(sealId);
-      const heard = yield* Queue.sliding<true>(1);
-
-      const unsubscribe = yield* bulletin.subscribe(key, () => {
-        Queue.offerUnsafe(heard, true);
-      });
-
-      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+      const heard = yield* bulletin.subscribe(reviewClaim(sealId));
 
       return Stream.unfold(
         Option.none<typeof SeenSchema.Type>(),

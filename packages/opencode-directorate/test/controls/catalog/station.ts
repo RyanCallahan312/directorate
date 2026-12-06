@@ -176,8 +176,9 @@ export const station = [
     edits: [
       {
         file: "src/platform/claims/session-hints.ts",
-        find: "      retainNewest(table.launches, call, { seal, session });",
-        replace: "      table.launches.set(call, { seal, session });",
+        find: "      retainNewest(table.launches, call, LaunchHint.make({ seal, session }));",
+        replace:
+          "      table.launches.set(call, LaunchHint.make({ seal, session }));",
       },
     ],
     guards: [

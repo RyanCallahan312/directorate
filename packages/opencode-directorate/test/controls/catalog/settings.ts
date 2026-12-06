@@ -27,9 +27,9 @@ export const settings = [
     edits: [
       {
         file: "src/platform/permits.ts",
-        find: "const permits = shared();",
+        find: "const table = permits;",
         replace:
-          'const permits = family === "settings" ? freshPermits() : shared();',
+          'const table = family === "settings" ? new Map<string, ReturnType<typeof makeEntry>>() : permits;',
       },
     ],
     guards: [
