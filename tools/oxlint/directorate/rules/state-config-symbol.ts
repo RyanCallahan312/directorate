@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 
 import type { Node } from "typescript/ast";
 import * as ast from "typescript/ast/is";
-import { API } from "typescript/sync";
 import type { Project } from "typescript/sync";
+
+import { withLintCompiler } from "./compiler.ts";
 
 const setupDeclaration =
   /\/node_modules\/xstate\/dist\/declarations\/src\/setup\.d\.ts$/u;
@@ -151,24 +152,20 @@ export const standaloneStateConfigSites = (filename: string, text: string) => {
   let sites = oneShotCli ? projects.get(config) : undefined;
 
   if (!sites) {
-    const api = new API({ cwd: path.dirname(config) });
-
-    try {
+    sites = withLintCompiler(path.dirname(config), (api) => {
       using snapshot = api.createSnapshot({ openProjects: [config] });
       const project = snapshot.getConfiguredProject(config);
 
-      sites = project
+      return project
         ? stateConfigSites(
             project,
             oneShotCli ? project.parsedCommandLine.fileNames : [filename]
           )
         : {};
+    });
 
-      if (oneShotCli) {
-        projects.set(config, sites);
-      }
-    } finally {
-      api.close();
+    if (oneShotCli) {
+      projects.set(config, sites);
     }
   }
 

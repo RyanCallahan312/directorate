@@ -15,8 +15,8 @@ import type {
   VariableDeclaration,
 } from "typescript/ast";
 import * as ast from "typescript/ast/is";
-import { API } from "typescript/sync";
 
+import { withLintCompiler } from "./compiler.ts";
 import {
   isSourcePath,
   localPathOf,
@@ -808,9 +808,8 @@ export const classifySourceFiles = (
 const classifyRepoModules = (): ModuleClassification => {
   const files = sourceFiles();
   const config = fileURLToPath(new URL("tsconfig.json", packageRoot));
-  const api = new API({ cwd: fileURLToPath(packageRoot) });
 
-  try {
+  return withLintCompiler(fileURLToPath(packageRoot), (api) => {
     using snapshot = api.createSnapshot({ openProjects: [config] });
     const project = snapshot.getConfiguredProject(config);
     assert.ok(project);
@@ -824,9 +823,7 @@ const classifyRepoModules = (): ModuleClassification => {
     }
 
     return classifySourceFiles(sources);
-  } finally {
-    api.close();
-  }
+  });
 };
 
 let cachedModules: ModuleClassification | undefined;

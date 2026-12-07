@@ -1,6 +1,12 @@
 import { defineConfig } from "oxlint";
 import core from "ultracite/oxlint/core";
 
+import { startLintCompiler } from "./tools/oxlint/directorate/rules/compiler.ts";
+
+// Start the shared TypeScript compiler before Oxlint reserves its worker arenas.
+// On Linux, forking from a JS rule after that reservation can hit ENOMEM.
+startLintCompiler();
+
 const executableExtensions = "{ts,tsx,js,jsx,mjs,cjs,mts,cts}";
 const sourceExecutables = `packages/opencode-directorate/src/**/*.${executableExtensions}`;
 const testExecutables = `packages/opencode-directorate/test/**/*.${executableExtensions}`;
