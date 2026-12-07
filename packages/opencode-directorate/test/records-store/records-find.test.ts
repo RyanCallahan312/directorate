@@ -27,6 +27,7 @@ import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import { makeScratchDir, scopedTest, writeText } from "../effect-test.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
+import { recordFixture, withRecordFixture } from "../record-fixture.ts";
 
 const GOOD = SealIdSchema.make("directorate-20260101000000-abcdef");
 const DAMAGED = SealIdSchema.make("directorate-20260102000000-abcdef");
@@ -109,7 +110,7 @@ test(
       );
 
     yield* withRecords(
-      Records.use((st) =>
+      withRecordFixture((st) =>
         st.create(GOOD, st.commit(seal.id, { seal, out: undefined }))
       )
     );
@@ -173,7 +174,7 @@ test(
     const unreadable = SealIdSchema.make("directorate-20260107000000-abcdef");
     yield* withRecords(
       Effect.gen(function* discoveryRules() {
-        const store = yield* Records;
+        const store = yield* recordFixture;
         const discovery = yield* RecordDiscovery;
         const paths = yield* Path.Path;
         const real = yield* FileSystem.FileSystem;
@@ -281,7 +282,7 @@ test(
 
     const out = yield* withRecords(
       Effect.gen(function* damaged() {
-        const st = yield* Records;
+        const st = yield* recordFixture;
         const files = yield* FileSystem.FileSystem;
         const paths = yield* Path.Path;
         yield* st.create(

@@ -23,7 +23,7 @@ import {
   ActiveSeal,
   exportReview,
   Host,
-  Records,
+  RecordSettlement,
   SealJson,
 } from "./bindings.ts";
 import { atState } from "./pair.ts";
@@ -136,7 +136,7 @@ export const exportArchive = (
         );
       }
 
-      const store = yield* Records;
+      const { settle } = yield* RecordSettlement;
 
       // SAFETY: exportReview only reads app.version on the Host port.
       const host = Object.assign(Object.create(null) as Plugin.Context, {
@@ -152,7 +152,7 @@ export const exportArchive = (
             claimed: () => Effect.succeed(false),
             directory: () => Effect.undefined,
             quiesced: (seal, copy) =>
-              store.settle(seal).pipe(Effect.orDie, Effect.andThen(copy)),
+              settle(seal).pipe(Effect.orDie, Effect.andThen(copy)),
           })
         ),
         Effect.provide(cli)

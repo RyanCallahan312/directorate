@@ -10,12 +10,12 @@ import {
 } from "#dispatch/wait-summary.ts";
 import { actorFromToolContext, str } from "#platform/platform.ts";
 import type { DefineTool } from "#platform/platform.ts";
-import { Records, ReportPublication, sealIdOf } from "#records/records.ts";
+import { Records, ReportReader, sealIdOf } from "#records/records.ts";
 import { budget, isLocked } from "#review/window.ts";
 import { ReviewDoor, ToolCall, withBudgetFooter } from "#seal/seal.ts";
 
 export const waitTool = (
-  tool: DefineTool<ReviewDoor | ReviewObservation | Records | ReportPublication>
+  tool: DefineTool<ReviewDoor | ReviewObservation | Records | ReportReader>
 ) => {
   tool({
     description:
@@ -61,7 +61,7 @@ export const waitTool = (
 
       if (seal.reportedAt) {
         return {
-          content: `This review has a filed Directive. Output it verbatim:\n\n${yield* ReportPublication.use((reports) => reports.readReport(seal.id))}`,
+          content: `This review has a filed Directive. Output it verbatim:\n\n${yield* ReportReader.use((reports) => reports.readReport(seal.id))}`,
         };
       }
 

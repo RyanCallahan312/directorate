@@ -15,10 +15,7 @@ import {
   GitListing,
   Worktree,
 } from "../../src/platform/platform.ts";
-import {
-  CaptureArtifacts,
-  ReportPublication,
-} from "../../src/records/records.ts";
+import { CaptureArtifacts, ReportReader } from "../../src/records/records.ts";
 import { Gates, pushedBack } from "../../src/report/directive.ts";
 import { issueDirective } from "../../src/report/filing.ts";
 import {
@@ -90,7 +87,7 @@ test("a reported seal returns stored Markdown without loading the ledger or runn
     diffFile: () => assert.fail("readback must not compute a diff path"),
   });
 
-  const reports = Layer.mock(ReportPublication, {
+  const reports = Layer.mock(ReportReader, {
     readReport: (id) =>
       Effect.sync(() => {
         reads.push(id);

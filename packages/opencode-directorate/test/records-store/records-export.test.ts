@@ -28,7 +28,7 @@ import { ExportFailed, zipRegularFileTree } from "../../src/records/archive.ts";
 import { ExportManifest, exportReview } from "../../src/records/export.ts";
 import {
   ActiveSeal,
-  Records,
+  RecordCommit,
   SealUnavailable,
 } from "../../src/records/records.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
@@ -36,6 +36,7 @@ import { fakeCommandLayer } from "../cached-git-spawner.ts";
 import { scopedTest } from "../effect-test.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { recordFixture, withRecordFixture } from "../record-fixture.ts";
 import { makeScratchDir, makeTestDir } from "../scratch.ts";
 import { archiveEntries } from "../wire/archive.ts";
 
@@ -98,7 +99,7 @@ const exported = (events: string[], busy?: string) => {
 
   return runPromise(
     Effect.gen(function* exporting() {
-      const st = yield* Records;
+      const st = yield* recordFixture;
       const files = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;
       const seal = bareSeal({ gen: 0, id: ID, postImage: "worktree" });
@@ -215,7 +216,7 @@ test(
     const layer = exportPlatform(dir);
     const seal = bareSeal({ id: ID, ownerSession: undefined });
 
-    yield* Records.use((store) =>
+    yield* withRecordFixture((store) =>
       store.create(
         ID,
         store.commit(ID, { ledger: emptyLedger, out: undefined, seal })
@@ -266,7 +267,7 @@ test(
     assert.doesNotMatch(open.message, /Some review data was unavailable/u);
 
     const committedReport = "# Committed Directive\n";
-    yield* Records.use((store) =>
+    yield* RecordCommit.use((store) =>
       store.commit(ID, {
         out: undefined,
         report: committedReport,

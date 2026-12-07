@@ -8,7 +8,12 @@ import {
   SessionHints,
   WriterClaims,
 } from "#platform/platform.ts";
-import { ActiveSeal } from "#records/records.ts";
+import {
+  ActiveSeal,
+  RecordCommit,
+  RecordCreation,
+  RecordSettlement,
+} from "#records/records.ts";
 import { reviewActiveSeal } from "#review/active-seal.ts";
 import {
   pendingCaptures,
@@ -63,6 +68,12 @@ const localReviewRequests = (epoch: Mailroom["Service"]["epoch"]) => {
 
 const make = Effect.gen(function* reviewActivation() {
   const base = yield* sessionsBase;
+
+  const opening = yield* Effect.context<RecordCreation | RecordCommit>().pipe(
+    Effect.map(Context.pick(RecordCreation, RecordCommit))
+  );
+
+  const settlement = yield* RecordSettlement;
   const mailroom = yield* Mailroom;
   const claims = yield* WriterClaims;
   const hints = yield* SessionHints;
@@ -122,13 +133,13 @@ const make = Effect.gen(function* reviewActivation() {
   return ports.pipe(
     Context.add(
       ActiveSeal,
-      reviewActiveSeal(base, claims, base.store, command, (id) =>
+      reviewActiveSeal(base, claims, settlement, command, (id) =>
         office.peekWith(id, writerPresent)
       )
     ),
     Context.add(
       ReviewCapture,
-      reviewCapture(base.store, jobs, cancels, captures, nextRequest, (id) =>
+      reviewCapture(opening, jobs, cancels, captures, nextRequest, (id) =>
         Stream.runDrain(office.observe(id))
       )
     ),

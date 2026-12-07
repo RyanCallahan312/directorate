@@ -38,7 +38,11 @@ import { ServerLease } from "../../src/records/lease.ts";
 import { LEASE_FILE } from "../../src/records/lease/file.ts";
 import { LeaseGranted } from "../../src/records/lease/protocol.ts";
 import { LeaseTokenSchema } from "../../src/records/lease/token.ts";
-import { Records } from "../../src/records/records.ts";
+import {
+  RecordCommit,
+  RecordCreation,
+  Records,
+} from "../../src/records/records.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
@@ -284,7 +288,8 @@ test(
             reviewLayer.pipe(Layer.provide(Layer.succeedContext(base)))
           );
 
-        const records = Context.get(a, Records);
+        const creation = Context.get(a, RecordCreation);
+        const revisions = Context.get(a, RecordCommit);
         const claims = Context.get(a, WriterClaims);
         const start = DateTime.makeUnsafe(0);
 
@@ -325,9 +330,13 @@ test(
           )
         );
 
-        yield* records.create(
+        yield* creation.create(
           seal.id,
-          records.commit(seal.id, { ledger: emptyLedger, out: undefined, seal })
+          revisions.commit(seal.id, {
+            ledger: emptyLedger,
+            out: undefined,
+            seal,
+          })
         );
         const seen = yield* Queue.unbounded<typeof ObservedSchema.Type>();
         const observation = Context.get(newer, ReviewObservation);

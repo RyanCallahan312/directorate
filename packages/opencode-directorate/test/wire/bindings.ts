@@ -21,8 +21,11 @@ export {
 
 export {
   ActiveSeal,
+  RecordCommit,
+  RecordCreation,
   Records,
-  ReportPublication,
+  RecordSettlement,
+  ReportReader,
   StateRoot,
 } from "../../src/records/records.ts";
 

@@ -2,7 +2,11 @@ import { Cause, Context, Deferred, Effect, Exit, Option, Schema } from "effect";
 
 import { reviewClaim, WriterStopped } from "#platform/platform.ts";
 import type { MailroomError, RequestId } from "#platform/platform.ts";
-import { Records } from "#records/records.ts";
+import type {
+  RecordCommit,
+  RecordCreation,
+  Records,
+} from "#records/records.ts";
 import { commitResult, latched } from "#review/door.ts";
 import type { reviewCancellation, reviewJobs } from "#review/door.ts";
 import type { DoorJob } from "#review/protocol.ts";
@@ -11,6 +15,8 @@ import { openReview as commitInitialSealAndLedger } from "#seal/seal.ts";
 import type { Opened } from "#seal/seal.ts";
 
 type CaptureAttempt<A, E, R = never> = Effect.Effect<Opened<A>, E, R>;
+
+type Opening = Context.Context<RecordCreation | RecordCommit>;
 
 class CaptureCancelled extends Schema.TaggedError<
   CaptureCancelled,
@@ -26,7 +32,7 @@ const captureReply = <A, E>(
     : exit.pipe(Exit.map(({ out }) => out));
 
 const makeCaptureJob = <A, E>(
-  store: Records["Service"],
+  opening: Opening,
   id: SealId,
   attempt: CaptureAttempt<A, E>,
   cancel: Deferred.Deferred<true>,
@@ -46,7 +52,7 @@ const makeCaptureJob = <A, E>(
           ? preparedPair.value
           : yield* new CaptureCancelled({});
       })
-    ).pipe(Effect.provideService(Records, store));
+    ).pipe(Effect.provideContext(opening));
 
   return Effect.gen(function* captureJob() {
     const reply = yield* Deferred.make<
@@ -80,7 +86,7 @@ export const reviewCapture = <
     | MailroomError
     | Effect.Error<ReturnType<Records["Service"]["open"]>>,
 >(
-  store: Records["Service"],
+  opening: Opening,
   jobs: ReturnType<typeof reviewJobs>,
   cancels: ReturnType<typeof reviewCancellation>,
   pending: ReturnType<typeof pendingCaptures>,
@@ -97,7 +103,7 @@ export const reviewCapture = <
     const requestId = nextRequest("capture");
 
     const { job, reply } = yield* makeCaptureJob(
-      store,
+      opening,
       id,
       Effect.provideContext(deferredAttempt, caller),
       cancel,

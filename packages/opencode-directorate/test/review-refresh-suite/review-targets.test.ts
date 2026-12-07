@@ -53,6 +53,7 @@ import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { initFixtureRepo } from "../git-fixture.ts";
 import { runPromise } from "../logs.ts";
 import { expectFailure } from "../machine-protocol.ts";
+import { recordFixture } from "../record-fixture.ts";
 import {
   MATH,
   captureLocal,
@@ -130,7 +131,7 @@ test("the reported door skips background writes and keeps the stored seal unchan
 
   await run(
     Effect.gen(function* reportedDoor() {
-      const store = yield* Records;
+      const store = yield* recordFixture;
       const door = yield* sessionsBase;
 
       const seal = bareSeal({
@@ -173,7 +174,7 @@ test("a tool queued before lockdown is refused at admission after its deadline",
   await runPromise(
     Effect.gen(function* admissionClock() {
       const door = yield* ReviewDoor;
-      const store = yield* Records;
+      const store = yield* recordFixture;
       const start = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
 
       const seal = bareSeal({

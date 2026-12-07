@@ -3,10 +3,10 @@ import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
 import { platformLayer } from "../../src/composition.ts";
 import { Host } from "../../src/platform/platform.ts";
-import { Records } from "../../src/records/records.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
+import { recordFixture } from "../record-fixture.ts";
 import * as scratch from "../scratch.ts";
 
 export const fixture = () => {
@@ -32,7 +32,7 @@ export const fixture = () => {
   const id = SealIdSchema.make("directorate-20260303090000-abcdef");
 
   const open = Effect.gen(function* open() {
-    const store = yield* Records;
+    const store = yield* recordFixture;
     const createdAt = yield* DateTime.now;
 
     const seal = bareSeal({

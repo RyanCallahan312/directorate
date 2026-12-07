@@ -30,7 +30,7 @@ export const reportPublicationOf = (
   return { publish, readReport };
 };
 
-export class ReportPublication extends Context.Service<
-  ReportPublication,
-  ReturnType<typeof reportPublicationOf>
->()("directorate/ReportPublication") {}
+export class ReportReader extends Context.Service<
+  ReportReader,
+  Pick<ReturnType<typeof reportPublicationOf>, "readReport">
+>()("directorate/ReportReader") {}

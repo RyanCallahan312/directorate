@@ -13,8 +13,13 @@ import {
   ToolCatalog,
 } from "#platform/platform.ts";
 import type { HookDeadlinePassed, MailroomError } from "#platform/platform.ts";
-import { RecordDiscovery, Records } from "#records/records.ts";
-import type { ReportPublication } from "#records/records.ts";
+import {
+  RecordCommit,
+  RecordCreation,
+  RecordDiscovery,
+  Records,
+} from "#records/records.ts";
+import type { ReportReader } from "#records/records.ts";
 import type { AbandonRefused } from "#review/custody.ts";
 import { budget } from "#review/window.ts";
 import {
@@ -98,7 +103,7 @@ const sessionMarkers = (host: Host["Service"]) => {
   return { putMarker, recordedMarker, removeMarkerIf };
 };
 
-type DoorRecords = Pick<Records["Service"], "commit" | "load" | "loadLedger">;
+type DoorRecords = Pick<Records["Service"], "load" | "loadLedger">;
 
 type Attend = (sessionID: SessionId, seal: Seal) => Effect.Effect<Seal>;
 
@@ -107,7 +112,10 @@ const reviewOf = (
   seal: Seal,
   save: (
     revision: Revision<undefined>
-  ) => Effect.Effect<unknown, Effect.Error<ReturnType<DoorRecords["commit"]>>>
+  ) => Effect.Effect<
+    unknown,
+    Effect.Error<ReturnType<RecordCommit["Service"]["commit"]>>
+  >
 ) => ({
   checkpoint: (next: Seal) =>
     save({ out: undefined, seal: next }).pipe(Effect.asVoid),
@@ -119,6 +127,7 @@ export type DoorReview = ReturnType<typeof reviewOf>;
 
 const doorSteps = (
   store: DoorRecords,
+  revisions: RecordCommit["Service"],
   catalog: Pick<ToolCatalog["Service"], "keeps">,
   attend: Attend
 ) => {
@@ -149,7 +158,7 @@ const doorSteps = (
   });
 
   const persist = (sealId: SealId, revision: Revision<unknown>) =>
-    store.commit(sealId, revision);
+    revisions.commit(sealId, revision);
 
   const stage = Effect.fnUntraced(function* stage<
     T extends Revision<unknown>,
@@ -195,6 +204,7 @@ const doorSteps = (
 export const sessionsBase = Effect.gen(function* sessionsBase() {
   const host = yield* Host;
   const store = yield* Records;
+  const revisions = yield* RecordCommit;
   const catalog = yield* ToolCatalog;
   const hints = yield* SessionHints;
   const discovery = yield* RecordDiscovery;
@@ -210,7 +220,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
   return {
     ...markers,
     ...routing,
-    ...doorSteps(store, catalog, routing.attend),
+    ...doorSteps(store, revisions, catalog, routing.attend),
     store,
   };
 });
@@ -246,7 +256,7 @@ interface Mutate {
 
 type FilingReadError =
   | Effect.Error<ReturnType<Store["loadLedger"]>>
-  | Effect.Error<ReturnType<ReportPublication["Service"]["readReport"]>>;
+  | Effect.Error<ReturnType<ReportReader["Service"]["readReport"]>>;
 
 interface ReviewDoorService extends Record<"mutate", Mutate> {
   readonly abandon: (
@@ -340,19 +350,21 @@ const OpenedSchema = Schema.Struct({ ledger: Ledger, seal: Seal });
 
 export type Opened<A> = typeof OpenedSchema.Type & { readonly out: A };
 
-export const openReview = <A, E, R>(
+export const openReview = Effect.fnUntraced(function* openReview<A, E, R>(
   id: SealId,
   attempt: Effect.Effect<Opened<A>, E, R>
-) =>
-  Effect.flatMap(Effect.service(Records), (store) =>
-    store.create(
-      id,
-      attempt.pipe(
-        Effect.flatMap(({ ledger, out, seal }) =>
-          store
-            .commit(id, { ledger, out: undefined, seal })
-            .pipe(Effect.map((version) => ({ out, seal, version })))
+) {
+  const { create } = yield* RecordCreation;
+  const { commit } = yield* RecordCommit;
+
+  return yield* create(
+    id,
+    attempt.pipe(
+      Effect.flatMap(({ ledger, out, seal }) =>
+        commit(id, { ledger, out: undefined, seal }).pipe(
+          Effect.map((version) => ({ out, seal, version }))
         )
       )
     )
   );
+});

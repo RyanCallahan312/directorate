@@ -29,6 +29,7 @@ import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { recordFixture } from "../record-fixture.ts";
 import { makeTestDir } from "../scratch.ts";
 import { sessionsPortSuite } from "../sessions-port.ts";
 
@@ -63,7 +64,7 @@ sessionsPortSuite("the Review bureau", reviewOver);
 test("quiescence applies the pending journal before the caller body and releases the writer on interruption", async () => {
   await runPromise(
     Effect.gen(function* quiescedAuthority() {
-      const records = yield* Records;
+      const records = yield* recordFixture;
       const active = yield* ActiveSeal;
       const files = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;

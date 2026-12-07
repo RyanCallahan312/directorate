@@ -19,7 +19,12 @@ import { TestClock } from "effect/testing";
 
 import { LaunchOrigins, ReviewObservation } from "../src/dispatch/dispatch.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { ActiveSeal, Records } from "../src/records/records.ts";
+import {
+  ActiveSeal,
+  RecordCommit,
+  RecordCreation,
+} from "../src/records/records.ts";
+import type { Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import {
@@ -38,6 +43,8 @@ export type PortServices =
   | LaunchOrigins
   | SessionRouting
   | ActiveSeal
+  | RecordCommit
+  | RecordCreation
   | Records;
 
 /** Builds the implementation under test over a host and a state directory, as the plugin's composition root would. */
@@ -108,7 +115,8 @@ const makeHost = () => {
 /** An open review stored under the state directory: its budget runs `minutes` from `at`. */
 const storeSeal = (at: DateTime.Utc, minutes: number) =>
   Effect.gen(function* stored() {
-    const store = yield* Records;
+    const { create } = yield* RecordCreation;
+    const { commit } = yield* RecordCommit;
     const id = freshSeal();
 
     const seal = bareSeal({
@@ -119,9 +127,9 @@ const storeSeal = (at: DateTime.Utc, minutes: number) =>
       ownerSession: LEAD,
     });
 
-    yield* store.create(
+    yield* create(
       id,
-      store.commit(id, { ledger: emptyLedger, out: undefined, seal })
+      commit(id, { ledger: emptyLedger, out: undefined, seal })
     );
 
     return seal;

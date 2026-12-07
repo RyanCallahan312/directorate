@@ -26,7 +26,7 @@ import { LaunchOrigins } from "../../src/dispatch/dispatch.ts";
 import { Dispatch } from "../../src/dispatch/run.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host } from "../../src/platform/platform.ts";
-import { Records, ReportPublication } from "../../src/records/records.ts";
+import { RecordCommit, Records } from "../../src/records/records.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
@@ -41,6 +41,7 @@ import { makeScratchDir, scopedTest, writeText } from "../effect-test.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { fixtureGit, initFixtureRepo } from "../git-fixture.ts";
 import { expectWarnings, verifyLogs } from "../logs.ts";
+import { recordFixture } from "../record-fixture.ts";
 
 afterEach(verifyLogs);
 
@@ -84,7 +85,7 @@ test(
     yield* Effect.gen(function* takeOriginOnce() {
       const launches = yield* LaunchOrigins;
       const door = yield* ReviewDoor;
-      const store = yield* Records;
+      const store = yield* recordFixture;
       const call = CallIdSchema.make("call");
       const seal = SealIdSchema.make("directorate-20260101000000-aaaaaa");
 
@@ -314,7 +315,7 @@ const withDispatch = <A, E>(
   ) => Effect.Effect<
     A,
     E,
-    LaunchOrigins | SessionRouting | Records | ReportPublication
+    LaunchOrigins | SessionRouting | Records | RecordCommit
   >
 ) =>
   scopedTest(function* withDispatchFixtures() {
@@ -503,10 +504,11 @@ test("a child that appears after its review was reported is stopped, not adopted
 
       const open = yield* store.load(seal);
 
-      const publish = (yield* ReportPublication).publish(
-        open.withProtocol({ reportedAt: yield* DateTime.now }),
-        "the Directive"
-      );
+      const publish = (yield* RecordCommit).commit(seal, {
+        out: undefined,
+        report: "the Directive",
+        seal: open.withProtocol({ reportedAt: yield* DateTime.now }),
+      });
 
       yield* Ref.set(failing, true);
       const refused = yield* Effect.flip(publish);

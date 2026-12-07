@@ -9,7 +9,11 @@ import { Actor, Liaison } from "../../src/agents/agent.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host } from "../../src/platform/host.ts";
 import { AskTimedOut, WriterStopped } from "../../src/platform/mailroom.ts";
-import { Records } from "../../src/records/records.ts";
+import {
+  RecordCommit,
+  RecordCreation,
+  Records,
+} from "../../src/records/records.ts";
 import { registerReport } from "../../src/report/filing.ts";
 import { bindings } from "../../src/review/binding.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
@@ -88,12 +92,16 @@ for (const cut of [
         );
 
         const raw = Context.get(context, Records);
-        const recording = recordCommit(raw, trace);
+        const { create } = Context.get(context, RecordCreation);
 
-        const store = Records.of({
-          ...recording,
+        const recording = recordCommit(
+          Context.get(context, RecordCommit),
+          trace
+        );
+
+        const creation = RecordCreation.of({
           create: (id, body) =>
-            raw.create(
+            create(
               id,
               Effect.sync(() => captures.push(id)).pipe(
                 Effect.andThen(
@@ -108,7 +116,12 @@ for (const cut of [
 
         const bureau = reviewLayer.pipe(
           Layer.provideMerge(
-            Layer.succeedContext(Context.add(context, Records, store))
+            Layer.succeedContext(
+              context.pipe(
+                Context.add(RecordCommit, recording),
+                Context.add(RecordCreation, creation)
+              )
+            )
           )
         );
 

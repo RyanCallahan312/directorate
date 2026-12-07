@@ -27,6 +27,8 @@ import {
 } from "../../src/platform/mailroom.ts";
 import {
   ActiveSeal,
+  RecordCommit,
+  RecordCreation,
   Records,
   SealUnavailable,
 } from "../../src/records/records.ts";
@@ -126,6 +128,8 @@ for (const [index, cut] of cuts.entries()) {
         const next = Seal.make({ ...initial, description: "published" });
         const native = Context.get(context, FileSystem.FileSystem);
         const raw = Context.get(context, Records);
+        const revisions = Context.get(context, RecordCommit);
+        const creation = Context.get(context, RecordCreation);
         const dir = path.join(raw.root, initial.id);
         const destination = path.join(dir, "seal.json");
 
@@ -166,8 +170,8 @@ for (const [index, cut] of cuts.entries()) {
 
         const bureauContext = Context.add(
           Context.merge(context, injected),
-          Records,
-          recordCommit(Context.get(injected, Records), trace)
+          RecordCommit,
+          recordCommit(Context.get(injected, RecordCommit), trace)
         );
 
         const bureau = (ports: typeof context) =>
@@ -178,9 +182,9 @@ for (const [index, cut] of cuts.entries()) {
         const services = yield* bureau(bureauContext);
         const settingsLine = Context.get(services, SettingsLine);
         const door = Context.get(services, ReviewDoor);
-        yield* raw.create(
+        yield* creation.create(
           initial.id,
-          raw.commit(initial.id, {
+          revisions.commit(initial.id, {
             ledger: emptyLedger,
             out: undefined,
             seal: initial,
@@ -435,7 +439,7 @@ for (const [index, cut] of cuts.entries()) {
               assert.ok(yield* native.exists(path.join(dir, "commit.json")));
 
               // The next authoritative write finishes the pending pair before the journal is removed.
-              yield* raw.commit(next.id, { out: undefined, seal: next });
+              yield* revisions.commit(next.id, { out: undefined, seal: next });
               assert.ok(!(yield* native.exists(path.join(dir, "commit.json"))));
               assert.equal(
                 decodeSeal(yield* native.readFileString(destination))
@@ -452,7 +456,10 @@ for (const [index, cut] of cuts.entries()) {
               description: "external replacement",
             });
 
-            yield* raw.commit(external.id, { out: undefined, seal: external });
+            yield* revisions.commit(external.id, {
+              out: undefined,
+              seal: external,
+            });
             assert.equal(committedDescription(), next.description);
 
             const seen = yield* door.mutate(

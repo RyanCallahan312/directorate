@@ -14,13 +14,13 @@ import { LaunchOrigins } from "../../src/dispatch/dispatch.ts";
 import { Dispatch } from "../../src/dispatch/run.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host, Mailroom, reviewClaim } from "../../src/platform/platform.ts";
-import { Records } from "../../src/records/records.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { useProcessClaims } from "../process-claims.ts";
+import { withRecordFixture } from "../record-fixture.ts";
 import { makeScratchDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
@@ -53,7 +53,7 @@ test("a launch heard in one activation is taken once in another, which never bri
       const id = SealIdSchema.make("directorate-20260808090000-1a0c4e");
 
       // As the subagent tool's before-hook leaves it: the run saved as launching, then its origin recorded.
-      yield* Records.use((store) =>
+      yield* withRecordFixture((store) =>
         store.create(
           id,
           store.commit(id, {

@@ -10,7 +10,15 @@ export { platformLayer } from "../../src/index.ts";
 export { ProcessIdentity } from "../../src/platform/process-identity.ts";
 export { Host } from "../../src/platform/platform.ts";
 export { Granted, HeldElsewhere, LEASE_FILE, ServerLease } from "../../src/records/lease.ts";
-export { ActiveSeal, Records, Records as ReportPublication, StateRoot } from "../../src/records/records.ts";
+export {
+  ActiveSeal,
+  Records,
+  Records as RecordCommit,
+  Records as RecordCreation,
+  Records as RecordSettlement,
+  Records as ReportReader,
+  StateRoot,
+} from "../../src/records/records.ts";
 export { exportReview } from "../../src/records/export.ts";
 
 // Model strings are filtered by the release codec; give its generator valid inputs.

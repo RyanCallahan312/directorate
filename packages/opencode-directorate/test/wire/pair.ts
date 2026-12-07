@@ -17,8 +17,11 @@ import { badArgument } from "effect/PlatformError";
 import {
   LedgerJson,
   platformLayer,
+  RecordCommit,
+  RecordCreation,
   Records,
-  ReportPublication,
+  RecordSettlement,
+  ReportReader,
   SealJson,
 } from "./bindings.ts";
 import type { PairChange } from "./protocol.ts";
@@ -61,7 +64,7 @@ export const reopenPair = (change: PairChange) =>
       const records = yield* Records;
       const { id } = decodeSeal(change.seal);
       const { ledger, seal } = yield* records.open(id);
-      const publication = yield* ReportPublication;
+      const publication = yield* ReportReader;
 
       return {
         ledger: encodeLedger(ledger),
@@ -81,14 +84,15 @@ export const writePair = (change: PairChange) => {
 
   return Effect.runPromise(
     Effect.gen(function* commitWithFault() {
-      const records = yield* Records;
+      const { create } = yield* RecordCreation;
+      const { commit } = yield* RecordCommit;
       const { join } = yield* Path.Path;
       const seal = decodeSeal(change.seal);
       const ledger = decodeLedger(change.ledger);
       const source = join(change.root, seal.id);
-      yield* records.create(
+      yield* create(
         seal.id,
-        records.commit(seal.id, {
+        commit(seal.id, {
           ledger: decodeLedger(change.oldLedger),
           out: undefined,
           seal: decodeSeal(change.oldSeal),
@@ -129,7 +133,7 @@ export const writePair = (change: PairChange) => {
             : real.rename(from, to),
       });
 
-      const stopped = yield* Records.pipe(
+      const stopped = yield* RecordCommit.pipe(
         Effect.provide(Layer.fresh(Records.layer)),
         Effect.provideService(FileSystem.FileSystem, files)
       );
@@ -139,7 +143,7 @@ export const writePair = (change: PairChange) => {
         .pipe(Effect.result);
 
       if (change.stop === "none") {
-        yield* records.commit(seal.id, { out: undefined, report, seal });
+        yield* commit(seal.id, { out: undefined, report, seal });
       }
 
       assert.deepEqual(
@@ -193,11 +197,11 @@ export const readPair = (change: PairChange) =>
         before,
         "reading a pending pair must not settle it"
       );
-      yield* records.settle(id);
+      yield* RecordSettlement.use(({ settle }) => settle(id));
       const settled = yield* bytesAt(source);
 
       if (change.stop === "none") {
-        const publication = yield* ReportPublication;
+        const publication = yield* ReportReader;
         assert.equal(yield* publication.readReport(id), report);
       }
 

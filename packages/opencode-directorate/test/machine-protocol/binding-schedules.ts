@@ -19,6 +19,7 @@ import { SessionHints } from "../../src/platform/platform.ts";
 import { journalFile } from "../../src/records/journal.ts";
 import {
   CaptureArtifacts,
+  RecordCreation,
   emptyLedger,
   Records,
   StateRoot,
@@ -150,6 +151,7 @@ const scheduledBinding = Effect.fnUntraced(function* scheduledBinding(
 
   const records = yield* Layer.build(recordsLayer);
   const raw = Context.get(records, Records);
+  const { create } = Context.get(records, RecordCreation);
   const artifacts = Context.get(records, CaptureArtifacts);
 
   const captureArtifacts = CaptureArtifacts.of({
@@ -160,10 +162,9 @@ const scheduledBinding = Effect.fnUntraced(function* scheduledBinding(
         .pipe(Effect.tap(() => (armed ? writing.enter : Effect.void))),
   });
 
-  const store = Records.of({
-    ...raw,
+  const creation = RecordCreation.of({
     create: (id, body) =>
-      raw.create(
+      create(
         id,
         Effect.suspend(() => {
           if (!armed) {
@@ -178,7 +179,7 @@ const scheduledBinding = Effect.fnUntraced(function* scheduledBinding(
   });
 
   const context = Context.merge(platform, records).pipe(
-    Context.add(Records, store),
+    Context.add(RecordCreation, creation),
     Context.add(CaptureArtifacts, captureArtifacts)
   );
 

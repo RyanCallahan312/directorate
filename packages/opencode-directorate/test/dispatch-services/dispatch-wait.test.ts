@@ -32,7 +32,11 @@ import { Dispatch } from "../../src/dispatch/run.ts";
 import { finished, returned } from "../../src/dispatch/settlement.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { bindHostAdapter, Host } from "../../src/platform/platform.ts";
-import { Records, ReportPublication } from "../../src/records/records.ts";
+import {
+  RecordCommit,
+  RecordCreation,
+  Records,
+} from "../../src/records/records.ts";
 import type { ActiveSeal } from "../../src/records/records.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { budget } from "../../src/review/window.ts";
@@ -127,14 +131,16 @@ const setup = (
 
     const real = yield* ReviewDoor;
     const store = yield* Records;
+    const { create } = yield* RecordCreation;
+    const revisions = yield* RecordCommit;
 
     const id = SealIdSchema.make(
       `directorate-20260303090000-${(unique += 1).toString(16).padStart(6, "0")}`
     );
 
-    yield* store.create(
+    yield* create(
       id,
-      store.commit(id, {
+      revisions.commit(id, {
         ledger: emptyLedger,
         out: undefined,
         seal: bareSeal({
@@ -372,10 +378,11 @@ test("directorate_wait returns the Directive once the review is reported", () =>
       yield* observing(shown);
 
       const seal = yield* store.load(id);
-      yield* (yield* ReportPublication).publish(
-        seal.withProtocol({ reportedAt: yield* DateTime.now }),
-        "the Directive"
-      );
+      yield* (yield* RecordCommit).commit(id, {
+        out: undefined,
+        report: "the Directive",
+        seal: seal.withProtocol({ reportedAt: yield* DateTime.now }),
+      });
       yield* notify;
 
       assert.equal(

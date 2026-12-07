@@ -28,6 +28,8 @@ import {
   CaptureArtifacts,
   RecordDiscovery,
   Records,
+  RecordSettlement,
+  RecordCommit,
 } from "../../src/records/records.ts";
 import {
   diffName,
@@ -48,6 +50,7 @@ import {
 } from "../effect-test.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { expectWarnings, verifyLogs } from "../logs.ts";
+import { recordFixture } from "../record-fixture.ts";
 import storedLedger from "../stored/ledger.json" with { type: "json" };
 
 afterEach(verifyLogs);
@@ -82,7 +85,7 @@ const DEAD_PID = 2 ** 22 + 1;
 
 /** A Records instance over `fs`, separate from the platform's own. */
 const recordsWith = (files: FileSystem.FileSystem) =>
-  Records.pipe(
+  recordFixture.pipe(
     Effect.provide(Layer.fresh(Records.layer)),
     Effect.provideService(FileSystem.FileSystem, files)
   );
@@ -184,7 +187,7 @@ test(
 
     const out = yield* withPlatform(
       Effect.gen(function* exported() {
-        const st = yield* Records;
+        const st = yield* RecordCommit;
         yield* st.commit(seal.id, {
           ledger: emptyLedger,
           seal,
@@ -224,7 +227,7 @@ test(
 
     const out = yield* withPlatform(
       Effect.gen(function* copy() {
-        const store = yield* Records;
+        const store = yield* RecordCommit;
         const files = yield* FileSystem.FileSystem;
         const paths = yield* Path.Path;
         yield* store.commit(seal.id, {
@@ -310,7 +313,7 @@ test(
 
     const result = yield* withPlatform(
       Effect.gen(function* copySessions() {
-        const store = yield* Records;
+        const store = yield* recordFixture;
         yield* store.create(
           ID,
           store.commit(seal.id, { seal, out: undefined })
@@ -343,7 +346,7 @@ test(
 
     const failure = yield* withPlatform(
       Effect.gen(function* copy() {
-        const store = yield* Records;
+        const store = yield* RecordCommit;
         yield* store.commit(seal.id, {
           ledger: emptyLedger,
           seal,
@@ -385,7 +388,7 @@ test(
       Effect.gen(function* stopped() {
         const paths = yield* Path.Path;
         const journal = paths.join(review, "commit.json");
-        yield* (yield* Records).commit(seal.id, {
+        yield* (yield* RecordCommit).commit(seal.id, {
           ledger: emptyLedger,
           seal,
           out: undefined,
@@ -446,7 +449,7 @@ test(
 
     // Settling the review (as its next write or a copy of it does first) finishes the commit, leaving both files on the
     // new pair.
-    yield* withPlatform(Records.use((st) => st.settle(ID)));
+    yield* withPlatform(RecordSettlement.use((st) => st.settle(ID)));
     assert.equal(yield* fs.exists(join(review, "commit.json")), false);
     assert.match(yield* readText(join(review, "seal.json")), /"gen": 1/u);
     assert.equal(
@@ -467,7 +470,7 @@ test(
 
     const reopened = yield* withPlatform(
       Effect.gen(function* stopped() {
-        yield* (yield* Records).commit(seal.id, {
+        yield* (yield* RecordCommit).commit(seal.id, {
           ledger: emptyLedger,
           seal,
           out: undefined,
@@ -518,7 +521,7 @@ test(
     const seal = yield* sealed(state);
 
     yield* withPlatform(
-      Records.use((st) =>
+      RecordCommit.use((st) =>
         st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
       )
     );
@@ -712,7 +715,7 @@ test(
     const review = join(state, ID);
 
     yield* withPlatform(
-      Records.use((st) =>
+      RecordCommit.use((st) =>
         st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
       )
     );
@@ -727,7 +730,7 @@ test(
 
     yield* withPlatform(
       Effect.gen(function* raced() {
-        const writer = yield* Records;
+        const writer = yield* RecordCommit;
         const real = yield* FileSystem.FileSystem;
         let paused = false;
 
@@ -776,7 +779,7 @@ test(
     const review = join(state, ID);
 
     yield* withPlatform(
-      Records.use((st) =>
+      RecordCommit.use((st) =>
         st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
       )
     );
@@ -838,7 +841,7 @@ test(
 
     yield* withPlatform(
       Effect.gen(function* aged() {
-        const st = yield* Records;
+        const st = yield* RecordCommit;
         const files = yield* FileSystem.FileSystem;
         const paths = yield* Path.Path;
         yield* st.commit(ID, {
@@ -889,7 +892,7 @@ for (const fault of ["stat fails", "mtime is missing"]) {
       const path = join(state, ID, "seal.json");
 
       yield* withPlatform(
-        Records.use((st) =>
+        RecordCommit.use((st) =>
           st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
         )
       );
@@ -940,7 +943,7 @@ test(
 
     const error = yield* withPlatform(
       Effect.gen(function* unreadable() {
-        const st = yield* Records;
+        const st = yield* RecordCommit;
         const files = yield* FileSystem.FileSystem;
         const paths = yield* Path.Path;
         const ledger = paths.join(state, ID, "ledger.json");
@@ -952,7 +955,9 @@ test(
         yield* files.remove(ledger);
         yield* files.makeDirectory(ledger);
 
-        return yield* st.loadLedger(ID).pipe(Effect.flip);
+        return yield* Records.use((records) => records.loadLedger(ID)).pipe(
+          Effect.flip
+        );
       })
     );
 
@@ -1042,7 +1047,7 @@ test(
 
     yield* withPlatform(
       Effect.gen(function* saved() {
-        yield* (yield* Records).commit(seal.id, {
+        yield* (yield* RecordCommit).commit(seal.id, {
           ledger: emptyLedger,
           seal,
           out: undefined,
@@ -1163,7 +1168,7 @@ test(
 
     const out = yield* withPlatform(
       Effect.gen(function* exported() {
-        const st = yield* Records;
+        const st = yield* RecordCommit;
         const paths = yield* Path.Path;
         yield* st.commit(seal.id, {
           ledger: emptyLedger,

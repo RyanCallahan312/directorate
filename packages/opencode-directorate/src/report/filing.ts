@@ -5,7 +5,7 @@ import type { Ledger } from "#ledger/entry.ts";
 import type { SessionId } from "#platform/host-id.ts";
 import { actorFromToolContext, optional, str } from "#platform/platform.ts";
 import type { DefineTool, Host } from "#platform/platform.ts";
-import { ReportPublication, sealIdOf } from "#records/records.ts";
+import { ReportReader, sealIdOf } from "#records/records.ts";
 import {
   assess,
   directiveFiled,
@@ -153,7 +153,7 @@ export const issueDirective = Effect.fn("Directorate.issueDirective")(
     if (seal.reportedAt) {
       return {
         out: shown({
-          md: yield* (yield* ReportPublication).readReport(seal.id),
+          md: yield* (yield* ReportReader).readReport(seal.id),
           seal: undefined,
         }),
       };

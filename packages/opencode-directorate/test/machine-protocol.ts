@@ -14,7 +14,7 @@ import type {
   Channel,
   RequestId,
 } from "../src/platform/mailroom/reply-channel.ts";
-import { Records } from "../src/records/records.ts";
+import { RecordCommit } from "../src/records/records.ts";
 import { stateConfig } from "./harness.ts";
 import { runPromise, testSignal } from "./logs.ts";
 
@@ -212,9 +212,11 @@ export const protocolContext = Effect.fnUntraced(function* protocolContext(
   );
 });
 
-export const recordCommit = (real: Records["Service"], trace: ProtocolTrace) =>
-  Records.of({
-    ...real,
+export const recordCommit = (
+  real: RecordCommit["Service"],
+  trace: ProtocolTrace
+) =>
+  RecordCommit.of({
     commit: (id, revision) =>
       trace.store("commit entered").pipe(
         Effect.andThen(real.commit(id, revision)),

@@ -25,7 +25,7 @@ import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { MailroomTelemetry } from "../../src/platform/mailroom.ts";
 import { Host } from "../../src/platform/platform.ts";
 import type { Mailroom } from "../../src/platform/platform.ts";
-import { Records } from "../../src/records/records.ts";
+import type { Records } from "../../src/records/records.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { sessionPrefix } from "../../src/review/review.ts";
 import { SettingsLine } from "../../src/review/settings-line.ts";
@@ -42,6 +42,7 @@ import { settingsUnavailable } from "../../src/settings/store.ts";
 import { isolatedEnv } from "../env.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { recordFixture } from "../record-fixture.ts";
 import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
@@ -144,7 +145,7 @@ const prefixed = <A, E>(
   return runPromise(
     Effect.gen(function* prefix() {
       yield* sessionPrefix();
-      const records = yield* Records;
+      const records = yield* recordFixture;
       assert.ok(records.root.startsWith(root), "only this file's state root");
 
       const id = SealIdSchema.make(

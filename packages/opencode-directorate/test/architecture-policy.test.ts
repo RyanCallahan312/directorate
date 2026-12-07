@@ -140,6 +140,29 @@ test("consumer-owned ports have conforming providers and retain their scope, bra
   });
 });
 
+test("Dispatch wait and Report filing cannot acquire durable record writes", async () => {
+  await withFixtures(
+    {
+      "records-read-authority.ts": `
+      import type { Effect } from "effect";
+      import type { waitTool } from "#dispatch/wait.ts";
+      import type { DefineTool } from "#platform/platform.ts";
+      import type { issueDirective } from "#report/filing.ts";
+
+      type ToolServices<T> = T extends DefineTool<infer R> ? R : never;
+      type RecordWrites<T> = T extends { readonly Service: infer Shape }
+        ? Extract<"commit" | "create" | "publish" | "settle", keyof Shape>
+        : never;
+      type NoRecordWrites<Writes extends never> = Writes;
+
+      export type Wait = NoRecordWrites<RecordWrites<ToolServices<Parameters<typeof waitTool>[0]>>>;
+      export type Filing = NoRecordWrites<RecordWrites<Effect.Services<ReturnType<typeof issueDirective>>>>;
+    `,
+    },
+    () => null
+  );
+});
+
 test("persisted codecs and machine contexts preserve branded readonly data", async () => {
   await withTypeScriptProject(packageRoot, async (project) => {
     const contexts = await machineContexts(

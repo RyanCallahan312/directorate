@@ -8,11 +8,14 @@ export { exportCommand, exportTools } from "#records/export-tools.ts";
 
 export { ServerLease, stationLease } from "#records/lease.ts";
 
-export { ReportPublication } from "#records/publication.ts";
+export { ReportReader } from "#records/publication.ts";
 
 export {
   emptyLedger,
+  RecordCommit,
+  RecordCreation,
   Records,
+  RecordSettlement,
   replacer,
   sameVersion,
   sealIdOf,

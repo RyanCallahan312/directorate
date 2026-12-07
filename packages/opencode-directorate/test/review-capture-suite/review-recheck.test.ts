@@ -14,7 +14,7 @@ import {
 } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host } from "../../src/platform/host.ts";
-import { Records } from "../../src/records/records.ts";
+import { RecordCommit } from "../../src/records/records.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { SessionMarkers } from "../../src/review/session-ports.ts";
 import { readable } from "../../src/seal/content.ts";
@@ -25,6 +25,7 @@ import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { history } from "../../src/seal/views.ts";
 import { recheckSeal } from "../capture-fixtures.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
+import { recordFixture } from "../record-fixture.ts";
 import {
   MATH,
   T0,
@@ -43,7 +44,6 @@ import {
   regions,
   repo,
   run,
-  store,
   write,
 } from "../review-support.ts";
 
@@ -203,7 +203,7 @@ test("re-check: keeps the base and unchanged reads, carries verified findings an
   });
 
   await run(
-    store.pipe(
+    RecordCommit.pipe(
       Effect.flatMap((st) =>
         st.commit(prior.id, { ledger, seal: prior, out: undefined })
       )
@@ -305,7 +305,7 @@ test("re-check: reopens a confirmed finding whose verdict cites an installed dep
 
   const prior = Seal.make({ ...sealed, reportedAt: T0 });
   await run(
-    store.pipe(
+    RecordCommit.pipe(
       Effect.flatMap((st) =>
         st.commit(prior.id, { ledger, seal: prior, out: undefined })
       )
@@ -430,7 +430,7 @@ test("closing a reported seal keeps the record of a review its Liaison started w
   const [kept, cleared] = await run(
     Effect.gen(function* closeRace() {
       const sessionMarkers = yield* SessionMarkers;
-      const records = yield* Records;
+      const records = yield* recordFixture;
       // The old review still owns the marker when cleanup starts.
       recorded.set(
         LEAD,

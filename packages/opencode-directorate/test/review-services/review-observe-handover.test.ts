@@ -10,7 +10,11 @@ import {
   WriterClaims,
   reviewClaim,
 } from "../../src/platform/platform.ts";
-import { Records, sameVersion } from "../../src/records/records.ts";
+import {
+  RecordCommit,
+  Records,
+  sameVersion,
+} from "../../src/records/records.ts";
 import { observeReviewWriter } from "../../src/review/observation.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
@@ -86,6 +90,7 @@ test("remote observation suppresses equal decoded seals and still emits phase an
       const services = yield* Layer.build(layer());
       const original = yield* open.pipe(Effect.provide(services));
       const records = Context.get(services, Records);
+      const revisions = Context.get(services, RecordCommit);
       const bulletin = Context.get(services, ChangeBulletin);
       const version = yield* records.version(id);
 
@@ -132,7 +137,7 @@ test("remote observation suppresses equal decoded seals and still emits phase an
 
       yield* sleeps.awaitArmed(untilDrain);
 
-      const revised = yield* records.commit(id, {
+      const revised = yield* revisions.commit(id, {
         out: undefined,
         seal: equal,
       });
@@ -148,7 +153,7 @@ test("remote observation suppresses equal decoded seals and still emits phase an
       yield* lockedProbe.awaitBounded();
 
       const changedSeal = Seal.make({ ...equal, description: "changed" });
-      yield* records.commit(id, { out: undefined, seal: changedSeal });
+      yield* revisions.commit(id, { out: undefined, seal: changedSeal });
       yield* bulletin.announce(reviewClaim(id));
       yield* changed.awaitBounded();
 
@@ -157,7 +162,7 @@ test("remote observation suppresses equal decoded seals and still emits phase an
         reportedAt: yield* DateTime.now,
       });
 
-      yield* records.commit(id, { out: undefined, seal: filed });
+      yield* revisions.commit(id, { out: undefined, seal: filed });
       yield* bulletin.announce(reviewClaim(id));
 
       const seen = yield* sync.watchdog(

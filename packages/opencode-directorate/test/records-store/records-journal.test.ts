@@ -20,7 +20,7 @@ import {
 import { badArgument, systemError } from "effect/PlatformError";
 
 import { Ledger, LedgerJson } from "../../src/ledger/entry.ts";
-import { ReportPublication } from "../../src/records/publication.ts";
+import { ReportReader } from "../../src/records/publication.ts";
 import {
   RecordChanged,
   RecordDamaged,
@@ -36,6 +36,7 @@ import {
   writeText,
 } from "../effect-test.ts";
 import { expectWarnings, verifyLogs } from "../logs.ts";
+import { recordFixture, withRecordFixture } from "../record-fixture.ts";
 import storedLedger from "../stored/ledger.json" with { type: "json" };
 import storedSeal from "../stored/seal.json" with { type: "json" };
 
@@ -62,7 +63,7 @@ const fresh = Effect.gen(function* freshRecords() {
 
 /** A separate reader or writer on the same store, with its own filesystem. */
 const recordsWith = (files: FileSystem.FileSystem) =>
-  Records.pipe(
+  recordFixture.pipe(
     Effect.provide(Layer.fresh(Records.layer)),
     Effect.provideService(FileSystem.FileSystem, files)
   );
@@ -178,7 +179,7 @@ test(
     const fs = yield* FileSystem.FileSystem;
 
     yield* withRecords(
-      Records.use((st) =>
+      withRecordFixture((st) =>
         st.create(ID, Effect.fail("capture failed")).pipe(Effect.flip)
       )
     );
@@ -196,7 +197,7 @@ test(
 
     yield* withRecords(
       Effect.gen(function* encoding() {
-        const store = yield* Records;
+        const store = yield* recordFixture;
         const files = yield* FileSystem.FileSystem;
         const paths = yield* Path.Path;
         yield* store.create(
@@ -242,7 +243,7 @@ test(
 
     yield* withRecords(
       Effect.gen(function* beforeCommit() {
-        const store = yield* Records;
+        const store = yield* recordFixture;
         yield* store.create(
           ID,
           store.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
@@ -292,7 +293,7 @@ for (const stop of STOPS) {
 
       yield* withRecords(
         Effect.gen(function* stopped() {
-          const writer = yield* Records;
+          const writer = yield* recordFixture;
           yield* writer.create(
             ID,
             writer.commit(g0.id, {
@@ -335,7 +336,9 @@ for (const stop of STOPS) {
 
       // The next writer saves the seal alone: the journal is finished first, so the ledger is the journal's.
       yield* withRecords(
-        Records.use((st) => st.commit(g2.id, { seal: g2, out: undefined }))
+        withRecordFixture((st) =>
+          st.commit(g2.id, { seal: g2, out: undefined })
+        )
       );
 
       assert.equal(yield* fs.exists(join(review, "commit.json")), false);
@@ -356,7 +359,7 @@ test(
 
     const after = yield* withRecords(
       Effect.gen(function* single() {
-        const st = yield* Records;
+        const st = yield* recordFixture;
         yield* st.create(
           ID,
           st.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
@@ -399,7 +402,7 @@ test(
 
     yield* withRecords(
       Effect.gen(function* filing() {
-        const st = yield* Records;
+        const st = yield* recordFixture;
         const files = yield* FileSystem.FileSystem;
         const paths = yield* Path.Path;
         yield* st.create(
@@ -411,20 +414,20 @@ test(
           { ledger: fixtureLedger, seal: g1, out: undefined }
         );
 
-        const publication = yield* ReportPublication;
+        const reports = yield* ReportReader;
+        const revision = { out: undefined, report: text, seal: reported };
         const missing = `${ID} was reported, but its report file is missing.`;
-        assert.equal(yield* publication.readReport(ID), missing);
+        assert.equal(yield* reports.readReport(ID), missing);
 
         yield* Effect.gen(function* blockedPublication() {
-          const blocked = yield* ReportPublication;
+          const blocked = yield* recordFixture;
+          const blockedReader = yield* ReportReader;
 
-          const failure = yield* blocked
-            .publish(reported, text)
-            .pipe(Effect.flip);
+          const failure = yield* blocked.commit(ID, revision).pipe(Effect.flip);
 
           assert.match(failure.message, /injected stop at seal\.json/u);
           assert.equal(
-            yield* blocked.readReport(ID),
+            yield* blockedReader.readReport(ID),
             missing,
             "a report did not escape while the pair could not be recovered"
           );
@@ -436,8 +439,8 @@ test(
           )
         );
 
-        yield* publication.publish(reported, text);
-        assert.equal(yield* publication.readReport(ID), text);
+        yield* st.commit(ID, revision);
+        assert.equal(yield* reports.readReport(ID), text);
         assert.equal(
           yield* files.exists(paths.join(review, "commit.json")),
           false
@@ -466,7 +469,7 @@ test(
 
     yield* withRecords(
       Effect.gen(function* interruptedCommit() {
-        const records = yield* Records;
+        const records = yield* recordFixture;
         yield* records.create(
           ID,
           records.commit(g0.id, {
@@ -520,7 +523,7 @@ test(
 
     const seen = yield* withRecords(
       Effect.gen(function* committing() {
-        const st = yield* Records;
+        const st = yield* recordFixture;
         yield* st.create(
           ID,
           st.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
@@ -617,7 +620,7 @@ test(
 
     yield* withRecords(
       Effect.gen(function* versions() {
-        const store = yield* Records;
+        const store = yield* recordFixture;
         const missing = yield* store.version(ID);
 
         yield* store.create(
@@ -679,7 +682,7 @@ test(
 
     const same = yield* withRecords(
       Effect.gen(function* versions() {
-        const st = yield* Records;
+        const st = yield* recordFixture;
         yield* st.create(ID, st.commit(g0.id, { seal: g0, out: undefined }));
         const first = yield* st.version(ID);
         const again = yield* st.version(ID);
@@ -707,7 +710,7 @@ test(
     const text = Schema.encodeSync(SealJson)(other);
 
     yield* withRecords(
-      Records.use((store) =>
+      withRecordFixture((store) =>
         store.create(
           ID,
           store.commit(g0.id, {
@@ -745,7 +748,7 @@ test(
 
     yield* withRecords(
       Effect.gen(function* stable() {
-        const st = yield* Records;
+        const st = yield* recordFixture;
         yield* st.create(ID, st.commit(g0.id, { seal: g0, out: undefined }));
         const opened = yield* st.open(ID);
         assert.deepEqual(opened.ledger, emptyLedger);
@@ -765,7 +768,7 @@ test(
 
     yield* withRecords(
       Effect.gen(function* racing() {
-        const store = yield* Records;
+        const store = yield* recordFixture;
         yield* store.create(
           ID,
           store.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
@@ -817,7 +820,7 @@ test(
 
     yield* withRecords(
       Effect.gen(function* sustainedWrites() {
-        const writer = yield* Records;
+        const writer = yield* recordFixture;
         yield* writer.create(
           ID,
           writer.commit(g0.id, {
@@ -879,7 +882,7 @@ test(
 
     yield* withRecords(
       Effect.gen(function* exhaustedRetries() {
-        const writer = yield* Records;
+        const writer = yield* recordFixture;
         yield* writer.create(
           ID,
           writer.commit(g0.id, {

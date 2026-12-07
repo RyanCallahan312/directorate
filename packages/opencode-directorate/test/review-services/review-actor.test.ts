@@ -10,7 +10,7 @@ import {
   MailroomTelemetry,
 } from "../../src/platform/mailroom.ts";
 import { reviewClaim } from "../../src/platform/platform.ts";
-import { Records } from "../../src/records/records.ts";
+import { RecordCommit, Records } from "../../src/records/records.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { ReviewDoor } from "../../src/seal/seal.ts";
@@ -108,7 +108,7 @@ test("a local Review restores an externally replaced seal before admitting the n
   return runPromise(
     Effect.gen(function* restoreExternal() {
       const original = yield* open;
-      const store = yield* Records;
+      const revisions = yield* RecordCommit;
       const door = yield* ReviewDoor;
       const writer = BackgroundWrite.make({});
       const description = "replacement with a different persisted version";
@@ -117,7 +117,7 @@ test("a local Review restores an externally replaced seal before admitting the n
       assert.ok(owner);
 
       yield* door.mutate(id, writer, () => Effect.succeed({ out: undefined }));
-      yield* store.commit(id, { out: undefined, seal });
+      yield* revisions.commit(id, { out: undefined, seal });
 
       const seen = yield* door.mutate(id, writer, () =>
         door

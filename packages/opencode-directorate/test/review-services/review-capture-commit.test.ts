@@ -25,7 +25,7 @@ import {
   reviewClaim,
   WriterStopped,
 } from "../../src/platform/platform.ts";
-import { Records } from "../../src/records/records.ts";
+import { RecordCommit, Records } from "../../src/records/records.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { ReviewCapture } from "../../src/review/capture.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
@@ -51,8 +51,8 @@ const withCapture = <A, E>(
     observation: ReviewObservation["Service"]
   ) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
   interceptCommit?: (
-    records: Records["Service"]
-  ) => Records["Service"]["commit"]
+    revisions: RecordCommit["Service"]
+  ) => RecordCommit["Service"]["commit"]
 ) =>
   runPromise(
     Effect.gen(function* captureScope() {
@@ -69,13 +69,13 @@ const withCapture = <A, E>(
       );
 
       const records = Context.get(platform, Records);
+      const revisions = Context.get(platform, RecordCommit);
       const { host } = yield* makeHost;
 
       const input = platform.pipe(
         Context.add(Host, host),
-        Context.add(Records, {
-          ...records,
-          commit: interceptCommit?.(records) ?? records.commit,
+        Context.add(RecordCommit, {
+          commit: interceptCommit?.(revisions) ?? revisions.commit,
         })
       );
 

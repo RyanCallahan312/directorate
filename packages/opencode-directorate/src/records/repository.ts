@@ -3,10 +3,7 @@ import { Context, Effect, Exit, FileSystem, Layer } from "effect";
 import { CaptureArtifacts, captureArtifactsOf } from "#records/artifacts.ts";
 import { RecordDiscovery, discoveryOf } from "#records/discovery.ts";
 import { journalFile, journalOf, verifySealId } from "#records/journal.ts";
-import {
-  ReportPublication,
-  reportPublicationOf,
-} from "#records/publication.ts";
+import { ReportReader, reportPublicationOf } from "#records/publication.ts";
 import { readsOf } from "#records/reads.ts";
 import { openRecordFiles } from "#records/record-files.ts";
 import type { RecordFiles } from "#records/record-files.ts";
@@ -58,7 +55,7 @@ const make = Effect.gen(function* make() {
   const fs = yield* FileSystem.FileSystem;
   const files = yield* openRecordFiles;
   const journal = journalOf(fs, files);
-  const publication = reportPublicationOf(fs, files, journal);
+  const { publish, readReport } = reportPublicationOf(fs, files, journal);
   const reads = readsOf(fs, files, journal);
   const discovery = yield* discoveryOf(files, reads);
   const artifacts = yield* captureArtifactsOf(files);
@@ -72,7 +69,7 @@ const make = Effect.gen(function* make() {
     }
 
     if (revision.report !== undefined) {
-      yield* publication.publish(revision.seal, revision.report);
+      yield* publish(revision.seal, revision.report);
     } else if (revision.seal && revision.ledger) {
       yield* journal.saveBoth(revision.seal, revision.ledger);
     } else if (revision.ledger) {
@@ -86,28 +83,47 @@ const make = Effect.gen(function* make() {
     return versionAfterRevision;
   }, Effect.uninterruptible);
 
-  const records = {
-    ...reads,
-    commit,
-    create: createReview(fs, files),
-    root: files.root,
-    settle: journal.applyPendingJournal,
+  return {
+    artifacts,
+    discovery,
+    records: { ...reads, root: files.root },
+    revisions: { commit },
+    creation: { create: createReview(fs, files) },
+    settlement: { settle: journal.applyPendingJournal },
+    reportReader: { readReport },
   };
-
-  return { artifacts, discovery, publication, records };
 });
 
-export class Records extends Context.Service<
-  Records,
-  Effect.Success<typeof make>["records"]
->()("directorate/Records") {
+type Repository = Effect.Success<typeof make>;
+
+export class RecordCommit extends Context.Service<
+  RecordCommit,
+  Repository["revisions"]
+>()("directorate/RecordCommit") {}
+
+export class RecordCreation extends Context.Service<
+  RecordCreation,
+  Repository["creation"]
+>()("directorate/RecordCreation") {}
+
+export class RecordSettlement extends Context.Service<
+  RecordSettlement,
+  Repository["settlement"]
+>()("directorate/RecordSettlement") {}
+
+export class Records extends Context.Service<Records, Repository["records"]>()(
+  "directorate/Records"
+) {
   static readonly layer = Layer.effectContext(
     make.pipe(
-      Effect.map(({ artifacts, discovery, publication, records }) =>
-        Context.make(Records, records).pipe(
-          Context.add(CaptureArtifacts, artifacts),
-          Context.add(RecordDiscovery, discovery),
-          Context.add(ReportPublication, publication)
+      Effect.map((repository) =>
+        Context.make(Records, repository.records).pipe(
+          Context.add(CaptureArtifacts, repository.artifacts),
+          Context.add(RecordDiscovery, repository.discovery),
+          Context.add(RecordCommit, repository.revisions),
+          Context.add(RecordCreation, repository.creation),
+          Context.add(RecordSettlement, repository.settlement),
+          Context.add(ReportReader, repository.reportReader)
         )
       )
     )

@@ -4,7 +4,7 @@ import type { Scope } from "effect";
 import { reviewClaim } from "#platform/platform.ts";
 import type { WriterClaims } from "#platform/platform.ts";
 import { ActiveSeal, SealUnavailable } from "#records/records.ts";
-import type { Records } from "#records/records.ts";
+import type { RecordSettlement } from "#records/records.ts";
 import { finished } from "#review/door.ts";
 import type { submitReviewCommand } from "#review/door.ts";
 import type { SealId } from "#seal/seal-id.ts";
@@ -19,7 +19,7 @@ export const reviewActiveSeal = (
     "active" | "directory" | "hintedSeals"
   >,
   claims: Pick<WriterClaims["Service"], "holderOf">,
-  records: Pick<Records["Service"], "settle">,
+  settlement: RecordSettlement["Service"],
   command: ReturnType<typeof submitReviewCommand>,
   localWriter: (sealId: SealId) => Effect.Effect<Option.Option<boolean>>
 ) => {
@@ -32,7 +32,7 @@ export const reviewActiveSeal = (
     const held = yield* command(sealId, (guard) =>
       guard(
         Effect.exit(
-          records.settle(sealId).pipe(
+          settlement.settle(sealId).pipe(
             Effect.mapError(({ message }) => unavailable(sealId, message)),
             Effect.andThen(Effect.provideContext(Effect.scoped(body), caller))
           )
