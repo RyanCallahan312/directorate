@@ -1,6 +1,12 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
@@ -347,6 +353,59 @@ test.concurrent("patched effect-tsgo fails exit code on Effect LS suggestions vi
   );
   assert.equal(pkgSuggestionDiag.line, 3);
   assert.equal(pkgSuggestionDiag.column, 23);
+});
+
+test.concurrent("the Directorate tsconfig promotes concurrency and date diagnostics only in src", async () => {
+  const fixture = [
+    'import { Effect } from "effect";',
+    "export const values = Effect.all([Effect.succeed(1), Effect.succeed(2)]);",
+    "export const now = Effect.sync(() => Date.now());",
+    "",
+  ].join("\n");
+
+  // Preserve the real config's relative overrides without placing fixtures in src or test.
+  const config = readFileSync(
+    path.join(repoRoot, "packages/opencode-directorate/tsconfig.json"),
+    "utf-8"
+  );
+
+  const result = await runEffectTsgo(config, [
+    ["src/timing.ts", fixture],
+    [
+      "test/timing.ts",
+      [
+        fixture,
+        'import { Schema } from "effect";',
+        'export const Tagged = Schema.Struct({ _tag: Schema.Literal("Test") });',
+      ].join("\n"),
+    ],
+  ]);
+
+  assert.notEqual(result.exitCode, 0, result.stdout + result.stderr);
+  assert.equal(result.stderr, "");
+
+  const errors = result.diagnostics.filter(
+    (diagnostic) => diagnostic.severity === "error"
+  );
+
+  assert.deepEqual(
+    errors.map(({ rule }) => rule).toSorted(),
+    ["globalDateInEffect", "missingConcurrencyOption"],
+    result.stdout
+  );
+  assert.ok(
+    errors.every(({ file }) => file.endsWith("/src/timing.ts")),
+    result.stdout
+  );
+  assert.ok(
+    result.diagnostics.some(
+      ({ file, rule, severity }) =>
+        file.endsWith("/test/timing.ts") &&
+        rule === "schemaStructWithTag" &&
+        severity === "suggestion"
+    ),
+    result.stdout
+  );
 });
 
 test.concurrent("tsconfig.base.json allows named Effect imports and enforces noUncheckedSideEffectImports", async () => {
