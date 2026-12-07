@@ -1,11 +1,10 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
-import { Cause, Effect, Exit, FileSystem } from "effect";
+import { Cause, Effect, Exit, FileSystem, Path } from "effect";
 
 import {
   AgentIdSchema,
@@ -111,13 +110,14 @@ test("an invalid bundled skill prevents installation of both editor transforms",
   runPromise(
     Effect.gen(function* invalidBundle() {
       const real = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
       const files: string[] = [];
       const transforms: string[] = [];
 
       const fs = FileSystem.FileSystem.of({
         ...real,
         readFileString: (file, options) => {
-          files.push(path.basename(file));
+          files.push(paths.basename(file));
 
           return file.endsWith("SKILL.md")
             ? Effect.succeed("---\nname: invalid\n---\nbody\n")

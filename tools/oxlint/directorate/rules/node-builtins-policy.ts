@@ -171,22 +171,6 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/dispatch-services/dispatch-fixes.test.ts",
   },
   {
-    modules: ["node:fs", "node:os", "node:path"],
-    path: "packages/opencode-directorate/test/dispatch-services/dispatch-wait.test.ts",
-  },
-  {
-    modules: ["node:fs", "node:path"],
-    path: "packages/opencode-directorate/test/dispatch-services/mailroom-pump-disposition.test.ts",
-  },
-  {
-    modules: ["node:fs", "node:os", "node:path"],
-    path: "packages/opencode-directorate/test/dispatch-services/settings-prefix.test.ts",
-  },
-  {
-    modules: ["node:fs", "node:os", "node:path"],
-    path: "packages/opencode-directorate/test/dispatch-services/tool-name.test.ts",
-  },
-  {
     modules: ["node:path"],
     path: "packages/opencode-directorate/test/env.ts",
   },
@@ -241,14 +225,6 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
   {
     modules: ["node:path"],
     path: "packages/opencode-directorate/test/machine-protocol/review.ts",
-  },
-  {
-    modules: ["node:fs", "node:path"],
-    path: "packages/opencode-directorate/test/machine-routing/binding-commit.ts",
-  },
-  {
-    modules: ["node:fs", "node:os", "node:path"],
-    path: "packages/opencode-directorate/test/machine-routing/holding.ts",
   },
   {
     modules: ["node:fs", "node:path"],
@@ -355,31 +331,19 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
     path: "packages/opencode-directorate/test/process-claims.ts",
   },
   {
-    modules: ["node:fs", "node:os", "node:path"],
-    path: "packages/opencode-directorate/test/records-lease.test.ts",
-  },
-  {
-    modules: ["node:path"],
-    path: "packages/opencode-directorate/test/records-store/agents-access.test.ts",
-  },
-  {
-    modules: ["node:fs", "node:path"],
-    path: "packages/opencode-directorate/test/records-store/records-export.test.ts",
-  },
-  {
-    modules: ["node:fs", "node:path"],
+    modules: ["node:fs"],
     path: "packages/opencode-directorate/test/records-store/records-find.test.ts",
   },
   {
-    modules: ["node:fs", "node:path"],
+    modules: ["node:fs"],
     path: "packages/opencode-directorate/test/records-store/records-fixes.test.ts",
   },
   {
-    modules: ["node:fs", "node:path"],
+    modules: ["node:fs"],
     path: "packages/opencode-directorate/test/records-store/records-journal.test.ts",
   },
   {
-    modules: ["node:fs", "node:path"],
+    modules: ["node:fs"],
     path: "packages/opencode-directorate/test/records-store/settings-store.test.ts",
   },
   {
@@ -393,22 +357,6 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
   {
     modules: ["node:os", "node:path"],
     path: "packages/opencode-directorate/test/review-refresh-suite/review-targets.test.ts",
-  },
-  {
-    modules: ["node:fs", "node:os", "node:path"],
-    path: "packages/opencode-directorate/test/review-services/review-actor-port.test.ts",
-  },
-  {
-    modules: ["node:fs", "node:path"],
-    path: "packages/opencode-directorate/test/review-services/review-capture-commit.test.ts",
-  },
-  {
-    modules: ["node:fs", "node:os", "node:path"],
-    path: "packages/opencode-directorate/test/review-services/review-fixture.ts",
-  },
-  {
-    modules: ["node:fs", "node:os", "node:path"],
-    path: "packages/opencode-directorate/test/review-services/review-launches.test.ts",
   },
   {
     modules: ["node:fs", "node:os", "node:path"],
@@ -477,10 +425,6 @@ export const RATCHET_BASELINE: readonly RatchetEntry[] = [
   {
     modules: ["node:fs", "node:os", "node:path"],
     path: "packages/opencode-directorate/test/wire/suite.ts",
-  },
-  {
-    modules: ["node:fs/promises", "node:path"],
-    path: "packages/opencode-directorate/test/worker-lifecycle.test.ts",
   },
 ];
 

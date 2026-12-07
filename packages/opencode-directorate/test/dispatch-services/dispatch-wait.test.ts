@@ -1,12 +1,11 @@
-import { afterAll, afterEach, test } from "bun:test";
+import { afterEach, test } from "bun:test";
 // directorate_wait follows the review through ReviewObservation.observe: a committed change or a budget phase move wakes it at
 // once, and it never polls the store. The port here is the live Review bureau with a stand-in observe in front that
 // counts what it shows: the committed seal first, again on each commit, and on each phase move.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
 import { Agent } from "@opencode/schema/agent";
 import { Session } from "@opencode/schema/session";
@@ -19,6 +18,7 @@ import {
   Effect,
   Fiber,
   Layer,
+  Path,
   Queue,
   Stream,
   SubscriptionRef,
@@ -43,16 +43,11 @@ import type { SealId } from "../../src/seal/seal-id.ts";
 import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { makeScratchDir } from "../scratch.ts";
 import { stubToolContext } from "../tool-context.ts";
 import { wallSleep } from "../wall-sleep.ts";
 
 afterEach(verifyLogs);
-
-const state = mkdtempSync(path.join(tmpdir(), "directorate-wait-"));
-
-afterAll(() => {
-  rmSync(state, { force: true, recursive: true });
-});
 
 type ToolEditor = Parameters<
   Parameters<Plugin.Context["tool"]["transform"]>[0]
@@ -94,21 +89,22 @@ const host = Object.assign(Object.create(null) as Plugin.Context, {
   },
 });
 
-const services = reviewLayer.pipe(
-  Layer.provideMerge(Layer.succeed(Host, host)),
-  Layer.provideMerge(
-    platformLayer.pipe(
-      Layer.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromEnvRecord({
-            DIRECTORATE_SETTINGS: path.join(state, "directorate.json"),
-            DIRECTORATE_STATE_DIR: state,
-          })
+const services = (state: string, settings: string) =>
+  reviewLayer.pipe(
+    Layer.provideMerge(Layer.succeed(Host, host)),
+    Layer.provideMerge(
+      platformLayer.pipe(
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnvRecord({
+              DIRECTORATE_SETTINGS: settings,
+              DIRECTORATE_STATE_DIR: state,
+            })
+          )
         )
       )
     )
-  )
-);
+  );
 
 /** When `seal`'s budget phase moves on: drain, then lock (as `Window.phaseAt` places them for a 10-minute budget). */
 const phaseBoundaries = (seal: Seal) => [
@@ -291,9 +287,24 @@ const ends = (session: typeof A) => (s: Seal) =>
     "execution"
   );
 
-const run = <A, E>(body: Effect.Effect<A, E, Layer.Success<typeof services>>) =>
+const run = <A, E>(
+  body: Effect.Effect<A, E, Layer.Success<ReturnType<typeof services>>>
+) =>
   runPromise(
-    body.pipe(Effect.provide(Layer.merge(services, TestClock.layer())))
+    Effect.gen(function* isolatedWait() {
+      const paths = yield* Path.Path;
+      const state = yield* makeScratchDir("directorate-wait-");
+
+      return yield* body.pipe(
+        Effect.provide([
+          services(state, paths.join(state, "directorate.json")),
+          TestClock.layer(),
+        ])
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([NodeFileSystem.layer, NodePath.layer])
+    )
   );
 
 test("directorate_wait wakes on a committed run ending, with the clock standing still and no store polling", () =>

@@ -105,6 +105,12 @@ export default defineConfig({
     {
       files: [
         "packages/opencode-directorate/test/xstate-effect/**/*.{ts,tsx,cts,mts}",
+        "packages/opencode-directorate/test/records-lease.test.ts",
+        "packages/opencode-directorate/test/records-store/**/*.test.ts",
+        "packages/opencode-directorate/test/review-services/**/*.ts",
+        "packages/opencode-directorate/test/dispatch-services/{dispatch-wait,mailroom-pump-disposition,settings-prefix,tool-name}.test.ts",
+        "packages/opencode-directorate/test/machine-routing/{binding-commit,holding}.ts",
+        "packages/opencode-directorate/test/worker-lifecycle.test.ts",
       ],
       rules: { "directorate/prefer-effect-platform-service": "error" },
     },

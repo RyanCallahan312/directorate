@@ -1,13 +1,11 @@
-import { afterAll, afterEach, test } from "bun:test";
+import { afterEach, test } from "bun:test";
 // A subagent launch's origin is its review's own (the Review actor's `launches`), not one activation's: the subagent
 // tool can return to another activation of the process (a reload between its two hooks), which still finds the review
 // the call was launched for, once, from the process's hint, without bringing the review up or taking its writer: the
 // review's writer keeps the claim and the origin until the call's result moves the review.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { Plugin } from "@opencode/plugin/effect";
 import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
@@ -23,19 +21,16 @@ import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { useProcessClaims } from "../process-claims.ts";
+import { makeScratchDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
-
-const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-launches-"));
-
-afterAll(() => rmSync(stateDir, { force: true, recursive: true }));
 
 const LEAD = SessionIdSchema.make("ses_launches-lead");
 const CALL = CallIdSchema.make("call-launches");
 const T0 = DateTime.makeUnsafe("2026-08-08T09:00:00.000Z");
 
 /** One activation's bureau over this file's own state directory; launches reach no host domain. */
-const activation = () =>
+const activation = (stateDir: string) =>
   reviewLayer.pipe(
     // SAFETY: recording and taking launch origins reaches no host domain.
     Layer.provideMerge(
@@ -52,8 +47,9 @@ const activation = () =>
 test("a launch heard in one activation is taken once in another, which never brings its review up: its writer keeps the claim and the origin", () =>
   runPromise(
     Effect.gen(function* acrossActivations() {
-      const first = yield* Layer.build(activation());
-      const second = yield* Layer.build(activation());
+      const stateDir = yield* makeScratchDir("directorate-launches-");
+      const first = yield* Layer.build(activation(stateDir));
+      const second = yield* Layer.build(activation(stateDir));
       const id = SealIdSchema.make("directorate-20260808090000-1a0c4e");
 
       // As the subagent tool's before-hook leaves it: the run saved as launching, then its origin recorded.
@@ -139,5 +135,5 @@ test("a launch heard in one activation is taken once in another, which never bri
         true,
         "its writer keeps the origin until the call's result moves the review"
       );
-    }).pipe(Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
   ));

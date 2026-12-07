@@ -1,10 +1,9 @@
 import { onTestFinished, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Deferred, Effect, FileSystem, Schema } from "effect";
+import * as NodePath from "@effect/platform-node/NodePath";
+import { Deferred, Effect, FileSystem, Path, Schema } from "effect";
 import type { SnapshotFrom } from "xstate";
 
 import { bindingMachine } from "../../src/review/binding/machine.ts";
@@ -23,6 +22,8 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
     )
   );
 
+  const paths = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
+
   const beforeRename = Deferred.makeUnsafe<string>();
   const release = Deferred.makeUnsafe<true>();
 
@@ -35,8 +36,8 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
     ...real,
     rename: (from, to) => {
       if (
-        !to.startsWith(`${state}${path.sep}`) ||
-        path.basename(to) !== "commit.json"
+        !to.startsWith(`${state}${paths.sep}`) ||
+        paths.basename(to) !== "commit.json"
       ) {
         return real.rename(from, to);
       }
@@ -104,7 +105,7 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
   try {
     const journal = await runPromise(Deferred.await(beforeRename), { signal });
     assert.equal(
-      existsSync(journal),
+      await runPromise(real.exists(journal), { signal }),
       false,
       "the journal rename is still held"
     );
@@ -135,8 +136,12 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
       "the cancelled caller's uncancellable journal publishes exactly once"
     );
 
-    const written = path.join(path.dirname(journal), "seal.json");
-    const seal = Schema.decodeSync(SealJson)(readFileSync(written, "utf-8"));
+    const written = paths.join(paths.dirname(journal), "seal.json");
+
+    const seal = Schema.decodeSync(SealJson)(
+      await runPromise(real.readFileString(written), { signal })
+    );
+
     assert.equal(seal.ownerSession, session);
     assert.ok(
       testWorld()

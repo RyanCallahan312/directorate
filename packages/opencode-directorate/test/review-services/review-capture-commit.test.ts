@@ -1,7 +1,5 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import {
@@ -13,8 +11,10 @@ import {
   Effect,
   Exit,
   Fiber,
+  FileSystem,
   Layer,
   Option,
+  Path,
   Stream,
 } from "effect";
 
@@ -49,7 +49,7 @@ const withCapture = <A, E>(
     capture: ReviewCapture["Service"],
     records: Records["Service"],
     observation: ReviewObservation["Service"]
-  ) => Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
   interceptCommit?: (
     records: Records["Service"]
   ) => Records["Service"]["commit"]
@@ -87,9 +87,17 @@ const withCapture = <A, E>(
         Context.get(review, ReviewCapture),
         records,
         Context.get(review, ReviewObservation)
-      );
+      ).pipe(Effect.provide(platform));
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
   );
+
+const sealExists = (records: Records["Service"]) =>
+  Effect.gen(function* checkingSeal() {
+    const files = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+
+    return yield* files.exists(paths.join(records.root, ID));
+  });
 
 test("an explicit capture latch cancels the uncommitted attempt but still answers its waiter", () =>
   withCapture((capture, records) =>
@@ -111,7 +119,7 @@ test("an explicit capture latch cancels the uncommitted attempt but still answer
       yield* Deferred.succeed(cancel, true);
       const error = yield* Fiber.join(waiter).pipe(Effect.flip);
       assert.equal(error._tag, "CaptureCancelled");
-      assert.equal(existsSync(path.join(records.root, ID)), false);
+      assert.equal(yield* sealExists(records), false);
     })
   ));
 
@@ -179,7 +187,7 @@ test("a live capture attempt that interrupts itself replies WriterStopped with i
       );
       assert.equal(error.key, reviewClaim(ID));
       assert.equal(yield* Deferred.isDone(latch), false);
-      assert.equal(existsSync(path.join(records.root, ID)), false);
+      assert.equal(yield* sealExists(records), false);
     })
   ));
 
@@ -220,6 +228,6 @@ test("a capture reply retains the typed failure in a mixed failure and interrupt
       assert.ok(Exit.isFailure(exit));
       assert.ok(Cause.hasInterrupts(exit.cause));
       assert.deepEqual(Cause.findErrorOption(exit.cause), Option.some(failure));
-      assert.equal(existsSync(path.join(records.root, ID)), false);
+      assert.equal(yield* sealExists(records), false);
     })
   ));

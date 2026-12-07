@@ -1,9 +1,8 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import {
   createEffectActor,
   createEffectLogic,
@@ -19,6 +18,7 @@ import {
   FileSystem,
   Latch,
   Layer,
+  Path,
   Queue,
   Result,
   Schema,
@@ -125,14 +125,15 @@ let nextScenario = 0;
 const scenario = Effect.gen(function* scenario() {
   const scope = yield* Scope.Scope;
   const fs = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
   nextScenario += 1;
   const key = `disposition-${nextScenario}`;
 
   const dir = yield* makeScratchDir("directorate-disposition-");
-  const file = path.join(dir, "total");
+  const file = paths.join(dir, "total");
   yield* fs.writeFileString(file, "0");
 
-  const read = () => Number(readFileSync(file, "utf-8"));
+  const read = fs.readFileString(file).pipe(Effect.map(Number), Effect.orDie);
   const actors = Array.of<EffectActor<typeof writer>>();
   const offers = Array.of<{ id: RequestId; writer: number }>();
   const late = Array.of<boolean>();
@@ -209,10 +210,10 @@ const scenario = Effect.gen(function* scenario() {
             }
           }
 
-          const total = read() + amount;
+          const total = (yield* read) + amount;
 
           if (amount !== 0) {
-            writeFileSync(file, String(total));
+            yield* fs.writeFileString(file, String(total)).pipe(Effect.orDie);
           }
 
           const heard = yield* channel.reply(id, Exit.succeed(total));
@@ -267,7 +268,7 @@ const run = <E>(
     scenario.pipe(
       Effect.flatMap(body),
       Effect.scoped,
-      Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))
+      Effect.provide([TestClock.layer(), NodeFileSystem.layer, NodePath.layer])
     )
   );
 
@@ -323,7 +324,7 @@ test("a writer stopped by the ask event factory is replaced without sending it a
         .pipe(Effect.ensuring(Effect.sync(() => subscription.unsubscribe())));
 
       assert.equal(answer, 5);
-      assert.equal(rig.read(), 5);
+      assert.equal(yield* rig.read, 5);
       assert.equal(rig.actors.length, 2);
 
       const [, first] = rig.offers;
@@ -344,7 +345,7 @@ test("stopping from the admission snapshot loses the receipt but does not replay
         rig.controls.hold = true;
         yield* rig.release.close;
         yield* rig.entered.close;
-        const before = rig.read();
+        const before = yield* rig.read;
         const warm = rig.actors.length;
         const priorOffers = rig.offers.length;
         let accepted: RequestId | undefined;
@@ -373,7 +374,7 @@ test("stopping from the admission snapshot loses the receipt but does not replay
         );
         assert.ok(result.value instanceof WriterStopped);
         assert.equal(
-          rig.read(),
+          yield* rig.read,
           before,
           "caller cannot infer the stored outcome from the stop"
         );
@@ -428,7 +429,7 @@ test("cancelling an admitted ask contacts its writer and lets the pending commit
         [offer],
         "no next offer before the cancelled commit finishes"
       );
-      assert.equal(rig.read(), 0);
+      assert.equal(yield* rig.read, 0);
       yield* rig.release.open;
       assert.equal(yield* Fiber.join(next), 11);
       assert.deepEqual(
@@ -436,7 +437,7 @@ test("cancelling an admitted ask contacts its writer and lets the pending commit
         [false],
         "cancelled caller's reply slot was forgotten"
       );
-      assert.equal(rig.read(), 11);
+      assert.equal(yield* rig.read, 11);
     })
   ));
 
@@ -495,7 +496,7 @@ test("busy offers exhaust at three, while a pre-admission stop allows exactly on
         replacement[1]?.id,
         "same request after rehydration"
       );
-      assert.equal(rig.read(), 0);
+      assert.equal(yield* rig.read, 0);
     })
   ));
 
@@ -537,7 +538,7 @@ test("a queued request whose Pump stops still gets its own replacement after a p
         [2, 3]
       );
       assert.equal(attempts[0]?.id, attempts[1]?.id);
-      assert.equal(rig.read(), 10);
+      assert.equal(yield* rig.read, 10);
     })
   ));
 
@@ -585,6 +586,6 @@ test("after a pre-admission rehydrate, the same request retains all three requeu
         "the three intermediate Pumps stopped before offering the request"
       );
       assert.equal(rig.offers[0]?.id, rig.offers[1]?.id);
-      assert.equal(rig.read(), 10);
+      assert.equal(yield* rig.read, 10);
     })
   ));

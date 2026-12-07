@@ -1,12 +1,10 @@
-import { afterAll, afterEach, test } from "bun:test";
+import { afterEach, test } from "bun:test";
 // The Liaison's `[directorate settings]` line, through the session prefix hook: frozen by its open review's actor once
 // read (Review.open.settings), but a failed read is not frozen; requests during a load share it; it is served while the
 // review is busy with a command; and filing discards it, a load in flight included, so nothing is frozen after filing.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
+import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
 import type { SessionContext } from "@opencode/plugin/effect/session";
 import {
@@ -17,6 +15,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Path,
   Queue,
 } from "effect";
 
@@ -43,12 +42,11 @@ import { settingsUnavailable } from "../../src/settings/store.ts";
 import { isolatedEnv } from "../env.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
-const root = mkdtempSync(path.join(tmpdir(), "directorate-settings-prefix-"));
-
-afterAll(() => rmSync(root, { force: true, recursive: true }));
+const paths = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
 
 const LEAD = SessionIdSchema.make("ses_prefix-lead");
 
@@ -78,6 +76,7 @@ const prefixed = <A, E>(
     ReviewDoor | SettingsLine | Records | Mailroom | MailroomTelemetry
   >
 ) => {
+  const root = makeTestDir("directorate-settings-prefix-");
   const hooks = new Map<string, Hook>();
 
   // SAFETY: the prefix reaches only the session records, instruction entries, and hook registration below.
@@ -136,7 +135,7 @@ const prefixed = <A, E>(
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromEnvRecord(
-          isolatedEnv(root, path.join(root, "directorate.json"))
+          isolatedEnv(root, paths.join(root, "directorate.json"))
         )
       )
     )

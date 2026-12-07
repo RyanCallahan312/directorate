@@ -10,8 +10,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import nodePath from "node:path";
 
+import * as NodePath from "@effect/platform-node/NodePath";
 import {
   ConfigProvider,
   Deferred,
@@ -34,7 +34,7 @@ import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
-const { join } = nodePath;
+const { join } = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
 
 /** A platform under a fresh temporary directory, configured by `env` alone. */
 const fresh = (env: (dir: string) => Record<string, string>) => {
@@ -278,16 +278,18 @@ test("a save based on an older read of the file is refused, keeping the newer fi
   }));
 
   const at = join(dir, "directorate.json");
-  mkdirSync(join(dir, "repo"));
+  const repo = join(dir, "repo");
+  mkdirSync(repo);
 
   const error = await run(
     Effect.gen(function* edited() {
       const store = yield* SettingsStore;
+      const files = yield* FileSystem.FileSystem;
       yield* store.write("global", dir, { mode: "full" });
-      const { global } = yield* store.load(join(dir, "repo"));
+      const { global } = yield* store.load(repo);
 
       // The user edits the file by hand while a dialog still holds the read above.
-      writeFileSync(at, '{\n  "mode": "code-quality"\n}\n');
+      yield* files.writeFileString(at, '{\n  "mode": "code-quality"\n}\n');
 
       return yield* store
         .write("global", dir, { mode: "default" }, global)
@@ -365,6 +367,7 @@ test("two activations saving one settings file from the same read take turns: on
     Effect.gen(function* twoActivations() {
       const files = yield* FileSystem.FileSystem;
       const git = yield* GitCommands;
+      let currentText = yield* files.readFileString(at);
       const started = yield* Deferred.make<true>();
       const release = yield* Deferred.make<true>();
       const resolvedPath = yield* Deferred.make<true>();
@@ -375,7 +378,12 @@ test("two activations saving one settings file from the same read take turns: on
         writeFileString: (path, text, options) =>
           Deferred.succeed(started, true).pipe(
             Effect.andThen(Deferred.await(release)),
-            Effect.andThen(files.writeFileString(path, text, options))
+            Effect.andThen(files.writeFileString(path, text, options)),
+            Effect.tap(() =>
+              Effect.sync(() => {
+                currentText = text;
+              })
+            )
           ),
       });
 
@@ -387,7 +395,7 @@ test("two activations saving one settings file from the same read take turns: on
             .pipe(Effect.tap(() => Deferred.succeed(resolvedPath, true))),
         readFileString: (path, encoding) =>
           path === at && encoding === undefined
-            ? Effect.sync(() => readFileSync(path, "utf-8"))
+            ? Effect.sync(() => currentText)
             : files.readFileString(path, encoding),
       });
 

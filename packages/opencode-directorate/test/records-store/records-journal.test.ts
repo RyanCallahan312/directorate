@@ -3,7 +3,6 @@ import { afterEach, test } from "bun:test";
 // reads take an unsettled pair from it, and the next single-file write finishes it before writing beside it.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import nodePath from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -17,6 +16,7 @@ import {
   FileSystem,
   Layer,
   Option,
+  Path,
   Result,
   Schema,
 } from "effect";
@@ -38,7 +38,7 @@ import { makeTestDir } from "../scratch.ts";
 afterEach(verifyLogs);
 
 const { existsSync, readFileSync } = fs;
-const { join } = nodePath;
+const { join } = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
 
 const ID = SealIdSchema.make("directorate-20260101000000-abcdef");
 
@@ -78,6 +78,7 @@ const STOPS = ["ledger.json", "seal.json", "commit.json"] as const;
 const stoppingAt = (stop: (typeof STOPS)[number] | "journal publication") =>
   Effect.gen(function* stopping() {
     const real = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
 
     const injected = badArgument({
       description: `injected stop at ${stop}`,
@@ -93,7 +94,7 @@ const stoppingAt = (stop: (typeof STOPS)[number] | "journal publication") =>
           : real.remove(path, options),
       rename: (from, to) =>
         stop !== "commit.json" &&
-        nodePath.basename(to) ===
+        paths.basename(to) ===
           (stop === "journal publication" ? "commit.json" : stop)
           ? Effect.fail(injected)
           : real.rename(from, to),
@@ -118,8 +119,10 @@ const g1 = Seal.make({ ...sealTemplate, gen: 1, id: ID });
 const g2 = Seal.make({ ...sealTemplate, gen: 2, id: ID });
 
 const ledgerFile = (review: string) =>
-  Schema.decodeSync(LedgerJson)(
-    readFileSync(join(review, "ledger.json"), "utf-8")
+  FileSystem.FileSystem.use((files) =>
+    files
+      .readFileString(join(review, "ledger.json"))
+      .pipe(Effect.flatMap(Schema.decodeEffect(LedgerJson)))
   );
 
 const sealFile = (review: string) =>
@@ -180,14 +183,16 @@ test("invalid in-memory seals and ledgers defect before any stored document is r
   await run(
     Effect.gen(function* encoding() {
       const store = yield* Records;
+      const files = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
       yield* store.create(
         ID,
         store.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
       );
-      const sealPath = join(review, "seal.json");
-      const ledgerPath = join(review, "ledger.json");
-      const beforeSeal = readFileSync(sealPath, "utf-8");
-      const beforeLedger = readFileSync(ledgerPath, "utf-8");
+      const sealPath = paths.join(review, "seal.json");
+      const ledgerPath = paths.join(review, "ledger.json");
+      const beforeSeal = yield* files.readFileString(sealPath);
+      const beforeLedger = yield* files.readFileString(ledgerPath);
       Object.defineProperty(seal, "gen", { value: "not a number" });
       Object.defineProperty(badLedger, "entries", { value: "not a list" });
 
@@ -202,9 +207,12 @@ test("invalid in-memory seals and ledgers defect before any stored document is r
           Exit.isFailure(exit) && Cause.hasDies(exit.cause),
           "invalid encoding must defect"
         );
-        assert.equal(existsSync(join(review, "commit.json")), false);
-        assert.equal(readFileSync(sealPath, "utf-8"), beforeSeal);
-        assert.equal(readFileSync(ledgerPath, "utf-8"), beforeLedger);
+        assert.equal(
+          yield* files.exists(paths.join(review, "commit.json")),
+          false
+        );
+        assert.equal(yield* files.readFileString(sealPath), beforeSeal);
+        assert.equal(yield* files.readFileString(ledgerPath), beforeLedger);
       }
     })
   );
@@ -308,7 +316,7 @@ for (const stop of STOPS) {
 
     assert.equal(existsSync(join(review, "commit.json")), false);
     assert.equal(sealFile(review).gen, 2);
-    assert.deepEqual(ledgerFile(review), fixtureLedger);
+    assert.deepEqual(await run(ledgerFile(review)), fixtureLedger);
   });
 }
 
@@ -347,7 +355,7 @@ test("a ledger saved alone after an unsettled journal is neither shadowed nor un
 
   assert.deepEqual(after, { entries: 0, gen: 1 });
   assert.equal(existsSync(join(review, "commit.json")), false);
-  assert.deepEqual(ledgerFile(review), emptyLedger);
+  assert.deepEqual(await run(ledgerFile(review)), emptyLedger);
 });
 
 test("filing finishes a pending pair before publishing the report", async () => {
@@ -360,6 +368,8 @@ test("filing finishes a pending pair before publishing the report", async () => 
   await run(
     Effect.gen(function* filing() {
       const st = yield* Records;
+      const files = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
       yield* st.create(
         ID,
         st.commit(g0.id, { ledger: emptyLedger, seal: g0, out: undefined })
@@ -396,13 +406,19 @@ test("filing finishes a pending pair before publishing the report", async () => 
 
       yield* publication.publish(reported, text);
       assert.equal(yield* publication.readReport(ID), text);
-      assert.equal(existsSync(join(review, "commit.json")), false);
       assert.equal(
-        readFileSync(join(review, "seal.json"), "utf-8"),
+        yield* files.exists(paths.join(review, "commit.json")),
+        false
+      );
+      assert.equal(
+        yield* files.readFileString(paths.join(review, "seal.json")),
         yield* Schema.encodeEffect(SealJson)(reported)
       );
-      assert.deepEqual(ledgerFile(review), fixtureLedger);
-      assert.equal(existsSync(join(review, "epilogue.owed")), false);
+      assert.deepEqual(yield* ledgerFile(review), fixtureLedger);
+      assert.equal(
+        yield* files.exists(paths.join(review, "epilogue.owed")),
+        false
+      );
     })
   );
 });
@@ -412,6 +428,7 @@ test(
   { timeout: 10_000 },
   async () => {
     const { review, run } = fresh();
+    const sealPath = join(review, "seal.json");
 
     await run(
       Effect.gen(function* interruptedCommit() {
@@ -432,7 +449,7 @@ test(
           FileSystem.FileSystem.of({
             ...real,
             rename: (from, to) =>
-              to === join(review, "seal.json")
+              to === sealPath
                 ? Deferred.succeed(entered, true).pipe(
                     Effect.andThen(Deferred.await(proceed)),
                     Effect.andThen(real.rename(from, to))
@@ -454,7 +471,7 @@ test(
           1,
           "the started revision must reach disk"
         );
-        assert.deepEqual(ledgerFile(review), fixtureLedger);
+        assert.deepEqual(yield* ledgerFile(review), fixtureLedger);
       })
     );
   }
@@ -528,7 +545,7 @@ test("commit writes what a revision changed by the door's rule and returns the v
     "# Directive\n"
   );
   assert.equal(sealFile(review).gen, 2);
-  assert.deepEqual(ledgerFile(review), emptyLedger);
+  assert.deepEqual(await run(ledgerFile(review)), emptyLedger);
 
   if (process.platform !== "win32") {
     for (const name of ["seal.json", "ledger.json", "report.md"]) {
@@ -807,32 +824,34 @@ test("open fails with RecordChanged after 3 attempts when writes land between se
           ...real,
           readFileString: (path, encoding) =>
             real.readFileString(path, encoding).pipe(
-              Effect.tap(() => {
-                if (
-                  !racing ||
-                  path !== sealPath ||
-                  commits === availableWrites
-                ) {
-                  return Effect.void;
-                }
+              Effect.tap(
+                Effect.fnUntraced(function* raceCommit() {
+                  if (
+                    !racing ||
+                    path !== sealPath ||
+                    commits === availableWrites
+                  ) {
+                    return;
+                  }
 
-                assert.equal(
-                  existsSync(journalPath),
-                  false,
-                  "loose-file reads observe no pending journal"
-                );
+                  assert.equal(
+                    yield* real.exists(journalPath),
+                    false,
+                    "loose-file reads observe no pending journal"
+                  );
 
-                // Commit the next generation between reading seal.json and ledger.json on every attempt.
-                commits += 1;
+                  // Commit the next generation between reading seal.json and ledger.json on every attempt.
+                  commits += 1;
 
-                return writer
-                  .commit(ID, {
-                    ledger: ledgerForGeneration(commits),
-                    seal: Seal.make({ ...g0, gen: commits }),
-                    out: undefined,
-                  })
-                  .pipe(Effect.orDie);
-              })
+                  yield* writer
+                    .commit(ID, {
+                      ledger: ledgerForGeneration(commits),
+                      seal: Seal.make({ ...g0, gen: commits }),
+                      out: undefined,
+                    })
+                    .pipe(Effect.orDie);
+                })
+              )
             ),
         })
       );

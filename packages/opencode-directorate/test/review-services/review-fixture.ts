@@ -1,8 +1,3 @@
-import { onTestFinished } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
 import type { Plugin } from "@opencode/plugin/effect";
 import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
@@ -12,10 +7,10 @@ import { Records } from "../../src/records/records.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
+import * as scratch from "../scratch.ts";
 
 export const fixture = () => {
-  const root = mkdtempSync(path.join(tmpdir(), "directorate-review-"));
-  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const root = scratch.makeTestDir("directorate-review-");
 
   // SAFETY: these tests use only record and Review actor operations.
   const host = Object.assign(Object.create(null) as Plugin.Context, {

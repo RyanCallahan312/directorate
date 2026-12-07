@@ -2,10 +2,17 @@ import { test } from "bun:test";
 // Records lookups that never decode more than they must: a missing seal is none, and a damaged one is none but logged.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import nodePath from "node:path";
 
-import { DateTime, Effect, FileSystem, Layer, Logger, Schema } from "effect";
-import type { Path } from "effect";
+import * as NodePath from "@effect/platform-node/NodePath";
+import {
+  DateTime,
+  Effect,
+  FileSystem,
+  Layer,
+  Logger,
+  Path,
+  Schema,
+} from "effect";
 import { badArgument } from "effect/PlatformError";
 
 import { nodeLayer } from "../../src/platform/platform.ts";
@@ -25,7 +32,7 @@ import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { makeTestDir } from "../scratch.ts";
 
 const { mkdirSync, writeFileSync } = fs;
-const { join } = nodePath;
+const { join } = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
 
 const GOOD = SealIdSchema.make("directorate-20260101000000-abcdef");
 const DAMAGED = SealIdSchema.make("directorate-20260102000000-abcdef");
@@ -64,19 +71,6 @@ const fresh = () => {
     state,
     warnings,
   };
-};
-
-/** A stored seal under `id`, written through the repository. */
-const saved = (state: string, id: SealId) => {
-  mkdirSync(join(state, id), { recursive: true });
-
-  return Records.use((st) =>
-    st.commit(id, {
-      ledger: emptyLedger,
-      seal: bareSeal({ gen: 0, id, postImage: "worktree" }),
-      out: undefined,
-    })
-  );
 };
 
 test("malformed seal IDs have caller-specific hints and a valid missing ID names the searched root", async () => {
@@ -179,6 +173,8 @@ test("discovery orders newest first, filters repository before limit, and quietl
     Effect.gen(function* discoveryRules() {
       const store = yield* Records;
       const discovery = yield* RecordDiscovery;
+      const paths = yield* Path.Path;
+      const real = yield* FileSystem.FileSystem;
 
       for (const seal of [
         bareSeal({ id: newer }),
@@ -209,11 +205,12 @@ test("discovery orders newest first, filters repository before limit, and quietl
         [unreadable, reported, newer, GOOD]
       );
 
-      mkdirSync(join(state, missing));
-      mkdirSync(join(state, DAMAGED));
-      writeFileSync(join(state, DAMAGED, "seal.json"), "{ not json");
-
-      const real = yield* FileSystem.FileSystem;
+      yield* real.makeDirectory(paths.join(state, missing));
+      yield* real.makeDirectory(paths.join(state, DAMAGED));
+      yield* real.writeFileString(
+        paths.join(state, DAMAGED, "seal.json"),
+        "{ not json"
+      );
       const reads: string[] = [];
 
       const injected = FileSystem.FileSystem.of({
@@ -222,7 +219,7 @@ test("discovery orders newest first, filters repository before limit, and quietl
           Effect.suspend(() => {
             reads.push(file);
 
-            return file === join(state, unreadable, "seal.json")
+            return file === paths.join(state, unreadable, "seal.json")
               ? Effect.fail(
                   badArgument({
                     description: "unreadable seal",
@@ -259,7 +256,9 @@ test("discovery orders newest first, filters repository before limit, and quietl
         assert.deepEqual(ids(open), [newer, GOOD]);
         assert.deepEqual(inspected, [foreign, newer, GOOD]);
         assert.ok(
-          [...skip].every((id) => reads.includes(join(state, id, "seal.json")))
+          [...skip].every((id) =>
+            reads.includes(paths.join(state, id, "seal.json"))
+          )
         );
       }).pipe(
         Effect.provide(Layer.fresh(Records.layer)),
@@ -277,11 +276,22 @@ test("find reads a damaged seal as none and warns; lists skip it", async () => {
 
   const out = await run(
     Effect.gen(function* damaged() {
-      yield* saved(state, GOOD);
-      mkdirSync(join(state, DAMAGED));
-      writeFileSync(join(state, DAMAGED, "seal.json"), "{ not json");
-
       const st = yield* Records;
+      const files = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      yield* st.create(
+        GOOD,
+        st.commit(GOOD, {
+          ledger: emptyLedger,
+          seal: bareSeal({ gen: 0, id: GOOD, postImage: "worktree" }),
+          out: undefined,
+        })
+      );
+      yield* files.makeDirectory(paths.join(state, DAMAGED));
+      yield* files.writeFileString(
+        paths.join(state, DAMAGED, "seal.json"),
+        "{ not json"
+      );
       const discovery = yield* RecordDiscovery;
 
       return {

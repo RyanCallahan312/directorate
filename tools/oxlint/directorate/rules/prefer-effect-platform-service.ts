@@ -83,29 +83,59 @@ const callbackOwner = (source: SourceCode, callee: ESTree.Node) => {
   return effectMember(source, callee);
 };
 
+const moduleReplacements = new Map<
+  string,
+  "pathService" | "fileSystem" | "childProcess"
+>([
+  ["path", "pathService"],
+  ["fs", "fileSystem"],
+  ["fs/promises", "fileSystem"],
+  ["child_process", "childProcess"],
+]);
+
+const bunReplacements = new Map<string, "fileSystem" | "childProcess">([
+  ["file", "fileSystem"],
+  ["write", "fileSystem"],
+  ["spawn", "childProcess"],
+  ["spawnSync", "childProcess"],
+]);
+
+const globalReplacementFor = (source: SourceCode, callee: ESTree.Node) => {
+  const global = globalReference(source, callee);
+
+  if (global?.length !== 2) {
+    return;
+  }
+
+  const [owner, member] = global;
+
+  if (owner === "crypto" && member === "randomUUID") {
+    return "secureRandom";
+  }
+
+  if (owner === "Bun" && member !== undefined) {
+    return bunReplacements.get(member);
+  }
+};
+
 const replacementFor = (source: SourceCode, callee: ESTree.Node) => {
   const ref = importedReference(source, callee);
 
-  if (ref?.module === "crypto" || ref?.module === "node:crypto") {
-    return ref.path.length === 1 && ref.path[0] === "randomUUID"
-      ? "secureRandom"
-      : undefined;
+  if (!ref) {
+    return globalReplacementFor(source, callee);
   }
 
-  if (ref?.module === "path" || ref?.module === "node:path") {
-    // The POSIX and Windows variants also delegate to a Path implementation.
-    return ref.path.length > 0 ? "pathService" : undefined;
-  }
-
-  const global = globalReference(source, callee);
+  const module = ref.module.replace(/^node:/u, "");
 
   if (
-    global?.length === 2 &&
-    global[0] === "crypto" &&
-    global[1] === "randomUUID"
+    module === "crypto" &&
+    ref.path.length === 1 &&
+    ref.path[0] === "randomUUID"
   ) {
     return "secureRandom";
   }
+
+  return ref.path.length > 0 ? moduleReplacements.get(module) : undefined;
 };
 
 export const preferEffectPlatformServiceRule = defineRule({
@@ -115,7 +145,7 @@ export const preferEffectPlatformServiceRule = defineRule({
 
     const calls = new Map<
       ESTree.CallExpression,
-      "secureRandom" | "pathService"
+      NonNullable<ReturnType<typeof replacementFor>>
     >();
 
     const addCallback = (expression: ESTree.Node) => {
@@ -178,6 +208,10 @@ export const preferEffectPlatformServiceRule = defineRule({
   },
   meta: {
     messages: {
+      childProcess:
+        "Use ChildProcessSpawner from effect/process for subprocesses inside Effect callbacks.",
+      fileSystem:
+        "Use FileSystem.FileSystem from effect/FileSystem for filesystem operations inside Effect callbacks.",
       pathService:
         "Use Path.Path from effect/Path for path operations inside Effect callbacks.",
       secureRandom:

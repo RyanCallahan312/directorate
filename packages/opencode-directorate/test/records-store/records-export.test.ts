@@ -2,8 +2,6 @@ import { afterEach, test } from "bun:test";
 // The export ZIP copies the review while ActiveSeal holds it still, and frees it before the slow part: the OpenCode CLI
 // calls that collect session traces, and compression.
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
-import nodePath from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -15,6 +13,7 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Path,
   Result,
   Schema,
   Sink,
@@ -36,11 +35,11 @@ import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { fakeCommandLayer } from "../cached-git-spawner.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
-import { makeTestDir } from "../scratch.ts";
+import { makeScratchDir, makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
-const { join } = nodePath;
+const { join } = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
 
 const ID = SealIdSchema.make("directorate-20260101000000-abcdef");
 
@@ -97,14 +96,16 @@ const exported = (events: string[], busy?: string) => {
   return runPromise(
     Effect.gen(function* exporting() {
       const st = yield* Records;
+      const files = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
       const seal = bareSeal({ gen: 0, id: ID, postImage: "worktree" });
 
       yield* st.create(
         ID,
         st.commit(seal.id, { ledger: emptyLedger, seal, out: undefined })
       );
-      fs.writeFileSync(join(st.root, ID, "diff.patch"), "g0");
-      fs.mkdirSync(join(st.root, ID, "snapshot"));
+      yield* files.writeFileString(paths.join(st.root, ID, "diff.patch"), "g0");
+      yield* files.makeDirectory(paths.join(st.root, ID, "snapshot"));
 
       return yield* exportReview(ID).pipe(
         Effect.provide(tracing(events)),
@@ -131,14 +132,16 @@ test("export frees the review before it collects the transcript and non-followin
   ]);
 });
 
-test("archive refuses nonregular entries and reports its deadline as an export failure", async () => {
-  const dir = makeTestDir("directorate-archive-");
-  const destination = join(dir, "archive.zip");
-  fs.writeFileSync(join(dir, "regular"), "data");
-  fs.symlinkSync("regular", join(dir, "linked"));
-
-  await runPromise(
+test("archive refuses nonregular entries and reports its deadline as an export failure", () =>
+  runPromise(
     Effect.gen(function* archiveFailures() {
+      const files = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const dir = yield* makeScratchDir("directorate-archive-");
+      const destination = paths.join(dir, "archive.zip");
+      yield* files.writeFileString(paths.join(dir, "regular"), "data");
+      yield* files.symlink("regular", paths.join(dir, "linked"));
+
       const invalid = yield* zipRegularFileTree(dir, destination, [
         "linked",
       ]).pipe(Effect.flip);
@@ -146,7 +149,6 @@ test("archive refuses nonregular entries and reports its deadline as an export f
       assert.ok(Schema.is(ExportFailed)(invalid));
       assert.equal(invalid.message, "Not a regular export artifact: linked");
 
-      const files = yield* FileSystem.FileSystem;
       const drained = yield* Deferred.make<true>();
 
       const pending = yield* zipRegularFileTree(dir, destination, [
@@ -179,12 +181,12 @@ test("archive refuses nonregular entries and reports its deadline as an export f
         "Creating the export archive timed out after 2 minutes"
       );
     }).pipe(
+      Effect.scoped,
       Effect.provide(
         Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, TestClock.layer())
       )
     )
-  );
-});
+  ));
 
 test("a review that cannot be held still fails the export with ActiveSeal's words, collecting nothing", async () => {
   const events: string[] = [];

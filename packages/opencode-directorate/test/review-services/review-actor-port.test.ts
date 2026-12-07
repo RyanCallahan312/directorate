@@ -1,15 +1,6 @@
-import { afterEach, onTestFinished, test } from "bun:test";
+import { afterEach, test } from "bun:test";
 // Port conformance against the live Review bureau: one Review actor per seal behind a Mailroom.
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -21,7 +12,9 @@ import {
   Effect,
   Exit,
   Fiber,
+  FileSystem,
   Layer,
+  Path,
   Schema,
 } from "effect";
 
@@ -36,6 +29,7 @@ import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { makeTestDir } from "../scratch.ts";
 import { sessionsPortSuite } from "../sessions-port.ts";
 
 afterEach(verifyLogs);
@@ -54,11 +48,7 @@ const reviewOver = (host: Plugin.Context, stateDir: string) =>
 const callerContext = Context.Service<string>("test/review-authority/caller");
 
 const authorityLayer = () => {
-  const root = mkdtempSync(
-    path.join(tmpdir(), "directorate-review-authority-")
-  );
-
-  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const root = makeTestDir("directorate-review-authority-");
 
   // SAFETY: these Review operations require only the host's location.
   const host = Object.assign(Object.create(null) as Plugin.Context, {
@@ -75,6 +65,8 @@ test("quiescence applies the pending journal before the caller body and releases
     Effect.gen(function* quiescedAuthority() {
       const records = yield* Records;
       const active = yield* ActiveSeal;
+      const files = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
       const createdAt = yield* DateTime.now;
       const id = SealIdSchema.make("directorate-20260303090000-bcaade");
 
@@ -85,15 +77,15 @@ test("quiescence applies the pending journal before the caller body and releases
       });
 
       const pending = Seal.make({ ...seal, description: "from the journal" });
-      const journal = path.join(records.root, id, "commit.json");
-      const canonical = path.join(records.root, id, "seal.json");
+      const journal = paths.join(records.root, id, "commit.json");
+      const canonical = paths.join(records.root, id, "seal.json");
 
       yield* records.create(
         id,
         records.commit(id, { ledger: emptyLedger, out: undefined, seal })
       );
 
-      writeFileSync(
+      yield* files.writeFileString(
         journal,
         JSON.stringify({
           ledger: yield* Schema.encodeEffect(LedgerJson)(emptyLedger),
@@ -118,13 +110,13 @@ test("quiescence applies the pending journal before the caller body and releases
             const caller = yield* callerContext;
 
             const saved = yield* Schema.decodeEffect(SealJson)(
-              readFileSync(canonical, "utf-8")
+              yield* files.readFileString(canonical)
             );
 
             yield* Deferred.succeed(observed, {
               caller,
               description: saved.description,
-              journal: existsSync(journal),
+              journal: yield* files.exists(journal),
             });
 
             return yield* Effect.never;
@@ -170,7 +162,7 @@ test("quiescence applies the pending journal before the caller body and releases
         "body failures keep their identity"
       );
 
-      writeFileSync(journal, "not a valid journal");
+      yield* files.writeFileString(journal, "not a valid journal");
 
       const failed = yield* active
         .quiesced(id, Effect.succeed("must not run"))
@@ -211,8 +203,7 @@ test("claimed rereads session hints even when neither a local actor nor a proces
 });
 
 test("a pre-tripped capture latch answers its caller without publishing a seal", async () => {
-  const root = mkdtempSync(path.join(tmpdir(), "directorate-capture-latch-"));
-  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const root = makeTestDir("directorate-capture-latch-");
 
   // SAFETY: the capture attempt uses no host operations.
   const host = Object.assign(Object.create(null) as Plugin.Context, {
@@ -232,6 +223,8 @@ test("a pre-tripped capture latch answers its caller without publishing a seal",
     Effect.gen(function* preTrippedCapture() {
       const capture = yield* ReviewCapture;
       const store = yield* Records;
+      const files = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
       const latch = yield* Deferred.make<true>();
       yield* Deferred.succeed(latch, true);
 
@@ -247,7 +240,7 @@ test("a pre-tripped capture latch answers its caller without publishing a seal",
 
       assert.equal(result._tag, "Failure", "the caller hears cancellation");
       assert.equal(result.failure._tag, "CaptureCancelled");
-      assert.equal(existsSync(path.join(store.root, id)), false);
+      assert.equal(yield* files.exists(paths.join(store.root, id)), false);
     }).pipe(Effect.provide(reviewOver(host, root)))
   );
 });

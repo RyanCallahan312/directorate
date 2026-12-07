@@ -1,18 +1,16 @@
-import { afterAll, afterEach, test } from "bun:test";
+import { afterEach, test } from "bun:test";
 // The door's lockdown check and its NotOwner and Lockdown refusals read only the name a ToolCall carries, so every tool
 // must hand the door the name it registered under. The adapter hands each body that name; this registers every tool,
 // as the plugin does, against a door that records what reaches it.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
+import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
 import { Agent } from "@opencode/schema/agent";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Tool } from "@opencode/schema/tool";
-import { Clock, ConfigProvider, Effect, Layer, Schema } from "effect";
+import { Clock, ConfigProvider, Effect, Layer, Path, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../../src/composition.ts";
@@ -32,15 +30,10 @@ import type { ToolCall } from "../../src/seal/door.ts";
 import { readTools, ReviewDoor, SessionRouting } from "../../src/seal/seal.ts";
 import { configureTool } from "../../src/settings/settings.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { makeTestDir } from "../scratch.ts";
 import { stubToolContext } from "../tool-context.ts";
 
 afterEach(verifyLogs);
-
-const state = mkdtempSync(path.join(tmpdir(), "directorate-tool-name-"));
-
-afterAll(() => {
-  rmSync(state, { force: true, recursive: true });
-});
 
 type ToolEditor = Parameters<
   Parameters<Plugin.Context["tool"]["transform"]>[0]
@@ -91,6 +84,8 @@ const guarded = new Map(
 );
 
 test("every door-guarded tool hands the door the name it registered under", async () => {
+  const state = makeTestDir("directorate-tool-name-");
+  const paths = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
   const reached: { call: ToolCall; tool: string }[] = [];
   const registered: Tool.Info[] = [];
   let running = "";
@@ -139,7 +134,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
         Layer.provide(
           ConfigProvider.layer(
             ConfigProvider.fromEnvRecord({
-              DIRECTORATE_SETTINGS: path.join(state, "directorate.json"),
+              DIRECTORATE_SETTINGS: paths.join(state, "directorate.json"),
               DIRECTORATE_STATE_DIR: state,
             })
           )

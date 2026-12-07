@@ -8,12 +8,42 @@ const tester = new RuleTester({
 
 const secureRandom = { messageId: "secureRandom" };
 const pathService = { messageId: "pathService" };
+const fileSystem = { messageId: "fileSystem" };
+const childProcess = { messageId: "childProcess" };
 
 tester.run(
   "directorate/prefer-effect-platform-service",
   preferEffectPlatformServiceRule,
   {
     invalid: [
+      {
+        code: 'import { Effect } from "effect"; import fs from "node:fs"; const { promises: { readFile: read } } = fs; Effect.gen(function* () { fs.statSync("a"); return read("a"); });',
+        errors: [fileSystem, fileSystem],
+      },
+      {
+        code: 'import { Effect } from "effect"; import * as files from "node:fs/promises"; const write = files.writeFile; Effect.tryPromise(() => write("a", "data"));',
+        errors: [fileSystem],
+      },
+      {
+        code: 'import { sync } from "effect/Effect"; import { existsSync as exists } from "fs"; import { readFile } from "fs/promises"; sync(() => [exists("a"), readFile("a")]);',
+        errors: [fileSystem, fileSystem],
+      },
+      {
+        code: 'import { Effect } from "effect"; import cp from "node:child_process"; const { spawnSync: spawn } = cp; Effect.sync(() => spawn("git"));',
+        errors: [childProcess],
+      },
+      {
+        code: 'import { Effect } from "effect"; import { execFile as run } from "child_process"; Effect.callback(() => run("git"));',
+        errors: [childProcess],
+      },
+      {
+        code: 'import { Effect } from "effect"; Effect.gen(function* () { return [Bun.file("a"), Bun.write("a", "data"), Bun.spawn(["git"]), Bun.spawnSync(["git"])]; });',
+        errors: [fileSystem, fileSystem, childProcess, childProcess],
+      },
+      {
+        code: 'import { Effect } from "effect"; const { Bun: { file: open, spawn } } = globalThis; const run = () => [open("a"), spawn(["git"])]; Effect.sync(run);',
+        errors: [fileSystem, childProcess],
+      },
       {
         code: 'import { Effect } from "effect"; Effect.gen(function* () { return globalThis.crypto["randomUUID"](); });',
         errors: [secureRandom],
@@ -40,6 +70,8 @@ tester.run(
       },
     ],
     valid: [
+      'import { Effect } from "effect"; import fs from "node:fs"; import { readFile } from "node:fs/promises"; import { spawn } from "node:child_process"; const files = [fs.readFileSync("a"), readFile("a"), Bun.file("a"), Bun.write("a", "data")]; spawn("git"); Bun.spawn(["git"]); Bun.spawnSync(["git"]); Effect.sync(() => files);',
+      'import { Effect } from "effect"; function run(Bun) { return Effect.sync(() => Bun.file("a")); } Effect.sync(() => Bun.inspect("a"));',
       'import { Effect } from "effect"; import path from "node:path"; const file = path.join("fixtures", "rows"); Effect.sync(() => file);',
       'import { Effect } from "effect"; Effect.succeed(crypto.randomUUID());',
       "const Effect = { sync: (run) => run() }; Effect.sync(() => crypto.randomUUID());",

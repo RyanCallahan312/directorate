@@ -1,9 +1,17 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { readFile, stat } from "node:fs/promises";
-import path from "node:path";
 
-import { Data, Effect, Option, Schedule } from "effect";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
+import {
+  Data,
+  Effect,
+  FileSystem,
+  Option,
+  Path,
+  Predicate,
+  Schedule,
+} from "effect";
 
 import { runWorker, withWorkerRoot } from "./overlap/worker.ts";
 import { withRevision } from "./wire/revision.ts";
@@ -12,24 +20,29 @@ class OverlapError extends Data.TaggedError("OverlapError")<{
   readonly cause: unknown;
 }> {}
 
-const repoRoot = path.resolve(import.meta.dirname, "../../..");
-const candidatePackageRoot = path.resolve(import.meta.dirname, "..");
+const paths = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
+const repoRoot = paths.resolve(import.meta.dirname, "../../..");
+const candidatePackageRoot = paths.resolve(import.meta.dirname, "..");
 
 const stuckWorker = Bun.fileURLToPath(
   new URL("overlap/stuck-worker.ts", import.meta.url)
 );
 
+const notFound = Predicate.isTagged("NotFound");
+
 const ready = (root: string) =>
-  Effect.tryPromise({
-    catch: (cause) => new OverlapError({ cause }),
-    try: (signal) =>
-      readFile(path.join(root, "ready"), { encoding: "utf-8", signal }),
-  }).pipe(
-    Effect.retry({
-      schedule: Schedule.spaced(10),
-      while: ({ cause }) =>
-        cause instanceof Error && "code" in cause && cause.code === "ENOENT",
-    })
+  FileSystem.FileSystem.use((files) =>
+    files.readFileString(paths.join(root, "ready")).pipe(
+      Effect.retry({
+        schedule: Schedule.spaced(10),
+        while: ({ reason }) => notFound(reason),
+      })
+    )
+  );
+
+const stat = (location: string) =>
+  FileSystem.FileSystem.use((files) => files.stat(location)).pipe(
+    Effect.provide(NodeFileSystem.layer)
   );
 
 const abortTestTimeout = 15_000;
@@ -47,7 +60,7 @@ test.concurrent(
     ]);
 
     let workerRoot: string | undefined;
-    let source: URL | undefined;
+    let source: string | undefined;
 
     await assert.rejects(
       withRevision(
@@ -61,14 +74,18 @@ test.concurrent(
         ({ entry }) =>
           withWorkerRoot(async (root) => {
             workerRoot = root;
-            source = new URL(".", entry);
+            source = await Effect.runPromise(
+              paths.fromFileUrl(new URL(".", entry))
+            );
+            const entryPath = await Effect.runPromise(paths.fromFileUrl(entry));
             const running = runWorker(root, [stuckWorker], signal);
             const stopped = Promise.allSettled([running]);
 
             try {
-              const record = await Effect.runPromise(ready(root), {
-                signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
-              });
+              const record = await Effect.runPromise(
+                ready(root).pipe(Effect.provide(NodeFileSystem.layer)),
+                { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
+              );
 
               const [workerPid, childPid] = record.split(" ").map(Number);
 
@@ -101,12 +118,12 @@ test.concurrent(
               assert.throws(() => process.kill(childPid, 0), { code: "ESRCH" });
 
               const [rootInfo, entryInfo] = await Promise.all([
-                stat(root),
-                stat(entry),
+                Effect.runPromise(stat(root)),
+                Effect.runPromise(stat(entryPath)),
               ]);
 
-              assert.ok(rootInfo.isDirectory());
-              assert.ok(entryInfo.isFile());
+              assert.equal(rootInfo.type, "Directory");
+              assert.equal(entryInfo.type, "File");
             } finally {
               controller.abort();
               await stopped;
@@ -117,7 +134,16 @@ test.concurrent(
     );
 
     assert.ok(workerRoot && source);
-    await assert.rejects(stat(workerRoot), { code: "ENOENT" });
-    await assert.rejects(stat(source), { code: "ENOENT" });
+
+    const rootFailure = await Effect.runPromise(
+      stat(workerRoot).pipe(Effect.flip)
+    );
+
+    const sourceFailure = await Effect.runPromise(
+      stat(source).pipe(Effect.flip)
+    );
+
+    assert.ok(notFound(rootFailure.reason));
+    assert.ok(notFound(sourceFailure.reason));
   }
 );
