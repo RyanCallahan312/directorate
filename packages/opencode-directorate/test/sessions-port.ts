@@ -1,9 +1,6 @@
-import { afterAll, test } from "bun:test";
+import { test } from "bun:test";
 // The Review port conformance suite, run against the live bureau in review-actor-port.test.ts.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -32,6 +29,7 @@ import {
 } from "../src/seal/seal.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise } from "./logs.ts";
+import * as Scratch from "./scratch.ts";
 
 /** The ports exercised together, records' view of the live review, and the store. */
 export type PortServices =
@@ -137,9 +135,7 @@ export const sessionsPortSuite = <LE>(
   name: string,
   makeLayer: MakePortLayer<LE>
 ) => {
-  const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-port-"));
-
-  afterAll(() => rmSync(stateDir, { force: true, recursive: true }));
+  const stateDir = Scratch.makeSuiteDir("directorate-port-");
 
   const run = <A, E>(body: Effect.Effect<A, E, PortServices>) =>
     runPromise(

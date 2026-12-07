@@ -12,16 +12,14 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
@@ -32,8 +30,10 @@ import {
   Duration,
   Effect,
   Exit,
+  FileSystem,
   Layer,
   Option,
+  Path,
   Semaphore,
   Stream,
 } from "effect";
@@ -508,20 +508,22 @@ const spawnChecked = (
   captureStderr?: (chunk: string) => void
 ): Effect.Effect<ChildOutcome> =>
   Effect.gen(function* runChild() {
-    const home = path.join(pkg, "..", "..", "home");
-    mkdirSync(home, { recursive: true });
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    const home = paths.join(pkg, "..", "..", "home");
+    yield* fs.makeDirectory(home, { recursive: true });
 
     const child = yield* ChildProcess.make(process.execPath, args, {
       cwd: pkg,
       // The tests isolate their own state roots; keep anything else they touch out of the real ones too.
       env: {
         AGENT: "0",
-        DIRECTORATE_STATE_DIR: path.join(home, "state"),
+        DIRECTORATE_STATE_DIR: paths.join(home, "state"),
         FORCE_COLOR: undefined,
         HOME: home,
         NO_COLOR: "1",
-        XDG_CONFIG_HOME: path.join(home, ".config"),
-        XDG_STATE_HOME: path.join(home, ".local", "state"),
+        XDG_CONFIG_HOME: paths.join(home, ".config"),
+        XDG_STATE_HOME: paths.join(home, ".local", "state"),
         ...env,
       },
       extendEnv: true,
@@ -590,15 +592,23 @@ const runGuards = (
   timeoutMs: number,
   env: Readonly<Record<string, string>>
 ) =>
-  Effect.suspend(() => {
-    const reports = path.join(pkg, "..", "..", "reports");
-    mkdirSync(reports, { recursive: true });
-    const reportFile = path.join(reports, `${crypto.randomUUID()}.xml`);
+  Effect.gen(function* runGuardTests() {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    const reports = paths.join(pkg, "..", "..", "reports");
+    yield* fs.makeDirectory(reports, { recursive: true });
+
+    const reportDir = yield* fs.makeTempDirectoryScoped({
+      directory: reports,
+      prefix: "guard-",
+    });
+
+    const reportFile = paths.join(reportDir, "junit.xml");
 
     const pattern = `^(?:${guards.map(titlePattern).join("|")})$`;
     const observedStderr: string[] = [];
 
-    return runChecked(
+    const { code, problem, stderr, stdout, timedOut } = yield* runChecked(
       pkg,
       [
         "test",
@@ -614,62 +624,63 @@ const runGuards = (
       timeoutMs,
       env,
       (chunk) => observedStderr.push(chunk)
-    ).pipe(
-      Effect.map(({ code, problem, stderr, stdout, timedOut }): RunOutcome => {
-        const junit = existsSync(reportFile)
-          ? readFileSync(reportFile, "utf-8")
-          : undefined;
-
-        rmSync(reportFile, { force: true });
-
-        const capturedStderr = timedOut ? observedStderr.join("") : stderr;
-
-        const { complete, tests, unexpectedStderr, unexpectedStdout } =
-          parseBunReport({
-            junit,
-            selected: (title) =>
-              guards.some((guard) => matchesTitle(guard, title)),
-            stderr: capturedStderr,
-            stdout,
-          });
-
-        return {
-          code,
-          output: `${stdout}\n${capturedStderr}`,
-          problem:
-            problem ??
-            (unexpectedStderr === undefined
-              ? undefined
-              : `unexpected stderr: ${unexpectedStderr.trimStart().slice(0, 400)}`) ??
-            (unexpectedStdout === undefined
-              ? undefined
-              : `unexpected stdout: ${unexpectedStdout.slice(0, 400)}`) ??
-            (complete || timedOut
-              ? undefined
-              : `reporter did not finish${stderr === "" ? "" : `: ${stderr.slice(0, 400)}`}`),
-          tests,
-          teardownAssertions: timedOut
-            ? assertionsBeforeTeardown(capturedStderr)
-            : new Map(),
-          timedOut,
-        };
-      })
     );
-  });
+
+    const junit = (yield* fs.exists(reportFile))
+      ? yield* fs.readFileString(reportFile)
+      : undefined;
+
+    const capturedStderr = timedOut ? observedStderr.join("") : stderr;
+
+    const { complete, tests, unexpectedStderr, unexpectedStdout } =
+      parseBunReport({
+        junit,
+        selected: (title) => guards.some((guard) => matchesTitle(guard, title)),
+        stderr: capturedStderr,
+        stdout,
+      });
+
+    return {
+      code,
+      output: `${stdout}\n${capturedStderr}`,
+      problem:
+        problem ??
+        (unexpectedStderr === undefined
+          ? undefined
+          : `unexpected stderr: ${unexpectedStderr.trimStart().slice(0, 400)}`) ??
+        (unexpectedStdout === undefined
+          ? undefined
+          : `unexpected stdout: ${unexpectedStdout.slice(0, 400)}`) ??
+        (complete || timedOut
+          ? undefined
+          : `reporter did not finish${stderr === "" ? "" : `: ${stderr.slice(0, 400)}`}`),
+      tests,
+      teardownAssertions: timedOut
+        ? assertionsBeforeTeardown(capturedStderr)
+        : new Map(),
+      timedOut,
+    } satisfies RunOutcome;
+  }).pipe(Effect.scoped);
 
 const compile = Effect.fnUntraced(function* compileFixture(
   pkg: string,
   fixture: string,
   control: Control
 ) {
+  const fs = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
   const file = fixture.slice(0, -".txt".length);
   const project = "tsconfig.control.json";
 
-  writeFileSync(path.join(pkg, file), readFileSync(path.join(pkg, fixture)), {
-    flag: "wx",
-  });
-  writeFileSync(
-    path.join(pkg, project),
+  yield* fs.writeFile(
+    paths.join(pkg, file),
+    yield* fs.readFile(paths.join(pkg, fixture)),
+    {
+      flag: "wx",
+    }
+  );
+  yield* fs.writeFileString(
+    paths.join(pkg, project),
     JSON.stringify({ extends: "./tsconfig.json", files: [file], include: [] }),
     { flag: "wx" }
   );
@@ -737,8 +748,9 @@ const exactDiagnostic = (
 };
 
 // Keep overlay creation bounded too, but never acquire a child slot around a whole control.
-const runControls = <A>(work: (control: Control) => Effect.Effect<A>) =>
-  Effect.forEach(selected, work, { concurrency: jobs });
+const runControls = <A, E, R>(
+  work: (control: Control) => Effect.Effect<A, E, R>
+) => Effect.forEach(selected, work, { concurrency: jobs });
 
 // ---------- controls and the baseline ----------
 
@@ -1382,18 +1394,16 @@ const main = Effect.fnUntraced(function* runSuite(scratch: string) {
   return bad.length > 0 || baselineRed ? 1 : 0;
 });
 
-const program = Effect.acquireUseRelease(
-  Effect.sync(() =>
-    realpathSync(mkdtempSync(path.join(tmpdir(), "directorate-controls-")))
-  ),
-  main,
-  (scratch) =>
-    Effect.sync(() => {
-      if (!keep) {
-        rmSync(scratch, { force: true, recursive: true });
-      }
-    })
-);
+const program = Effect.gen(function* runWithScratch() {
+  const fs = yield* FileSystem.FileSystem;
+
+  return yield* Effect.acquireUseRelease(
+    fs.makeTempDirectory({ prefix: "directorate-controls-" }),
+    (scratch) => fs.realPath(scratch).pipe(Effect.flatMap(main)),
+    (scratch) =>
+      keep ? Effect.void : fs.remove(scratch, { force: true, recursive: true })
+  );
+}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)));
 
 const abort = new AbortController();
 let signalExit: number | undefined;

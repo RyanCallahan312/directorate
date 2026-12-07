@@ -1,7 +1,6 @@
 import { test } from "bun:test";
 // A review through the plugin: ownership, the full and panel flows, gates, notes, and directorate_wait.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { DateTime, Effect, Schema } from "effect";
@@ -157,7 +156,7 @@ test("deciding a duplicate root through the verdict tool persists reopened desce
   await decide({ id: "F1", verdict: "refuted" });
 
   const { entries } = Schema.decodeSync(LedgerJson)(
-    readFileSync(path.join(state, seal, "ledger.json"), "utf-8")
+    await Bun.file(path.join(state, seal, "ledger.json")).text()
   );
 
   assert.deepEqual(

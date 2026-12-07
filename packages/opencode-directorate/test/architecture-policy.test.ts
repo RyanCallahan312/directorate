@@ -1,6 +1,5 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Schema } from "effect";
@@ -82,11 +81,10 @@ test("slice entry policy rejects unused re-exports even with related production 
   );
 });
 
-test("documented port owners and providers match the compiler policy", () => {
-  const architecture = readFileSync(
-    path.join(packageRoot, "ARCHITECTURE.md"),
-    "utf-8"
-  );
+test("documented port owners and providers match the compiler policy", async () => {
+  const architecture = await Bun.file(
+    path.join(packageRoot, "ARCHITECTURE.md")
+  ).text();
 
   const policy = architecture
     .split("\n### Ports point up\n")[1]

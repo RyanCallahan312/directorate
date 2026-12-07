@@ -2,7 +2,6 @@ import { test } from "bun:test";
 // Lockless reads (plan R6): a read serves the live actor's seal where this activation holds the review, and the stored
 // seal elsewhere, claiming nothing: a read from another Location never takes the review over.
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { harness, present, repo, sealOf } from "../harness.ts";
@@ -67,7 +66,7 @@ test("every lockless read from another Location (the reading tools, the ledger l
 test("lockless reads answer at once while the review's actor is busy in a long command", async () => {
   const { commands, dir, h, seal } = await beginReview();
   await h.call("directorate_diff", { seal });
-  writeFileSync(path.join(dir, "src/b.ts"), "export const b = 5\n");
+  await Bun.write(path.join(dir, "src/b.ts"), "export const b = 5\n");
 
   const blocker = commands.holdNextGit();
 

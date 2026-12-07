@@ -9,13 +9,13 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
-  watch,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Data, Effect, Schedule } from "effect";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import { Data, Effect, FileSystem, Schedule, Stream } from "effect";
 
 class GuardStartupError extends Data.TaggedError("GuardStartupError")<{
   readonly cause?: unknown;
@@ -416,38 +416,6 @@ test.concurrent.each([
     let guardGroup: number | undefined;
 
     try {
-      const watched = Effect.acquireUseRelease(
-        Effect.sync(() => watch(root)),
-        (watcher) =>
-          Effect.callback<undefined, GuardStartupError>((resume) => {
-            watcher.on("change", () => {
-              if (existsSync(readyFile)) {
-                resume(Effect.undefined);
-              }
-            });
-            watcher.on("error", (cause) =>
-              resume(
-                Effect.fail(
-                  new GuardStartupError({
-                    cause,
-                    message: "guard watcher failed",
-                  })
-                )
-              )
-            );
-          }),
-        (watcher) => Effect.sync(() => watcher.close())
-      );
-
-      // A rename notification may omit the destination or be missed entirely.
-      const polled = Effect.sync(() => existsSync(readyFile)).pipe(
-        Effect.repeat({
-          schedule: Schedule.spaced(50),
-          until: (ready) => ready,
-        }),
-        Effect.asVoid
-      );
-
       const exited = Effect.promise(() => child.exited).pipe(
         Effect.flatMap((status) =>
           Effect.promise(() => stderr).pipe(
@@ -463,7 +431,34 @@ test.concurrent.each([
       );
 
       await Effect.runPromise(
-        Effect.raceAllFirst([watched, polled, exited]).pipe(
+        Effect.gen(function* awaitGuardStartup() {
+          const fs = yield* FileSystem.FileSystem;
+          const ready = fs.exists(readyFile);
+
+          const watched = fs.watch(root).pipe(
+            Stream.filterEffect(() => ready),
+            Stream.runHead,
+            Effect.mapError(
+              (cause) =>
+                new GuardStartupError({
+                  cause,
+                  message: "guard watcher failed",
+                })
+            ),
+            Effect.asVoid
+          );
+
+          // A rename notification may omit the destination or be missed entirely.
+          const polled = ready.pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced(50),
+              until: (found) => found,
+            }),
+            Effect.asVoid
+          );
+
+          yield* Effect.raceAllFirst([watched, polled, exited]);
+        }).pipe(
           Effect.timeoutOrElse({
             duration: 30_000,
             orElse: () =>
@@ -472,7 +467,8 @@ test.concurrent.each([
                   message: "guard did not start within 30 seconds",
                 })
               ),
-          })
+          }),
+          Effect.provide(NodeFileSystem.layer)
         )
       );
 

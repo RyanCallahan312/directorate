@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import nodePath from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -10,6 +8,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  Path,
   Predicate,
   Result,
   Schema,
@@ -29,8 +28,6 @@ import {
 } from "./bindings.ts";
 import { atState } from "./pair.ts";
 import type { Request } from "./protocol.ts";
-
-const { join } = nodePath;
 
 const encoder = new TextEncoder();
 
@@ -104,27 +101,42 @@ export const exportArchive = (
 
   return Effect.runPromise(
     Effect.gen(function* exporting() {
+      const { join } = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
       yield* TestClock.setTime(Date.parse("2026-03-04T12:30:00Z"));
       const { id } = yield* Schema.decodeEffect(SealJson)(text);
       const output = join(root, "exports");
 
       if (request.op === "archive") {
         const review = join(root, id);
-        mkdirSync(join(review, "snapshot.g2", "empty"), { recursive: true });
-        writeFileSync(
+        yield* fs.makeDirectory(join(review, "snapshot.g2", "empty"), {
+          recursive: true,
+        });
+        yield* fs.writeFile(
           join(review, "snapshot.g2", "raw.bin"),
           Buffer.from([0xff, 0, 0xfe])
         );
-        writeFileSync(join(review, "seal.json"), text);
-        writeFileSync(join(review, "ledger.json"), request.ledger);
-        writeFileSync(join(review, "report.md"), "# Frozen directive\n");
-        writeFileSync(join(review, "diff.patch"), "generation zero\n");
-        writeFileSync(join(review, "diff.g2.patch"), "generation two\n");
-        writeFileSync(join(review, "diff.g3.patch"), "uncommitted\n");
+        yield* fs.writeFileString(join(review, "seal.json"), text);
+        yield* fs.writeFileString(join(review, "ledger.json"), request.ledger);
+        yield* fs.writeFileString(
+          join(review, "report.md"),
+          "# Frozen directive\n"
+        );
+        yield* fs.writeFileString(
+          join(review, "diff.patch"),
+          "generation zero\n"
+        );
+        yield* fs.writeFileString(
+          join(review, "diff.g2.patch"),
+          "generation two\n"
+        );
+        yield* fs.writeFileString(
+          join(review, "diff.g3.patch"),
+          "uncommitted\n"
+        );
       }
 
       const store = yield* Records;
-      const fs = yield* FileSystem.FileSystem;
 
       // SAFETY: exportReview only reads app.version on the Host port.
       const host = Object.assign(Object.create(null) as Plugin.Context, {
@@ -183,14 +195,14 @@ export const exportArchive = (
           "archive must reach the failed sink"
         );
         assert.deepEqual(
-          readdirSync(output),
+          yield* fs.readDirectory(output),
           [],
           "failed archive must not publish a final ZIP"
         );
       }
 
       const message = yield* publish;
-      const files = readdirSync(output);
+      const files = yield* fs.readDirectory(output);
       assert.equal(files.length, 1, "only the completed ZIP is published");
       const [file] = files;
       assert.ok(file && file.endsWith(".zip"));

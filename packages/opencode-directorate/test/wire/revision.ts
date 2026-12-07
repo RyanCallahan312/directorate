@@ -1,8 +1,10 @@
-import { statSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
+import { Effect, FileSystem, Layer, Path } from "effect";
+
+import * as Scratch from "../scratch.ts";
 import { resolveBunCache, validateBunCache } from "./bun-cache.ts";
 
 export { resolveBunCache } from "./bun-cache.ts";
@@ -117,7 +119,7 @@ export const installRevision = async (
     // monorepo root's development tools aren't needed to load the package.
     const manifest = path.join(checkout, packagePath, "package.json");
 
-    if (!statSync(manifest, { throwIfNoEntry: false })?.isFile()) {
+    if (!(await Bun.file(manifest).exists())) {
       throw new Error(`Missing historical workspace manifest: ${manifest}`);
     }
 
@@ -181,13 +183,66 @@ const revision = (
   packageRoot,
 });
 
+const withInstalledRevision = async <T>(
+  options: Extract<Options, { mode: "installed" }>,
+  commit: string,
+  scratch: string,
+  home: string,
+  deliver: (materialized: Revision) => Promise<T>
+) => {
+  const { repoRoot, signal } = options;
+  const checkout = path.join(scratch, "worktree");
+  const configuredCache = process.env["BUN_INSTALL_CACHE_DIR"];
+
+  const cache =
+    configuredCache === undefined
+      ? resolveBunCache(repoRoot)
+      : validateBunCache(configuredCache);
+
+  try {
+    await git(
+      repoRoot,
+      ["worktree", "add", "--detach", checkout, commit],
+      signal
+    );
+    await installRevision(
+      checkout,
+      {
+        BUN_INSTALL_CACHE_DIR: cache,
+        HOME: home,
+        NO_COLOR: "1",
+        PATH: process.env["PATH"],
+        TMPDIR: scratch,
+      },
+      options.packageOnly === true,
+      signal
+    );
+    const packageRoot = path.join(checkout, packagePath);
+
+    return await deliver(
+      revision(commit, packageRoot, path.join(packageRoot, "src"))
+    );
+  } finally {
+    // A killed checkout can register its path before filling the working tree.
+    const worktrees = await git(repoRoot, [
+      "worktree",
+      "list",
+      "--porcelain",
+      "-z",
+    ]);
+
+    if (worktrees.split("\0").includes(`worktree ${checkout}`)) {
+      await git(repoRoot, ["worktree", "remove", "--force", checkout]);
+    }
+  }
+};
+
 /** Keep revision paths inside the callback. On abort the callback must stop and reap its own work. */
 export const withRevision = async <T>(
   options: Options,
   use: (materialized: Revision) => Promise<T>
 ): Promise<T> => {
   const { repoRoot, ref, signal } = options;
-
   const commit = await resolveRevision(repoRoot, ref, signal);
 
   const deliver = async (materialized: Revision) => {
@@ -198,82 +253,48 @@ export const withRevision = async <T>(
     return result;
   };
 
-  const scratch = await mkdtemp(
-    path.join(await realpath(tmpdir()), "directorate-revision-")
-  );
+  return Effect.runPromise(
+    Effect.gen(function* materializeRevision() {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
 
-  try {
-    if (options.mode === "overlap") {
-      const packageRoot = await realpath(options.candidatePackageRoot);
+      const scratch = yield* Scratch.makeScratchDir("directorate-revision-", {
+        realPath: true,
+      });
 
-      const source = await mkdtemp(
-        path.join(packageRoot, ".directorate-revision-")
-      );
+      if (options.mode === "overlap") {
+        const packageRoot = yield* fs.realPath(options.candidatePackageRoot);
 
-      try {
-        await extractRevision(
-          repoRoot,
-          `${commit}:${packagePath}/src`,
-          path.join(scratch, "src.tar"),
-          source,
-          signal
+        const source = yield* Scratch.makeScratchDir(".directorate-revision-", {
+          directory: packageRoot,
+        });
+
+        const archive = paths.join(scratch, "src.tar");
+
+        yield* Effect.promise(() =>
+          extractRevision(
+            repoRoot,
+            `${commit}:${packagePath}/src`,
+            archive,
+            source,
+            signal
+          )
         );
 
-        return await deliver(revision(commit, packageRoot, source));
-      } finally {
-        await rm(source, { force: true, recursive: true });
+        return yield* Effect.promise(() =>
+          deliver(revision(commit, packageRoot, source))
+        );
       }
-    }
 
-    const checkout = path.join(scratch, "worktree");
-    const configuredCache = process.env["BUN_INSTALL_CACHE_DIR"];
+      const home = paths.join(scratch, "home");
+      yield* fs.makeDirectory(home);
 
-    const cache =
-      configuredCache === undefined
-        ? resolveBunCache(repoRoot)
-        : validateBunCache(configuredCache);
-
-    const home = path.join(scratch, "home");
-
-    await mkdir(home);
-
-    try {
-      await git(
-        repoRoot,
-        ["worktree", "add", "--detach", checkout, commit],
-        signal
+      return yield* Effect.promise(() =>
+        withInstalledRevision(options, commit, scratch, home, deliver)
       );
-      await installRevision(
-        checkout,
-        {
-          BUN_INSTALL_CACHE_DIR: cache,
-          HOME: home,
-          NO_COLOR: "1",
-          PATH: process.env["PATH"],
-          TMPDIR: scratch,
-        },
-        options.packageOnly === true,
-        signal
-      );
-      const packageRoot = path.join(checkout, packagePath);
-
-      return await deliver(
-        revision(commit, packageRoot, path.join(packageRoot, "src"))
-      );
-    } finally {
-      // A killed checkout can register its path before filling the working tree.
-      const worktrees = await git(repoRoot, [
-        "worktree",
-        "list",
-        "--porcelain",
-        "-z",
-      ]);
-
-      if (worktrees.split("\0").includes(`worktree ${checkout}`)) {
-        await git(repoRoot, ["worktree", "remove", "--force", checkout]);
-      }
-    }
-  } finally {
-    await rm(scratch, { force: true, recursive: true });
-  }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))
+    )
+  );
 };

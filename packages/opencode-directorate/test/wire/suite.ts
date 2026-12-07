@@ -1,19 +1,14 @@
 import { afterAll, beforeAll, describe, onTestFinished, test } from "bun:test";
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Data, Deferred, Effect, Latch, Schema, Stream } from "effect";
 import { Zip } from "effect/encoding";
 
 import { keepsCompatibility } from "../release-pin.ts";
+import * as Scratch from "../scratch.ts";
 import { archiveEntries, sameArchive, streamedEntries } from "./archive.ts";
 import {
   epochs,
@@ -333,8 +328,7 @@ const writeZip = async (path: string, entries: readonly Zip.ContentEntry[]) => {
 };
 
 test("§4.2 ZIP comparator detects byte changes, missing directories, duplicate paths and missing EOCD", async () => {
-  const root = mkdtempSync(join(tmpdir(), "wire-zip-"));
-  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const root = Scratch.makeTestDir("wire-zip-");
   const original = join(root, "original.zip");
   const changed = join(root, "changed.zip");
   const noDirectory = join(root, "no-directory.zip");
@@ -413,8 +407,7 @@ const zipManifest = (value: string) =>
   Zip.file("manifest.json", Buffer.from(value));
 
 test("§4.2 ZIP manifest comparison ignores JSON key order but detects changed values", async () => {
-  const root = mkdtempSync(join(tmpdir(), "wire-manifest-"));
-  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const root = Scratch.makeTestDir("wire-manifest-");
   const original = join(root, "original.zip");
   const reordered = join(root, "reordered.zip");
   const changed = join(root, "changed.zip");
@@ -547,17 +540,19 @@ export const registerWireSuite = () => {
     ) => {
       controller.signal.throwIfAborted();
       const [old, current] = await Effect.runPromise(Deferred.await(workers));
-      const root = mkdtempSync(join(tmpdir(), "wire-revisions-"));
       let finished = false;
 
-      const running = (async () => {
-        try {
-          await use(old, current, root);
-        } finally {
-          finished = true;
-          rmSync(root, { force: true, recursive: true });
-        }
-      })();
+      const running = Effect.runPromise(
+        Scratch.makeScratchDir("wire-revisions-").pipe(
+          Effect.flatMap((root) =>
+            Effect.promise(() => use(old, current, root))
+          ),
+          Effect.scoped,
+          Effect.provide(NodeFileSystem.layer)
+        )
+      ).finally(() => {
+        finished = true;
+      });
 
       onTestFinished(
         async () => {

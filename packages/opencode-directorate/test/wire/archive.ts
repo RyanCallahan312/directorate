@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { Effect, Schema, Stream } from "effect";
 import { Zip } from "effect/encoding";
 
 import { runSync } from "../process.ts";
 
-export const streamedEntries = (file: string) =>
+export const streamedEntries = async (file: string) =>
   Effect.runPromise(
-    Stream.make(readFileSync(file)).pipe(
+    Stream.make(await Bun.file(file).bytes()).pipe(
       Stream.pipeThroughChannel(Zip.decode()),
       Stream.mapEffect(({ body, header: { path, type } }) =>
         Stream.runCollect(body).pipe(

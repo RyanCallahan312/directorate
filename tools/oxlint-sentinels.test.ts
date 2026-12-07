@@ -362,6 +362,25 @@ test.concurrent("directorate/no-node-builtins fires on .ts, .mjs, and timer-exce
   validateSentinel(violatingTimerException, ["directorate(no-node-builtins)"]);
 });
 
+test.concurrent("directorate/prefer-effect-platform-service applies to an ordinary test helper", async () => {
+  const dir = await makeFixtureDir();
+  const mirroredConfig = await writeMirroredRootConfig(dir);
+
+  const outcome = await runOxlintFixture(
+    dir,
+    "packages/opencode-directorate/test/sentinel-platform-helper.mts",
+    [
+      'import { Effect } from "effect";',
+      "",
+      'export const read = Effect.promise(() => Bun.file("fixture.txt").text());',
+      "",
+    ].join("\n"),
+    mirroredConfig
+  );
+
+  validateSentinel(outcome, ["directorate(prefer-effect-platform-service)"]);
+});
+
 const loaderFor = (filePath: string): "js" | "ts" | "tsx" => {
   if (filePath.endsWith(".tsx")) {
     return "tsx";
@@ -497,6 +516,12 @@ test("node-builtins policy has no stale ratchet entries or stale permanent allow
 
   for (const allowance of PERMANENT_ALLOWANCES) {
     if (isGlobAllowance(allowance)) {
+      assert.ok(
+        allowance.module === "node:assert/strict" ||
+          allowance.module === "node:path",
+        `Node built-in boundaries require an exact file: ${allowance.module}`
+      );
+
       const matched = packageFiles.some(
         (file) =>
           matchesAllowancePath(allowance.path, file) &&
@@ -509,6 +534,12 @@ test("node-builtins policy has no stale ratchet entries or stale permanent allow
 
       continue;
     }
+
+    assert.notEqual(
+      allowance.allowedMembers,
+      "default",
+      `Exact Node built-in boundaries require named members: ${allowance.path} -> ${allowance.module}`
+    );
 
     const actual = builtinsByFile.get(allowance.path);
 

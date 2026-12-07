@@ -13,6 +13,7 @@ import {
   Exit,
   FileSystem,
   Layer,
+  Path,
   Random,
   Schema,
   Stream,
@@ -301,13 +302,14 @@ export const execute = Effect.fnUntraced(function* execute(
 
   if (isolateTemp !== undefined) {
     const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
 
     const temp = yield* fs.makeTempDirectoryScoped({
       directory: isolateTemp,
       prefix: "suite-",
     });
 
-    const home = path.join(temp, "home");
+    const home = paths.join(temp, "home");
     yield* fs.makeDirectory(home);
 
     // Git's XDG ignore file is independent of GIT_CONFIG_GLOBAL.
@@ -320,8 +322,8 @@ export const execute = Effect.fnUntraced(function* execute(
       TMP: temp,
       TMPDIR: temp,
       USERPROFILE: home,
-      XDG_CONFIG_HOME: path.join(home, ".config"),
-      XDG_STATE_HOME: path.join(home, ".local", "state"),
+      XDG_CONFIG_HOME: paths.join(home, ".config"),
+      XDG_STATE_HOME: paths.join(home, ".local", "state"),
     };
   }
 

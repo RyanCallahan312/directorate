@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import nodePath from "node:path";
 
 import {
   Cause,
@@ -10,6 +8,7 @@ import {
   Layer,
   LogLevel,
   Logger,
+  Path,
   Result,
   Schema,
 } from "effect";
@@ -23,8 +22,6 @@ import {
   SealJson,
 } from "./bindings.ts";
 import type { PairChange } from "./protocol.ts";
-
-const { join } = nodePath;
 
 const decodeSeal = Schema.decodeSync(SealJson);
 const decodeLedger = Schema.decodeSync(LedgerJson);
@@ -41,19 +38,22 @@ export const atState = (root: string) =>
     )
   );
 
-const bytesAt = (directory: string) => {
-  const read = (name: string) => {
-    const path = join(directory, name);
+const bytesAt = Effect.fnUntraced(function* bytesAt(directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
 
-    return existsSync(path) ? readFileSync(path, "utf-8") : null;
-  };
+  const read = Effect.fnUntraced(function* read(name: string) {
+    const file = path.join(directory, name);
+
+    return (yield* fs.exists(file)) ? yield* fs.readFileString(file) : null;
+  });
 
   return {
-    journal: read("commit.json"),
-    ledger: read("ledger.json"),
-    seal: read("seal.json"),
+    journal: yield* read("commit.json"),
+    ledger: yield* read("ledger.json"),
+    seal: yield* read("seal.json"),
   };
-};
+});
 
 export const reopenPair = (change: PairChange) =>
   Effect.runPromise(
@@ -82,6 +82,7 @@ export const writePair = (change: PairChange) => {
   return Effect.runPromise(
     Effect.gen(function* commitWithFault() {
       const records = yield* Records;
+      const { join } = yield* Path.Path;
       const seal = decodeSeal(change.seal);
       const ledger = decodeLedger(change.ledger);
       const source = join(change.root, seal.id);
@@ -148,7 +149,7 @@ export const writePair = (change: PairChange) => {
       );
 
       return {
-        ...bytesAt(source),
+        ...(yield* bytesAt(source)),
         hit,
         rejected: Result.isFailure(result),
       };
@@ -179,20 +180,21 @@ export const readPair = (change: PairChange) =>
   Effect.runPromise(
     Effect.gen(function* readAndRepair() {
       const records = yield* Records;
+      const { join } = yield* Path.Path;
       const { id } = decodeSeal(change.seal);
       const source = join(change.root, id);
-      const before = bytesAt(source);
+      const before = yield* bytesAt(source);
       const { ledger: loadedLedger, seal: record } = yield* records.open(id);
       const seal = encodeSeal(record);
       const ledger = encodeLedger(loadedLedger);
 
       assert.deepEqual(
-        bytesAt(source),
+        yield* bytesAt(source),
         before,
         "reading a pending pair must not settle it"
       );
       yield* records.settle(id);
-      const settled = bytesAt(source);
+      const settled = yield* bytesAt(source);
 
       if (change.stop === "none") {
         const publication = yield* ReportPublication;

@@ -1,7 +1,6 @@
 import { afterAll, test } from "bun:test";
 // Every live XState machine must be registered in the event-matrix inventory.
 import assert from "node:assert/strict";
-import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { CallExpression, Node } from "typescript/ast";
@@ -37,9 +36,12 @@ const aliasFixture = path.join(
 );
 
 const typeScriptFiles = (root: string) =>
-  globSync(["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx"], { cwd: root }).map(
-    (file) => path.join(root, file)
-  );
+  [
+    ...new Bun.Glob("**/*.{ts,mts,cts,tsx}").scanSync({
+      cwd: root,
+      absolute: true,
+    }),
+  ].toSorted();
 
 const declarationName = async (signature: Signature | undefined) => {
   const declaration = signature?.declaration;
@@ -273,8 +275,8 @@ test("discovery rejects an unnamed machine returned by a factory", async () => {
   });
 });
 
-const documentSection = (file: string, title: string) => {
-  const document = readFileSync(path.join(packageRoot, file), "utf-8");
+const documentSection = async (file: string, title: string) => {
+  const document = await Bun.file(path.join(packageRoot, file)).text();
   const section = document.split(`\n## ${title}\n`)[1]?.split("\n## ")[0];
   assert.ok(section, `Missing ${title} section in ${file}`);
 
@@ -312,7 +314,10 @@ test("compiler machine definitions agree with registrations and architecture doc
     kind: liveNames.has(definition.name) ? "live" : "pure",
   }));
 
-  const architecture = documentSection("ARCHITECTURE.md", "Live machines");
+  const architecture = await documentSection(
+    "ARCHITECTURE.md",
+    "Live machines"
+  );
 
   const liveRows = [
     ...architecture.matchAll(/^\| `(?<name>[^`]+)` \| `(?<file>[^`]+)` \|/gmu),
@@ -332,7 +337,7 @@ test("compiler machine definitions agree with registrations and architecture doc
     "Update the machine definition paths and classifications in ARCHITECTURE.md"
   );
 
-  const guidance = documentSection("src/AGENTS.md", "Live machines");
+  const guidance = await documentSection("src/AGENTS.md", "Live machines");
   const overview = guidance.trim().split("\n\n")[0] ?? "";
 
   const references = overview

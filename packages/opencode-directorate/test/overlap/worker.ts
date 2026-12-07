@@ -1,23 +1,18 @@
-import { mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Effect, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 import { platform } from "../ci/run.ts";
+import * as Scratch from "../scratch.ts";
 
-export const withWorkerRoot = async <A>(use: (root: string) => Promise<A>) => {
-  const root = await mkdtemp(
-    path.join(await realpath(tmpdir()), "directorate-overlap-")
+export const withWorkerRoot = <A>(use: (root: string) => Promise<A>) =>
+  Effect.runPromise(
+    Scratch.makeScratchDir("directorate-overlap-", { realPath: true }).pipe(
+      Effect.flatMap((root) => Effect.promise(() => use(root))),
+      Effect.scoped,
+      Effect.provide(NodeFileSystem.layer)
+    )
   );
-
-  try {
-    return await use(root);
-  } finally {
-    await rm(root, { force: true, recursive: true });
-  }
-};
 
 export const runWorker = async (
   root: string,

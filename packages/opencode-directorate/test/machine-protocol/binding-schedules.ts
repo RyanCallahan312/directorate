@@ -1,9 +1,16 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 
 import { Location } from "@opencode/schema/location";
-import { Context, Effect, Fiber, FileSystem, Layer, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Path,
+  Schema,
+} from "effect";
 
 import { Actor, Liaison } from "../../src/agents/agent.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
@@ -48,6 +55,7 @@ const cuts = [
 const scheduledBinding = Effect.fnUntraced(function* scheduledBinding(
   sync: Checkpoints
 ) {
+  const path = yield* Path.Path;
   const prepare = yield* sync.gate("capture directory reserved");
   const writing = yield* sync.gate("capture diff written");
   const publishing = yield* sync.gate("journal atomically published");
@@ -243,6 +251,7 @@ const scheduledBinding = Effect.fnUntraced(function* scheduledBinding(
 
 const runSchedule = (seed: number, sync: Checkpoints) =>
   Effect.gen(function* exerciseSchedule() {
+    const path = yield* Path.Path;
     const fixture = yield* scheduledBinding(sync);
     const cut = cuts[seed % cuts.length];
     const closeDuringPut = seed < cuts.length;

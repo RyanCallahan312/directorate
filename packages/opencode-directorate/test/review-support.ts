@@ -1,7 +1,17 @@
 import { afterEach } from "bun:test";
 // What the review test files share: repositories to seal, seal and ledger builders, and the fake gh.
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
+import {
+  chmodSync,
+  mkdirSync as nodeMkdirSync,
+  mkdtempSync as nodeMkdtempSync,
+  readFileSync as nodeReadFileSync,
+  realpathSync,
+  rmSync as nodeRmSync,
+  symlinkSync as nodeSymlinkSync,
+  unlinkSync as nodeUnlinkSync,
+  writeFileSync as nodeWriteFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
@@ -51,15 +61,18 @@ export const present = <T>(value: T | null | undefined): T => {
   return value;
 };
 
-export const {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync,
-} = fs;
+// The review capture, render, and target suites still import these helpers.
+export const mkdirSync = nodeMkdirSync;
+export const mkdtempSync = nodeMkdtempSync;
+
+export const readFileSync = (file: string, encoding: "utf-8") =>
+  nodeReadFileSync(file, encoding);
+
+export const rmSync = nodeRmSync;
+export const symlinkSync = nodeSymlinkSync;
+export const unlinkSync = (file: string) => nodeUnlinkSync(file);
+
+export const writeFileSync = nodeWriteFileSync;
 
 export const { join } = nodePath;
 
@@ -176,7 +189,7 @@ export const write = (dir: string, p: string, c: string | Buffer) => {
 };
 
 const repoDir = (): string => {
-  const dir = fs.realpathSync(mkdtempSync(join(tmpdir(), "directorate-repo-")));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "directorate-repo-")));
   dirs.push(dir);
 
   return dir;
@@ -253,7 +266,7 @@ export const makeExecutable = (dir: string, file: string) => {
   if (windows) {
     g(dir, "update-index", "--chmod=+x", "--", file);
   } else {
-    fs.chmodSync(join(dir, file), 0o755);
+    chmodSync(join(dir, file), 0o755);
   }
 };
 

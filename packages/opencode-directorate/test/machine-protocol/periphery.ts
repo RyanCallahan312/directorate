@@ -1,6 +1,5 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 
 import { Location } from "@opencode/schema/location";
 import {
@@ -20,6 +19,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { Path } from "effect/Path";
 import { TestClock } from "effect/testing";
 
 import { ReviewObservation } from "../../src/dispatch/dispatch.ts";
@@ -167,6 +167,8 @@ test(
   () =>
     runProtocol(
       Effect.gen(function* leaseScenario() {
+        const path = yield* Path;
+
         const context = yield* protocolContext(
           yield* hostAt(repo()),
           protocolTrace()

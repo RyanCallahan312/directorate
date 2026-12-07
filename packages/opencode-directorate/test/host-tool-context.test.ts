@@ -1,7 +1,5 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { SessionMessage } from "@opencode/schema/session-message";
@@ -28,6 +26,7 @@ import {
 } from "./host-tool-context/probe.ts";
 import trace from "./host-tool-context/trace.json" with { type: "json" };
 import { releasePin } from "./release-pin.ts";
+import { makeTestDir } from "./scratch.ts";
 
 const makeFake = (
   world = hostWorld(),
@@ -59,49 +58,43 @@ test("the published host witness and both host doubles track the installed OpenC
 });
 
 test("Directorate activates and registers commands, tools, and entry hooks under both loaders", async () => {
-  const directory = await mkdtemp(
-    path.join(tmpdir(), "directorate-fake-witness-")
+  const directory = makeTestDir("directorate-fake-witness-");
+
+  const { commands, context, hooks, tools } = makeFake(
+    hostWorld(),
+    directorate.id,
+    directory
   );
 
-  try {
-    const { commands, context, hooks, tools } = makeFake(
-      hostWorld(),
-      directorate.id,
-      directory
-    );
+  // SAFETY: the fake supplies every capability Directorate uses at activation.
+  const host = Object.assign(
+    Object.create(null) as Parameters<typeof directorate.effect>[0],
+    context
+  );
 
-    // SAFETY: the fake supplies every capability Directorate uses at activation.
-    const host = Object.assign(
-      Object.create(null) as Parameters<typeof directorate.effect>[0],
-      context
-    );
+  const config = ConfigProvider.layer(
+    ConfigProvider.fromEnvRecord(
+      isolatedEnv(directory, path.join(directory, "settings.json"))
+    )
+  );
 
-    const config = ConfigProvider.layer(
-      ConfigProvider.fromEnvRecord(
-        isolatedEnv(directory, path.join(directory, "settings.json"))
-      )
-    );
+  await Effect.runPromise(
+    directorate.effect(host).pipe(Effect.scoped, Effect.provide(config))
+  );
 
-    await Effect.runPromise(
-      directorate.effect(host).pipe(Effect.scoped, Effect.provide(config))
-    );
-
-    assert.deepStrictEqual(
-      {
-        activated: true,
-        commandsWithoutSlash: [...commands.keys()].every(
-          (name) => !name.startsWith("/")
-        ),
-        contextHook: hooks["session.context"] !== undefined,
-        hasCommands: commands.size > 0,
-        hasTools: tools.size > 0,
-        permissionHook: hooks["permission.evaluate"] !== undefined,
-      },
-      trace.observed.activation
-    );
-  } finally {
-    await rm(directory, { force: true, recursive: true });
-  }
+  assert.deepStrictEqual(
+    {
+      activated: true,
+      commandsWithoutSlash: [...commands.keys()].every(
+        (name) => !name.startsWith("/")
+      ),
+      contextHook: hooks["session.context"] !== undefined,
+      hasCommands: commands.size > 0,
+      hasTools: tools.size > 0,
+      permissionHook: hooks["permission.evaluate"] !== undefined,
+    },
+    trace.observed.activation
+  );
 });
 
 test("the black-box host registers the probes by name and dispatches the tool with the published executor context", async () => {

@@ -1,21 +1,15 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { DateTime, Schema } from "effect";
 
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { dirs, harness, reload, repo, sealOf, state } from "../harness.ts";
+import { harness, reload, repo, sealOf, state } from "../harness.ts";
 import { onVirtualTime, sealJson } from "../plugin-support.ts";
+import { makeTestDir } from "../scratch.ts";
 
 const open = async (h: Awaited<ReturnType<typeof harness>>) => {
   const opened = await h.call("directorate_seal", {
@@ -34,8 +28,7 @@ test("ledger listing is repository-local", async () => {
   assert.ok(content.includes(own));
   assert.ok(!content.includes(other));
 
-  const outsideGit = mkdtempSync(path.join(tmpdir(), "directorate-no-repo-"));
-  dirs.push(outsideGit);
+  const outsideGit = makeTestDir("directorate-no-repo-");
 
   const outside = await harness(outsideGit);
   const empty = await outside.call("directorate_ledger_list", {});

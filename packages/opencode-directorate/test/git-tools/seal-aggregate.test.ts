@@ -1,6 +1,5 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { DateTime, Schema, SchemaIssue } from "effect";
 
@@ -10,10 +9,9 @@ import { Custody } from "../../src/review/custody.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { Target, TargetKindSchema } from "../../src/seal/target.ts";
 
-const fixture = readFileSync(
-  new URL("../stored/seal.json", import.meta.url),
-  "utf-8"
-);
+const fixture = await Bun.file(
+  new URL("../stored/seal.json", import.meta.url)
+).text();
 
 const decodeSeal = Schema.decodeUnknownSync(SealJson);
 const encodeSeal = Schema.encodeSync(SealJson);

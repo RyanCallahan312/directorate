@@ -1,6 +1,5 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { Schema } from "effect";
 
@@ -32,9 +31,7 @@ const SurfaceSchema = Schema.Struct({
 const decodeSurface = Schema.decodeUnknownSync(SurfaceSchema);
 
 const stored = decodeSurface(
-  JSON.parse(
-    readFileSync(new URL("stored/surface.json", import.meta.url), "utf-8")
-  )
+  await Bun.file(new URL("stored/surface.json", import.meta.url)).json()
 );
 
 const isNamed = Schema.is(Schema.Struct({ name: Schema.String }));

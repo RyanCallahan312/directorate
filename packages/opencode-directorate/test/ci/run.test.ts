@@ -3,19 +3,18 @@ import assert from "node:assert/strict";
 import {
   copyFileSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Effect, FileSystem } from "effect";
+import * as NodePath from "@effect/platform-node/NodePath";
+import { Effect, FileSystem, Layer, Path } from "effect";
 
 import { planRun } from "../run.ts";
+import { makeScratchDir, makeTestDir } from "../scratch.ts";
 import { testPath } from "./git-path.ts";
 import {
   execute,
@@ -27,6 +26,15 @@ import {
 
 const pkg = path.resolve(import.meta.dirname, "../..");
 const [isolate, ignoreProbe] = process.argv.slice(2);
+
+const withScratch = (prefix: string, use: (dir: string) => Promise<void>) =>
+  Effect.runPromise(
+    makeScratchDir(prefix).pipe(
+      Effect.flatMap((dir) => Effect.promise(() => use(dir))),
+      Effect.scoped,
+      Effect.provide(NodeFileSystem.layer)
+    )
+  );
 
 const buildRunner = async () => {
   const result = await Bun.build({
@@ -217,53 +225,47 @@ if (isolate === undefined) {
     });
 
     test("Full CI rejects extra imports and inline code in the machine wrapper", async () => {
-      const root = mkdtempSync(
-        path.join(tmpdir(), "directorate-machine-wrapper-")
-      );
+      const root = makeTestDir("directorate-machine-wrapper-");
 
-      try {
-        installRunner(root);
-        mkdirSync(path.join(root, "test/machine-checks"));
-        const source = readFileSync(path.join(pkg, machineWrapper), "utf-8");
-        const extra = "test/machine-checks/extra.test.ts";
+      installRunner(root);
+      mkdirSync(path.join(root, "test/machine-checks"));
+      const source = readFileSync(path.join(pkg, machineWrapper), "utf-8");
+      const extra = "test/machine-checks/extra.test.ts";
 
-        for (const file of [...machineProduct, ...machinePolicy, extra]) {
-          writeFileSync(
-            path.join(root, file),
-            'import { test } from "bun:test";\ntest("fixture", () => {});\n'
-          );
-        }
-
-        const launch = () =>
-          run(["test/run.ts", "--suite", "product"], { cwd: root });
-
-        writeFileSync(path.join(root, machineWrapper), source);
-        const clean = await launch();
-        assert.equal(clean.status, 0, clean.stderr);
-        assert.match(clean.stdout, /\b2 tests passed\b/u);
-
-        const expectDrift = async (changed: string, diagnostic: RegExp) => {
-          writeFileSync(path.join(root, machineWrapper), changed);
-          const result = await launch();
-          assert.equal(result.status, 1, result.stdout + result.stderr);
-          assert.match(
-            result.stderr,
-            /machine-checks\.test\.ts must contain only side-effect imports matching machineCheckLeaves/u
-          );
-          assert.match(result.stderr, diagnostic);
-        };
-
-        await expectDrift(
-          `${source}\nimport "./machine-checks/extra.test.ts";\n`,
-          /extra\.test\.ts/u
+      for (const file of [...machineProduct, ...machinePolicy, extra]) {
+        writeFileSync(
+          path.join(root, file),
+          'import { test } from "bun:test";\ntest("fixture", () => {});\n'
         );
-        await expectDrift(
-          `${source}\ntest("inline test", () => {});\n`,
-          /unexpected code near test/u
-        );
-      } finally {
-        rmSync(root, { force: true, recursive: true });
       }
+
+      const launch = () =>
+        run(["test/run.ts", "--suite", "product"], { cwd: root });
+
+      writeFileSync(path.join(root, machineWrapper), source);
+      const clean = await launch();
+      assert.equal(clean.status, 0, clean.stderr);
+      assert.match(clean.stdout, /\b2 tests passed\b/u);
+
+      const expectDrift = async (changed: string, diagnostic: RegExp) => {
+        writeFileSync(path.join(root, machineWrapper), changed);
+        const result = await launch();
+        assert.equal(result.status, 1, result.stdout + result.stderr);
+        assert.match(
+          result.stderr,
+          /machine-checks\.test\.ts must contain only side-effect imports matching machineCheckLeaves/u
+        );
+        assert.match(result.stderr, diagnostic);
+      };
+
+      await expectDrift(
+        `${source}\nimport "./machine-checks/extra.test.ts";\n`,
+        /extra\.test\.ts/u
+      );
+      await expectDrift(
+        `${source}\ntest("inline test", () => {});\n`,
+        /unexpected code near test/u
+      );
     });
 
     test("a selected leaf runs in its wrapper's slot in the shared shard", () => {
@@ -279,6 +281,7 @@ if (isolate === undefined) {
       Effect.runPromise(
         Effect.gen(function* wrapperCoverage() {
           const fs = yield* FileSystem.FileSystem;
+          const paths = yield* Path.Path;
 
           const root = yield* fs.makeTempDirectoryScoped({
             prefix: "directorate-wrapper-",
@@ -287,19 +290,19 @@ if (isolate === undefined) {
           const wrapper = "test/plugin-core.test.ts";
 
           installRunner(root);
-          yield* fs.makeDirectory(path.join(root, "test/plugin-core"));
+          yield* fs.makeDirectory(paths.join(root, "test/plugin-core"));
 
           const passing = `import { test } from "bun:test";\ntest("fixture", () => {});\n`;
           yield* fs.writeFileString(
-            path.join(root, "test/plugin-core/plain.test.ts"),
+            paths.join(root, "test/plugin-core/plain.test.ts"),
             passing
           );
           yield* fs.writeFileString(
-            path.join(root, "test/plugin-core/other.ts"),
+            paths.join(root, "test/plugin-core/other.ts"),
             passing
           );
           yield* fs.writeFileString(
-            path.join(root, wrapper),
+            paths.join(root, wrapper),
             'import "./plugin-core/plain.test.ts";\nimport "./plugin-core/other.ts";\n'
           );
 
@@ -313,7 +316,7 @@ if (isolate === undefined) {
           assert.match(split.stdout, /\b2 tests passed\b/u);
 
           yield* fs.writeFileString(
-            path.join(root, wrapper),
+            paths.join(root, wrapper),
             'import "./plugin-core/plain.test.ts";\nimport "./plugin-core/other.ts";\n' +
               'import { test } from "bun:test";\ntest("wrapper fixture", () => { throw Error("wrapper ran"); });\n'
           );
@@ -328,7 +331,10 @@ if (isolate === undefined) {
             assert.equal(result.status, 1, result.stdout + result.stderr);
             assert.match(result.stderr, /wrapper ran/u);
           }
-        }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))
+        )
       ));
   });
 
@@ -429,21 +435,22 @@ if (isolate === undefined) {
     ]);
   });
 
-  test.concurrent("stress seeds reach workers, and a failed shard command replays", async () => {
-    const scratch = mkdtempSync(path.join(tmpdir(), "directorate stress-"));
-    const first = path.join(scratch, "a.test.ts");
-    const second = path.join(scratch, "b.test.ts");
+  test.concurrent(
+    "stress seeds reach workers, and a failed shard command replays",
+    () =>
+      withScratch("directorate stress-", async (scratch) => {
+        const first = path.join(scratch, "a.test.ts");
+        const second = path.join(scratch, "b.test.ts");
 
-    const probe = `
+        const probe = `
 import { expect, test } from "bun:test";
 const seed = process.env.DIRECTORATE_DISPATCH_SEED;
 `;
 
-    try {
-      installRunner(scratch);
-      writeFileSync(
-        first,
-        `${probe}
+        installRunner(scratch);
+        writeFileSync(
+          first,
+          `${probe}
 test("the first worker uses the pass seed for every stress property", () => {
   expect(process.env.DIRECTORATE_SCHEDULE_SEED).toBe(seed);
   expect(process.env.SHIP_HANDOFF_SEED).toBe(seed);
@@ -452,10 +459,10 @@ test("the first worker uses the pass seed for every stress property", () => {
   expect(["911", "912"]).toContain(seed);
 });
 `
-      );
-      writeFileSync(
-        second,
-        `${probe}
+        );
+        writeFileSync(
+          second,
+          `${probe}
 test("second worker observes pass seed", () => {
   if (seed === "911") {
     throw new Error("fixture failure for seed 911");
@@ -463,86 +470,85 @@ test("second worker observes pass seed", () => {
   expect(seed).toBe("912");
 });
 `
-      );
-
-      const options = {
-        cwd: scratch,
-        env: {
-          ...process.env,
-          PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env["PATH"] ?? ""}`,
-          SHIP_HANDOFF_REPLAY: "local replay must not leak",
-          SHIP_HANDOFF_RUNS: "999",
-        },
-      };
-
-      const launch = (seed: string, jobs: string) =>
-        run(
-          [
-            "test/run.ts",
-            "--stress-seed",
-            seed,
-            "--jobs",
-            jobs,
-            "--",
-            first,
-            second,
-          ],
-          options
         );
 
-      const [failed, passed] = await Promise.all([
-        launch("911", "1"),
-        launch("912", "2"),
-      ]);
+        const options = {
+          cwd: scratch,
+          env: {
+            ...process.env,
+            PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env["PATH"] ?? ""}`,
+            SHIP_HANDOFF_REPLAY: "local replay must not leak",
+            SHIP_HANDOFF_RUNS: "999",
+          },
+        };
 
-      assert.equal(failed.status, 1, failed.stdout + failed.stderr);
-      assert.doesNotMatch(failed.stdout + failed.stderr, /✔/u);
-      assert.match(failed.stderr, /✖ 1 of 2 Bun test jobs failed/u);
-      assert.match(failed.stderr, /fixture failure for seed 911/u);
+        const launch = (seed: string, jobs: string) =>
+          run(
+            [
+              "test/run.ts",
+              "--stress-seed",
+              seed,
+              "--jobs",
+              jobs,
+              "--",
+              first,
+              second,
+            ],
+            options
+          );
 
-      const command =
-        /Replay shard from [^:]+: (?<command>.* --shard 1 -- .*)/u.exec(
-          failed.stderr
-        )?.groups?.["command"];
+        const [failed, passed] = await Promise.all([
+          launch("911", "1"),
+          launch("912", "2"),
+        ]);
 
-      assert.ok(command, failed.stderr);
-      assert.match(command, /--stress-seed 911 --jobs 1 --shard 1/u);
+        assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+        assert.doesNotMatch(failed.stdout + failed.stderr, /✔/u);
+        assert.match(failed.stderr, /✖ 1 of 2 Bun test jobs failed/u);
+        assert.match(failed.stderr, /fixture failure for seed 911/u);
 
-      // Exercise the printed shell quoting while replacing the shell with Bun.
-      const replay = await run(["-c", `exec ${command}`], options, "sh");
-      assert.equal(replay.status, 1, replay.stdout + replay.stderr);
-      assert.doesNotMatch(replay.stdout + replay.stderr, /✔/u);
-      assert.match(replay.stderr, /✖ 1 of 1 Bun test jobs failed/u);
-      assert.match(replay.stderr, /fixture failure for seed 911/u);
+        const command =
+          /Replay shard from [^:]+: (?<command>.* --shard 1 -- .*)/u.exec(
+            failed.stderr
+          )?.groups?.["command"];
 
-      assert.equal(passed.status, 0, passed.stdout + passed.stderr);
-      assert.equal(passed.stderr, "");
-      assert.match(passed.stdout, /2 tests passed.*\(2 jobs\)/u);
-    } finally {
-      rmSync(scratch, { recursive: true });
-    }
-  }, 35_000);
+        assert.ok(command, failed.stderr);
+        assert.match(command, /--stress-seed 911 --jobs 1 --shard 1/u);
 
-  test.concurrent("the selected runner discovers a bare TypeScript leaf and isolates each leaf's teardown hooks", async () => {
-    const scratch = mkdtempSync(path.join(tmpdir(), "directorate-ci-leaves-"));
+        // Exercise the printed shell quoting while replacing the shell with Bun.
+        const replay = await run(["-c", `exec ${command}`], options, "sh");
+        assert.equal(replay.status, 1, replay.stdout + replay.stderr);
+        assert.doesNotMatch(replay.stdout + replay.stderr, /✔/u);
+        assert.match(replay.stderr, /✖ 1 of 1 Bun test jobs failed/u);
+        assert.match(replay.stderr, /fixture failure for seed 911/u);
 
-    const harnessLeaves = [
-      "test/machine-checks/machine-protocol.test.ts",
-      "test/machine-checks/machine-routing.test.ts",
-      "test/plugin-core/binding.test.ts",
-      "test/plugin-core/chaos.ts",
-    ];
+        assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+        assert.equal(passed.stderr, "");
+        assert.match(passed.stdout, /2 tests passed.*\(2 jobs\)/u);
+      }),
+    35_000
+  );
 
-    try {
-      installRunner(scratch);
+  test.concurrent(
+    "the selected runner discovers a bare TypeScript leaf and isolates each leaf's teardown hooks",
+    () =>
+      withScratch("directorate-ci-leaves-", async (scratch) => {
+        const harnessLeaves = [
+          "test/machine-checks/machine-protocol.test.ts",
+          "test/machine-checks/machine-routing.test.ts",
+          "test/plugin-core/binding.test.ts",
+          "test/plugin-core/chaos.ts",
+        ];
 
-      const harnessFile = path.join(scratch, "test/harness.ts");
-      // Model the real harness's module-level, file-local registration. Loading
-      // this shared module in a multi-file worker only registers the first
-      // file's hook. The harness suite tests the real host world's contents.
-      writeFileSync(
-        harnessFile,
-        `import { afterEach } from "bun:test";
+        installRunner(scratch);
+
+        const harnessFile = path.join(scratch, "test/harness.ts");
+        // Model the real harness's module-level, file-local registration. Loading
+        // this shared module in a multi-file worker only registers the first
+        // file's hook. The harness suite tests the real host world's contents.
+        writeFileSync(
+          harnessFile,
+          `import { afterEach } from "bun:test";
 let world = {};
 export const registerHarnessAfterEach = (register) =>
   register(() => { world = {}; });
@@ -551,18 +557,18 @@ if (process.env.DIRECTORATE_BUN_PRELOAD !== "1") {
 }
 export const testWorld = () => world;
 `
-      );
-      copyFileSync(
-        path.join(pkg, "test/bun-harness-preload.mjs"),
-        path.join(scratch, "test/bun-harness-preload.mjs")
-      );
+        );
+        copyFileSync(
+          path.join(pkg, "test/bun-harness-preload.mjs"),
+          path.join(scratch, "test/bun-harness-preload.mjs")
+        );
 
-      for (const file of harnessLeaves) {
-        const leaf = path.join(scratch, file);
-        mkdirSync(path.dirname(leaf), { recursive: true });
-        writeFileSync(
-          leaf,
-          `import { expect, test } from "bun:test";
+        for (const file of harnessLeaves) {
+          const leaf = path.join(scratch, file);
+          mkdirSync(path.dirname(leaf), { recursive: true });
+          writeFileSync(
+            leaf,
+            `import { expect, test } from "bun:test";
 import { testWorld } from "../harness.ts";
 let firstWorld;
 test("the harness has a host world", () => {
@@ -573,24 +579,25 @@ test("teardown replaced the host world", () => {
   expect(testWorld()).not.toBe(firstWorld);
 });
 `
+          );
+        }
+
+        const result = await run(
+          ["test/run.ts", "--selected", ...harnessLeaves],
+          {
+            cwd: scratch,
+          }
         );
-      }
 
-      const result = await run(
-        ["test/run.ts", "--selected", ...harnessLeaves],
-        { cwd: scratch }
-      );
-
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.equal(result.stderr, "");
-      assert.equal(
-        result.stdout,
-        "✔ 8 tests passed via bun test across 4 files (4 jobs)\n"
-      );
-    } finally {
-      rmSync(scratch, { recursive: true });
-    }
-  }, 35_000);
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        assert.equal(result.stderr, "");
+        assert.equal(
+          result.stdout,
+          "✔ 8 tests passed via bun test across 4 files (4 jobs)\n"
+        );
+      }),
+    35_000
+  );
 
   test.concurrent("the package runner allows two named platform skips in one shard", () => {
     const stdout = "bun test v1.4.5 (a7733435)\n";
@@ -667,11 +674,10 @@ test("teardown replaced the host world", () => {
     assert.ok(validate(first).failure);
   });
 
-  test.concurrent("a real Bun shard accepts an allowed relative skip and rejects it when unlisted", async () => {
-    const scratch = mkdtempSync(path.join(tmpdir(), "directorate-ci-skip-"));
-    const file = "test/probe.test.ts";
+  test.concurrent("a real Bun shard accepts an allowed relative skip and rejects it when unlisted", () =>
+    withScratch("directorate-ci-skip-", async (scratch) => {
+      const file = "test/probe.test.ts";
 
-    try {
       mkdirSync(path.join(scratch, "test"));
       writeFileSync(
         path.join(scratch, file),
@@ -702,50 +708,49 @@ test.skip("platform skip", () => {});
         unlisted.failure,
         "Bun suite failed, skipped tests, or did not report any passing tests."
       );
-    } finally {
-      rmSync(scratch, { recursive: true });
-    }
-  });
+    }));
 
-  test.concurrent("the package runner fails a dirty shard even when Bun exits zero", async () => {
-    const scratch = mkdtempSync(path.join(tmpdir(), "directorate-ci-output-"));
-
-    try {
-      installRunner(scratch);
-      const file = path.join(scratch, "dirty.test.ts");
-      writeFileSync(
-        file,
-        `import { test } from "bun:test";
+  test.concurrent(
+    "the package runner fails a dirty shard even when Bun exits zero",
+    () =>
+      withScratch("directorate-ci-output-", async (scratch) => {
+        installRunner(scratch);
+        const file = path.join(scratch, "dirty.test.ts");
+        writeFileSync(
+          file,
+          `import { test } from "bun:test";
 test("pass", () => console.log("unexpected stdout"));
 `
-      );
+        );
 
-      const result = await run(["test/run.ts", "--selected", file], {
-        cwd: scratch,
-      });
+        const result = await run(["test/run.ts", "--selected", file], {
+          cwd: scratch,
+        });
 
-      assert.equal(result.status, 1, result.stdout + result.stderr);
-      assert.equal(result.stdout, "");
-      assert.match(result.stderr, /unexpected stdout\n/u);
-      assert.match(result.stderr, /Bun emitted unexpected stdout or stderr\./u);
-      assert.match(result.stderr, /1 of 1 Bun test jobs failed/u);
-    } finally {
-      rmSync(scratch, { recursive: true });
-    }
-  }, 60_000);
+        assert.equal(result.status, 1, result.stdout + result.stderr);
+        assert.equal(result.stdout, "");
+        assert.match(result.stderr, /unexpected stdout\n/u);
+        assert.match(
+          result.stderr,
+          /Bun emitted unexpected stdout or stderr\./u
+        );
+        assert.match(result.stderr, /1 of 1 Bun test jobs failed/u);
+      }),
+    60_000
+  );
 
-  test.concurrent("the positive package launcher keeps a caller's Git ignore out of Bun workers", async () => {
-    const home = mkdtempSync(path.join(tmpdir(), "directorate-ci-home-"));
+  test.concurrent(
+    "the positive package launcher keeps a caller's Git ignore out of Bun workers",
+    () =>
+      withScratch("directorate-ci-home-", async (home) => {
+        installRunner(home);
+        mkdirSync(path.join(home, "git"));
+        writeFileSync(path.join(home, "git", "ignore"), "src/\n");
 
-    try {
-      installRunner(home);
-      mkdirSync(path.join(home, "git"));
-      writeFileSync(path.join(home, "git", "ignore"), "src/\n");
-
-      const probe = path.join(home, "ignore.test.ts");
-      writeFileSync(
-        probe,
-        `
+        const probe = path.join(home, "ignore.test.ts");
+        writeFileSync(
+          probe,
+          `
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -780,29 +785,28 @@ test("the caller's Git ignore does not apply inside the worker", () => {
   }
 });
 `
-      );
+        );
 
-      const result = await run([import.meta.filename, home, probe], {
-        env: {
-          ...process.env,
-          HOME: home,
-          USERPROFILE: home,
-          XDG_CONFIG_HOME: home,
-        },
-        timeout: 60_000,
-      });
+        const result = await run([import.meta.filename, home, probe], {
+          env: {
+            ...process.env,
+            HOME: home,
+            USERPROFILE: home,
+            XDG_CONFIG_HOME: home,
+          },
+          timeout: 60_000,
+        });
 
-      assert.ok(!readdirSync(home).some((name) => name.startsWith("suite-")));
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.match(result.stdout, /^bun test v/u);
-      assert.match(
-        result.stderr,
-        /^\n 1 pass\n 0 fail\nRan 1 test across 1 file\. \[[^\]]+\]\n$/u
-      );
-    } finally {
-      rmSync(home, { recursive: true });
-    }
-  }, 60_000);
+        assert.ok(!readdirSync(home).some((name) => name.startsWith("suite-")));
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        assert.match(result.stdout, /^bun test v/u);
+        assert.match(
+          result.stderr,
+          /^\n 1 pass\n 0 fail\nRan 1 test across 1 file\. \[[^\]]+\]\n$/u
+        );
+      }),
+    60_000
+  );
 } else {
   assert.ok(ignoreProbe);
   await Effect.runPromise(

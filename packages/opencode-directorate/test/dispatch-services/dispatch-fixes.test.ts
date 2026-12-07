@@ -1,9 +1,8 @@
-import { afterAll, afterEach, test } from "bun:test";
+import { afterEach, test } from "bun:test";
 // Dispatch's hooks and session-event consumer act only on what the door committed: a launch or a child link the seal
 // failed to save is neither sent on nor bound.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Plugin } from "@opencode/plugin/effect";
@@ -42,6 +41,7 @@ import { dispatchConsumer } from "../dispatch-property-support.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { fixtureGit, initFixtureRepo } from "../git-fixture.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
+import { makeSuiteDir, makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
@@ -51,22 +51,7 @@ const present = <T>(value: T | null | undefined): T => {
   return value;
 };
 
-const dirs: string[] = [];
-
-afterAll(() => {
-  for (const d of dirs) {
-    rmSync(d, { force: true, recursive: true });
-  }
-});
-
-const temp = (prefix: string) => {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
-  dirs.push(dir);
-
-  return dir;
-};
-
-const state = temp("directorate-state-");
+const state = makeSuiteDir("directorate-state-");
 
 const testPlatform = platformLayer.pipe(
   Layer.provide(
@@ -77,7 +62,7 @@ const testPlatform = platformLayer.pipe(
 );
 
 const repo = () => {
-  const dir = temp("directorate-repo-");
+  const dir = makeTestDir("directorate-repo-");
 
   const g = (...a: string[]) => fixtureGit(dir, a);
 

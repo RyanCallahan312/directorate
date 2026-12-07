@@ -1,29 +1,18 @@
-import { copyFile, cp, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
+
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
+import { Effect, FileSystem, Layer, Path } from "effect";
 
 import workspace from "../../../../package.json" with { type: "json" };
 import { releasePin } from "../release-pin.ts";
+import * as Scratch from "../scratch.ts";
 import { witnessInputs } from "./inputs.ts";
 
-const scratch = await mkdtemp(path.join(tmpdir(), "directorate-host-witness-"));
 const fixture = import.meta.dirname;
 const directorate = path.resolve(fixture, "../..");
 
-try {
-  await Promise.all(
-    ["capture.mjs", "probe.ts"].map((name) =>
-      copyFile(path.join(fixture, name), path.join(scratch, name))
-    )
-  );
-  await Promise.all(
-    ["src", "agents", "skills"].map((name) =>
-      cp(path.join(directorate, name), path.join(scratch, name), {
-        recursive: true,
-      })
-    )
-  );
-
+const captureWitness = async (scratch: string) => {
   await Bun.write(
     path.join(scratch, "package.json"),
     JSON.stringify({
@@ -96,6 +85,29 @@ try {
   }
 
   await Bun.write(trace, formatted.stdout);
-} finally {
-  await rm(scratch, { force: true, recursive: true });
-}
+};
+
+await Effect.runPromise(
+  Effect.gen(function* refreshWitness() {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    const scratch = yield* Scratch.makeScratchDir("directorate-host-witness-");
+
+    yield* Effect.forEach(
+      ["capture.mjs", "probe.ts"],
+      (name) =>
+        fs.copyFile(paths.join(fixture, name), paths.join(scratch, name)),
+      { concurrency: "unbounded", discard: true }
+    );
+    yield* Effect.forEach(
+      ["src", "agents", "skills"],
+      (name) =>
+        fs.copy(paths.join(directorate, name), paths.join(scratch, name)),
+      { concurrency: "unbounded", discard: true }
+    );
+    yield* Effect.promise(() => captureWitness(scratch));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))
+  )
+);

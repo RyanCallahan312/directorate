@@ -33,9 +33,11 @@ import {
   Effect,
   Exit,
   Fiber,
+  FileSystem,
   Latch,
   Layer,
   Option,
+  Path,
   Predicate,
   Queue,
   Scope,
@@ -1247,7 +1249,7 @@ const git = (dir: string, ...args: string[]) =>
   fixtureGit(dir, args, { env: gitEnv(state) }).trim();
 
 const nativeGitSpawner = NodeChildProcessSpawner.layer.pipe(
-  Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))
+  Layer.provideMerge(Layer.merge(NodeFileSystem.layer, NodePath.layer))
 );
 
 const initialGitRepo = (dir: string) => {
@@ -2003,11 +2005,16 @@ for (const failure of ["interruption", "spawn failure"]) {
       runPromise(
         Effect.gen(function* concurrentCacheReaders() {
           const native = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const fs = yield* FileSystem.FileSystem;
+          const paths = yield* Path.Path;
           const entered = yield* Deferred.make<undefined>();
           const release = yield* Deferred.make<undefined>();
 
           const dir = cleanGitCopy();
-          writeFileSync(path.join(dir, "cache-marker"), Bun.randomUUIDv7());
+          yield* fs.writeFileString(
+            paths.join(dir, "cache-marker"),
+            Bun.randomUUIDv7()
+          );
 
           const command = gitCommand(dir, [
             "rev-parse",
@@ -2027,7 +2034,7 @@ for (const failure of ["interruption", "spawn failure"]) {
                 yield* Deferred.await(release);
 
                 return yield* native.spawn(
-                  ChildProcess.make(path.join(state, "missing-git"))
+                  ChildProcess.make(paths.join(state, "missing-git"))
                 );
               }
 

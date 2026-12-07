@@ -38,7 +38,6 @@ import {
   loadSeal,
   local,
   present,
-  readFileSync,
   recordedBy,
   refuter,
   regions,
@@ -334,7 +333,7 @@ test("a staged-only change to an assume-unchanged file whose working copy is bac
   g(dir, "update-index", "--assume-unchanged", "src/a.ts");
   assert.match(g(dir, "diff", "HEAD"), /^\+staged$/mu, "git diffs the index");
   const seal = await local(dir);
-  const patch = readFileSync(await run(diffFile(seal)), "utf-8");
+  const patch = await Bun.file(await run(diffFile(seal))).text();
 
   assert.doesNotMatch(patch, /staged/u);
   assert.ok(seal.files.every((f) => f.path !== "src/a.ts"));

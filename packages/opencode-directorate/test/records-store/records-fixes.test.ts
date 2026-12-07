@@ -2,7 +2,16 @@ import { afterEach, test } from "bun:test";
 // Records persistence: settings saves pass a lock an older version left, export keeps to committed generations, a ledger
 // and seal pair commits as one, and retention never removes a review another writer made current.
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
@@ -47,7 +56,6 @@ import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
-const { existsSync, mkdirSync, readFileSync, utimesSync } = fs;
 const { join } = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
 
 /** A platform storing seals, and the global settings file, under a fresh temporary directory. */
@@ -141,7 +149,7 @@ test("a settings save is not held up by a lock an older version left, whose hold
 
   // A lock left by a process that has exited.
   mkdirSync(lock);
-  fs.writeFileSync(
+  writeFileSync(
     join(lock, "holder"),
     JSON.stringify({ at: Date.now(), pid: DEAD_PID, token: "x" })
   );
@@ -149,7 +157,7 @@ test("a settings save is not held up by a lock an older version left, whose hold
   assert.match(readFileSync(at, "utf-8"), /"full"/u);
 
   // A lock without a holder record, left long ago. Saves no longer take the lock, so it is left alone.
-  fs.rmSync(join(lock, "holder"));
+  rmSync(join(lock, "holder"));
   const old = new Date(Date.now() - 60 * 60_000);
   utimesSync(lock, old, old);
   await write("code-quality");
@@ -163,9 +171,9 @@ test("export copies only generations up to the committed one", async () => {
   const review = join(state, ID);
 
   // Generation 0 is committed; a rejected refresh left generation 1's diff and snapshot behind.
-  fs.writeFileSync(join(review, "diff.patch"), "g0");
+  writeFileSync(join(review, "diff.patch"), "g0");
   mkdirSync(join(review, "snapshot"));
-  fs.writeFileSync(join(review, "diff.g1.patch"), "g1");
+  writeFileSync(join(review, "diff.g1.patch"), "g1");
   mkdirSync(join(review, "snapshot.g1"));
 
   const staging = makeTestDir("directorate-export-");
@@ -227,7 +235,7 @@ test("the export copy excludes journal and epilogue records even when present", 
   );
 
   assert.deepEqual(out.artifacts, ["seal/ledger.json", "seal/seal.json"]);
-  assert.deepEqual(fs.readdirSync(join(staging, "seal")).toSorted(), [
+  assert.deepEqual(readdirSync(join(staging, "seal")).toSorted(), [
     "ledger.json",
     "seal.json",
   ]);
@@ -302,7 +310,7 @@ test("copying a saved snapshot rejects symlinks instead of following them", asyn
   const snapshot = join(records, "snapshot");
 
   mkdirSync(snapshot);
-  fs.symlinkSync(join(records, "ledger.json"), join(snapshot, "link"));
+  symlinkSync(join(records, "ledger.json"), join(snapshot, "link"));
 
   const failure = await run(
     Effect.gen(function* copy() {
@@ -447,7 +455,7 @@ const age = (state: string, id: string = ID) => {
   const old = new Date(Date.now() - 40 * 86_400_000);
   const review = join(state, id);
 
-  for (const name of fs.readdirSync(review)) {
+  for (const name of readdirSync(review)) {
     utimesSync(join(review, name), old, old);
   }
 
@@ -580,7 +588,7 @@ test("retention keeps write evidence with an unreported mtime or at the exact cu
   const cutoff = new Date("2026-01-01T00:00:00.000Z");
   const earlier = new Date(cutoff.getTime() - 1000);
   sealed(state);
-  fs.writeFileSync(journal, "committed pair write evidence");
+  writeFileSync(journal, "committed pair write evidence");
   utimesSync(review, earlier, earlier);
   utimesSync(journal, cutoff, cutoff);
 
@@ -857,7 +865,7 @@ test("an unreadable ledger is damage naming its seal, not an empty dossier", asy
 test("replacement writes a complete private sibling before renaming and cleans up on refusal", async () => {
   const { dir, run } = fresh();
   const target = join(dir, "record.json");
-  fs.writeFileSync(target, "old");
+  writeFileSync(target, "old");
 
   await run(
     Effect.gen(function* replacing() {
@@ -934,13 +942,13 @@ test("records and settings files are replaced whole, with the settings newline, 
   );
 
   const review = join(state, ID);
-  assert.deepEqual(fs.readdirSync(review).toSorted(), [
+  assert.deepEqual(readdirSync(review).toSorted(), [
     "ledger.json",
     "seal.json",
   ]);
   assert.equal(readFileSync(at, "utf-8"), '{\n  "mode": "full"\n}\n');
   assert.deepEqual(
-    fs.readdirSync(dir).filter((n) => n.startsWith(".directorate-")),
+    readdirSync(dir).filter((n) => n.startsWith(".directorate-")),
     []
   );
 });
@@ -1020,11 +1028,11 @@ test("export reads numbered generations by the names the repository writes", asy
   const review = join(state, ID);
   mkdirSync(review, { recursive: true });
 
-  fs.writeFileSync(join(review, "diff.patch"), "g0");
+  writeFileSync(join(review, "diff.patch"), "g0");
   mkdirSync(join(review, "snapshot"));
   // Generation 1 is committed without its snapshot; generation 2 was never committed.
-  fs.writeFileSync(join(review, "diff.g1.patch"), "g1");
-  fs.writeFileSync(join(review, "diff.g2.patch"), "g2");
+  writeFileSync(join(review, "diff.g1.patch"), "g1");
+  writeFileSync(join(review, "diff.g2.patch"), "g2");
   mkdirSync(join(review, "snapshot.g2"));
 
   const staging = makeTestDir("directorate-export-");

@@ -12,8 +12,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Effect, FileSystem, Predicate, Schema } from "effect";
+import { Effect, FileSystem, Path, Predicate, Schema, Stream } from "effect";
+import { ChildProcess } from "effect/process";
 import { build as viteBuild } from "vite";
 
 import {
@@ -23,9 +23,11 @@ import {
   TUI_ALLOWED_EXTERNALS,
   validateClientBundleChunk,
 } from "../vite.config.ts";
+import { platform } from "./ci/run.ts";
 import { loadDesktopBundle } from "./gui-bundle.ts";
 import { runAsync } from "./process.ts";
 import { releasePin } from "./release-pin.ts";
+import { makeScratchDir } from "./scratch.ts";
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(packageRoot, "../..");
@@ -634,33 +636,54 @@ const stageCleanWorkspace = (stagingRoot: string) => {
   return stagedPackage;
 };
 
+const pack = Effect.fnUntraced(function* pack(
+  cwd: string,
+  args: readonly string[]
+) {
+  const child = yield* ChildProcess.make(
+    process.execPath,
+    ["pm", "pack", ...args],
+    {
+      cwd,
+      stderr: "pipe",
+      stdin: "ignore",
+      stdout: "pipe",
+    }
+  );
+
+  const [code, stdout, stderr] = yield* Effect.all(
+    [
+      child.exitCode,
+      child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+      child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+    ],
+    { concurrency: "unbounded" }
+  );
+
+  assert.equal(code, 0, stderr);
+
+  return { stderr, stdout };
+}, Effect.scoped);
+
 test("the packed GUI and TUI exports load with only the modules OpenCode provides", () =>
   Effect.runPromise(
     Effect.gen(function* packedGui() {
       const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
 
-      const directory = yield* fs.makeTempDirectoryScoped({
-        prefix: "directorate-pack-",
-      });
+      const directory = yield* makeScratchDir("directorate-pack-");
 
-      const packed = Bun.spawnSync(
-        [
-          process.execPath,
-          "pm",
-          "pack",
-          "--ignore-scripts",
-          "--quiet",
-          "--destination",
-          directory,
-        ],
-        { cwd: packageRoot, timeout: 30_000 }
-      );
+      const { stderr, stdout } = yield* pack(packageRoot, [
+        "--ignore-scripts",
+        "--quiet",
+        "--destination",
+        directory,
+      ]).pipe(Effect.timeout("30 seconds"));
 
-      assert.equal(packed.exitCode, 0, packed.stderr.toString());
-      assert.equal(packed.stderr.toString(), "");
+      assert.equal(stderr, "");
 
       const archive = yield* fs.readFile(
-        path.resolve(directory, packed.stdout.toString().trim())
+        paths.resolve(directory, stdout.trim())
       );
 
       const files = yield* Effect.promise(() => readArchiveTextFiles(archive));
@@ -676,35 +699,32 @@ test("the packed GUI and TUI exports load with only the modules OpenCode provide
       );
 
       yield* Effect.promise(() => assertDesktopBundleLoads(guiSource));
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
+    }).pipe(Effect.scoped, Effect.provide(platform))
   ));
 
 test("a clean-staging pack builds both bundles via prepack and ships complete, resolved artifacts", () =>
   Effect.runPromise(
     Effect.gen(function* cleanStagingPack() {
       const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
 
-      const stagingRoot = yield* fs.makeTempDirectoryScoped({
-        prefix: "directorate-clean-pack-",
-      });
+      const stagingRoot = yield* makeScratchDir("directorate-clean-pack-");
 
-      const outDir = path.join(stagingRoot, "tarballs");
-      mkdirSync(outDir);
+      const outDir = paths.join(stagingRoot, "tarballs");
+      yield* fs.makeDirectory(outDir);
 
       const stagedPackage = stageCleanWorkspace(stagingRoot);
       assert.equal(
-        existsSync(path.join(stagedPackage, "dist")),
+        yield* fs.exists(paths.join(stagedPackage, "dist")),
         false,
         "clean staging must start without prebuilt dist/"
       );
 
-      const packed = Bun.spawnSync(
-        [process.execPath, "pm", "pack", "--destination", outDir],
-        { cwd: stagedPackage, timeout: 60_000 }
-      );
+      const { stderr: stderrText } = yield* pack(stagedPackage, [
+        "--destination",
+        outDir,
+      ]).pipe(Effect.timeout("60 seconds"));
 
-      const stderrText = packed.stderr.toString();
-      assert.equal(packed.exitCode, 0, stderrText);
       assert.match(stderrText, /vite build && vite build --mode tui/u);
 
       const unexpectedStderr = stderrText
@@ -713,7 +733,7 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
 
       assert.deepEqual(unexpectedStderr, [], stderrText);
 
-      const tarballs = readdirSync(outDir).filter((name) =>
+      const tarballs = (yield* fs.readDirectory(outDir)).filter((name) =>
         name.endsWith(".tgz")
       );
 
@@ -725,7 +745,7 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
       const [tarball] = tarballs;
       assert.ok(tarball);
 
-      const archive = yield* fs.readFile(path.join(outDir, tarball));
+      const archive = yield* fs.readFile(paths.join(outDir, tarball));
       const files = yield* Effect.promise(() => readArchiveTextFiles(archive));
       const assets = requiredBundledAssets();
       const issues = validatePackedArchive(files, assets);
@@ -751,7 +771,7 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
           assertRealOpenCodeLoads(archive, stagingRoot, realOpenCode)
         );
       }
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
+    }).pipe(Effect.scoped, Effect.provide(platform))
   ));
 
 test("bundle inspection rejects leaked # specifiers, unapproved CJS/ESM/dynamic externals, and extra chunks", () => {
@@ -919,12 +939,11 @@ test("Vite build hook fails when a client bundle inlines a server module or impo
   Effect.runPromise(
     Effect.gen(function* viteInlinedWitness() {
       const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
 
-      const scratch = yield* fs.makeTempDirectoryScoped({
-        prefix: "directorate-vite-guard-",
-      });
+      const scratch = yield* makeScratchDir("directorate-vite-guard-");
 
-      const inlinedEntry = path.join(scratch, "inlined-server.ts");
+      const inlinedEntry = paths.join(scratch, "inlined-server.ts");
       const xstateEntry = Bun.resolveSync("xstate", packageRoot);
 
       yield* fs.writeFileString(
@@ -953,7 +972,7 @@ test("Vite build hook fails when a client bundle inlines a server module or impo
         )
       );
 
-      const externalEntry = path.join(scratch, "unapproved-external.ts");
+      const externalEntry = paths.join(scratch, "unapproved-external.ts");
 
       yield* fs.writeFileString(
         externalEntry,
@@ -981,7 +1000,7 @@ test("Vite build hook fails when a client bundle inlines a server module or impo
           /imports unapproved external "node:fs"/u
         )
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
+    }).pipe(Effect.scoped, Effect.provide(platform))
   ));
 
 test("archive contract check rejects missing exports, missing assets, unresolved catalog ranges, and extra chunks", () => {

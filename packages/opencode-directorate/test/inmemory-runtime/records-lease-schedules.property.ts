@@ -1,6 +1,5 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -19,6 +18,7 @@ import {
   Schema,
   Scope,
 } from "effect";
+import { Path } from "effect/Path";
 import { TestClock } from "effect/testing";
 
 import { ProcessIdentity } from "../../src/platform/process-identity.ts";
@@ -70,8 +70,9 @@ const run = (schedule: typeof Schedule.Type) =>
         prefix: "directorate-lease-schedule-",
       });
 
-      const root = path.join(xdg, "opencode-directorate");
-      const file = path.join(root, LEASE_FILE);
+      const paths = yield* Path;
+      const root = paths.join(xdg, "opencode-directorate");
+      const file = paths.join(root, LEASE_FILE);
 
       const [holder, contender] = schedule.reverse
         ? [52_002, 51_001]
@@ -212,7 +213,10 @@ const run = (schedule: typeof Schedule.Type) =>
       }
 
       return true;
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))
+    )
   ).pipe(Effect.provide(TestClock.layer()));
 
 test("lease schedules distinguish heartbeat, stall, reclaim and PID death", () =>

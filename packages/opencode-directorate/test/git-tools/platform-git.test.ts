@@ -1,8 +1,6 @@
 import { afterEach, test } from "bun:test";
 // Git.rootOption: none only when git says the directory is outside any repository; other failures still fail.
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import {
@@ -12,6 +10,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  FileSystem,
   Layer,
   Option,
   Result,
@@ -64,14 +63,18 @@ test("rootOption is the work tree's top from inside it", async () => {
   const dir = makeTestDir("directorate-repo-", { realPath: true });
   runSync(["git", "init", "-q", dir]);
   const sub = join(dir, "sub");
-  mkdirSync(sub);
+  await runPromise(
+    FileSystem.FileSystem.use((fs) => fs.makeDirectory(sub)).pipe(
+      Effect.provide(nodeLayer)
+    )
+  );
 
   const root = await run(GitCommands.use((git) => git.rootOption(sub)));
   assert.deepEqual(root.pipe(Option.map(nodePath.normalize)), Option.some(dir));
 });
 
 test("rootOption fails for anything but a missing repository", async () => {
-  const missing = join(tmpdir(), "directorate-missing-dir", "nowhere");
+  const missing = join(makeTestDir("directorate-missing-dir-"), "nowhere");
 
   const error = await run(
     GitCommands.use((git) => git.rootOption(missing)).pipe(Effect.flip)

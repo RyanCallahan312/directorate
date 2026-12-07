@@ -1,10 +1,9 @@
 // Record registrations before the fake host files them by name, so a duplicate remains visible. Agent transforms
 // are edits, so capture the resulting agent definitions instead. surface.test.ts decides which order matters;
 // event subscriptions start in forked fibers, independently of hook installation.
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { Rpc, Skill } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import {
@@ -20,6 +19,7 @@ import {
 import { hostRegistry } from "./blackbox/registry.ts";
 import { isolatedEnv } from "./env.ts";
 import { runPromise } from "./memory-log.ts";
+import * as Scratch from "./scratch.ts";
 import { openCodeVersion } from "./tool-context.ts";
 
 const { default: plugin } = await import("../src/index.ts");
@@ -62,7 +62,7 @@ interface RegisteredTool {
 }
 
 /** Loads the plugin against a host that only records what it is handed, and returns the surface as JSON. */
-export const captureSurface = async () => {
+const captureSurfaceAt = async (state: string) => {
   const hooks: string[] = [];
   const subscriptions: Schema.Json[] = [];
   const subscribed = Latch.makeUnsafe();
@@ -92,10 +92,6 @@ export const captureSurface = async () => {
       hooks.push(key);
     },
   });
-
-  const state = realpathSync(
-    mkdtempSync(path.join(tmpdir(), "directorate-surface-"))
-  );
 
   const ctx = {
     agent: registry.agent,
@@ -150,7 +146,6 @@ export const captureSurface = async () => {
     );
   } finally {
     await runPromise(Scope.close(scope, Exit.void));
-    rmSync(state, { force: true, recursive: true });
   }
 
   const agents = [...registry.agents.values()].map((agent) => {
@@ -196,6 +191,15 @@ export const captureSurface = async () => {
     tools: toolEntries,
   };
 };
+
+export const captureSurface = () =>
+  runPromise(
+    Scratch.makeScratchDir("directorate-surface-", { realPath: true }).pipe(
+      Effect.flatMap((state) => Effect.promise(() => captureSurfaceAt(state))),
+      Effect.scoped,
+      Effect.provide(NodeFileSystem.layer)
+    )
+  );
 
 if (import.meta.main) {
   const target = path.join(import.meta.dirname, "stored/surface.json");

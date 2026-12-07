@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import nodePath from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -12,6 +10,7 @@ import {
   FileSystem,
   Layer,
   Option,
+  Path,
   Schema,
 } from "effect";
 
@@ -24,19 +23,17 @@ import {
   StateRoot,
 } from "./bindings.ts";
 
-const { join } = nodePath;
 const at = new Date("2026-01-01T00:00:00.000Z");
 
 const withLease = <A, E>(
   root: string,
   pid: number,
-  effect: Effect.Effect<A, E, ServerLease>
-) => {
-  mkdirSync(root, { recursive: true });
-
-  return Effect.runPromise(
+  effect: Effect.Effect<A, E, ServerLease | FileSystem.FileSystem | Path.Path>
+) =>
+  Effect.runPromise(
     Effect.gen(function* provideLease() {
       const fs = yield* FileSystem.FileSystem;
+      yield* fs.makeDirectory(root, { recursive: true });
 
       return yield* effect.pipe(
         Effect.provide(ServerLease.layer),
@@ -68,7 +65,6 @@ const withLease = <A, E>(
       )
     )
   );
-};
 
 const onClock = <A, E, R>(effect: Effect.Effect<A, E, R>, time: number) =>
   Effect.clockWith((clock) =>
@@ -89,6 +85,9 @@ export const writeLeases = (root: string, tokens: readonly string[]) =>
     4242,
     Effect.gen(function* writingLeases() {
       const lease = yield* ServerLease;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = path.join(root, LEASE_FILE);
 
       return yield* Effect.forEach(
         tokens,
@@ -101,7 +100,7 @@ export const writeLeases = (root: string, tokens: readonly string[]) =>
                 `lease writer must acquire at ${token}`
               );
 
-              return readFileSync(join(root, LEASE_FILE), "utf-8");
+              return yield* fs.readFileString(file);
             }).pipe(Effect.scoped),
             Number(token)
           ),
@@ -116,15 +115,17 @@ export const readLeases = (root: string, texts: readonly string[]) =>
     4243,
     Effect.gen(function* readingLeases() {
       const lease = yield* ServerLease;
-      const file = join(root, LEASE_FILE);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = path.join(root, LEASE_FILE);
 
       return yield* Effect.forEach(
         texts,
         (text) =>
           onClock(
             Effect.gen(function* inspectLease() {
-              writeFileSync(file, text);
-              utimesSync(file, at, at);
+              yield* fs.writeFileString(file, text);
+              yield* fs.utimes(file, at, at);
 
               if (Option.isNone(yield* lease.holder)) {
                 return false;
@@ -136,7 +137,7 @@ export const readLeases = (root: string, texts: readonly string[]) =>
                 "fresh foreign lease must not be reclaimed"
               );
               assert.equal(
-                readFileSync(file, "utf-8"),
+                yield* fs.readFileString(file),
                 text,
                 "contender must not overwrite the lease"
               );

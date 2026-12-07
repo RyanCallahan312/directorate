@@ -225,10 +225,22 @@ tester.run("directorate/no-node-builtins", noNodeBuiltinsRule, {
       name: "unlisted os member on process-identity.ts is rejected",
     },
     {
-      code: 'import { tmpdir } from "node:os";',
-      errors: [osError],
-      filename: "packages/opencode-directorate/test/contracts.test.ts",
-      name: "non-ratcheted module in ratcheted file is rejected",
+      code: 'import { readFileSync } from "node:fs";',
+      errors: [fsError],
+      filename: testFile,
+      name: "ordinary test cannot use another file's fs allowance",
+    },
+    {
+      code: 'import { promisify } from "node:util";',
+      errors: [disallowedMemberError],
+      filename: "packages/opencode-directorate/test/run.ts",
+      name: "CLI util allowance does not include promisify",
+    },
+    {
+      code: 'import * as fs from "node:fs";',
+      errors: [disallowedMemberError],
+      filename: "packages/opencode-directorate/test/git-fixture.ts",
+      name: "filesystem boundary only allows named members",
     },
   ],
   valid: [
@@ -279,9 +291,25 @@ tester.run("directorate/no-node-builtins", noNodeBuiltinsRule, {
       name: "permanent named allowance in process-identity.ts",
     },
     {
-      code: 'import { readFileSync } from "node:fs";',
-      filename: "packages/opencode-directorate/test/contracts.test.ts",
+      code: 'import * as fs from "node:fs";',
+      filename:
+        "packages/opencode-directorate/test/git-tools/seal-fixes.test.ts",
       name: "ratcheted module in baseline file",
+    },
+    {
+      code: 'import path from "node:path"; path.join("fixtures", "golden.json");',
+      filename: testFile,
+      name: "synchronous test path operations use the default import",
+    },
+    {
+      code: 'import { cpSync } from "node:fs";',
+      filename: "packages/opencode-directorate/test/git-fixture.ts",
+      name: "Git fixture may copy worktree templates synchronously",
+    },
+    {
+      code: 'import { parseArgs } from "node:util";',
+      filename: "packages/opencode-directorate/test/run.ts",
+      name: "runner CLI may use parseArgs",
     },
     {
       code: 'const require = (id: string) => id; const x = require("node:fs");',

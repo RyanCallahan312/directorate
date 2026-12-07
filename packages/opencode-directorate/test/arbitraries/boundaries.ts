@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { globSync } from "node:fs";
 import path from "node:path";
 
 import type {
@@ -428,9 +427,9 @@ export const codecBoundaries = async (
 
   const expectedFiles =
     onlyFiles === undefined
-      ? globSync(["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx"], {
-          cwd: src,
-        })
+      ? [
+          ...new Bun.Glob("**/*.{ts,mts,cts,tsx}").scanSync({ cwd: src }),
+        ].toSorted()
       : [...onlyFiles];
 
   const files = await Promise.all(

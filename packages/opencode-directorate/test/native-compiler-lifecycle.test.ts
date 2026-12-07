@@ -1,18 +1,13 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import {
-  chmodSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { Effect, Schedule } from "effect";
 import { API } from "typescript/async";
 import { createFileSystem } from "typescript/fs";
+
+import { makeTestDir } from "./scratch.ts";
 
 const nativeTscBinary = () => {
   const typescript = Bun.resolveSync(
@@ -58,7 +53,7 @@ const waitForExit = async (pid: number) => {
 };
 
 test("closing overlapping native compiler sessions reaps every child", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "directorate-ts-lifecycle-"));
+  const dir = makeTestDir("directorate-ts-lifecycle-");
   const pidFile = path.join(dir, "pids.txt");
   const wrapper = path.join(dir, "tsc-wrapper.sh");
   const binary = nativeTscBinary();
@@ -120,6 +115,5 @@ test("closing overlapping native compiler sessions reaps every child", async () 
     await Promise.all(pids.map((pid) => waitForExit(pid)));
   } finally {
     await Promise.all(sessions.map((api) => api.close()));
-    rmSync(dir, { force: true, recursive: true });
   }
 });

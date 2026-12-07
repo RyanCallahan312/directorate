@@ -5,16 +5,7 @@ import { Effect } from "effect";
 
 import { Worktree } from "../../src/platform/git/worktree.ts";
 import { createSeal } from "../capture-fixtures.ts";
-import {
-  diffFile,
-  g,
-  join,
-  readFileSync,
-  repo,
-  run,
-  unlinkSync,
-  write,
-} from "../review-support.ts";
+import { diffFile, g, join, repo, run, write } from "../review-support.ts";
 
 test("paths capture enumerates scoped files, numbers chunks in file order, and leaves the patch empty", async () => {
   const withheld = "[route]/.env";
@@ -30,7 +21,7 @@ test("paths capture enumerates scoped files, numbers chunks in file order, and l
 
   write(dir, first, "λ\n".repeat(300));
   write(dir, "r/new.ts", "outside\n");
-  unlinkSync(join(dir, "[route]/z.ts"));
+  await Bun.file(join(dir, "[route]/z.ts")).delete();
 
   const reads: string[] = [];
   const presenceChecks: string[] = [];
@@ -108,7 +99,7 @@ test("paths capture enumerates scoped files, numbers chunks in file order, and l
     .digest("hex");
 
   assert.equal(seal.regions[2]?.key, lastKey);
-  assert.equal(readFileSync(await run(diffFile(seal)), "utf-8"), "");
+  assert.equal(await Bun.file(await run(diffFile(seal))).text(), "");
 });
 
 test("range capture keeps the resolved commit when the branch moves during capture", async () => {
@@ -140,7 +131,7 @@ test("range capture keeps the resolved commit when the branch moves during captu
     [base, head, 0, 0]
   );
   assert.match(
-    readFileSync(await run(diffFile(seal)), "utf-8"),
+    await Bun.file(await run(diffFile(seal))).text(),
     /^\+pinned$/mu
   );
 

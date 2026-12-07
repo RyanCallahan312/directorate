@@ -3,7 +3,6 @@ import { afterEach, test } from "bun:test";
 // for the commit, which is on disk for the next activation. The server lease
 // is given up only after that commit, and past the close's 30-second cap the old writer keeps its review until it lands.
 import assert from "node:assert/strict";
-import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -144,7 +143,7 @@ test("closing an activation mid receipt commit waits for it, and the next activa
   const stored = sealJson(seal);
   assert.ok(stored.regions.every((region) => region.ownerRead));
   assert.equal(
-    existsSync(path.join(state, seal, "commit.json")),
+    await Bun.file(path.join(state, seal, "commit.json")).exists(),
     false,
     "the pair is settled"
   );
@@ -213,7 +212,10 @@ test("closing the last activation mid commit keeps the server lease until the co
   const closing = runPromise(Scope.close(h.scope, Exit.void));
 
   await assertCloseWaitsForCommit(closing);
-  assert.ok(existsSync(leaseFile), "the lease stays while a writer commits");
+  assert.ok(
+    await Bun.file(leaseFile).exists(),
+    "the lease stays while a writer commits"
+  );
 
   const taken = await otherServerTakes();
 
@@ -225,7 +227,7 @@ test("closing the last activation mid commit keeps the server lease until the co
   const diff = await diffing;
   assert.match(diff.content, /export const b = 2/u);
   assert.equal(
-    existsSync(leaseFile),
+    await Bun.file(leaseFile).exists(),
     false,
     "given up once the writer stopped"
   );
@@ -367,6 +369,8 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
       );
       const cap = yield* watchCloseCap;
       const { run } = cap;
+      const files = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
 
       const adjust = (duration: Duration.Input) =>
         run(TestClock.adjust(duration));
@@ -401,15 +405,21 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
         assert.ok(writer);
 
         // Someone removed this server's lease: the next heartbeat finds it gone, and the activation stands down.
-        for (const root of [
-          path.join(
+        const leaseRoots = [
+          paths.join(
             isolatedEnv(state, globalSettings).XDG_STATE_HOME,
             "opencode-directorate"
           ),
           state,
-        ]) {
-          rmSync(leaseFileAt(root), { force: true });
-        }
+        ];
+
+        await runPromise(
+          Effect.forEach(
+            leaseRoots,
+            (root) => files.remove(leaseFileAt(root), { force: true }),
+            { discard: true }
+          )
+        );
 
         cap.arm();
         await adjust("15 seconds");
@@ -454,6 +464,10 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
           ).pipe(Effect.provide(writerCapabilities))
         );
       });
-    }).pipe(Effect.provide(TestClock.layer()))
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(TestClock.layer(), NodeFileSystem.layer, NodePath.layer)
+      )
+    )
   );
 });

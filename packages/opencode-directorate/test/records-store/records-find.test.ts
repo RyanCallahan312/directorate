@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 // Records lookups that never decode more than they must: a missing seal is none, and a damaged one is none but logged.
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
+import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
@@ -31,7 +31,6 @@ import type { SealId } from "../../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { makeTestDir } from "../scratch.ts";
 
-const { mkdirSync, writeFileSync } = fs;
 const { join } = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
 
 const GOOD = SealIdSchema.make("directorate-20260101000000-abcdef");
@@ -143,7 +142,7 @@ test("required absence, malformed data and an unreadable record keep distinct da
   assert.ok(malformed.detail);
   assert.equal(malformed.message, `${malformed.what}: ${malformed.detail}`);
 
-  fs.unlinkSync(ledger);
+  unlinkSync(ledger);
   mkdirSync(ledger);
   const unreadable = await loadLedger(false);
   assert.ok(Schema.is(RecordDamaged)(unreadable));

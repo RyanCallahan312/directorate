@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 
+import * as NodePath from "@effect/platform-node/NodePath";
 import { Cause, Context, Deferred, Effect, Exit, Layer, Scope } from "effect";
 import type { Duration } from "effect";
+import type { Path } from "effect/Path";
 import { TestClock } from "effect/testing";
 import type { AnyActorRef } from "xstate";
 
@@ -243,7 +245,15 @@ export const expectInterrupt = (exit: Exit.Exit<unknown, unknown>) => {
   );
 };
 
-export const runProtocol = <A, E>(body: Effect.Effect<A, E, Scope.Scope>) =>
-  runPromise(body.pipe(Effect.scoped, Effect.provide(TestClock.layer())), {
-    signal: testSignal(),
-  });
+export const runProtocol = <A, E>(
+  body: Effect.Effect<A, E, Scope.Scope | Path>
+) =>
+  runPromise(
+    body.pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(TestClock.layer(), NodePath.layer))
+    ),
+    {
+      signal: testSignal(),
+    }
+  );

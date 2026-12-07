@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
   ConfigProvider,
   Effect,
+  FileSystem,
   Layer,
   Result,
   Schema,
@@ -81,6 +81,7 @@ export const readWrite = ({
   return Effect.runPromise(
     Effect.gen(function* roundTrip() {
       const settings = yield* SettingsStore;
+      const fs = yield* FileSystem.FileSystem;
 
       const one = Effect.fnUntraced(function* one({
         format,
@@ -97,7 +98,7 @@ export const readWrite = ({
         } as const;
 
         if (format === "settings") {
-          writeFileSync(file, text);
+          yield* fs.writeFileString(file, text);
           const read = yield* settings.load(directory).pipe(Effect.result);
 
           if (Result.isFailure(read)) {
@@ -121,7 +122,7 @@ export const readWrite = ({
 
           if (result.removed) {
             assert.equal(
-              existsSync(file),
+              yield* fs.exists(file),
               false,
               "unset settings must remove the file"
             );
@@ -129,7 +130,7 @@ export const readWrite = ({
             return observation;
           }
 
-          return { ...observation, text: readFileSync(file, "utf-8") };
+          return { ...observation, text: yield* fs.readFileString(file) };
         }
 
         const out = textCodec(jsonCodecs[format], text);

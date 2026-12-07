@@ -14,8 +14,18 @@ import { hostname } from "node:os";
 import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import { Session } from "@opencode/schema/session";
-import { Effect, Exit, FileSystem, Option, Schema, Scope } from "effect";
+import {
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+  Scope,
+} from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -366,8 +376,10 @@ test("repeating an explicit diff read or coverage disposition does not rewrite t
     ).join("\n")}\n`
   );
 
-  const fs = await runPromise(
-    FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer))
+  const [fs, paths] = await runPromise(
+    Effect.all([FileSystem.FileSystem, Path.Path]).pipe(
+      Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))
+    )
   );
 
   let writes = 0;
@@ -379,8 +391,8 @@ test("repeating an explicit diff read or coverage disposition does not rewrite t
         Effect.tap(() =>
           Effect.sync(() => {
             if (
-              path.basename(to) === "seal.json" &&
-              path.dirname(path.dirname(to)) === state
+              paths.basename(to) === "seal.json" &&
+              paths.dirname(paths.dirname(to)) === state
             ) {
               writes += 1;
             }

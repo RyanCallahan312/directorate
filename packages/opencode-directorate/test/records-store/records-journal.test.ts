@@ -2,7 +2,7 @@ import { afterEach, test } from "bun:test";
 // The pair journal: commit.json is the pair's commit point. A first commit that reached it survives a failing create,
 // reads take an unsettled pair from it, and the next single-file write finishes it before writing beside it.
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -37,7 +37,6 @@ import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
-const { existsSync, readFileSync } = fs;
 const { join } = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
 
 const ID = SealIdSchema.make("directorate-20260101000000-abcdef");
@@ -550,7 +549,7 @@ test("commit writes what a revision changed by the door's rule and returns the v
   if (process.platform !== "win32") {
     for (const name of ["seal.json", "ledger.json", "report.md"]) {
       assert.equal(
-        fs.statSync(join(review, name)).mode % 0o100,
+        statSync(join(review, name)).mode % 0o100,
         0,
         `${name} is private`
       );
@@ -668,7 +667,7 @@ test("load and open reject a seal whose embedded ID differs from its directory",
       )
     )
   );
-  fs.writeFileSync(join(review, "seal.json"), text);
+  writeFileSync(join(review, "seal.json"), text);
 
   await run(
     Records.use((store) =>

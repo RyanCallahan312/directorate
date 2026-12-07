@@ -3,7 +3,6 @@ import { test } from "bun:test";
 // lease in a temporary state root and boots; a tool call reaches the Review actor (seal a tiny repository and read it
 // back), and closing the activation gives the lease up.
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { Exit, Scope } from "effect";
@@ -41,10 +40,11 @@ test("the plugin's actors run under Bun: one activation leases, serves a review,
 
   await settled();
 
-  assert.ok(
-    leases.every((lease) => existsSync(lease)),
-    "the Station took the lease"
+  const acquired = await Promise.all(
+    leases.map((lease) => Bun.file(lease).exists())
   );
+
+  assert.ok(acquired.every(Boolean), "the Station took the lease");
 
   const sealed = await h.call("directorate_seal", {
     mode: "default",
@@ -59,8 +59,12 @@ test("the plugin's actors run under Bun: one activation leases, serves a review,
   await runPromise(Scope.close(h.scope, Exit.void));
   await settled();
 
+  const remaining = await Promise.all(
+    leases.map((lease) => Bun.file(lease).exists())
+  );
+
   assert.ok(
-    leases.every((lease) => !existsSync(lease)),
+    !remaining.some(Boolean),
     "closing the activation gave the lease up"
   );
 });

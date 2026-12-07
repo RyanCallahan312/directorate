@@ -1,15 +1,14 @@
-import { onTestFinished, test } from "bun:test";
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { devNull, tmpdir } from "node:os";
+import { devNull } from "node:os";
 import path from "node:path";
 
 import {
@@ -25,6 +24,7 @@ import {
 } from "./changed.ts";
 import { runSync } from "./process.ts";
 import { planRun } from "./run.ts";
+import { makeTestDir } from "./scratch.ts";
 
 const pick = (...files: string[]) => selectTests(new Set(files));
 const controlReason = (file: string) => controlsFallback(new Set([file]));
@@ -62,9 +62,7 @@ test("changed discovery and deferrals match the runner's package plan", () => {
 });
 
 test("a moved port and renamed fixture fall back, and an updated alias reaches its new target", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "directorate-alias-"));
-
-  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const root = makeTestDir("directorate-alias-");
   const at = (file: string) => path.join(root, file);
   const write = (file: string, text: string) => writeFileSync(at(file), text);
 
@@ -189,9 +187,7 @@ test("TypeScript written into CI fixtures does not reach the product tests", () 
 });
 
 test("dependency scanning follows TypeScript imports and file URLs, excluding inert text", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "directorate-reach-"));
-
-  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const root = makeTestDir("directorate-reach-");
 
   const relative = (file: string) =>
     path.relative(packageRoot, path.join(root, file));
@@ -255,9 +251,7 @@ test("dependency scanning follows TypeScript imports and file URLs, excluding in
 });
 
 test("only wrappers whose children import runtime test functions can split", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "directorate-wrapper-"));
-
-  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const root = makeTestDir("directorate-wrapper-");
 
   const cases = [
     {
@@ -441,8 +435,7 @@ test("missing, unknown, manifest, and root lockfile inputs explain the full fall
 });
 
 test("Git changes include committed, staged, unstaged, deleted and nonignored new paths from the integration base", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "directorate-changed-"));
-  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  const root = makeTestDir("directorate-changed-");
 
   const git = (...args: string[]) =>
     runSync(["git", ...args], {

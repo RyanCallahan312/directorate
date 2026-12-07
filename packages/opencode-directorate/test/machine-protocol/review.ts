@@ -1,6 +1,5 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 
 import { Location } from "@opencode/schema/location";
 import {
@@ -14,6 +13,7 @@ import {
   Schema,
   Scope,
 } from "effect";
+import { Path } from "effect/Path";
 import { badArgument } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 
@@ -77,6 +77,7 @@ for (const [index, cut] of cuts.entries()) {
   test(`Review protocol: ${cut}`, { timeout: 5000 }, () =>
     runProtocol(
       Effect.gen(function* reviewScenario() {
+        const path = yield* Path;
         const directory = repo();
 
         const location = yield* Schema.decodeEffect(Location.Ref)({

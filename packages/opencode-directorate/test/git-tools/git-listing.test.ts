@@ -2,71 +2,22 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { chmodSync, symlinkSync, unlinkSync } from "node:fs";
 
-import {
-  Deferred,
-  Effect,
-  Fiber,
-  Layer,
-  Path,
-  Predicate,
-  Redacted,
-  Result,
-  Sink,
-  Stream,
-} from "effect";
+import { Deferred, Effect, Fiber, Layer, Path, Result, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 import {
   ChildProcessSpawner,
   ExitCode,
   makeHandle,
-  make as makeSpawner,
-  ProcessId,
 } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
 import { GitHistory, gitLayer, GitListing } from "../../src/platform/git.ts";
 import { Worktree } from "../../src/platform/git/worktree.ts";
+import { nodeLayer } from "../../src/platform/platform.ts";
 import { verifyLogs } from "../logs.ts";
 import { g, repo, run, write } from "../review-support.ts";
 
 afterEach(verifyLogs);
-
-// The hidden-index fixture needs real Git output, but does not exercise pipe
-// streaming. Run its small commands to completion without async pipe readers.
-const hiddenListingSpawner = makeSpawner((command) =>
-  Effect.sync(() => {
-    assert.ok(ChildProcess.isStandardCommand(command));
-    assert.equal(command.command, "git");
-    assert.ok(command.args.every(Predicate.isString));
-
-    const env = { ...process.env };
-
-    for (const [key, value] of Object.entries(command.options.env ?? {})) {
-      env[key] = Redacted.isRedacted(value) ? Redacted.value(value) : value;
-    }
-
-    const child = Bun.spawnSync(["git", ...command.args], {
-      env,
-      killSignal: "SIGKILL",
-      stdin: "ignore",
-      timeout: 3000,
-    });
-
-    return makeHandle({
-      all: Stream.make(child.stdout, child.stderr),
-      exitCode: Effect.succeed(ExitCode(child.exitCode)),
-      getInputFd: () => Sink.drain,
-      getOutputFd: () => Stream.empty,
-      isRunning: Effect.succeed(false),
-      kill: () => Effect.void,
-      pid: ProcessId(child.pid),
-      stderr: Stream.make(child.stderr),
-      stdin: Sink.drain,
-      stdout: Stream.make(child.stdout),
-      unref: Effect.succeed(Effect.void),
-    });
-  })
-);
 
 test("hidden listing compares both live and indexed entries and does not turn sparse absence into deletion", async () => {
   const dir = repo({
@@ -98,8 +49,8 @@ test("hidden listing compares both live and indexed entries and does not turn sp
 
   const result = await run(
     GitListing.use((git) => git.changes(dir, "HEAD")).pipe(
-      Effect.provide(Layer.fresh(gitLayer)),
-      Effect.provideService(ChildProcessSpawner, hiddenListingSpawner)
+      Effect.provide(Layer.fresh(gitLayer).pipe(Layer.provide(nodeLayer))),
+      Effect.timeout("3 seconds")
     )
   );
 

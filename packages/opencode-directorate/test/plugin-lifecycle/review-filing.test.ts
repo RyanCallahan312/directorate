@@ -1,6 +1,5 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { runPromise, testSignal } from "../logs.ts";
@@ -15,7 +14,7 @@ test("a report that holds leaves the review open; a later report files it", asyn
     /Protocol hold/u
   );
   assert.equal(
-    existsSync(report),
+    await Bun.file(report).exists(),
     false,
     "a held filing has no saved directive"
   );
@@ -27,7 +26,7 @@ test("a report that holds leaves the review open; a later report files it", asyn
 
   assert.match(content, /Directorate Directive/u);
   assert.match(content, /Fits\./u);
-  assert.equal(readFileSync(report, "utf-8"), content);
+  assert.equal(await Bun.file(report).text(), content);
 
   const shown = await h.call("directorate_report", { seal });
   assert.equal(shown.content, content);
@@ -43,7 +42,7 @@ test("replacing a review files its abandoned directive", async () => {
   });
 
   assert.notEqual(h.sealOf(replacement.content), seal);
-  const directive = readFileSync(stored("report.md"), "utf-8");
+  const directive = await Bun.file(stored("report.md")).text();
   const shown = await h.call("directorate_report", { seal });
 
   assert.match(directive, /abandoned/iu);
@@ -53,7 +52,7 @@ test("replacing a review files its abandoned directive", async () => {
 test("a report its caller cancels before commit writes nothing, and the review serves the next command", async () => {
   const { commands, dir, h, seal, stored } = await beginReview();
   await h.call("directorate_diff", { seal });
-  const before = readFileSync(stored("seal.json"), "utf-8");
+  const before = await Bun.file(stored("seal.json")).text();
 
   const blocker = commands.holdNextGit();
   const cancel = new AbortController();
@@ -74,12 +73,12 @@ test("a report its caller cancels before commit writes nothing, and the review s
     ]);
     cancel.abort();
     await assert.rejects(pending, /interrupt/iu);
-    assert.equal(readFileSync(stored("seal.json"), "utf-8"), before);
+    assert.equal(await Bun.file(stored("seal.json")).text(), before);
   } finally {
     blocker.release();
   }
 
-  writeFileSync(path.join(dir, "src/b.ts"), "export const b = 4\n");
+  await Bun.write(path.join(dir, "src/b.ts"), "export const b = 4\n");
   await assert.rejects(
     h.call("directorate_report", { seal }),
     /Containment Drift/u

@@ -1,4 +1,4 @@
-import { onTestFinished } from "bun:test";
+import { afterAll, onTestFinished } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,15 +20,23 @@ export const makeScratchDir = Effect.fnUntraced(function* makeScratchDir(
   return options?.realPath ? yield* fs.realPath(dir) : dir;
 });
 
-export const makeTestDir = (
+const makeSyncDir = (
   prefix: string,
+  onCleanup: (cleanup: () => void) => void,
   options?: { readonly realPath?: boolean }
 ) => {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
 
-  onTestFinished(() => {
+  onCleanup(() => {
     rmSync(dir, { force: true, recursive: true });
   });
 
   return options?.realPath ? realpathSync(dir) : dir;
 };
+
+export const makeTestDir = (
+  prefix: string,
+  options?: { readonly realPath?: boolean }
+) => makeSyncDir(prefix, onTestFinished, options);
+
+export const makeSuiteDir = (prefix: string) => makeSyncDir(prefix, afterAll);
