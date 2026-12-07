@@ -1,9 +1,10 @@
 import { test } from "bun:test";
 // A review's subagent runs: who may dispatch them, how their events reach the review, and launches it stops.
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
-import path from "node:path";
 
+import { Effect, FileSystem, Option, Path } from "effect";
+
+import { readText, runScoped, scopedTest } from "../effect-test.ts";
 import {
   harness,
   permissionEvent,
@@ -22,7 +23,7 @@ import type {
   ToolBeforeEvent,
 } from "../harness.ts";
 import { testSignal } from "../logs.ts";
-import { onVirtualTime, sealJson } from "../plugin-support.ts";
+import { onVirtualTime, readSealJson } from "../plugin-support.ts";
 
 test("only the Liaison runs a review: other agents cannot dispatch its subagents or call its tools, and do not see them", async () => {
   const { hooks } = await harness(repo());
@@ -216,16 +217,28 @@ test("only the Liaison runs a review: other agents cannot dispatch its subagents
   await present(hooks["session.context"])(liaison);
   assert.deepEqual(Object.keys(liaison.tools), Object.keys(tools));
 
-  for (const agent of [
+  const hiddenAgents = [
     "directorate_auditor",
     "directorate_seat",
     "directorate_compliance",
-  ]) {
+  ];
+
+  const instructions = await runScoped(
+    Effect.forEach(
+      hiddenAgents,
+      (agent) =>
+        readText(
+          Bun.fileURLToPath(
+            new URL(`../../agents/${agent}.md`, import.meta.url)
+          )
+        ).pipe(Effect.map((text) => ({ agent, text }))),
+      { concurrency: "unbounded" }
+    )
+  );
+
+  for (const { agent, text } of instructions) {
     assert.match(
-      readFileSync(
-        new URL(`../../agents/${agent}.md`, import.meta.url),
-        "utf-8"
-      ),
+      text,
       /^hidden: true$/mu,
       `${agent} is not offered to other agents`
     );
@@ -252,7 +265,8 @@ test("child events: a failure reported by the subagent tool beats an earlier idl
 
   await bus.emit({ data: { sessionID: S("a") }, type: "session.idle" });
   await fin();
-  assert.equal(present(sealJson(seal).children[0]).status, "failed");
+  const stored = await runScoped(readSealJson(seal));
+  assert.equal(present(stored.children[0]).status, "failed");
 });
 
 test("parallel launches with the same description link even when the second launch creates and returns first", async () => {
@@ -315,8 +329,9 @@ test("parallel launches with the same description link even when the second laun
   await create("b", titleB);
   await returned("c2", "b");
   await create("a", titleA);
+  const linked = await runScoped(readSealJson(seal));
   assert.deepEqual(
-    sealJson(seal).children.map((c) => [c.call, c.session, c.status]),
+    linked.children.map((c) => [c.call, c.session, c.status]),
     [
       ["c1", S("a"), "running"],
       ["c2", S("b"), "running"],
@@ -327,8 +342,9 @@ test("parallel launches with the same description link even when the second laun
   await returned("c1", "a");
   await bus.emit({ data: { sessionID: S("b") }, type: "session.idle" });
   await settled(undefined, testSignal());
+  const completed = await runScoped(readSealJson(seal));
   assert.deepEqual(
-    sealJson(seal).children.map((c) => c.status),
+    completed.children.map((c) => c.status),
     ["completed", "completed"]
   );
 });
@@ -352,7 +368,8 @@ test("after a plugin reload, a child's events reach its review through the paren
     type: "session.execution.failed",
   });
   await settled(undefined, testSignal());
-  assert.equal(present(sealJson(seal).children[0]).status, "failed");
+  const stored = await runScoped(readSealJson(seal));
+  assert.equal(present(stored.children[0]).status, "failed");
 });
 
 test("a linked child can complete after a clean plugin reload", async () => {
@@ -376,7 +393,8 @@ test("a linked child can complete after a clean plugin reload", async () => {
   );
 
   await settled(undefined, testSignal());
-  assert.equal(present(sealJson(seal).children[0]).status, "running");
+  const running = await runScoped(readSealJson(seal));
+  assert.equal(present(running.children[0]).status, "running");
 
   const reloaded = await reload(first);
   await reloaded.bus.emit({
@@ -384,7 +402,8 @@ test("a linked child can complete after a clean plugin reload", async () => {
     type: "session.execution.succeeded",
   });
   await settled(undefined, testSignal());
-  assert.equal(present(sealJson(seal).children[0]).status, "completed");
+  const completed = await runScoped(readSealJson(seal));
+  assert.equal(present(completed.children[0]).status, "completed");
 });
 
 test("a launch the Directive was filed before it linked is stopped when its child appears", async () => {
@@ -416,7 +435,6 @@ test("a launch the Directive was filed before it linked is stopped when its chil
     /Protocol hold \(Active Personnel\)/u
   );
   await call("directorate_report", { seal });
-  assert.ok(sealJson(seal).reportedAt);
   assert.deepEqual(interrupted, []);
   await bus.emit({
     data: {
@@ -429,6 +447,8 @@ test("a launch the Directive was filed before it linked is stopped when its chil
   });
   await settled(undefined, testSignal());
   assert.deepEqual(interrupted, [S("late")]);
+  const filed = await runScoped(readSealJson(seal));
+  assert.ok(filed.reportedAt);
 });
 
 test("a launch the Directive was filed before it linked is stopped, not adopted, after the Liaison seals a new review", async () => {
@@ -491,7 +511,8 @@ test("a launch the Directive was filed before it linked is stopped, not adopted,
     tool: "subagent",
   });
   assert.deepEqual(interrupted, [S("late"), S("missed")]);
-  assert.deepEqual(sealJson(next).children, []);
+  const stored = await runScoped(readSealJson(next));
+  assert.deepEqual(stored.children, []);
 });
 
 test("a subagent launch rejected before it runs (a drain denial) leaves no failed child", () =>
@@ -514,7 +535,8 @@ test("a subagent launch rejected before it runs (a drain denial) leaves no faile
       sessionID: S("lead"),
       tool: "subagent",
     });
-    assert.equal(present(sealJson(seal).children[0]).status, "launching");
+    const launching = await runScoped(readSealJson(seal));
+    assert.equal(present(launching.children[0]).status, "launching");
     await present(hooks["tool.execute.after"])({
       error: { message: "Subagent denied: directorate_auditor" },
       id: "denied",
@@ -522,59 +544,85 @@ test("a subagent launch rejected before it runs (a drain denial) leaves no faile
       status: "error",
       tool: "subagent",
     });
-    assert.deepEqual(sealJson(seal).children, []);
+    const denied = await runScoped(readSealJson(seal));
+    assert.deepEqual(denied.children, []);
   }));
 
-test("hooks write the seal only for changes: unrelated subagents and running auditors' tool calls leave it alone", async () => {
-  const { S, call, launch, hooks, bus } = await harness(repo());
+test(
+  "hooks write the seal only for changes: unrelated subagents and running auditors' tool calls leave it alone",
+  scopedTest(function* unchangedSeal() {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
 
-  const contentResult43 = await call("directorate_seal", {
-    mode: "default",
-    target: { kind: "local" },
-  });
+    const { S, call, launch, hooks, bus } = yield* Effect.promise(() =>
+      harness(repo())
+    );
 
-  const seal = sealOf(contentResult43.content);
+    const contentResult43 = yield* Effect.promise(() =>
+      call("directorate_seal", {
+        mode: "default",
+        target: { kind: "local" },
+      })
+    );
 
-  const fin = await launch(
-    "c1",
-    "directorate_auditor",
-    "seal: x\nquestion: q1",
-    "a",
-    "running"
-  );
+    const seal = sealOf(contentResult43.content);
 
-  await fin();
-  const inode = () => statSync(path.join(state, seal, "seal.json")).ino;
-  const before = inode();
-  await bus.emit({ data: { sessionID: S("lead") }, type: "session.idle" });
-  await present(hooks["tool.execute.before"])({
-    agent: "directorate_liaison",
-    id: "e1",
-    input: { agent: "explore", prompt: "look around" },
-    sessionID: S("lead"),
-    tool: "subagent",
-  });
-  await present(hooks["tool.execute.after"])({
-    id: "e1",
-    result: {
-      content: `<subagent sessionID="${S("x")}" state="completed">`,
-      metadata: { metadata: { sessionID: S("x"), status: "completed" } },
-    },
-    sessionID: S("lead"),
-    status: "completed",
-    tool: "subagent",
-  });
-  await present(hooks["tool.execute.before"])({
-    agent: "directorate_auditor",
-    id: "r1",
-    input: {},
-    messageID: "m",
-    sessionID: S("a"),
-    tool: "directorate_read",
-  });
-  assert.equal(inode(), before, "seal.json was not rewritten");
-  assert.deepEqual(
-    sealJson(seal).children.map((c) => c.call),
-    ["c1"]
-  );
-});
+    const fin = yield* Effect.promise(() =>
+      launch(
+        "c1",
+        "directorate_auditor",
+        "seal: x\nquestion: q1",
+        "a",
+        "running"
+      )
+    );
+
+    yield* Effect.promise(() => fin());
+    const file = path.join(state, seal, "seal.json");
+    const before = yield* fs.stat(file);
+    yield* Effect.promise(() =>
+      bus.emit({ data: { sessionID: S("lead") }, type: "session.idle" })
+    );
+    yield* Effect.promise(() =>
+      present(hooks["tool.execute.before"])({
+        agent: "directorate_liaison",
+        id: "e1",
+        input: { agent: "explore", prompt: "look around" },
+        sessionID: S("lead"),
+        tool: "subagent",
+      })
+    );
+    yield* Effect.promise(() =>
+      present(hooks["tool.execute.after"])({
+        id: "e1",
+        result: {
+          content: `<subagent sessionID="${S("x")}" state="completed">`,
+          metadata: { metadata: { sessionID: S("x"), status: "completed" } },
+        },
+        sessionID: S("lead"),
+        status: "completed",
+        tool: "subagent",
+      })
+    );
+    yield* Effect.promise(() =>
+      present(hooks["tool.execute.before"])({
+        agent: "directorate_auditor",
+        id: "r1",
+        input: {},
+        messageID: "m",
+        sessionID: S("a"),
+        tool: "directorate_read",
+      })
+    );
+    const after = yield* fs.stat(file);
+    assert.equal(
+      Option.getOrThrow(after.ino),
+      Option.getOrThrow(before.ino),
+      "seal.json was not rewritten"
+    );
+    assert.deepEqual(
+      (yield* readSealJson(seal)).children.map((c) => c.call),
+      ["c1"]
+    );
+  })
+);

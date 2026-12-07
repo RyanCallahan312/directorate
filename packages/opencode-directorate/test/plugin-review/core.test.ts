@@ -6,6 +6,7 @@ import path from "node:path";
 import { DateTime, Effect, Schema } from "effect";
 
 import { LedgerJson } from "../../src/ledger/entry.ts";
+import { runScoped } from "../effect-test.ts";
 import { fixtureGit } from "../git-fixture.ts";
 import {
   harness,
@@ -19,7 +20,12 @@ import {
 } from "../harness.ts";
 import type { ToolBeforeEvent } from "../harness.ts";
 import { runPromise, testSignal } from "../logs.ts";
-import { add, following, onVirtualTime, sealJson } from "../plugin-support.ts";
+import {
+  add,
+  following,
+  onVirtualTime,
+  readSealJson,
+} from "../plugin-support.ts";
 
 test("ownership: only the sealing session may cover or report", async () => {
   const { call } = await harness(repo());
@@ -194,11 +200,10 @@ test("full flow: children registered at launch, gates, compliance confirms, repo
 
   await settled(undefined, testSignal());
 
+  const running = await runScoped(readSealJson(seal));
+  const linked = present(running.children[0]);
   assert.deepEqual(
-    [
-      present(sealJson(seal).children[0]).status,
-      present(sealJson(seal).children[0]).session,
-    ],
+    [linked.status, linked.session],
     ["running", S("child1")],
     "linked when its session was created"
   );
@@ -207,7 +212,8 @@ test("full flow: children registered at launch, gates, compliance confirms, repo
     /Still running: directorate_auditor/u
   );
   await finish();
-  assert.equal(present(sealJson(seal).children[0]).session, S("child1"));
+  const finished = await runScoped(readSealJson(seal));
+  assert.equal(present(finished.children[0]).session, S("child1"));
   await assert.rejects(
     call(
       "directorate_ledger_add",
@@ -368,8 +374,9 @@ test("panel: seats assigned at launch, separate reads, credit across seats, a ga
       `Directorate Seat · ${m.slice(m.indexOf("/") + 1)} · p${i + 1}`,
     ])
   );
+  const stored = await runScoped(readSealJson(seal));
   assert.deepEqual(
-    sealJson(seal).children.map((c) => [c.model, c.session]),
+    stored.children.map((c) => [c.model, c.session]),
     models.map((m, i) => [m, S(`p${String.fromCodePoint(97 + i)}`)])
   );
 
@@ -540,7 +547,8 @@ test("panel: true seats the default models; a seat named a model by the Liaison 
 
   const seal = sealOf(contentResult17.content);
 
-  assert.equal(sealJson(seal).panel?.length, 5);
+  const stored = await runScoped(readSealJson(seal));
+  assert.equal(stored.panel?.length, 5);
 
   const event: ToolBeforeEvent = {
     agent: "directorate_liaison",
@@ -556,7 +564,8 @@ test("panel: true seats the default models; a seat named a model by the Liaison 
 
   await present(hooks["tool.execute.before"])(event);
   assert.equal(event.input?.model, "prov/chosen");
-  assert.equal(present(sealJson(seal).children[0]).model, "prov/chosen");
+  const dispatched = await runScoped(readSealJson(seal));
+  assert.equal(present(dispatched.children[0]).model, "prov/chosen");
 
   const contentResult18 = await call("directorate_seal", {
     abandon: true,
@@ -656,7 +665,8 @@ test("child events: a late subagent result preserves completion and failure over
   await bus.emit({ data: { sessionID: S("a") }, type: "session.idle" });
   await fin1();
   await settled(undefined, testSignal());
-  assert.equal(present(sealJson(seal).children[0]).status, "completed");
+  const completed = await runScoped(readSealJson(seal));
+  assert.equal(present(completed.children[0]).status, "completed");
 
   const fin2 = await launch(
     "c2",
@@ -673,7 +683,8 @@ test("child events: a late subagent result preserves completion and failure over
   });
   await bus.emit({ data: { sessionID: S("b") }, type: "session.idle" });
   await settled(undefined, testSignal());
-  assert.equal(present(sealJson(seal).children[1]).status, "failed");
+  const failed = await runScoped(readSealJson(seal));
+  assert.equal(present(failed.children[1]).status, "failed");
   const contentResult29 = await call("directorate_report", { seal });
   assert.match(
     contentResult29.content,
@@ -759,7 +770,8 @@ test("directorate_note answered: a failed run that is not an Auditor's has no qu
     type: "session.execution.failed",
   });
   await settled(undefined, testSignal());
-  assert.equal(present(sealJson(seal).children[0]).status, "failed");
+  const failed = await runScoped(readSealJson(seal));
+  assert.equal(present(failed.children[0]).status, "failed");
 
   await assert.rejects(
     call("directorate_note", { kind: "answered", seal, text: "q4" }),
@@ -935,8 +947,11 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     "scout"
   );
 
-  const runs = () =>
-    sealJson(seal).children.map((k) => [k.call, k.session, k.status]);
+  const runs = async () => {
+    const stored = await runScoped(readSealJson(seal));
+
+    return stored.children.map((k) => [k.call, k.session, k.status]);
+  };
 
   await launch(
     "c1",
@@ -967,7 +982,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     "seal: x\nentries: [F2]"
   );
 
-  assert.deepEqual(runs(), [
+  assert.deepEqual(await runs(), [
     ["c1", S("b"), "completed"],
     ["c2", S("b"), "launching"],
   ]);
@@ -982,7 +997,8 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     sessionID: S("b"),
     tool: "directorate_read",
   });
-  assert.equal(runs()[0]?.[2], "completed");
+  const [firstRun] = await runs();
+  assert.equal(firstRun?.[2], "completed");
 
   const follow = following(testSignal());
 
@@ -1039,8 +1055,9 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     type: "session.execution.failed",
   });
   await settled(undefined, testSignal());
+  const settledRuns = await runs();
   assert.deepEqual(
-    runs().map((r) => r[2]),
+    settledRuns.map((r) => r[2]),
     ["completed", "completed", "failed"]
   );
   // Both calls can settle in the same busy period if it drains both prompts.
@@ -1060,7 +1077,8 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     type: "session.execution.succeeded",
   });
   await settled(undefined, testSignal());
-  assert.deepEqual(runs().slice(-2), [
+  const reusedRuns = await runs();
+  assert.deepEqual(reusedRuns.slice(-2), [
     ["c4", S("a"), "completed"],
     ["c5", S("a"), "completed"],
   ]);
@@ -1081,23 +1099,26 @@ test("a queued terminal event from a background run cannot finish an undelivered
   await first();
   const next = await followUp("next", agent, "a", "question: next");
 
+  const previous = await runScoped(readSealJson(seal));
+
   const oldEvent = {
-    created: DateTime.toEpochMillis(
-      present(sealJson(seal).children[1]).startedAt
-    ),
+    created: DateTime.toEpochMillis(present(previous.children[1]).startedAt),
     data: { sessionID },
   };
 
   await next.enqueue();
   await bus.emit({ ...oldEvent, type: "session.execution.succeeded" });
   await settled(undefined, testSignal());
-  assert.equal(present(sealJson(seal).children[0]).status, "completed");
+  const afterOldEvent = await runScoped(readSealJson(seal));
+  assert.equal(present(afterOldEvent.children[0]).status, "completed");
   await next.returned();
-  assert.equal(present(sealJson(seal).children[1]).status, "running");
+  const running = await runScoped(readSealJson(seal));
+  assert.equal(present(running.children[1]).status, "running");
   await next.deliver();
   await bus.emit({ data: { sessionID }, type: "session.execution.succeeded" });
   await settled(undefined, testSignal());
-  assert.equal(present(sealJson(seal).children[1]).status, "completed");
+  const completed = await runScoped(readSealJson(seal));
+  assert.equal(present(completed.children[1]).status, "completed");
 });
 
 test("directorate_wait: a budget that locks while it waits says to report, not to wait again", () =>

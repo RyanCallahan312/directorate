@@ -306,40 +306,7 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
       "Verifies inode independence and exact bytes as synchronous Git fixture copies are edited.",
   },
   {
-    allowedMembers: ["readFileSync", "writeFileSync"],
-    module: "node:fs",
-    path: `${tests}/plugin-lifecycle/review-actor-handover.test.ts`,
-    reason:
-      "Rewrites a held review record through the synchronous handover fixture before releasing the next actor.",
-  },
-  {
-    allowedMembers: ["readFileSync", "statSync"],
-    module: "node:fs",
-    path: `${tests}/plugin-review/children.test.ts`,
-    reason:
-      "Reads persisted child records and checks file identity in the synchronous observation helpers.",
-  },
-  {
-    allowedMembers: ["mkdirSync", "readFileSync", "statSync", "writeFileSync"],
-    module: "node:fs",
-    path: `${tests}/plugin-review/recovery.test.ts`,
-    reason:
-      "Seeds persisted recovery records and compares their bytes and file metadata across reload.",
-  },
-  {
-    allowedMembers: [
-      "mkdirSync",
-      "readdirSync",
-      "readFileSync",
-      "writeFileSync",
-    ],
-    module: "node:fs",
-    path: `${tests}/plugin-review/session.test.ts`,
-    reason:
-      "Stages on-disk review and session fixtures synchronously and inspects the resulting persisted records.",
-  },
-  {
-    allowedMembers: ["readFileSync", "writeFileSync"],
+    allowedMembers: ["readFileSync"],
     module: "node:fs",
     path: `${tests}/plugin-support.ts`,
     reason:

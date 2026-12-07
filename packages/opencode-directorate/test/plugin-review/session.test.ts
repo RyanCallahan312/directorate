@@ -1,9 +1,10 @@
 import { test } from "bun:test";
 // One review per session: targets, starts and abandons, freshness, coverage, the budget, and the read tools.
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
 
+import { Effect, FileSystem, Path } from "effect";
+
+import { runScoped, scopedTest, writeText, writeTree } from "../effect-test.ts";
 import { fixtureGit } from "../git-fixture.ts";
 import { harness, present, repo, sealOf, state } from "../harness.ts";
 import type {
@@ -11,39 +12,50 @@ import type {
   SessionHookEvent,
   ToolInput,
 } from "../harness.ts";
-import { add, onVirtualTime, sealJson } from "../plugin-support.ts";
+import { add, onVirtualTime, readSealJson } from "../plugin-support.ts";
 
-test("a whole-file directory target includes unchanged files but excludes files outside it", async () => {
-  const dir = repo();
-  mkdirSync(path.join(dir, "packages/nested"), { recursive: true });
-  writeFileSync(
-    path.join(dir, "packages/nested/keep.ts"),
-    "export const keep = 1\n"
-  );
-  fixtureGit(dir, ["add", "packages"]);
-  fixtureGit(dir, ["commit", "-qm", "add package"]);
-  writeFileSync(
-    path.join(dir, "packages/draft.ts"),
-    "export const draft = 1\n"
-  );
+test(
+  "a whole-file directory target includes unchanged files but excludes files outside it",
+  scopedTest(function* directoryTarget() {
+    const path = yield* Path.Path;
+    const dir = repo();
+    yield* writeText(
+      path.join(dir, "packages/nested/keep.ts"),
+      "export const keep = 1\n"
+    );
+    fixtureGit(dir, ["add", "packages"]);
+    fixtureGit(dir, ["commit", "-qm", "add package"]);
+    yield* writeText(
+      path.join(dir, "packages/draft.ts"),
+      "export const draft = 1\n"
+    );
 
-  const { call } = await harness(dir);
-  const target = { kind: "paths", paths: ["packages/"] };
-  const { content } = await call("directorate_seal", { target });
-  const seal = sealJson(sealOf(content));
-  assert.deepEqual(
-    seal.files.map((file: { path: string; status: string }) => [
-      file.path,
-      file.status,
-    ]),
-    [
-      ["packages/draft.ts", "modified"],
-      ["packages/nested/keep.ts", "unchanged"],
-    ]
-  );
-  const diff = await call("directorate_diff", { seal: seal.id });
-  assert.match(diff.content, /export const keep = 1/u);
-});
+    const { call } = yield* Effect.promise(() => harness(dir));
+    const target = { kind: "paths", paths: ["packages/"] };
+
+    const { content } = yield* Effect.promise(() =>
+      call("directorate_seal", { target })
+    );
+
+    const seal = yield* readSealJson(sealOf(content));
+    assert.deepEqual(
+      seal.files.map((file: { path: string; status: string }) => [
+        file.path,
+        file.status,
+      ]),
+      [
+        ["packages/draft.ts", "modified"],
+        ["packages/nested/keep.ts", "unchanged"],
+      ]
+    );
+
+    const diff = yield* Effect.promise(() =>
+      call("directorate_diff", { seal: seal.id })
+    );
+
+    assert.match(diff.content, /export const keep = 1/u);
+  })
+);
 
 test("one review per session; explicit abandon files the prior review", async () => {
   const { call, notices } = await harness(repo());
@@ -69,55 +81,72 @@ test("one review per session; explicit abandon files the prior review", async ()
   const second = sealOf(contentResult45.content);
   assert.notEqual(first, second);
 
-  assert.ok(sealJson(first).reportedAt && sealJson(first).abandoned);
-  assert.equal(sealJson(second).reportedAt, undefined);
+  const prior = await runScoped(readSealJson(first));
+  assert.ok(prior.reportedAt && prior.abandoned);
+  const active = await runScoped(readSealJson(second));
+  assert.equal(active.reportedAt, undefined);
   assert.deepEqual(notices, []);
 });
 
-test("simultaneous starts in one session seal one review; abandon keeps the active review when the new target fails", async () => {
-  const { call } = await harness(repo());
+test(
+  "simultaneous starts in one session seal one review; abandon keeps the active review when the new target fails",
+  scopedTest(function* simultaneousStarts() {
+    const fs = yield* FileSystem.FileSystem;
+    const { call } = yield* Effect.promise(() => harness(repo()));
 
-  const start = () =>
-    call(
-      "directorate_seal",
-      { target: { kind: "local" } },
-      "directorate_liaison",
-      "racer"
+    const start = () =>
+      call(
+        "directorate_seal",
+        { target: { kind: "local" } },
+        "directorate_liaison",
+        "racer"
+      );
+
+    const results = yield* Effect.promise(() =>
+      Promise.allSettled([start(), start()])
     );
 
-  const results = await Promise.allSettled([start(), start()]);
-  const won = results.filter((r) => r.status === "fulfilled");
-  const lost = results.filter((r) => r.status === "rejected");
-  assert.equal(won.length, 1);
-  assert.equal(lost.length, 1);
-  const winner = sealOf(present(won[0]).value.content);
-  assert.match(
-    String(lost[0]?.reason),
-    new RegExp(`already holds an active containment seal ${winner}`, "u")
-  );
+    const won = results.filter((r) => r.status === "fulfilled");
+    const lost = results.filter((r) => r.status === "rejected");
+    assert.equal(won.length, 1);
+    assert.equal(lost.length, 1);
+    const winner = sealOf(present(won[0]).value.content);
+    assert.match(
+      String(lost[0]?.reason),
+      new RegExp(`already holds an active containment seal ${winner}`, "u")
+    );
 
-  const open = readdirSync(state)
-    .filter((id) => /^directorate-\d{14}-[0-9a-f]{6}$/u.test(id))
-    .map(sealJson)
-    .filter((s) => !s.reportedAt && s.ownerSession?.startsWith("ses_racer"));
+    const entries = yield* fs.readDirectory(state);
 
-  assert.deepEqual(
-    open.map((s) => s.id),
-    [winner]
-  );
+    const seals = yield* Effect.forEach(
+      entries.filter((id) => /^directorate-\d{14}-[0-9a-f]{6}$/u.test(id)),
+      readSealJson
+    );
 
-  // The new target is resolved before abandon files the active review.
-  await assert.rejects(
-    call(
-      "directorate_seal",
-      { abandon: true, target: { base: "no-such-ref", kind: "range" } },
-      "directorate_liaison",
-      "racer"
-    ),
-    /no-such-ref/u
-  );
-  assert.equal(sealJson(winner).reportedAt, undefined);
-});
+    const open = seals.filter(
+      (s) => !s.reportedAt && s.ownerSession?.startsWith("ses_racer")
+    );
+
+    assert.deepEqual(
+      open.map((s) => s.id),
+      [winner]
+    );
+
+    // The new target is resolved before abandon files the active review.
+    yield* Effect.promise(() =>
+      assert.rejects(
+        call(
+          "directorate_seal",
+          { abandon: true, target: { base: "no-such-ref", kind: "range" } },
+          "directorate_liaison",
+          "racer"
+        ),
+        /no-such-ref/u
+      )
+    );
+    assert.equal((yield* readSealJson(winner)).reportedAt, undefined);
+  })
+);
 
 test("recheck reopens a finding whose anchor moved and lets Compliance refute it", async () => {
   const dir = repo();
@@ -144,9 +173,11 @@ test("recheck reopens a finding whose anchor moved and lets Compliance refute it
     seal,
     verdict: "confirmed",
   });
-  writeFileSync(
-    path.join(dir, "src/a.ts"),
-    "export const a = 2\n// guard added\nexport const div = (x: number, y: number) => (y ? x / y : 0)\n"
+  await runScoped(
+    writeTree(dir, {
+      "src/a.ts":
+        "export const a = 2\n// guard added\nexport const div = (x: number, y: number) => (y ? x / y : 0)\n",
+    })
   );
   await assert.rejects(
     call("directorate_report", { seal }),
@@ -194,12 +225,13 @@ test("recheck reopens a finding whose anchor moved and lets Compliance refute it
 
 test("coverage: 'reviewed' needs a real reader; auditors keep their own read offsets", async () => {
   const dir = repo();
-  writeFileSync(
-    path.join(dir, "src/wide.ts"),
-    `${Array.from(
-      { length: 300 },
-      (_, i) => `export const v${i} = "${"x".repeat(400)}"`
-    ).join("\n")}\n`
+  await runScoped(
+    writeTree(dir, {
+      "src/wide.ts": `${Array.from(
+        { length: 300 },
+        (_, i) => `export const v${i} = "${"x".repeat(400)}"`
+      ).join("\n")}\n`,
+    })
   );
   const { call } = await harness(dir);
 
@@ -210,9 +242,8 @@ test("coverage: 'reviewed' needs a real reader; auditors keep their own read off
 
   const seal = sealOf(contentResult51.content);
 
-  const wide = present(
-    sealJson(seal).regions.find((r) => r.file === "src/wide.ts")
-  ).id;
+  const stored = await runScoped(readSealJson(seal));
+  const wide = present(stored.regions.find((r) => r.file === "src/wide.ts")).id;
 
   const contentResult52 = await call(
     "directorate_diff",
@@ -418,8 +449,9 @@ test("a diff read from a model step that began before lockdown records no covera
       call("directorate_diff", { seal }, "directorate_auditor", "scout"),
       /Directorate lockdown: .* directorate_diff no longer runs\. Hand off what you hold now/u
     );
+    const stored = await runScoped(readSealJson(seal));
     assert.ok(
-      sealJson(seal).regions.every((r) => !r.ownerRead && !r.readBy.length),
+      stored.regions.every((r) => !r.ownerRead && !r.readBy.length),
       "no read receipts after lockdown"
     );
 
@@ -467,7 +499,7 @@ test("directorate_read, directorate_grep, directorate_ls, directorate_history re
     call("directorate_ls", { dir: "../outside", seal }),
     /must be relative to the repository/u
   );
-  writeFileSync(path.join(dir, "src/a.ts"), "rewritten\n");
+  await runScoped(writeTree(dir, { "src/a.ts": "rewritten\n" }));
 
   const contentResult61 = await call(
     "directorate_read",
@@ -522,22 +554,19 @@ test("directorate_read, directorate_grep, directorate_ls, directorate_history re
 });
 
 test("old-format seals in the store and hook faults never break a session", async () => {
-  const old = path.join(state, "directorate-20200101000000-abcdef");
-  mkdirSync(old, { recursive: true });
-  writeFileSync(
-    path.join(old, "seal.json"),
-    JSON.stringify({
-      createdAt: new Date().toISOString(),
-      deadline: new Date().toISOString(),
-      id: "directorate-20200101000000-abcdef",
-      mode: "default",
-      repo: "/x",
-      target: { kind: "local" },
+  await runScoped(
+    writeTree(state, {
+      "directorate-20200101000000-abcdef/seal.json": JSON.stringify({
+        createdAt: new Date().toISOString(),
+        deadline: new Date().toISOString(),
+        id: "directorate-20200101000000-abcdef",
+        mode: "default",
+        repo: "/x",
+        target: { kind: "local" },
+      }),
+      "directorate-20200101000001-abcdef/seal.json": "{not json",
     })
   );
-  const broken = path.join(state, "directorate-20200101000001-abcdef");
-  mkdirSync(broken, { recursive: true });
-  writeFileSync(path.join(broken, "seal.json"), "{not json");
   const { S, call, hooks } = await harness(repo());
 
   const ev: SessionHookEvent = {
@@ -606,14 +635,15 @@ test("directorate_read and directorate_history ask permission for the file too, 
 
 test("directorate_diff stays inside OpenCode's output cut (50 KiB, 2,000 lines), so every region counted read was shown", async () => {
   const dir = repo();
-  writeFileSync(
-    path.join(dir, "src/wide.ts"),
-    `${Array.from(
-      { length: 1500 },
-      (_, i) => `export const v${i} = "${"€".repeat(200)}"`
-    ).join("\n")}\n`
+  await runScoped(
+    writeTree(dir, {
+      "src/wide.ts": `${Array.from(
+        { length: 1500 },
+        (_, i) => `export const v${i} = "${"€".repeat(200)}"`
+      ).join("\n")}\n`,
+      "src/tall.ts": "\n".repeat(3000),
+    })
   );
-  writeFileSync(path.join(dir, "src/tall.ts"), "\n".repeat(3000));
   const { call } = await harness(dir);
 
   const contentResult69 = await call("directorate_seal", {
@@ -645,71 +675,94 @@ test("directorate_diff stays inside OpenCode's output cut (50 KiB, 2,000 lines),
 
   await readUntilDone();
 
-  const s = sealJson(seal);
+  const s = await runScoped(readSealJson(seal));
   assert.equal(s.regions.filter((r) => r.ownerRead).length, s.regions.length);
   assert.ok(calls > 10, `paged in ${calls} calls`);
 });
 
-test("a reported seal pages a long region through from, and saves nothing", async () => {
-  const dir = repo();
-  writeFileSync(
-    path.join(dir, "src/wide.ts"),
-    `${Array.from(
-      { length: 300 },
-      (_, i) => `export const v${i} = "${"x".repeat(400)}"`
-    ).join("\n")}\n`
-  );
-  const { call } = await harness(dir);
-  const sealed = await call("directorate_seal", { target: { kind: "local" } });
-  const seal = sealOf(sealed.content);
+test(
+  "a reported seal pages a long region through from, and saves nothing",
+  scopedTest(function* reportedPaging() {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = repo();
+    yield* fs.writeFileString(
+      path.join(dir, "src/wide.ts"),
+      `${Array.from(
+        { length: 300 },
+        (_, i) => `export const v${i} = "${"x".repeat(400)}"`
+      ).join("\n")}\n`
+    );
+    const { call } = yield* Effect.promise(() => harness(dir));
 
-  const wide = present(
-    sealJson(seal).regions.find((r) => r.file === "src/wide.ts")
-  ).id;
+    const sealed = yield* Effect.promise(() =>
+      call("directorate_seal", { target: { kind: "local" } })
+    );
 
-  await assert.rejects(
-    call("directorate_diff", { from: 2, regions: [wide], seal }),
-    /is open, so directorate_diff continues long regions by itself/u
-  );
-  await assert.rejects(
-    call("directorate_report", { seal }),
-    /Protocol hold \(Coverage\)/u
-  );
-  await call("directorate_report", { seal });
+    const seal = sealOf(sealed.content);
 
-  const stored = readFileSync(path.join(state, seal, "seal.json"), "utf-8");
+    const wide = present(
+      (yield* readSealJson(seal)).regions.find((r) => r.file === "src/wide.ts")
+    ).id;
 
-  const page = async (input: ToolInput) => {
-    const result = await call("directorate_diff", {
-      regions: [wide],
-      seal,
-      ...input,
-    });
+    yield* Effect.promise(() =>
+      assert.rejects(
+        call("directorate_diff", { from: 2, regions: [wide], seal }),
+        /is open, so directorate_diff continues long regions by itself/u
+      )
+    );
+    yield* Effect.promise(() =>
+      assert.rejects(
+        call("directorate_report", { seal }),
+        /Protocol hold \(Coverage\)/u
+      )
+    );
+    yield* Effect.promise(() => call("directorate_report", { seal }));
 
-    return result.content;
-  };
+    const file = path.join(state, seal, "seal.json");
+    const stored = yield* fs.readFileString(file);
 
-  const first = await page({});
+    const page = async (input: ToolInput) => {
+      const result = await call("directorate_diff", {
+        regions: [wide],
+        seal,
+        ...input,
+      });
 
-  const from = new RegExp(
-    `\\[${wide} continues: \\d+ more lines; call directorate_diff again with regions \\["${wide}"\\] and from (?<from>\\d+)\\]`,
-    "u"
-  ).exec(first)?.groups?.["from"];
+      return result.content;
+    };
 
-  assert.ok(from, first);
-  assert.equal(await page({}), first, "nothing advanced on its own");
+    const first = yield* Effect.promise(() => page({}));
 
-  const second = await page({ from: Number(from) });
+    const from = new RegExp(
+      `\\[${wide} continues: \\d+ more lines; call directorate_diff again with regions \\["${wide}"\\] and from (?<from>\\d+)\\]`,
+      "u"
+    ).exec(first)?.groups?.["from"];
 
-  assert.match(second, new RegExp(`continued from body line ${from}\\b`, "u"));
-  assert.notEqual(second, first);
-  assert.equal(
-    readFileSync(path.join(state, seal, "seal.json"), "utf-8"),
-    stored,
-    "no receipt or offset was saved"
-  );
-  await assert.rejects(
-    call("directorate_diff", { from: 2, seal }),
-    /pass exactly one region id/u
-  );
-});
+    assert.ok(from, first);
+    assert.equal(
+      yield* Effect.promise(() => page({})),
+      first,
+      "nothing advanced on its own"
+    );
+
+    const second = yield* Effect.promise(() => page({ from: Number(from) }));
+
+    assert.match(
+      second,
+      new RegExp(`continued from body line ${from}\\b`, "u")
+    );
+    assert.notEqual(second, first);
+    assert.equal(
+      yield* fs.readFileString(file),
+      stored,
+      "no receipt or offset was saved"
+    );
+    yield* Effect.promise(() =>
+      assert.rejects(
+        call("directorate_diff", { from: 2, seal }),
+        /pass exactly one region id/u
+      )
+    );
+  })
+);

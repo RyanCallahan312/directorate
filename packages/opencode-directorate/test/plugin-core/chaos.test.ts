@@ -28,6 +28,7 @@ import { nodeLayer } from "../../src/platform/platform.ts";
 import { ProcessIdentity } from "../../src/platform/process-identity.ts";
 import { ServerLease } from "../../src/records/lease.ts";
 import { StateRoot } from "../../src/records/state-root.ts";
+import { runScoped } from "../effect-test.ts";
 import { isolatedEnv } from "../env.ts";
 import {
   globalSettings,
@@ -41,7 +42,7 @@ import {
   stateConfig,
 } from "../harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
-import { sealJson } from "../plugin-support.ts";
+import { readSealJson } from "../plugin-support.ts";
 import {
   isLeaseHeldElsewhere,
   leaseFileAt,
@@ -140,7 +141,7 @@ test("closing an activation mid receipt commit waits for it, and the next activa
   await closing;
   const diff = await diffing;
   assert.match(diff.content, /export const b = 2/u);
-  const stored = sealJson(seal);
+  const stored = await runScoped(readSealJson(seal));
   assert.ok(stored.regions.every((region) => region.ownerRead));
   assert.equal(
     await Bun.file(path.join(state, seal, "commit.json")).exists(),
@@ -149,9 +150,9 @@ test("closing an activation mid receipt commit waits for it, and the next activa
   );
 
   const reloaded = await reload(h);
-  assert.deepEqual(sealJson(seal), stored);
+  assert.deepEqual(await runScoped(readSealJson(seal)), stored);
   await reviewDiff(reloaded, seal);
-  assert.deepEqual(sealJson(seal), stored);
+  assert.deepEqual(await runScoped(readSealJson(seal)), stored);
 });
 
 /** Another OpenCode server process on this host, sharing this file's state root: it judges this process alive. */

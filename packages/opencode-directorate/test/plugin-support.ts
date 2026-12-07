@@ -1,12 +1,22 @@
 // What the plugin test files share: fixtures, seal and ship helpers, and the TUI and Desktop drivers.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { readFileSync } from "node:fs";
+import nodePath from "node:path";
 
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
-import { Clock, Deferred, Effect, Exit, Schema, Scope, Tracer } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Exit,
+  FileSystem,
+  Path,
+  Schema,
+  Scope,
+  Tracer,
+} from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -21,7 +31,17 @@ import { runPromise } from "./logs.ts";
 const decodeSeal = Schema.decodeUnknownSync(SealJson);
 
 export const sealJson = (id: string) =>
-  decodeSeal(readFileSync(path.join(state, id, "seal.json"), "utf-8"));
+  decodeSeal(readFileSync(nodePath.join(state, id, "seal.json"), "utf-8"));
+
+export const readSealJson = Effect.fnUntraced(function* readSealJson(
+  id: string
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const text = yield* fs.readFileString(path.join(state, id, "seal.json"));
+
+  return yield* Schema.decodeEffect(SealJson)(text);
+});
 
 export const shipKey = (sessionID: string) => `ship:${sessionID}`;
 
@@ -184,12 +204,17 @@ export const onVirtualTime = (
   );
 
 /** Rewrites a stored seal through its codec and class. */
-export const reviseSeal = (id: string, revise: (s: Seal) => Seal) => {
-  writeFileSync(
-    path.join(state, id, "seal.json"),
-    Schema.encodeSync(SealJson)(revise(sealJson(id)))
-  );
-};
+export const reviseSeal = Effect.fnUntraced(function* reviseSeal(
+  id: string,
+  revise: (s: Seal) => Seal
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const seal = yield* readSealJson(id);
+  const text = yield* Schema.encodeEffect(SealJson)(revise(seal));
+
+  yield* fs.writeFileString(path.join(state, id, "seal.json"), text);
+});
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 

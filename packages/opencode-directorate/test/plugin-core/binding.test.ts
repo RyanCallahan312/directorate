@@ -1,6 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
+import { runScoped } from "../effect-test.ts";
 import {
   harness,
   reload,
@@ -9,7 +10,7 @@ import {
   settled,
   testWorld,
 } from "../harness.ts";
-import { sealJson } from "../plugin-support.ts";
+import { readSealJson } from "../plugin-support.ts";
 
 test("abandoning files the prior review and leaves the new marker readable after reload", async () => {
   const h = await harness(repo());
@@ -26,8 +27,9 @@ test("abandoning files the prior review and leaves the new marker readable after
   await settled();
 
   assert.notEqual(first, second);
-  assert.equal(sealJson(first).abandoned, true);
-  assert.ok(sealJson(first).reportedAt);
+  const abandoned = await runScoped(readSealJson(first));
+  assert.equal(abandoned.abandoned, true);
+  assert.ok(abandoned.reportedAt);
   assert.equal(h.notices.length, 0);
   const entry = testWorld().entries.get(h.S("lead"))?.get("directorate-seal");
   assert.ok(entry);
