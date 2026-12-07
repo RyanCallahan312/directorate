@@ -138,31 +138,33 @@ const duties = (
   );
 
 /** One activation of Location `location`: its Mailroom, its Station started with `given`, and its Gate. */
-const activate = (location: string, given: ReturnType<typeof duties>) =>
-  Effect.gen(function* activation() {
-    const scope = yield* Scope.make();
+const activate = Effect.fnUntraced(function* activation(
+  location: string,
+  given: ReturnType<typeof duties>
+) {
+  const scope = yield* Scope.make();
 
-    const services = yield* Layer.buildWithScope(
-      Station.layerAt(location).pipe(
-        Layer.provideMerge(Mailroom.layer),
-        Layer.provideMerge(writerCapabilities),
-        Layer.provide(SecureRandom.layerWebCrypto)
-      ),
-      scope
-    );
+  const services = yield* Layer.buildWithScope(
+    Station.layerAt(location).pipe(
+      Layer.provideMerge(Mailroom.layer),
+      Layer.provideMerge(writerCapabilities),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
+    scope
+  );
 
-    yield* Context.get(services, Station).start.pipe(
-      Effect.provideService(StationDuties, given),
-      Scope.provide(scope)
-    );
+  yield* Context.get(services, Station).start.pipe(
+    Effect.provideService(StationDuties, given),
+    Scope.provide(scope)
+  );
 
-    return {
-      close: Scope.close(scope, Exit.void),
-      family: Context.get(services, KeyedActorFamily),
-      gate: Context.get(services, ActivationAdmission),
-      mailroom: Context.get(services, Mailroom),
-    };
-  });
+  return {
+    close: Scope.close(scope, Exit.void),
+    family: Context.get(services, KeyedActorFamily),
+    gate: Context.get(services, ActivationAdmission),
+    mailroom: Context.get(services, Mailroom),
+  };
+});
 
 const scenario = <A, E>(
   body: (world: World) => Effect.Effect<A, E, Scope.Scope>

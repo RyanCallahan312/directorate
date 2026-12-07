@@ -136,14 +136,13 @@ const station = setupEffect({
   type: "parallel",
 });
 
-const tap = (gated: boolean) =>
-  Effect.gen(function* make() {
-    return Tap.of({
-      gated,
-      gates: new Map(),
-      trace: yield* Ref.make<readonly string[]>([]),
-    });
+const tap = Effect.fnUntraced(function* make(gated: boolean) {
+  return Tap.of({
+    gated,
+    gates: new Map(),
+    trace: yield* Ref.make<readonly string[]>([]),
   });
+});
 
 test("a gated event stream pulls item N + 1 only after the parent finished handling item N", () =>
   runPromise(

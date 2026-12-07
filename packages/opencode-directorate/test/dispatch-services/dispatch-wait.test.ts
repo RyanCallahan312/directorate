@@ -120,152 +120,150 @@ const phaseBoundaries = (seal: Seal) => [
  * An open review with two runs going, a port whose observe follows commits and phase moves, and Records that count
  * what reads them. `afterRead` runs once the wait's first read returns, before it starts observing.
  */
-const setup = (
+const setup = Effect.fnUntraced(function* setUp(
   afterRead: (commit: Commit) => Effect.Effect<void> = () => Effect.void,
   children = [running("call-a", A), running("call-b", B)]
-) =>
-  Effect.gen(function* setUp() {
-    yield* TestClock.setTime(
-      DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
-    );
+) {
+  yield* TestClock.setTime(
+    DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
+  );
 
-    const real = yield* ReviewDoor;
-    const store = yield* Records;
-    const { create } = yield* RecordCreation;
-    const revisions = yield* RecordCommit;
+  const real = yield* ReviewDoor;
+  const store = yield* Records;
+  const { create } = yield* RecordCreation;
+  const revisions = yield* RecordCommit;
 
-    const id = SealIdSchema.make(
-      `directorate-20260303090000-${(unique += 1).toString(16).padStart(6, "0")}`
-    );
+  const id = SealIdSchema.make(
+    `directorate-20260303090000-${(unique += 1).toString(16).padStart(6, "0")}`
+  );
 
-    yield* create(
-      id,
-      revisions.commit(id, {
-        ledger: emptyLedger,
-        out: undefined,
-        seal: bareSeal({
-          budgetMinutes: 10,
-          children,
-          createdAt: T0,
-          deadline: DateTime.add(T0, { minutes: 10 }),
-          id,
-          ownerSession: LEAD,
-        }),
-      })
-    );
+  yield* create(
+    id,
+    revisions.commit(id, {
+      ledger: emptyLedger,
+      out: undefined,
+      seal: bareSeal({
+        budgetMinutes: 10,
+        children,
+        createdAt: T0,
+        deadline: DateTime.add(T0, { minutes: 10 }),
+        id,
+        ownerSession: LEAD,
+      }),
+    })
+  );
 
-    /** Bumped after each commit: the review's committed version. */
-    const version = yield* SubscriptionRef.make(0);
-    /** Each element observe shows. */
-    const shown = yield* Queue.unbounded<Seal>();
-    const counts = { load: 0 };
+  /** Bumped after each commit: the review's committed version. */
+  const version = yield* SubscriptionRef.make(0);
+  /** Each element observe shows. */
+  const shown = yield* Queue.unbounded<Seal>();
+  const counts = { load: 0 };
 
-    /** Tells observers the review committed a change. */
-    const notify = SubscriptionRef.update(version, (n) => n + 1);
+  /** Tells observers the review committed a change. */
+  const notify = SubscriptionRef.update(version, (n) => n + 1);
 
-    /** Commits `change` to the seal, as a session event would, and tells observers. */
-    const commit = (change: (s: Seal) => Seal | undefined) =>
-      real
-        .mutate(id, BackgroundWrite.make({}), ({ seal }) =>
-          Effect.succeed({ out: undefined, seal: change(seal) })
-        )
-        .pipe(Effect.andThen(notify), Effect.orDie);
+  /** Commits `change` to the seal, as a session event would, and tells observers. */
+  const commit = (change: (s: Seal) => Seal | undefined) =>
+    real
+      .mutate(id, BackgroundWrite.make({}), ({ seal }) =>
+        Effect.succeed({ out: undefined, seal: change(seal) })
+      )
+      .pipe(Effect.andThen(notify), Effect.orDie);
 
-    const look = (sealId: SealId) =>
-      Effect.gen(function* lookAt() {
-        const seal = yield* store.load(sealId);
+  const look = Effect.fnUntraced(function* lookAt(sealId: SealId) {
+    const seal = yield* store.load(sealId);
 
-        return { phase: (yield* budget(seal.window)).phase, seal };
-      });
+    return { phase: (yield* budget(seal.window)).phase, seal };
+  });
 
-    const observe = (sealId: SealId) =>
-      Stream.unwrap(
-        Effect.map(store.load(sealId), (opened) =>
-          Stream.merge(
-            SubscriptionRef.changes(version),
-            Stream.fromIterable(phaseBoundaries(opened)).pipe(
-              Stream.mapEffect((at) =>
-                Clock.currentTimeMillis.pipe(
-                  Effect.flatMap((now) => Effect.sleep(Math.max(0, at - now)))
-                )
+  const observe = (sealId: SealId) =>
+    Stream.unwrap(
+      Effect.map(store.load(sealId), (opened) =>
+        Stream.merge(
+          SubscriptionRef.changes(version),
+          Stream.fromIterable(phaseBoundaries(opened)).pipe(
+            Stream.mapEffect((at) =>
+              Clock.currentTimeMillis.pipe(
+                Effect.flatMap((now) => Effect.sleep(Math.max(0, at - now)))
               )
             )
           )
         )
-      ).pipe(
-        Stream.mapEffect(() => look(sealId)),
-        Stream.tap((seen) => Queue.offer(shown, seen.seal)),
-        Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
-      );
-
-    const observation = ReviewObservation.of({
-      ...(yield* ReviewObservation),
-      observe,
-    });
-
-    const door = ReviewDoor.of({
-      ...real,
-      read: <X, E, R>(
-        sealId: SealId,
-        call: ToolCall,
-        body: (seal: Seal) => Effect.Effect<X, E, R>
-      ) =>
-        real.read(sealId, call, body).pipe(Effect.tap(() => afterRead(commit))),
-    });
-
-    const records = Records.of({
-      ...store,
-      load: (sealId: SealId) =>
-        Effect.suspend(() => {
-          counts.load += 1;
-
-          return store.load(sealId);
-        }),
-    });
-
-    const registered: Tool.Info[] = [];
-
-    yield* Effect.gen(function* register() {
-      const { tools } = yield* bindHostAdapter<
-        Platform | Host | ReviewDoor | ReviewObservation | ActiveSeal
-      >();
-
-      const list = yield* tools((tool) => waitTool(tool));
-
-      list(
-        // SAFETY: the adapter only adds tools.
-        Object.assign(Object.create(null) as ToolEditor, {
-          add: (definition: Tool.Info) => registered.push(definition),
-        })
-      );
-    }).pipe(
-      Effect.provideService(ReviewDoor, door),
-      Effect.provideService(ReviewObservation, observation),
-      Effect.provideService(Records, records)
+      )
+    ).pipe(
+      Stream.mapEffect(() => look(sealId)),
+      Stream.tap((seen) => Queue.offer(shown, seen.seal)),
+      Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
     );
 
-    const [definition] = registered;
-    assert.ok(definition);
-
-    /** directorate_wait as the Liaison calls it, forked. */
-    const wait = definition
-      .execute(
-        { seal: id },
-        {
-          agent: Agent.ID.make("directorate_liaison"),
-          id: Tool.CallID.make("c-wait"),
-          messageID: SessionMessage.ID.make("msg_wait"),
-          ...stubToolContext,
-          sessionID: Session.ID.make(LEAD),
-        }
-      )
-      .pipe(
-        Effect.map((out) => JSON.stringify(out)),
-        Effect.forkChild
-      );
-
-    return { commit, counts, id, notify, shown, store, wait };
+  const observation = ReviewObservation.of({
+    ...(yield* ReviewObservation),
+    observe,
   });
+
+  const door = ReviewDoor.of({
+    ...real,
+    read: <X, E, R>(
+      sealId: SealId,
+      call: ToolCall,
+      body: (seal: Seal) => Effect.Effect<X, E, R>
+    ) =>
+      real.read(sealId, call, body).pipe(Effect.tap(() => afterRead(commit))),
+  });
+
+  const records = Records.of({
+    ...store,
+    load: (sealId: SealId) =>
+      Effect.suspend(() => {
+        counts.load += 1;
+
+        return store.load(sealId);
+      }),
+  });
+
+  const registered: Tool.Info[] = [];
+
+  yield* Effect.gen(function* register() {
+    const { tools } = yield* bindHostAdapter<
+      Platform | Host | ReviewDoor | ReviewObservation | ActiveSeal
+    >();
+
+    const list = yield* tools((tool) => waitTool(tool));
+
+    list(
+      // SAFETY: the adapter only adds tools.
+      Object.assign(Object.create(null) as ToolEditor, {
+        add: (definition: Tool.Info) => registered.push(definition),
+      })
+    );
+  }).pipe(
+    Effect.provideService(ReviewDoor, door),
+    Effect.provideService(ReviewObservation, observation),
+    Effect.provideService(Records, records)
+  );
+
+  const [definition] = registered;
+  assert.ok(definition);
+
+  /** directorate_wait as the Liaison calls it, forked. */
+  const wait = definition
+    .execute(
+      { seal: id },
+      {
+        agent: Agent.ID.make("directorate_liaison"),
+        id: Tool.CallID.make("c-wait"),
+        messageID: SessionMessage.ID.make("msg_wait"),
+        ...stubToolContext,
+        sessionID: Session.ID.make(LEAD),
+      }
+    )
+    .pipe(
+      Effect.map((out) => JSON.stringify(out)),
+      Effect.forkChild
+    );
+
+  return { commit, counts, id, notify, shown, store, wait };
+});
 
 type Commit = (change: (s: Seal) => Seal | undefined) => Effect.Effect<void>;
 

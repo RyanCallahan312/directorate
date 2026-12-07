@@ -82,93 +82,93 @@ const run = (schedule: typeof Schedule.Type) =>
         log.push(message);
       });
 
-    const start = (label: "origin" | "foreign") =>
-      Effect.gen(function* startTap() {
-        const scope = yield* Scope.fork(parent);
-        const location = `${namespace}:${label}`;
+    const start = Effect.fnUntraced(function* startTap(
+      label: "origin" | "foreign"
+    ) {
+      const scope = yield* Scope.fork(parent);
+      const location = `${namespace}:${label}`;
 
-        const streams =
-          yield* Queue.unbounded<
-            Queue.Queue<HostEvent, StreamLost | Cause.Done>
+      const streams =
+        yield* Queue.unbounded<
+          Queue.Queue<HostEvent, StreamLost | Cause.Done>
+        >();
+
+      const backingOff = yield* Latch.make();
+
+      const observedClock = {
+        ...clock,
+        sleep: (duration: Duration.Duration) =>
+          Effect.gen(function* armBackoff() {
+            const sleeper = yield* Effect.forkChild(clock.sleep(duration), {
+              startImmediately: true,
+            });
+
+            if (Duration.toMillis(duration) === 5000) {
+              yield* backingOff.open;
+            }
+
+            yield* Fiber.join(sleeper);
+          }),
+      };
+
+      const services = yield* Layer.buildWithScope(
+        Station.layerAt(location).pipe(
+          Layer.provideMerge(
+            Mailroom.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto))
+          )
+        ),
+        scope
+      ).pipe(Effect.provideService(Clock.Clock, observedClock));
+
+      const subscribe = Stream.unwrap(
+        Effect.gen(function* subscribe() {
+          const queue = yield* Queue.unbounded<
+            HostEvent,
+            StreamLost | Cause.Done
           >();
 
-        const backingOff = yield* Latch.make();
+          yield* Queue.offer(streams, queue);
 
-        const observedClock = {
-          ...clock,
-          sleep: (duration: Duration.Duration) =>
-            Effect.gen(function* armBackoff() {
-              const sleeper = yield* Effect.forkChild(clock.sleep(duration), {
-                startImmediately: true,
-              });
+          return Stream.fromQueue(queue);
+        })
+      );
 
-              if (Duration.toMillis(duration) === 5000) {
-                yield* backingOff.open;
-              }
+      const apply = Effect.fnUntraced(function* applyShare(event: HostEvent) {
+        yield* record(`${label}:event:${event.id}`);
 
-              yield* Fiber.join(sleeper);
-            }),
-        };
+        if (label === "origin" && event === shared && failOnce) {
+          failOnce = false;
+          yield* failed.open;
 
-        const services = yield* Layer.buildWithScope(
-          Station.layerAt(location).pipe(
-            Layer.provideMerge(
-              Mailroom.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto))
-            )
-          ),
-          scope
-        ).pipe(Effect.provideService(Clock.Clock, observedClock));
+          return yield* new ApplyFailed();
+        }
 
-        const subscribe = Stream.unwrap(
-          Effect.gen(function* subscribe() {
-            const queue = yield* Queue.unbounded<
-              HostEvent,
-              StreamLost | Cause.Done
-            >();
+        if (event === other) {
+          yield* processedOther.open;
+        }
 
-            yield* Queue.offer(streams, queue);
-
-            return Stream.fromQueue(queue);
-          })
-        );
-
-        const apply = (event: HostEvent) =>
-          Effect.gen(function* applyShare() {
-            yield* record(`${label}:event:${event.id}`);
-
-            if (label === "origin" && event === shared && failOnce) {
-              failOnce = false;
-              yield* failed.open;
-
-              return yield* new ApplyFailed();
-            }
-
-            if (event === other) {
-              yield* processedOther.open;
-            }
-
-            if (event === after) {
-              yield* processedAfter.open;
-            }
-          });
-
-        const duties = stationDuties(
-          Effect.succeed(Leased.make({ token: LeaseTokenSchema.make(label) })),
-          () => Effect.never,
-          Effect.void,
-          subscribe,
-          apply,
-          Effect.succeedNone
-        );
-
-        yield* Context.get(services, Station).start.pipe(
-          Effect.provideService(StationDuties, duties),
-          Effect.provideService(Clock.Clock, observedClock),
-          Scope.provide(scope)
-        );
-
-        return { backingOff, queue: yield* Queue.take(streams), streams };
+        if (event === after) {
+          yield* processedAfter.open;
+        }
       });
+
+      const duties = stationDuties(
+        Effect.succeed(Leased.make({ token: LeaseTokenSchema.make(label) })),
+        () => Effect.never,
+        Effect.void,
+        subscribe,
+        apply,
+        Effect.succeedNone
+      );
+
+      yield* Context.get(services, Station).start.pipe(
+        Effect.provideService(StationDuties, duties),
+        Effect.provideService(Clock.Clock, observedClock),
+        Scope.provide(scope)
+      );
+
+      return { backingOff, queue: yield* Queue.take(streams), streams };
+    });
 
     const first = yield* start(schedule.reverse ? "foreign" : "origin");
     const second = yield* start(schedule.reverse ? "origin" : "foreign");

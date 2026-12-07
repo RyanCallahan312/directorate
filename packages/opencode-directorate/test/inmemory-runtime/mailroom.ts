@@ -301,112 +301,111 @@ type World = Effect.Success<typeof makeWorld>;
  * One activation: its Mailroom (sharing the process-wide Claims), a reply channel whose asks wait at most `deadline` (a
  * tool's by default), and an Office of toys.
  */
-const activate = (
+const activate = Effect.fnUntraced(function* activation(
   world: World,
   deadline?: Duration.Input,
-  capabilities = writerCapabilities
-) =>
-  Effect.gen(function* activation() {
-    const scope = yield* Scope.make();
+  capabilities: typeof writerCapabilities = writerCapabilities
+) {
+  const scope = yield* Scope.make();
 
-    const services = yield* Layer.buildWithScope(
-      Mailroom.layer.pipe(
-        Layer.provide(capabilities),
-        Layer.provide(SecureRandom.layerWebCrypto)
-      ),
-      scope
-    );
+  const services = yield* Layer.buildWithScope(
+    Mailroom.layer.pipe(
+      Layer.provide(capabilities),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
+    scope
+  );
 
-    const mailroom = Context.get(services, Mailroom);
-    const telemetry = Context.get(services, MailroomTelemetry);
-    const adds = yield* mailroom.channel<number, Refused>(deadline);
+  const mailroom = Context.get(services, Mailroom);
+  const telemetry = Context.get(services, MailroomTelemetry);
+  const adds = yield* mailroom.channel<number, Refused>(deadline);
 
-    const desk = Desk.of({
-      commit: (key, total) =>
-        Effect.sync(() => {
-          world.disk.set(key, total);
+  const desk = Desk.of({
+    commit: (key, total) =>
+      Effect.sync(() => {
+        world.disk.set(key, total);
 
-          for (const observe of world.commitObservers) {
-            observe(key, total);
-          }
-        }),
-      gate: world.passGate,
-      linger: world.passLinger,
-      reply: adds.reply,
-    });
-
-    const family = Context.get(services, KeyedActorFamily);
-
-    const register = (claim: (key: SealId) => ClaimKey) =>
-      family
-        .register({
-          ...readersFor<typeof toy>(
-            (snapshot) => snapshot.context["accepted"],
-            (snapshot) => snapshot.hasTag("busy")
-          ),
-          cancel: (requestId) => ({ requestId, type: "cancel" as const }),
-          claim,
-          hydrate: (key: SealId) =>
-            Effect.gen(function* hydrate() {
-              world.hydrations.set(key, (world.hydrations.get(key) ?? 0) + 1);
-
-              for (const observe of world.hydrateObservers) {
-                observe(key);
-              }
-
-              yield* world.passHydration;
-
-              const actor = yield* createEffectActor(toy, {
-                input: { key, total: world.disk.get(key) ?? 0 },
-              });
-
-              world.actors.push(actor);
-              world.writers.live += 1;
-              world.writers.peak = Math.max(
-                world.writers.peak,
-                world.writers.live
-              );
-              yield* Effect.addFinalizer(() =>
-                world.passFinalizer.pipe(
-                  Effect.andThen(
-                    Effect.sync(() => {
-                      world.writers.live -= 1;
-                      world.flushed.push(key);
-                    })
-                  )
-                )
-              );
-
-              return actor;
-            }),
-        })
-        .pipe(Effect.provideService(Desk, desk));
-
-    const office = yield* register(reviewClaim);
-
-    const add = (key: SealId, n: number, fail = false) =>
-      office.ask(adds, key, (requestId) => ({
-        fail,
-        n,
-        requestId,
-        type: "ADD",
-      }));
-
-    return {
-      add,
-      adds,
-      close: Scope.close(scope, Exit.void),
-      family,
-      mailroom,
-      office,
-      /** Runs `effect` with this activation's Mailroom, as its tools would. */
-      provide: <A, E>(
-        effect: Effect.Effect<A, E, Mailroom | MailroomTelemetry>
-      ) => Effect.provideContext(effect, services),
-      register,
-      telemetry,
-    };
+        for (const observe of world.commitObservers) {
+          observe(key, total);
+        }
+      }),
+    gate: world.passGate,
+    linger: world.passLinger,
+    reply: adds.reply,
   });
+
+  const family = Context.get(services, KeyedActorFamily);
+
+  const register = (claim: (key: SealId) => ClaimKey) =>
+    family
+      .register({
+        ...readersFor<typeof toy>(
+          (snapshot) => snapshot.context["accepted"],
+          (snapshot) => snapshot.hasTag("busy")
+        ),
+        cancel: (requestId) => ({ requestId, type: "cancel" as const }),
+        claim,
+        hydrate: (key: SealId) =>
+          Effect.gen(function* hydrate() {
+            world.hydrations.set(key, (world.hydrations.get(key) ?? 0) + 1);
+
+            for (const observe of world.hydrateObservers) {
+              observe(key);
+            }
+
+            yield* world.passHydration;
+
+            const actor = yield* createEffectActor(toy, {
+              input: { key, total: world.disk.get(key) ?? 0 },
+            });
+
+            world.actors.push(actor);
+            world.writers.live += 1;
+            world.writers.peak = Math.max(
+              world.writers.peak,
+              world.writers.live
+            );
+            yield* Effect.addFinalizer(() =>
+              world.passFinalizer.pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    world.writers.live -= 1;
+                    world.flushed.push(key);
+                  })
+                )
+              )
+            );
+
+            return actor;
+          }),
+      })
+      .pipe(Effect.provideService(Desk, desk));
+
+  const office = yield* register(reviewClaim);
+
+  const add = (key: SealId, n: number, fail = false) =>
+    office.ask(adds, key, (requestId) => ({
+      fail,
+      n,
+      requestId,
+      type: "ADD",
+    }));
+
+  return {
+    add,
+    adds,
+    close: Scope.close(scope, Exit.void),
+    family,
+    mailroom,
+    office,
+    /** Runs `effect` with this activation's Mailroom, as its tools would. */
+    provide: <A, E>(
+      effect: Effect.Effect<A, E, Mailroom | MailroomTelemetry>
+    ) => Effect.provideContext(effect, services),
+    register,
+    telemetry,
+  };
+});
 
 const scenario = <A, E>(
   body: (world: World) => Effect.Effect<A, E, Scope.Scope>
@@ -1051,16 +1050,15 @@ test("ordinary asks on two keys spend their 120-second deadline in the queue", (
     Effect.gen(function* queueDeadline() {
       const a = yield* activate(world);
 
-      const occupy = (key: SealId) =>
-        Effect.gen(function* occupyWriter() {
-          assert.equal(yield* a.add(key, 1), 1);
-          const gate = yield* world.hold;
-          yield* Effect.addFinalizer(() => gate.release);
-          assert.equal(yield* a.office.direct(key, { type: "PAUSE" }), true);
-          yield* gate.entered;
+      const occupy = Effect.fnUntraced(function* occupyWriter(key: SealId) {
+        assert.equal(yield* a.add(key, 1), 1);
+        const gate = yield* world.hold;
+        yield* Effect.addFinalizer(() => gate.release);
+        assert.equal(yield* a.office.direct(key, { type: "PAUSE" }), true);
+        yield* gate.entered;
 
-          return gate;
-        });
+        return gate;
+      });
 
       const first = freshSeal();
       const second = freshSeal();

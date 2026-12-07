@@ -390,31 +390,32 @@ const same = (a: Row | undefined, b: Row | undefined) =>
     a.delivered === b.delivered);
 
 /** Reads the saved runs at an acknowledgment and keeps that checked snapshot as the next step's baseline. */
-const judge = (world: World, step: string, expectation: Expectation) =>
-  Effect.gen(function* judged() {
-    const { model, rows: pre } = world;
-    const post = yield* world.readRows;
+const judge = Effect.fnUntraced(function* judged(
+  world: World,
+  step: string,
+  expectation: Expectation
+) {
+  const { model, rows: pre } = world;
+  const post = yield* world.readRows;
 
-    for (const call of CALL_NAMES) {
-      const before = pre.get(call);
-      const allowed = expectation[call];
-      const actual = post.get(call);
+  for (const call of CALL_NAMES) {
+    const before = pre.get(call);
+    const allowed = expectation[call];
+    const actual = post.get(call);
 
-      if (!(
-        allowed?.some((row) => same(row, actual)) ?? same(before, actual)
-      )) {
-        return yield* new Violation({
-          actual: show(actual),
-          call,
-          expected: (allowed ?? [before]).map(show),
-          step,
-          trace: [...model.trace],
-        });
-      }
+    if (!(allowed?.some((row) => same(row, actual)) ?? same(before, actual))) {
+      return yield* new Violation({
+        actual: show(actual),
+        call,
+        expected: (allowed ?? [before]).map(show),
+        step,
+        trace: [...model.trace],
+      });
     }
+  }
 
-    world.rows = post;
-  });
+  world.rows = post;
+});
 
 interface World {
   readonly host: FakeHost;
@@ -429,32 +430,34 @@ const sessionRecord = (world: World, name: SessionName) =>
   world.host.record(SESSION[name]);
 
 /** The Liaison's subagent call: a fresh launch, or a follow-up to session A. Keeps the title and prompt it sent on. */
-const launch = (world: World, call: CallName) =>
-  Effect.gen(function* launched() {
-    const { followUp, prompt } = CALLS[call];
+const launch = Effect.fnUntraced(function* launched(
+  world: World,
+  call: CallName
+) {
+  const { followUp, prompt } = CALLS[call];
 
-    const event = {
-      agent: "directorate_liaison",
-      id: call,
-      input: {
-        agent: "directorate_auditor",
-        description: "probe",
-        prompt,
-        ...(followUp && { sessionID: SESSION.A }),
-      },
-      sessionID: LEAD,
-      tool: "subagent",
-    };
+  const event = {
+    agent: "directorate_liaison",
+    id: call,
+    input: {
+      agent: "directorate_auditor",
+      description: "probe",
+      prompt,
+      ...(followUp && { sessionID: SESSION.A }),
+    },
+    sessionID: LEAD,
+    tool: "subagent",
+  };
 
-    world.model.launched.set(call, yield* now);
-    yield* world.host.hook("execute.before", event);
+  world.model.launched.set(call, yield* now);
+  yield* world.host.hook("execute.before", event);
 
-    if (followUp) {
-      world.model.followUpText = event.input.prompt;
-    } else {
-      world.model.titles.set(call, event.input.description);
-    }
-  });
+  if (followUp) {
+    world.model.followUpText = event.input.prompt;
+  } else {
+    world.model.titles.set(call, event.input.description);
+  }
+});
 
 const itemText = (world: World, item: ItemName) => {
   const text = world.model.followUpText ?? "";
@@ -487,136 +490,141 @@ const MOVES = {
   { event: string; from: ItemState; to: ItemState }
 >;
 
-const applyReturned = (
+const applyReturned = Effect.fnUntraced(function* returned(
   world: World,
   { call, outcome }: typeof ReturnedStep.Type
-) =>
-  Effect.gen(function* returned() {
-    const { host, model } = world;
+) {
+  const { host, model } = world;
 
-    if (!model.launched.has(call) || model.returned.has(call)) {
-      return false;
-    }
+  if (!model.launched.has(call) || model.returned.has(call)) {
+    return false;
+  }
 
-    model.returned.add(call);
-    const sessionID = SESSION[CALLS[call].session];
+  model.returned.add(call);
+  const sessionID = SESSION[CALLS[call].session];
 
-    yield* host.hook(
-      "execute.after",
-      outcome === "error"
-        ? {
-            error: { message: "subagent failed" },
-            id: call,
-            sessionID: LEAD,
-            status: "error",
-            tool: "subagent",
-          }
-        : {
-            id: call,
-            result: {
-              content: `<subagent sessionID="${sessionID}" state="${outcome}">`,
-              metadata: { metadata: { sessionID, status: outcome } },
-            },
-            sessionID: LEAD,
-            status: "completed",
-            tool: "subagent",
-          }
-    );
+  yield* host.hook(
+    "execute.after",
+    outcome === "error"
+      ? {
+          error: { message: "subagent failed" },
+          id: call,
+          sessionID: LEAD,
+          status: "error",
+          tool: "subagent",
+        }
+      : {
+          id: call,
+          result: {
+            content: `<subagent sessionID="${sessionID}" state="${outcome}">`,
+            metadata: { metadata: { sessionID, status: outcome } },
+          },
+          sessionID: LEAD,
+          status: "completed",
+          tool: "subagent",
+        }
+  );
 
-    return true;
-  });
+  return true;
+});
 
 /** The first move takes the item on; a told repeat is a duplicate of the event; anything else does not apply. */
-const applyInbox = (world: World, move: typeof InboxMove.Type) =>
-  Effect.gen(function* inbox() {
-    const { host, model } = world;
+const applyInbox = Effect.fnUntraced(function* inbox(
+  world: World,
+  move: typeof InboxMove.Type
+) {
+  const { host, model } = world;
 
-    if (model.followUpText === undefined) {
-      return false;
-    }
+  if (model.followUpText === undefined) {
+    return false;
+  }
 
-    const state = model.items.get(move.item) ?? "absent";
-    const { event, from, to } = MOVES[move.action];
+  const state = model.items.get(move.item) ?? "absent";
+  const { event, from, to } = MOVES[move.action];
 
-    if (state !== from && !(state === to && move.told)) {
-      return false;
-    }
+  if (state !== from && !(state === to && move.told)) {
+    return false;
+  }
 
-    const inboxID = ITEM[move.item];
-    const text = itemText(world, move.item);
+  const inboxID = ITEM[move.item];
+  const text = itemText(world, move.item);
 
-    if (state === from) {
-      model.items.set(move.item, to);
-    }
+  if (state === from) {
+    model.items.set(move.item, to);
+  }
 
-    if (state === from && move.action === "Deliver") {
-      const at = yield* now;
-      start(sessionRecord(world, "A"), at, {
-        at,
-        id: inboxID,
-        kind: "input",
-        text,
-      });
-    }
-
-    if (move.told) {
-      yield* host.emit(
-        event,
-        move.action === "Enqueue"
-          ? {
-              inboxID,
-              item: { payload: { text }, type: "user" },
-              sessionID: SESSION.A,
-            }
-          : { inboxID, sessionID: SESSION.A }
-      );
-    }
-
-    return true;
-  });
-
-const applyEnd = (world: World, end: typeof HostEnd.Type) =>
-  Effect.gen(function* ended() {
-    // An end may share the millisecond of its start; the host stamps it after the previous end all the same.
-    finish(
-      sessionRecord(world, end.session),
-      yield* now,
-      endingOutcome(end.ending),
-      `msg_turn_${world.model.moment}`
-    );
-
-    if (end.told) {
-      const [type, data] = END_EVENTS[end.ending];
-      yield* world.host.emit(type, {
-        ...data,
-        sessionID: SESSION[end.session],
-      });
-    }
-
-    return true;
-  });
-
-const applyResume = (world: World, { session }: typeof ResumeStep.Type) =>
-  Effect.gen(function* resumed() {
+  if (state === from && move.action === "Deliver") {
     const at = yield* now;
-
-    // The step that calls the tool is the resumed execution's first message.
-    start(sessionRecord(world, session), at, {
+    start(sessionRecord(world, "A"), at, {
       at,
-      id: `msg_step_${world.model.moment}`,
-      kind: "step",
+      id: inboxID,
+      kind: "input",
+      text,
     });
+  }
 
-    yield* world.host.hook("execute.before", {
-      agent: "directorate_auditor",
-      id: `read_${world.model.moment}`,
-      input: {},
-      sessionID: SESSION[session],
-      tool: "directorate_read",
+  if (move.told) {
+    yield* host.emit(
+      event,
+      move.action === "Enqueue"
+        ? {
+            inboxID,
+            item: { payload: { text }, type: "user" },
+            sessionID: SESSION.A,
+          }
+        : { inboxID, sessionID: SESSION.A }
+    );
+  }
+
+  return true;
+});
+
+const applyEnd = Effect.fnUntraced(function* ended(
+  world: World,
+  end: typeof HostEnd.Type
+) {
+  // An end may share the millisecond of its start; the host stamps it after the previous end all the same.
+  finish(
+    sessionRecord(world, end.session),
+    yield* now,
+    endingOutcome(end.ending),
+    `msg_turn_${world.model.moment}`
+  );
+
+  if (end.told) {
+    const [type, data] = END_EVENTS[end.ending];
+    yield* world.host.emit(type, {
+      ...data,
+      sessionID: SESSION[end.session],
     });
+  }
 
-    return true;
+  return true;
+});
+
+const applyResume = Effect.fnUntraced(function* resumed(
+  world: World,
+  { session }: typeof ResumeStep.Type
+) {
+  const at = yield* now;
+
+  // The step that calls the tool is the resumed execution's first message.
+  start(sessionRecord(world, session), at, {
+    at,
+    id: `msg_step_${world.model.moment}`,
+    kind: "step",
   });
+
+  yield* world.host.hook("execute.before", {
+    agent: "directorate_auditor",
+    id: `read_${world.model.moment}`,
+    input: {},
+    sessionID: SESSION[session],
+    tool: "directorate_read",
+  });
+
+  return true;
+});
 
 const tick = TestClock.adjust("1 millis").pipe(Effect.as(true));
 
@@ -655,22 +663,25 @@ const noteHeard = (model: Model, cmd: HostStep, pre: Rows) =>
   );
 
 /** Runs one live step: applies it, then checks every saved run against what its evidence allows. */
-const liveStep = (world: World, cmd: HostStep, label: string) =>
-  Effect.gen(function* step() {
-    const { model, rows: pre } = world;
-    const expectation = expectLive(cmd, pre, model, yield* now);
+const liveStep = Effect.fnUntraced(function* step(
+  world: World,
+  cmd: HostStep,
+  label: string
+) {
+  const { model, rows: pre } = world;
+  const expectation = expectLive(cmd, pre, model, yield* now);
 
-    if (!(yield* applyLive(world, cmd))) {
-      model.trace.push(`${label} ${describe(cmd)} (does not apply: skipped)`);
+  if (!(yield* applyLive(world, cmd))) {
+    model.trace.push(`${label} ${describe(cmd)} (does not apply: skipped)`);
 
-      return;
-    }
+    return;
+  }
 
-    model.trace.push(`${label} ${describe(cmd)}`);
+  model.trace.push(`${label} ${describe(cmd)}`);
 
-    yield* judge(world, label, expectation);
-    noteHeard(model, cmd, pre);
-  });
+  yield* judge(world, label, expectation);
+  noteHeard(model, cmd, pre);
+});
 
 /** Deliver or Cancel of an item never queued queues it first, as its own checked step. */
 const queuedFirst = (world: World, cmd: HostStep) =>
@@ -707,61 +718,62 @@ const hostStep = (world: World, generated: Generated, label: string) =>
   );
 
 /** Launches and claims are checked like every other step: they create or link only their own call's run. */
-const setupStep = (
+const setupStep = Effect.fnUntraced(function* setup(
   world: World,
   step: typeof LaunchStep.Type | typeof CreatedStep.Type,
   label: string
-) =>
-  Effect.gen(function* setup() {
-    const { model, rows: pre } = world;
-    const expectation: Expectation = {};
+) {
+  const { model, rows: pre } = world;
+  const expectation: Expectation = {};
 
-    yield* Match.value(step).pipe(
-      Match.tag("Launch", ({ call }) => {
+  yield* Match.value(step).pipe(
+    Match.tag("Launch", ({ call }) => {
+      expectation[call] = [
+        {
+          delivered: false,
+          inbox: undefined,
+          session: CALLS[call].followUp ? SESSION.A : undefined,
+          status: "launching",
+        },
+      ];
+
+      return launch(world, call);
+    }),
+    Match.tag("Created", ({ session }) => {
+      const call = FRESH[session];
+      const row = pre.get(call);
+
+      if (row?.status === "launching" && !row.session) {
         expectation[call] = [
-          {
-            delivered: false,
-            inbox: undefined,
-            session: CALLS[call].followUp ? SESSION.A : undefined,
-            status: "launching",
-          },
+          { ...row, session: SESSION[session], status: "running" },
         ];
+      }
 
-        return launch(world, call);
-      }),
-      Match.tag("Created", ({ session }) => {
-        const call = FRESH[session];
-        const row = pre.get(call);
+      return world.host.emit("session.created", {
+        agent: "directorate_auditor",
+        parentID: LEAD,
+        sessionID: SESSION[session],
+        title: model.titles.get(call) ?? "",
+      });
+    }),
+    Match.exhaustive
+  );
 
-        if (row?.status === "launching" && !row.session) {
-          expectation[call] = [
-            { ...row, session: SESSION[session], status: "running" },
-          ];
-        }
-
-        return world.host.emit("session.created", {
-          agent: "directorate_auditor",
-          parentID: LEAD,
-          sessionID: SESSION[session],
-          title: model.titles.get(call) ?? "",
-        });
-      }),
-      Match.exhaustive
-    );
-
-    model.trace.push(`${label} ${describe(step)}`);
-    yield* judge(world, label, expectation);
-  });
+  model.trace.push(`${label} ${describe(step)}`);
+  yield* judge(world, label, expectation);
+});
 
 /** A plugin reload changes no saved run; the new instance must still route what follows. */
-const reloadStep = (world: World, label: string) =>
-  Effect.gen(function* reload() {
-    yield* world.plugin.close;
-    world.plugin = yield* loadPlugin(world.host, world.stateDir);
-    world.readRows = rowsOf(world.plugin);
-    world.model.trace.push(`${label} Reload`);
-    yield* judge(world, label, {});
-  });
+const reloadStep = Effect.fnUntraced(function* reload(
+  world: World,
+  label: string
+) {
+  yield* world.plugin.close;
+  world.plugin = yield* loadPlugin(world.host, world.stateDir);
+  world.readRows = rowsOf(world.plugin);
+  world.model.trace.push(`${label} Reload`);
+  yield* judge(world, label, {});
+});
 
 const runStep = (world: World, step: TraceStep, label: string) =>
   Effect.suspend(() => {
@@ -953,6 +965,32 @@ test(
 
 const statuses = (rows: Rows) =>
   Object.fromEntries(CALL_NAMES.map((call) => [call, show(rows.get(call))]));
+
+test("the in-memory filesystem rejects a second exclusive create without overwriting", () =>
+  runPromise(
+    Effect.gen(function* exclusiveCreate() {
+      const fs = yield* FileSystem.FileSystem;
+      const file = "/mem/claim";
+      yield* fs.writeFileString(file, "original", { flag: "wx" });
+
+      const failure = yield* Effect.flip(
+        fs.writeFileString(file, "replacement", { flag: "wx" })
+      );
+
+      assert.match(failure.message, /^AlreadyExists:/u);
+      assert.equal(yield* fs.readFileString(file), "original");
+    }).pipe(Effect.provide(memoryFileSystemLayer))
+  ));
+
+test("the in-memory filesystem fails a missing-file read", () =>
+  runPromise(
+    Effect.gen(function* missingRead() {
+      const fs = yield* FileSystem.FileSystem;
+      const failure = yield* Effect.flip(fs.readFileString("/mem/missing"));
+
+      assert.match(failure.message, /^NotFound:/u);
+    }).pipe(Effect.provide(memoryFileSystemLayer))
+  ));
 
 test("a stale completion leaves a queued follow-up alone, even in the same millisecond; its own delivered execution settles it", () =>
   runPromise(

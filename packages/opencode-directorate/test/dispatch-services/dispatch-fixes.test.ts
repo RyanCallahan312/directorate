@@ -261,12 +261,15 @@ const fakeHost = Effect.gen(function* fakeHost() {
   };
 
   /** Resolves once the consumer has handled the event. */
-  const emit = (type: string, data: EventData, created = 0) =>
-    Effect.gen(function* emitted() {
-      const handled = yield* Deferred.make<true>();
-      yield* Queue.offer(queue, { event: { created, data, type }, handled });
-      yield* Deferred.await(handled);
-    });
+  const emit = Effect.fnUntraced(function* emitted(
+    type: string,
+    data: EventData,
+    created = 0
+  ) {
+    const handled = yield* Deferred.make<true>();
+    yield* Queue.offer(queue, { event: { created, data, type }, handled });
+    yield* Deferred.await(handled);
+  });
 
   // SAFETY: dispatch and the Review ports touch only the host domains above.
   const host = Object.assign(Object.create(null) as Plugin.Context, ctx);
@@ -280,30 +283,31 @@ const fakeHost = Effect.gen(function* fakeHost() {
 });
 
 /** Records whose seal.json writes fail while `failing` holds, as a full disk or a revoked permission would. */
-const failingRecords = (failing: Ref.Ref<boolean>) =>
-  Effect.gen(function* recordsFailingOnDemand() {
-    const real = yield* FileSystem.FileSystem;
+const failingRecords = Effect.fnUntraced(function* recordsFailingOnDemand(
+  failing: Ref.Ref<boolean>
+) {
+  const real = yield* FileSystem.FileSystem;
 
-    const fs = FileSystem.FileSystem.of({
-      ...real,
-      rename: (from, to) =>
-        Effect.flatMap(Ref.get(failing), (fail) =>
-          fail && to.endsWith("seal.json")
-            ? Effect.fail(
-                PlatformError.badArgument({
-                  description: `refused to replace ${to}`,
-                  method: "rename",
-                  module: "FileSystem",
-                })
-              )
-            : real.rename(from, to)
-        ),
-    });
-
-    return Layer.fresh(Records.layer).pipe(
-      Layer.provide(Layer.succeed(FileSystem.FileSystem, fs))
-    );
+  const fs = FileSystem.FileSystem.of({
+    ...real,
+    rename: (from, to) =>
+      Effect.flatMap(Ref.get(failing), (fail) =>
+        fail && to.endsWith("seal.json")
+          ? Effect.fail(
+              PlatformError.badArgument({
+                description: `refused to replace ${to}`,
+                method: "rename",
+                module: "FileSystem",
+              })
+            )
+          : real.rename(from, to)
+      ),
   });
+
+  return Layer.fresh(Records.layer).pipe(
+    Layer.provide(Layer.succeed(FileSystem.FileSystem, fs))
+  );
+});
 
 /** A sealed review owned by LEAD, with dispatch registered over a door whose seal saves fail on demand. */
 const withDispatch = <A, E>(

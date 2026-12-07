@@ -72,31 +72,32 @@ const recordsWith = (files: FileSystem.FileSystem) =>
 const STOPS = ["ledger.json", "seal.json", "commit.json"] as const;
 
 /** Fail a replacement or journal retirement at the filesystem boundary. */
-const stoppingAt = (stop: (typeof STOPS)[number] | "journal publication") =>
-  Effect.gen(function* stopping() {
-    const real = yield* FileSystem.FileSystem;
-    const paths = yield* Path.Path;
+const stoppingAt = Effect.fnUntraced(function* stopping(
+  stop: (typeof STOPS)[number] | "journal publication"
+) {
+  const real = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
 
-    const injected = badArgument({
-      description: `injected stop at ${stop}`,
-      method: "rename",
-      module: "FileSystem",
-    });
-
-    return FileSystem.FileSystem.of({
-      ...real,
-      remove: (path, options) =>
-        stop === "commit.json" && path.endsWith("commit.json")
-          ? Effect.fail(injected)
-          : real.remove(path, options),
-      rename: (from, to) =>
-        stop !== "commit.json" &&
-        paths.basename(to) ===
-          (stop === "journal publication" ? "commit.json" : stop)
-          ? Effect.fail(injected)
-          : real.rename(from, to),
-    });
+  const injected = badArgument({
+    description: `injected stop at ${stop}`,
+    method: "rename",
+    module: "FileSystem",
   });
+
+  return FileSystem.FileSystem.of({
+    ...real,
+    remove: (path, options) =>
+      stop === "commit.json" && path.endsWith("commit.json")
+        ? Effect.fail(injected)
+        : real.remove(path, options),
+    rename: (from, to) =>
+      stop !== "commit.json" &&
+      paths.basename(to) ===
+        (stop === "journal publication" ? "commit.json" : stop)
+        ? Effect.fail(injected)
+        : real.rename(from, to),
+  });
+});
 
 const fixtureLedger = Schema.decodeUnknownSync(Ledger)(storedLedger);
 

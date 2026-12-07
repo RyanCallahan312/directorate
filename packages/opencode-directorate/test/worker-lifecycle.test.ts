@@ -38,7 +38,8 @@ const ready = (root: string) =>
       Effect.retry({
         schedule: Schedule.spaced(10),
         while: ({ reason }) => notFound(reason),
-      })
+      }),
+      Effect.timeout("3 seconds")
     )
   );
 
@@ -195,7 +196,7 @@ test.concurrent(
             try {
               const record = await Effect.runPromise(
                 ready(root).pipe(Effect.provide(NodeFileSystem.layer)),
-                { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
+                { signal }
               );
 
               const [workerPid, childPid] = record.split(" ").map(Number);

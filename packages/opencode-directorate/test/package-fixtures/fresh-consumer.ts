@@ -23,23 +23,24 @@ const packageIdentity = Schema.Struct({
 
 const exactVersion = /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/u;
 
-export const releaseSandbox = (repo: string) =>
-  Effect.gen(function* makeReleaseSandbox() {
-    const fs = yield* FileSystem.FileSystem;
+export const releaseSandbox = Effect.fnUntraced(function* makeReleaseSandbox(
+  repo: string
+) {
+  const fs = yield* FileSystem.FileSystem;
 
-    const temporary = yield* fs.makeTempDirectoryScoped({
-      prefix: "directorate-release-consumer-",
-    });
-
-    const root = yield* fs.realPath(temporary);
-    const checkout = yield* fs.realPath(repo);
-    assert.ok(
-      !`${root}${path.sep}`.startsWith(`${checkout}${path.sep}`),
-      "Release consumer must be outside repository ancestry; set TMPDIR to an external directory"
-    );
-
-    return root;
+  const temporary = yield* fs.makeTempDirectoryScoped({
+    prefix: "directorate-release-consumer-",
   });
+
+  const root = yield* fs.realPath(temporary);
+  const checkout = yield* fs.realPath(repo);
+  assert.ok(
+    !`${root}${path.sep}`.startsWith(`${checkout}${path.sep}`),
+    "Release consumer must be outside repository ancestry; set TMPDIR to an external directory"
+  );
+
+  return root;
+});
 
 export const freshRegistryInstall = async (
   root: string,

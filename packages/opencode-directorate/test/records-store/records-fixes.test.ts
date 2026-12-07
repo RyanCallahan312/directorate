@@ -97,19 +97,18 @@ const discoveryWith = (files: FileSystem.FileSystem) =>
   );
 
 /** The platform's filesystem with `rename` failing for destinations whose name ends with `name`. */
-const failingRename = (name: string) =>
-  Effect.gen(function* renameFailing() {
-    const real = yield* FileSystem.FileSystem;
-    const paths = yield* Path.Path;
+const failingRename = Effect.fnUntraced(function* renameFailing(name: string) {
+  const real = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
 
-    return FileSystem.FileSystem.of({
-      ...real,
-      rename: (from, to) =>
-        to.endsWith(name)
-          ? real.rename(from, paths.join(from, "missing", "nowhere"))
-          : real.rename(from, to),
-    });
+  return FileSystem.FileSystem.of({
+    ...real,
+    rename: (from, to) =>
+      to.endsWith(name)
+        ? real.rename(from, paths.join(from, "missing", "nowhere"))
+        : real.rename(from, to),
   });
+});
 
 /** An ActiveSeal whose reviews stand still at once and that says a review has a live writer when `claimed` does. */
 const activeSeal = (claimed: (id: string) => boolean = () => false) =>

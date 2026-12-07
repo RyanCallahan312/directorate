@@ -195,75 +195,70 @@ const SETTLE_MS = 5000;
  * Advances only when the hook under test meets the expected wedge. For hooks
  * expected to answer immediately, leave virtual time at zero throughout.
  */
-const virtualMillis = (
+const virtualMillis = Effect.fnUntraced(function* timed(
   hook: () => Promise<object> | Promise<void>,
   blocked?: Effect.Effect<void> | "disk"
-) =>
-  Effect.gen(function* timed() {
-    const diskRead = yield* Latch.make();
-    const started = yield* Clock.currentTimeMillis;
+) {
+  const diskRead = yield* Latch.make();
+  const started = yield* Clock.currentTimeMillis;
 
-    const invoke =
-      blocked === "disk"
-        ? () => diskEntryForHook.run(() => diskRead.openUnsafe(), hook)
-        : hook;
+  const invoke =
+    blocked === "disk"
+      ? () => diskEntryForHook.run(() => diskRead.openUnsafe(), hook)
+      : hook;
 
-    const running = yield* Effect.promise(async () => {
-      await invoke();
-    }).pipe(Effect.forkChild);
+  const running = yield* Effect.promise(async () => {
+    await invoke();
+  }).pipe(Effect.forkChild);
 
-    const returned = Fiber.join(running).pipe(Effect.as("returned" as const));
+  const returned = Fiber.join(running).pipe(Effect.as("returned" as const));
 
-    // Each race starts its own watchdog: after a blocked read, the hook gets a fresh
-    // wall-clock bound to finish once virtual time has reached the deadline.
-    const realBound = wallSleep(SETTLE_MS).pipe(Effect.as("bound" as const));
+  // Each race starts its own watchdog: after a blocked read, the hook gets a fresh
+  // wall-clock bound to finish once virtual time has reached the deadline.
+  const realBound = wallSleep(SETTLE_MS).pipe(Effect.as("bound" as const));
 
-    if (blocked !== undefined) {
-      const first = yield* Effect.raceAllFirst([
-        returned,
-        (blocked === "disk" ? diskRead.await : blocked).pipe(
-          Effect.as("blocked" as const)
-        ),
-        realBound,
-      ]);
+  if (blocked !== undefined) {
+    const first = yield* Effect.raceAllFirst([
+      returned,
+      (blocked === "disk" ? diskRead.await : blocked).pipe(
+        Effect.as("blocked" as const)
+      ),
+      realBound,
+    ]);
 
-      if (first === "blocked") {
-        yield* TestClock.adjust(HOOK_DEADLINE);
-      } else {
-        return first === "returned"
-          ? Option.some((yield* Clock.currentTimeMillis) - started)
-          : Option.none<number>();
-      }
+    if (first === "blocked") {
+      yield* TestClock.adjust(HOOK_DEADLINE);
+    } else {
+      return first === "returned"
+        ? Option.some((yield* Clock.currentTimeMillis) - started)
+        : Option.none<number>();
     }
+  }
 
-    const done = yield* Effect.raceFirst(returned, realBound);
+  const done = yield* Effect.raceFirst(returned, realBound);
 
-    return done === "returned"
-      ? Option.some((yield* Clock.currentTimeMillis) - started)
-      : Option.none<number>();
-  });
+  return done === "returned"
+    ? Option.some((yield* Clock.currentTimeMillis) - started)
+    : Option.none<number>();
+});
 
 /** Runs a hook on the test clock (`virtualMillis`), asserting it returned by HOOK_DEADLINE without scanning the store. */
-const returnsInTime = (
+const returnsInTime = Effect.fnUntraced(function* timed(
   what: string,
   hook: () => Promise<object> | Promise<void>,
   blocked?: Effect.Effect<void> | "disk"
-) =>
-  Effect.gen(function* timed() {
-    const before = scans.length;
-    const took = yield* virtualMillis(hook, blocked);
+) {
+  const before = scans.length;
+  const took = yield* virtualMillis(hook, blocked);
 
-    assert.ok(
-      Option.exists(
-        took,
-        (millis) => millis <= Duration.toMillis(HOOK_DEADLINE)
-      ),
-      `${what} returned within ${Duration.format(HOOK_DEADLINE)} of the test clock (took ${Option.match(took, { onNone: () => "longer", onSome: (millis) => `${millis} ms` })})`
-    );
-    assert.equal(scans.length - before, 0, `${what}: no scan of the store`);
+  assert.ok(
+    Option.exists(took, (millis) => millis <= Duration.toMillis(HOOK_DEADLINE)),
+    `${what} returned within ${Duration.format(HOOK_DEADLINE)} of the test clock (took ${Option.match(took, { onNone: () => "longer", onSome: (millis) => `${millis} ms` })})`
+  );
+  assert.equal(scans.length - before, 0, `${what}: no scan of the store`);
 
-    return Option.getOrElse(took, () => Number.POSITIVE_INFINITY);
-  });
+  return Option.getOrElse(took, () => Number.POSITIVE_INFINITY);
+});
 
 /** Forgets the process's hint that `session` works on `seal`, as a restart of the server would. */
 const forgetHints = (session: string, seal: string) =>
@@ -292,18 +287,19 @@ const hintOf = (session: string) =>
  * A plugin on the test clock over a fresh repository, its scans of the store watched and its disk wedgeable, and a review
  * its Liaison sealed with `input`.
  */
-const sealedOnTestClock = (input: Readonly<Record<string, number>> = {}) =>
-  Effect.gen(function* sealed() {
-    yield* TestClock.setTime(START);
-    const run = yield* watchedRunner;
-    const h = yield* Effect.promise(() => harness(repo(), undefined, run));
+const sealedOnTestClock = Effect.fnUntraced(function* sealed(
+  input: Readonly<Record<string, number>> = {}
+) {
+  yield* TestClock.setTime(START);
+  const run = yield* watchedRunner;
+  const h = yield* Effect.promise(() => harness(repo(), undefined, run));
 
-    const { content } = yield* Effect.promise(() =>
-      h.call("directorate_seal", { target: { kind: "local" }, ...input })
-    );
+  const { content } = yield* Effect.promise(() =>
+    h.call("directorate_seal", { target: { kind: "local" }, ...input })
+  );
 
-    return { h, seal: sealOf(content) };
-  });
+  return { h, seal: sealOf(content) };
+});
 
 const requestOf = (
   sessionID: string,

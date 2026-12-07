@@ -113,27 +113,26 @@ const makeHost = () => {
 };
 
 /** An open review stored under the state directory: its budget runs `minutes` from `at`. */
-const storeSeal = (at: DateTime.Utc, minutes: number) =>
-  Effect.gen(function* stored() {
-    const { create } = yield* RecordCreation;
-    const { commit } = yield* RecordCommit;
-    const id = freshSeal();
+const storeSeal = Effect.fnUntraced(function* stored(
+  at: DateTime.Utc,
+  minutes: number
+) {
+  const { create } = yield* RecordCreation;
+  const { commit } = yield* RecordCommit;
+  const id = freshSeal();
 
-    const seal = bareSeal({
-      budgetMinutes: minutes,
-      createdAt: at,
-      deadline: DateTime.add(at, { minutes }),
-      id,
-      ownerSession: LEAD,
-    });
-
-    yield* create(
-      id,
-      commit(id, { ledger: emptyLedger, out: undefined, seal })
-    );
-
-    return seal;
+  const seal = bareSeal({
+    budgetMinutes: minutes,
+    createdAt: at,
+    deadline: DateTime.add(at, { minutes }),
+    id,
+    ownerSession: LEAD,
   });
+
+  yield* create(id, commit(id, { ledger: emptyLedger, out: undefined, seal }));
+
+  return seal;
+});
 
 /**
  * Registers the suite under `name` for the implementation `makeLayer` builds. Each test builds it afresh, over a new
