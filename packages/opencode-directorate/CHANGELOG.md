@@ -1,5 +1,13 @@
 # @rc312/opencode-directorate
 
+## 0.3.2
+
+### Patch Changes
+
+- Adopt `@rc312/oxlint-rules` 0.4.0 presets (`base`, `effect-strict`, and `effect-starter`) on Oxlint 1.97.0, removing vendored `anti-slop` and migrated local lint rules while expanding end-to-end sentinel coverage.
+- Upgrade the repository's `effect-ts` skill references (`composition`, `data-boundaries`, and `ai-and-rpc`) and enable executable `ts test` example verification with per-fence unstable API permissions in CI.
+- Harden contract tests with `src`-vs-test Effect compiler scope witnesses, `@effect/tsgo` version parity checks, and a single-`effect`-installation realpath contract across workspace and adapter dependencies.
+
 ## 0.3.1
 
 ### Patch Changes
