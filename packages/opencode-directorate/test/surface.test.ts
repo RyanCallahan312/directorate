@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { Schema } from "effect";
 
 import { verifyLogs } from "./logs.ts";
-import { captureSurface } from "./surface.ts";
+import { captureSurface, captureToolInput } from "./surface.ts";
 
 afterEach(verifyLogs);
 
@@ -154,6 +154,32 @@ test("the host-facing surface matches test/stored/surface.json", async () => {
   if (found.length > 0) {
     assert.fail(`\n${found.join("\n\n")}`);
   }
+});
+
+test("directorate_export_list accepts an omitted before cursor and rejects null", async () => {
+  const input = await captureToolInput("directorate_export_list");
+  assert.ok(input, "directorate_export_list is registered");
+
+  const decode = Schema.decodeUnknownSync(input);
+  const cursor = { before: "directorate-20260301100000-123abc" };
+
+  assert.deepEqual(decode({}), {});
+  assert.deepEqual(decode(cursor), cursor);
+  assert.throws(
+    () => decode({ before: null }),
+    /Expected string.*\["before"\]/su
+  );
+
+  const { schema } = Schema.toJsonSchemaDocument(input);
+  const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject);
+  const before = jsonObject(jsonObject(schema["properties"])["before"]);
+  assert.equal(before["type"], "string", "the wire cursor excludes null");
+  const { required } = schema;
+
+  assert.ok(
+    !(Array.isArray(required) && required.includes("before")),
+    "the wire cursor can be omitted"
+  );
 });
 
 test("an added tool has a focused surface diff", () => {

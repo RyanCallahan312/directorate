@@ -218,24 +218,35 @@ test("directorate.json: an unknown key is rejected, not dropped", () => {
   assert.throws(() => settingsRoundTrip('{\n  "mdoe": "full"\n}\n'));
 });
 
+test("directorate.json: legacy settings without explicit panel seats still round-trip", () => {
+  const legacy = '{"panel":{"enabled":true}}';
+  assert.deepEqual(parseJson(settingsRoundTrip(legacy)), {
+    panel: { enabled: true },
+  });
+});
+
+test("directorate.json: an explicit empty panel seat list is rejected before normalization", () => {
+  assert.throws(
+    () => settingsRoundTrip('{"panel":{"enabled":true,"models":[]}}'),
+    /at least 1.*\["panel"\]\["models"\]/su
+  );
+});
+
 test("seal.json: the root re-applies the Window check, so a deadline before createdAt does not decode", () => {
-  const text = read("seal.json");
-  const stored = JSON.parse(text);
+  const createdAt = "2026-03-01T10:00:00.000Z";
+  const stored = { ...JSON.parse(read("seal.json")), createdAt };
+  const decode = Schema.decodeSync(SealJson);
 
   assert.throws(
     () =>
-      sealRoundTrip(
+      decode(
         JSON.stringify({ ...stored, deadline: "2026-03-01T09:59:59.999Z" })
       ),
     /deadline must not precede createdAt/u
   );
 
   // A deadline at createdAt is a spent window, not a broken one.
-  const spent = JSON.stringify(
-    { ...stored, deadline: stored.createdAt },
-    undefined,
-    2
-  );
+  const spent = JSON.stringify({ ...stored, deadline: createdAt });
 
   assert.deepEqual(parseJson(sealRoundTrip(spent)), parseJson(spent));
 });

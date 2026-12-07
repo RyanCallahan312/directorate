@@ -56,13 +56,13 @@ const decodeSkill = Schema.decodeUnknownSync(
 
 interface RegisteredTool {
   description: string;
-  input: Schema.Top;
+  input: Schema.Codec<unknown, unknown>;
   name: string;
   options?: Schema.Json;
 }
 
-/** Loads the plugin against a host that only records what it is handed, and returns the surface as JSON. */
-const captureSurfaceAt = async (state: string) => {
+/** Loads the plugin against a host that only records what it is handed. */
+const captureRegistrationsAt = async (state: string) => {
   const hooks: string[] = [];
   const subscriptions: Schema.Json[] = [];
   const subscribed = Latch.makeUnsafe();
@@ -174,13 +174,6 @@ const captureSurfaceAt = async (state: string) => {
     methods: Object.keys(definition.methods),
   }));
 
-  const toolEntries = tools.map(({ description, input, name, options }) => ({
-    description,
-    input: decodeJson(Schema.toJsonSchemaDocument(input)),
-    name,
-    options: options ?? null,
-  }));
-
   return {
     agents,
     commands: commandEntries,
@@ -188,18 +181,40 @@ const captureSurfaceAt = async (state: string) => {
     rpcs: rpcEntries,
     skills: skillEntries,
     subscriptions,
-    tools: toolEntries,
+    tools,
   };
 };
 
-export const captureSurface = () =>
+const captureRegistrations = () =>
   runPromise(
     Scratch.makeScratchDir("directorate-surface-", { realPath: true }).pipe(
-      Effect.flatMap((state) => Effect.promise(() => captureSurfaceAt(state))),
+      Effect.flatMap((state) =>
+        Effect.promise(() => captureRegistrationsAt(state))
+      ),
       Effect.scoped,
       Effect.provide(NodeFileSystem.layer)
     )
   );
+
+export const captureSurface = async () => {
+  const { tools, ...surface } = await captureRegistrations();
+
+  return {
+    ...surface,
+    tools: tools.map(({ description, input, name, options }) => ({
+      description,
+      input: decodeJson(Schema.toJsonSchemaDocument(input)),
+      name,
+      options: options ?? null,
+    })),
+  };
+};
+
+export const captureToolInput = async (name: string) => {
+  const { tools } = await captureRegistrations();
+
+  return tools.find((tool) => tool.name === name)?.input;
+};
 
 if (import.meta.main) {
   const target = path.join(import.meta.dirname, "stored/surface.json");

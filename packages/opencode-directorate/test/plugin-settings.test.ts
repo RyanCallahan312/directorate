@@ -6,6 +6,7 @@ import { Effect, FileSystem, Path, Schema } from "effect";
 
 import { DEFAULT_BUDGET, PANEL_BUDGET_FACTOR } from "../src/review/request.ts";
 import { SealJson } from "../src/seal/record.ts";
+import type { WriteInput, WriteResult } from "../src/settings/rpc.ts";
 import { readText, runScoped, scopedTest, writeText } from "./effect-test.ts";
 import {
   globalSettings,
@@ -370,6 +371,44 @@ test(
       );
       assert.equal(yield* readText(globalSettings), '{"mode":"full"}\n');
     }
+  })
+);
+
+test(
+  "settings write RPC rejects invalid previous and writes when previous is omitted",
+  scopedTest(function* validatesWriteIngress() {
+    const fs = yield* FileSystem.FileSystem;
+    const { client, rpcs } = yield* Effect.promise(() => harness(repo()));
+    // The fake client validates the definition it receives before invoking the registered handler.
+    assert.equal(rpcs.get(DirectorateRpc.id)?.definition, DirectorateRpc);
+
+    const write = present(client.rpc(DirectorateRpc)["write"]);
+
+    const input = {
+      scope: "global",
+      settings: { mode: "full" },
+    } satisfies WriteInput;
+
+    yield* Effect.promise(() =>
+      assert.rejects(write({ ...input, previous: { mode: "unsupported" } }), {
+        message: 'Expected "default" | "code-quality" | "full"',
+      })
+    );
+    assert.equal(yield* fs.exists(globalSettings), false);
+
+    const saved = yield* Effect.promise(() => write(input));
+
+    const expected = {
+      effective: "mode full",
+      path: globalSettings,
+      removed: false,
+    } satisfies WriteResult;
+
+    assert.deepEqual(saved, expected);
+    assert.deepEqual(
+      JSON.parse(yield* readText(globalSettings)),
+      input.settings
+    );
   })
 );
 
