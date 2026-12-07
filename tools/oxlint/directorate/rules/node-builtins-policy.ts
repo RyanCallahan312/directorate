@@ -415,50 +415,6 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
       "Provides synchronous on-disk seal and settings fixtures used by plugin lifecycle tests.",
   },
   {
-    allowedMembers: ["mkdirSync", "unlinkSync", "writeFileSync"],
-    module: "node:fs",
-    path: `${tests}/records-store/records-find.test.ts`,
-    reason:
-      "Builds intact and damaged on-disk record fixtures before the Effect store opens them.",
-  },
-  {
-    allowedMembers: [
-      "existsSync",
-      "mkdirSync",
-      "readFileSync",
-      "readdirSync",
-      "rmSync",
-      "symlinkSync",
-      "utimesSync",
-      "writeFileSync",
-    ],
-    module: "node:fs",
-    path: `${tests}/records-store/records-fixes.test.ts`,
-    reason:
-      "Stages interrupted writes, symlinks, and stale lock timestamps and inspects real files at the fault boundaries.",
-  },
-  {
-    allowedMembers: ["existsSync", "readFileSync", "statSync", "writeFileSync"],
-    module: "node:fs",
-    path: `${tests}/records-store/records-journal.test.ts`,
-    reason:
-      "Witnesses synchronous crash-recovery states, including exact bytes and native file permissions.",
-  },
-  {
-    allowedMembers: [
-      "existsSync",
-      "mkdirSync",
-      "readdirSync",
-      "readFileSync",
-      "symlinkSync",
-      "writeFileSync",
-    ],
-    module: "node:fs",
-    path: `${tests}/records-store/settings-store.test.ts`,
-    reason:
-      "Stages real settings paths and symlinks, and checks the filesystem state around writes and recovery.",
-  },
-  {
     allowedMembers: [
       "chmodSync",
       "mkdirSync",
