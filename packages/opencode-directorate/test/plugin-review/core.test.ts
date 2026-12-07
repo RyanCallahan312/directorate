@@ -303,7 +303,7 @@ test("full flow: children registered at launch, gates, compliance confirms, repo
   assert.equal(contentResult8.content, md);
 });
 
-test("panel: seats assigned at launch, separate reads, credit across seats, a gate for missing seats, one combined report", async () => {
+test("[case:panel-reply-privacy] panel: seats assigned at launch, separate reads, credit across seats, a gate for missing seats, one combined report", async () => {
   const { S, call, hooks, bus } = await harness(repo());
   const models = ["prov/alpha#high", "prov/beta", "other/gamma#xhigh"];
   await assert.rejects(
@@ -407,53 +407,93 @@ test("panel: seats assigned at launch, separate reads, credit across seats, a ga
     /export const div/u,
     "Seat reads do not cover the Liaison"
   );
-  await call(
+
+  const alphaTitle = "Division by zero (alpha-candidate-8fd2)";
+  const alphaBrief = "alpha-brief-c41e";
+  const betaTitle = "Divide by zero (beta-candidate-7ac9)";
+  const betaBrief = "beta-brief-5de3";
+  const findingText = /(?:alpha|beta)-(?:candidate|brief)-/u;
+
+  const alphaAdd = await call(
     "directorate_ledger_add",
-    add(seal, { brief: "none: searched guard in src/" }),
+    add(seal, {
+      brief: `none: searched guard in src/ (${alphaBrief})`,
+      title: alphaTitle,
+    }),
     "directorate_seat",
     "pa"
   );
 
-  const contentResult13 = await call(
+  assert.match(alphaAdd.content, /Recorded F1 \(open\)/u);
+
+  const betaAdd = await call(
     "directorate_ledger_add",
-    add(seal, { title: "Divide by zero" }),
+    add(seal, {
+      brief: `none: traced callers (${betaBrief})`,
+      title: betaTitle,
+    }),
     "directorate_seat",
     "pb"
   );
 
-  const pbAdd = contentResult13.content;
-
+  assert.match(betaAdd.content, /Recorded F2 \(open\)/u);
   assert.doesNotMatch(
-    pbAdd,
-    /Nearby entries/u,
-    "Seats stay blind to other entries under memetic isolation"
+    betaAdd.content,
+    /alpha-(?:candidate|brief)-/u,
+    "[assert:seat-filing-hides-peer] the filing receipt omits the nearby peer's title and brief"
   );
 
-  const contentResult14 = await call(
+  await runEach(["pa", "pb"], async (seat) => {
+    const note = await call(
+      "directorate_note",
+      { kind: "assumption", seal, text: "Scope is src." },
+      "directorate_seat",
+      seat
+    );
+
+    assert.match(note.content, /Noted \(assumption\)/u);
+    assert.doesNotMatch(
+      note.content,
+      findingText,
+      "[assert:seat-note-hides-findings] the note receipt omits dossier text"
+    );
+  });
+
+  const assigned = await call(
     "directorate_ledger_list",
     { ids: ["F1"], seal },
     "directorate_compliance",
     "ref"
   );
 
-  assert.match(
-    contentResult14.content,
-    /brief: none: searched guard in src\//u,
-    "directorate_ledger_list exposes brief to Compliance"
+  assert.ok(assigned.content.includes(alphaTitle));
+  assert.ok(assigned.content.includes(alphaBrief));
+  assert.doesNotMatch(
+    assigned.content,
+    /beta-(?:candidate|brief)-/u,
+    "[assert:compliance-details-hide-unselected] full details omit unrequested peer entries"
   );
 
-  const contentResult15 = await call(
+  const overview = await call(
     "directorate_ledger_list",
     { brief: true, seal },
     "directorate_compliance",
     "ref"
   );
 
-  assert.match(
-    contentResult15.content,
-    /F1 .* by alpha#high\n.*F2 .* by beta/u
+  assert.ok(
+    overview.content.includes(alphaTitle) &&
+      overview.content.includes(betaTitle)
   );
-  await call(
+  assert.match(overview.content, /^- F1 .* by alpha#high\b/mu);
+  assert.match(overview.content, /^- F2 .* by beta\b/mu);
+  assert.doesNotMatch(
+    overview.content,
+    /(?:alpha|beta)-brief-/u,
+    "[assert:compliance-overview-hides-briefs] the duplicate-finding overview omits full evidence briefs"
+  );
+
+  const confirmed = await call(
     "directorate_ledger_verdict",
     {
       evidence: ["src/a.ts:2"],
@@ -465,7 +505,15 @@ test("panel: seats assigned at launch, separate reads, credit across seats, a ga
     "directorate_compliance",
     "ref"
   );
-  await call(
+
+  assert.match(confirmed.content, /F1 → confirmed/u);
+  assert.doesNotMatch(
+    confirmed.content,
+    findingText,
+    "[assert:compliance-verdict-hides-findings] the verdict receipt omits dossier text"
+  );
+
+  const duplicate = await call(
     "directorate_ledger_verdict",
     {
       evidence: ["src/a.ts:2"],
@@ -478,6 +526,9 @@ test("panel: seats assigned at launch, separate reads, credit across seats, a ga
     "directorate_compliance",
     "ref"
   );
+
+  assert.match(duplicate.content, /F2 → duplicate/u);
+  assert.doesNotMatch(duplicate.content, findingText);
 
   await runEach(["pa", "pb"], (p) =>
     bus.emit({ data: { sessionID: S(p) }, type: "session.idle" })
@@ -518,7 +569,7 @@ test("panel: seats assigned at launch, separate reads, credit across seats, a ga
   );
   assert.match(
     md,
-    /\[Important\] Division by zero\*\* — `src\/a.ts:2` · defect · correctness · seats 2\/3/u
+    /\[Important\] Division by zero \(alpha-candidate-8fd2\)\*\* — `src\/a.ts:2` · defect · correctness · seats 2\/3/u
   );
   assert.match(
     md,

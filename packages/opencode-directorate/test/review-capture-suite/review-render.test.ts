@@ -37,9 +37,11 @@ import {
   renderRegions,
 } from "../../src/seal/views.ts";
 import { createSeal } from "../capture-fixtures.ts";
-import { writeText, writeTree } from "../effect-test.ts";
+import { runScoped, writeText, writeTree } from "../effect-test.ts";
 import { emptyLedger } from "../fixtures.ts";
+import { harness, sealOf } from "../harness.ts";
 import { expectFailure } from "../machine-protocol.ts";
+import { add, readSealJson } from "../plugin-support.ts";
 import {
   MATH,
   at,
@@ -744,6 +746,219 @@ test("history: directory paths and pathspec magic cannot reach withheld files", 
     ),
     /\+y/u
   );
+});
+
+test("[case:withheld-rename-views] registered review tools withhold content renamed from a secret-like path", async () => {
+  const oldPath = "src/.env";
+  const newPath = "src/settings.txt";
+  const safePath = "src/neighbor.ts";
+  const hiddenBefore = "rename_witness_hidden_before_71fb";
+  const hiddenAfter = "rename_witness_hidden_after_84ca";
+  const safeBefore = "rename_witness_safe_before_12db";
+  const safeAfter = "rename_witness_safe_after_93ce";
+  const protectedText = /rename_witness_hidden_/u;
+
+  const context =
+    "stable line keeps similarity high across the rename\n".repeat(12);
+
+  const dir = repo({
+    [oldPath]: `${hiddenBefore}\n${context}`,
+    [safePath]: `export const value = "${safeBefore}"\n`,
+  });
+
+  g(dir, "mv", oldPath, newPath);
+  write(dir, newPath, `${hiddenAfter}\n${context}`);
+  const safeQuote = `export const value = "${safeAfter}"`;
+  write(dir, safePath, `${safeQuote}\n`);
+  g(dir, "commit", "-qam", "Move settings and update the neighbor");
+  assert.match(
+    g(dir, "diff-tree", "-r", "--no-commit-id", "--name-status", "-M", "HEAD"),
+    /^R\d+\tsrc\/\.env\tsrc\/settings\.txt$/mu,
+    "Git must classify the protected change as a rename"
+  );
+
+  const { call } = await harness(dir);
+
+  const opened = await call("directorate_seal", {
+    mode: "default",
+    target: { commit: "HEAD", kind: "commit" },
+  });
+
+  const seal = sealOf(opened.content);
+  const stored = await runScoped(readSealJson(seal));
+  const captured = present(stored.files.find((file) => file.path === newPath));
+
+  assert.deepEqual([captured.status, captured.oldPath], ["renamed", oldPath]);
+
+  const response = async (
+    name: string,
+    input: Parameters<typeof call>[1] = {}
+  ) => {
+    const result = await call(name, { ...input, seal });
+
+    return result.content;
+  };
+
+  const withheld = async (
+    name: string,
+    input: Parameters<typeof call>[1],
+    assertion: string
+  ) => {
+    const result = await response(name, input)
+      .then((content) => ({ content, rejected: false }))
+      .catch((error) => ({ content: String(error), rejected: true }));
+
+    assert.ok(
+      result.rejected &&
+        /withheld/u.test(result.content) &&
+        !protectedText.test(result.content),
+      `${assertion}: ${result.content}`
+    );
+  };
+
+  const newRead = await response("directorate_read", { path: safePath });
+
+  const oldRead = await response("directorate_read", {
+    path: safePath,
+    side: "old",
+  });
+
+  assert.ok(newRead.includes(safeAfter));
+  assert.ok(oldRead.includes(safeBefore));
+  await withheld(
+    "directorate_read",
+    { path: newPath, side: "new" },
+    "[assert:rename-read-withheld] the destination read withholds the protected post-image"
+  );
+  await withheld(
+    "directorate_read",
+    { path: oldPath, side: "old" },
+    "the source read withholds the protected base image"
+  );
+
+  const listed = await response("directorate_ls", { dir: "src" });
+  assert.match(listed, /^src\/neighbor\.ts$/mu);
+  assert.doesNotMatch(listed, protectedText);
+  assert.match(
+    listed,
+    /^src\/settings\.txt {2}\(withheld\)$/mu,
+    "[assert:rename-list-withheld] the destination is listed as withheld"
+  );
+
+  const diff = await response("directorate_diff");
+  assert.ok(diff.includes(safeBefore) && diff.includes(safeAfter));
+  assert.doesNotMatch(
+    diff,
+    protectedText,
+    "[assert:rename-diff-withheld] the diff omits both protected images"
+  );
+  assert.doesNotMatch(
+    await response("directorate_diff", { file: newPath }),
+    protectedText
+  );
+
+  const grep = await response("directorate_grep", {
+    pattern: "rename_witness_",
+    fixed: true,
+  });
+
+  assert.ok(grep.includes(`${safePath}:1:${safeQuote}`));
+  assert.doesNotMatch(
+    grep,
+    protectedText,
+    "[assert:rename-grep-withheld] search omits the matching protected line"
+  );
+
+  const rev = "HEAD";
+
+  const log = await response("directorate_history", {
+    kind: "log",
+    path: newPath,
+    rev,
+  });
+
+  assert.match(log, /Move settings and update the neighbor/u);
+  assert.doesNotMatch(log, protectedText);
+
+  const summary = await response("directorate_history", { kind: "show", rev });
+
+  assert.ok(summary.includes(safePath));
+  assert.doesNotMatch(summary, protectedText);
+
+  const blame = await response("directorate_history", {
+    kind: "blame",
+    path: safePath,
+    rev,
+  });
+
+  assert.ok(blame.includes(safeAfter));
+  await withheld(
+    "directorate_history",
+    { kind: "blame", path: newPath, rev },
+    "[assert:rename-blame-withheld] blame withholds the protected destination line"
+  );
+
+  const show = await response("directorate_history", {
+    kind: "show",
+    path: safePath,
+    rev,
+  });
+
+  assert.ok(show.includes(safeBefore) && show.includes(safeAfter));
+  await withheld(
+    "directorate_history",
+    { kind: "show", path: newPath, rev },
+    "[assert:rename-show-withheld] show withholds the protected destination patch"
+  );
+
+  const finding = add(seal, { line: 1, path: safePath, quote: safeQuote });
+
+  await withheld(
+    "directorate_ledger_add",
+    { ...finding, evidence: [`${newPath}:1`] },
+    "[assert:rename-evidence-withheld] protected destination lines cannot be accepted as evidence"
+  );
+  await withheld(
+    "directorate_ledger_add",
+    { ...finding, evidence: [`${oldPath}:1`] },
+    "protected source lines cannot be accepted as evidence"
+  );
+
+  const receipt = await response("directorate_ledger_add", {
+    ...finding,
+    evidence: [`${safePath}:1`],
+  });
+
+  assert.match(receipt, /Recorded F1 \(open\)/u);
+
+  const dossier = await response("directorate_ledger_list", { ids: ["F1"] });
+
+  assert.ok(dossier.includes(`evidence: ${safePath}:1`));
+  assert.doesNotMatch(dossier, protectedText);
+
+  const verdict = (path: string) =>
+    call(
+      "directorate_ledger_verdict",
+      {
+        evidence: [`${path}:1`],
+        id: "F1",
+        rationale: "Checked the safe neighbor.",
+        seal,
+        verdict: "confirmed",
+      },
+      "directorate_compliance",
+      "ref"
+    );
+
+  await assert.rejects(verdict(newPath), {
+    message:
+      /^(?![\s\S]*rename_witness_hidden_)Rejected evidence: src\/settings\.txt:1: .*withheld/u,
+  });
+
+  const decided = await verdict(safePath);
+
+  assert.match(decided.content, /F1 → confirmed/u);
+  assert.doesNotMatch(decided.content, protectedText);
 });
 
 test("quote snapping prefers the nearest match, not the first one above", async () => {

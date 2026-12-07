@@ -1,6 +1,82 @@
 import { control } from "../control.ts";
 
+const panelReplyGuard = (assertionId: string) => ({
+  assertionId,
+  caseId: "panel-reply-privacy",
+  file: "test/plugin-review/core.test.ts",
+  title:
+    "panel: seats assigned at launch, separate reads, credit across seats, a gate for missing seats, one combined report",
+});
+
 export const dispatchAgents = [
+  control({
+    edits: [
+      {
+        file: "src/ledger/add.ts",
+        find: "by.role === SeatAgent ? [] : nearby(ledger, verifiedAnchor)",
+        replace: "nearby(ledger, verifiedAnchor)",
+      },
+    ],
+    guards: [panelReplyGuard("seat-filing-hides-peer")],
+    id: "PP1",
+    mutation: "the filing receipt includes nearby findings for every role",
+    rule: "a Seat's filing receipt never exposes a peer's finding text",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/ledger/note.ts",
+        find: `\`Noted (\${input.kind}).\``,
+        replace: `\`Noted (\${input.kind}). \${ledger.entries.map((entry) => entry.title).join(", ")}\``,
+      },
+    ],
+    guards: [panelReplyGuard("seat-note-hides-findings")],
+    id: "PP2",
+    mutation: "the note receipt appends dossier titles",
+    rule: "a Seat's note receipt never exposes finding text",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/ledger/list.ts",
+        find: "picked: pick,",
+        replace: "picked: ledger.entries,",
+      },
+    ],
+    guards: [panelReplyGuard("compliance-details-hide-unselected")],
+    id: "PP3",
+    mutation:
+      "full details include all entries regardless of the requested IDs",
+    rule: "Compliance's full-details reply returns only the requested findings",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/ledger/show.ts",
+        find: `\${carried(seal, e)}\`\n    : [`,
+        replace: `\${carried(seal, e)} \${e.brief ?? ""}\`\n    : [`,
+      },
+    ],
+    guards: [panelReplyGuard("compliance-overview-hides-briefs")],
+    id: "PP4",
+    mutation:
+      "the one-line overview appends the full evidence brief to each title",
+    rule: "Compliance's one-line overview shows titles without their evidence briefs",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/ledger/verdict.ts",
+        find: `\${entry.id} → \${input.verdict}.`,
+        replace: `\${entry.id} → \${input.verdict}. \${entry.title}: \${entry.brief ?? ""}`,
+      },
+    ],
+    guards: [panelReplyGuard("compliance-verdict-hides-findings")],
+    id: "PP5",
+    mutation:
+      "the verdict receipt echoes the decided finding's title and evidence brief",
+    rule: "Compliance's verdict receipts omit the finding's dossier text",
+  }),
   control({
     edits: [
       {

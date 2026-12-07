@@ -1,6 +1,108 @@
 import { control, regression } from "../control.ts";
 
+const renameViewGuard = (assertionId: string) => ({
+  assertionId,
+  caseId: "withheld-rename-views",
+  file: "test/review-capture-suite/review-render.test.ts",
+  title:
+    "registered review tools withhold content renamed from a secret-like path",
+});
+
 export const seal = [
+  control({
+    edits: [
+      {
+        file: "src/seal/content.ts",
+        find: "f.oldPath !== undefined && isSecret(f.oldPath) ? [f.path] : []",
+        replace: "isSecret(f.path) ? [f.path] : []",
+      },
+    ],
+    guards: [renameViewGuard("rename-read-withheld")],
+    id: "RP1",
+    mutation: "withholding considers only the destination name",
+    rule: "a registered read withholds a post-image renamed from a secret-like path",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/seal/views.ts",
+        find: `isWithheld(seal, p, "new", copied) ? \`\${p}  (withheld)\` : p`,
+        replace: `isSecret(p) ? \`\${p}  (withheld)\` : p`,
+      },
+    ],
+    guards: [renameViewGuard("rename-list-withheld")],
+    id: "RP2",
+    mutation: "the listing marks only literal secret-like names as withheld",
+    rule: "the file listing marks renamed destinations whose content is withheld",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/seal/diff.ts",
+        find: "(piece.oldPath ? exclusionReason(piece.oldPath) : undefined) ??",
+        replace: "",
+      },
+    ],
+    guards: [renameViewGuard("rename-diff-withheld")],
+    id: "RP3",
+    mutation: "capture strips diff text only when the destination is excluded",
+    rule: "the diff shows neither side of a rename from a secret-like path",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/seal/views.ts",
+        find: 'return isWithheld(seal, file, "new", copied)',
+        replace: "return isSecret(file)",
+      },
+    ],
+    guards: [renameViewGuard("rename-grep-withheld")],
+    id: "RP4",
+    mutation: "search filters only literal secret-like names",
+    rule: "matching lines in a renamed destination are withheld from search",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/seal/history.ts",
+        find: 'HistoryKindSchema.pick(["blame", "show"])',
+        replace: 'HistoryKindSchema.pick(["show"])',
+      },
+    ],
+    guards: [renameViewGuard("rename-blame-withheld")],
+    id: "RP5",
+    mutation: "blame bypasses the history guard for paths renamed from secrets",
+    rule: "blame withholds content renamed from a secret-like path",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/seal/history.ts",
+        find: 'HistoryKindSchema.pick(["blame", "show"])',
+        replace: 'HistoryKindSchema.pick(["blame"])',
+      },
+    ],
+    guards: [renameViewGuard("rename-show-withheld")],
+    id: "RP6",
+    mutation:
+      "path-scoped show bypasses the history guard for paths renamed from secrets",
+    rule: "the historical patch for a rename from a secret-like path is withheld",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/seal/evidence.ts",
+        find: "Effect.catchTags({ NotInSeal: orBase, Withheld: orBase })",
+        replace:
+          "Effect.catchTags({ NotInSeal: orBase, Withheld: () => Effect.void })",
+      },
+    ],
+    guards: [renameViewGuard("rename-evidence-withheld")],
+    id: "RP7",
+    mutation:
+      "evidence validation treats a withheld line as a successful lookup",
+    rule: "a finding cannot cite evidence that comes from a withheld rename",
+  }),
   control({
     edits: [
       {
