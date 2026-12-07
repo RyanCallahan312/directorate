@@ -1,12 +1,9 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 
-import { Effect, Ref, Result, Schema } from "effect";
+import { Effect, FileSystem, Path, Ref, Result, Schema } from "effect";
 
-import { Actor } from "../../src/agents/agent.ts";
 import { UnreadableFile } from "../../src/platform/git/command.ts";
-import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { CaptureDrift, retryCaptureOnDrift } from "../../src/seal/capture.ts";
 import {
   checkQuote,
@@ -25,47 +22,17 @@ import { RawDiff } from "../../src/seal/raw-diff.ts";
 import { Anchor } from "../../src/seal/region.ts";
 import { history, listFiles, readLines } from "../../src/seal/views.ts";
 import { createSeal } from "../capture-fixtures.ts";
-import { fixtureGit, initFixtureRepo } from "../git-fixture.ts";
-import { runPromise } from "../logs.ts";
+import { scopedTest, writeText, writeTree } from "../effect-test.ts";
+import { fixtureGit } from "../git-fixture.ts";
 import { expectFailure } from "../machine-protocol.ts";
-import { join, run } from "../review-support.ts";
-import { makeTestDir } from "../scratch.ts";
+import {
+  captureLocal,
+  lead,
+  scopedReviewTest,
+  scratchRepo,
+} from "../review-support.ts";
 
 const g = (dir: string, ...a: string[]) => fixtureGit(dir, a);
-
-const write = (dir: string, p: string, c: string) => {
-  mkdirSync(join(dir, p, ".."), { recursive: true });
-  writeFileSync(join(dir, p), c);
-};
-
-const repo = (files: Record<string, string>) => {
-  const dir = makeTestDir("directorate-repo-");
-  initFixtureRepo(dir);
-
-  for (const [p, c] of Object.entries(files)) {
-    write(dir, p, c);
-  }
-
-  g(dir, "add", ".");
-  g(dir, "commit", "-qm", "init");
-
-  return dir;
-};
-
-const lead = Actor.make({
-  agent: "directorate_liaison",
-  session: SessionIdSchema.make("ses_lead"),
-});
-
-const local = (dir: string) =>
-  run(
-    createSeal({
-      mode: "default",
-      owner: lead,
-      repo: dir,
-      target: { kind: "local" },
-    })
-  );
 
 const at = (path: string, line: number) =>
   Anchor.make({ endLine: line, line, path, side: "new" });
@@ -120,95 +87,111 @@ test("lines: a final newline ends the last line rather than starting another", (
   assert.equal(linesOf("").length, 1);
 });
 
-test("reads, anchors, and evidence count a newline-terminated file's lines exactly", async () => {
-  const dir = repo({ "src/a.ts": "const first = 1\n" });
-  write(dir, "src/a.ts", "const first = 1\nconst second = 2\n");
-  const seal = await local(dir);
+test(
+  "reads, anchors, and evidence count a newline-terminated file's lines exactly",
+  scopedReviewTest(function* countSealedLines() {
+    const path = yield* Path.Path;
+    const dir = yield* scratchRepo({ "src/a.ts": "const first = 1\n" });
+    yield* writeText(
+      path.join(dir, "src/a.ts"),
+      "const first = 1\nconst second = 2\n"
+    );
+    const seal = yield* captureLocal(dir);
 
-  assert.match(
-    await run(readLines(seal, "src/a.ts", "new")),
-    /^src\/a\.ts:1-2 of 2 · /u
-  );
+    assert.match(
+      yield* readLines(seal, "src/a.ts", "new"),
+      /^src\/a\.ts:1-2 of 2 · /u
+    );
 
-  assert.ok(await run(checkQuote(seal, at("src/a.ts", 2), "const second = 2")));
+    assert.ok(yield* checkQuote(seal, at("src/a.ts", 2), "const second = 2"));
 
-  const quote = expectFailure(
-    await run(
-      Effect.exit(checkQuote(seal, at("src/a.ts", 3), "const second = 2"))
-    ),
-    Schema.is(AnchorRejected)
-  );
+    const quote = expectFailure(
+      yield* Effect.exit(
+        checkQuote(seal, at("src/a.ts", 3), "const second = 2")
+      ),
+      Schema.is(AnchorRejected)
+    );
 
-  assert.match(quote.message, /src\/a\.ts:3 is outside the file \(2 lines\)/u);
+    assert.match(
+      quote.message,
+      /src\/a\.ts:3 is outside the file \(2 lines\)/u
+    );
 
-  assert.deepEqual(await run(checkEvidence(seal, ["src/a.ts:2"])), [
-    "src/a.ts:2",
-  ]);
+    assert.deepEqual(yield* checkEvidence(seal, ["src/a.ts:2"]), [
+      "src/a.ts:2",
+    ]);
 
-  const evidence = expectFailure(
-    await run(Effect.exit(checkEvidence(seal, ["src/a.ts:3"]))),
-    Schema.is(
-      Schema.TaggedStruct("EvidenceRejected", {
-        message: Schema.String,
-      })
-    )
-  );
+    const evidence = expectFailure(
+      yield* Effect.exit(checkEvidence(seal, ["src/a.ts:3"])),
+      Schema.is(
+        Schema.TaggedStruct("EvidenceRejected", {
+          message: Schema.String,
+        })
+      )
+    );
 
-  assert.match(
-    evidence.message,
-    /src\/a\.ts:3: line outside file \(2 lines\)/u
-  );
-});
+    assert.match(
+      evidence.message,
+      /src\/a\.ts:3: line outside file \(2 lines\)/u
+    );
+  })
+);
 
-test("capture retries: the final failure carries the last attempt's reason", async () => {
-  const attempts = Ref.makeUnsafe(0);
+test(
+  "capture retries: the final failure carries the last attempt's reason",
+  scopedTest(function* lastDriftFailure() {
+    const attempts = yield* Ref.make(0);
 
-  const drifting = Ref.updateAndGet(attempts, (n) => n + 1).pipe(
-    Effect.flatMap((n) =>
-      Effect.fail(new CaptureDrift({ reason: `attempt ${n} moved` }))
-    ),
-    retryCaptureOnDrift("Files kept changing while sealing.")
-  );
+    const drifting = Ref.updateAndGet(attempts, (n) => n + 1).pipe(
+      Effect.flatMap((n) =>
+        Effect.fail(new CaptureDrift({ reason: `attempt ${n} moved` }))
+      ),
+      retryCaptureOnDrift("Files kept changing while sealing.")
+    );
 
-  const failure = expectFailure(
-    await runPromise(Effect.exit(drifting)),
-    Schema.is(
-      Schema.TaggedStruct("CaptureFailed", {
-        message: Schema.String,
-      })
-    )
-  );
+    const failure = expectFailure(
+      yield* Effect.exit(drifting),
+      Schema.is(
+        Schema.TaggedStruct("CaptureFailed", {
+          message: Schema.String,
+        })
+      )
+    );
 
-  assert.match(
-    failure.message,
-    /^.*Files kept changing while sealing\. Last attempt: attempt 3 moved\.$/u
-  );
-  assert.equal(Ref.getUnsafe(attempts), 3);
-});
+    assert.match(
+      failure.message,
+      /^.*Files kept changing while sealing\. Last attempt: attempt 3 moved\.$/u
+    );
+    assert.equal(yield* Ref.get(attempts), 3);
+  })
+);
 
-test("capture retries stop on the first non-drift failure and preserve that exact error", async () => {
-  const attempts = Ref.makeUnsafe(0);
-  const stopped = new Error("git could not read the commit");
+test(
+  "capture retries stop on the first non-drift failure and preserve that exact error",
+  scopedTest(function* stopOnNonDrift() {
+    const attempts = yield* Ref.make(0);
+    const stopped = new Error("git could not read the commit");
 
-  const capturing = Effect.gen(function* capturing() {
-    const attempt = yield* Ref.updateAndGet(attempts, (n) => n + 1);
+    const capturing = Effect.gen(function* capturing() {
+      const attempt = yield* Ref.updateAndGet(attempts, (n) => n + 1);
 
-    if (attempt === 1) {
-      return yield* new CaptureDrift({ reason: "worktree moved" });
-    }
+      if (attempt === 1) {
+        return yield* new CaptureDrift({ reason: "worktree moved" });
+      }
 
-    return yield* Effect.fail(stopped);
-  }).pipe(
-    retryCaptureOnDrift("Files kept changing while sealing."),
-    Effect.result
-  );
+      return yield* Effect.fail(stopped);
+    }).pipe(
+      retryCaptureOnDrift("Files kept changing while sealing."),
+      Effect.result
+    );
 
-  const result = await runPromise(capturing);
+    const result = yield* capturing;
 
-  assert.ok(Result.isFailure(result));
-  assert.strictEqual(result.failure, stopped);
-  assert.equal(Ref.getUnsafe(attempts), 2);
-});
+    assert.ok(Result.isFailure(result));
+    assert.strictEqual(result.failure, stopped);
+    assert.equal(yield* Ref.get(attempts), 2);
+  })
+);
 
 /** A permission failure, told as an unreadable file: not "not found", and not relabelled as a rejected anchor or evidence. */
 const assertPermissionDenied = (error: UnreadableFile) => {
@@ -225,162 +208,183 @@ const assertPermissionDenied = (error: UnreadableFile) => {
 
 test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
   "an installed dependency that cannot be read fails as unreadable, not as missing or rejected",
-  async () => {
-    const dir = repo({ ".gitignore": "node_modules/\n", "src/a.ts": "a\n" });
-    write(dir, "src/a.ts", "b\n");
-    write(dir, "node_modules/lib/index.js", "module.exports = 1\n");
-    const file = join(dir, "node_modules/lib/index.js");
-    const seal = await local(dir);
-    chmodSync(file, 0o000);
+  scopedReviewTest(function* unreadableDependency() {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
 
-    try {
-      assertPermissionDenied(
-        expectFailure(
-          await run(Effect.exit(readable(seal, "node_modules/lib/index.js"))),
-          Schema.is(UnreadableFile)
-        )
-      );
-      assertPermissionDenied(
-        expectFailure(
-          await run(
-            Effect.exit(checkEvidence(seal, ["node_modules/lib/index.js:1"]))
-          ),
-          Schema.is(UnreadableFile)
-        )
-      );
-      assertPermissionDenied(
-        expectFailure(
-          await run(
-            Effect.exit(
-              checkQuote(
-                seal,
-                at("node_modules/lib/index.js", 1),
-                "module.exports = 1"
-              )
-            )
-          ),
-          Schema.is(UnreadableFile)
-        )
-      );
+    const dir = yield* scratchRepo({
+      ".gitignore": "node_modules/\n",
+      "src/a.ts": "a\n",
+    });
 
-      // A dependency that is not there at all is still simply not found.
-      const missing = expectFailure(
-        await run(Effect.exit(readable(seal, "node_modules/lib/missing.js"))),
-        Schema.is(NotInSeal)
-      );
+    yield* writeTree(dir, {
+      "src/a.ts": "b\n",
+      "node_modules/lib/index.js": "module.exports = 1\n",
+    });
+    const file = path.join(dir, "node_modules/lib/index.js");
+    const seal = yield* captureLocal(dir);
+    yield* Effect.acquireRelease(fs.chmod(file, 0o000), () =>
+      fs.chmod(file, 0o644).pipe(Effect.orDie)
+    );
 
-      assert.match(missing.message, /not found/u);
-    } finally {
-      chmodSync(file, 0o644);
-    }
-  }
+    assertPermissionDenied(
+      expectFailure(
+        yield* Effect.exit(readable(seal, "node_modules/lib/index.js")),
+        Schema.is(UnreadableFile)
+      )
+    );
+    assertPermissionDenied(
+      expectFailure(
+        yield* Effect.exit(
+          checkEvidence(seal, ["node_modules/lib/index.js:1"])
+        ),
+        Schema.is(UnreadableFile)
+      )
+    );
+    assertPermissionDenied(
+      expectFailure(
+        yield* Effect.exit(
+          checkQuote(
+            seal,
+            at("node_modules/lib/index.js", 1),
+            "module.exports = 1"
+          )
+        ),
+        Schema.is(UnreadableFile)
+      )
+    );
+
+    // A dependency that is not there at all is still simply not found.
+    const missing = expectFailure(
+      yield* Effect.exit(readable(seal, "node_modules/lib/missing.js")),
+      Schema.is(NotInSeal)
+    );
+
+    assert.match(missing.message, /not found/u);
+  })
 );
 
-test("an installed dependency path that fails to read for any reason but absence is unreadable; an absent one is not in the seal", async () => {
-  const dir = repo({ ".gitignore": "node_modules/\n", "src/a.ts": "a\n" });
-  write(dir, "src/a.ts", "b\n");
-  write(dir, "node_modules/lib/index.js", "module.exports = 1\n");
-  const seal = await local(dir);
+test(
+  "an installed dependency path that fails to read for any reason but absence is unreadable; an absent one is not in the seal",
+  scopedReviewTest(function* distinguishUnreadableFromAbsent() {
+    const dir = yield* scratchRepo({
+      ".gitignore": "node_modules/\n",
+      "src/a.ts": "a\n",
+    });
 
-  const unreadable = expectFailure(
-    await run(Effect.exit(readable(seal, "node_modules/lib"))),
-    Schema.is(UnreadableFile)
-  );
+    yield* writeTree(dir, {
+      "src/a.ts": "b\n",
+      "node_modules/lib/index.js": "module.exports = 1\n",
+    });
+    const seal = yield* captureLocal(dir);
 
-  assert.match(unreadable.message, /^Cannot read node_modules\/lib: /u);
-  assert.doesNotMatch(unreadable.message, /not found/u);
+    const unreadable = expectFailure(
+      yield* Effect.exit(readable(seal, "node_modules/lib")),
+      Schema.is(UnreadableFile)
+    );
 
-  const missing = expectFailure(
-    await run(Effect.exit(readable(seal, "node_modules/lib/missing.js"))),
-    Schema.is(NotInSeal)
-  );
+    assert.match(unreadable.message, /^Cannot read node_modules\/lib: /u);
+    assert.doesNotMatch(unreadable.message, /not found/u);
 
-  assert.match(missing.message, /not found/u);
-});
+    const missing = expectFailure(
+      yield* Effect.exit(readable(seal, "node_modules/lib/missing.js")),
+      Schema.is(NotInSeal)
+    );
 
-test("history: git refusing a blame is a rejected read in git's words, not empty output", async () => {
-  const dir = repo({ "src/a.ts": "a\n" });
-  write(dir, "src/a.ts", "b\n");
-  g(dir, "commit", "-qam", "second commit");
+    assert.match(missing.message, /not found/u);
+  })
+);
 
-  const seal = await run(
-    createSeal({
+test(
+  "history: git refusing a blame is a rejected read in git's words, not empty output",
+  scopedReviewTest(function* gitBlameFailure() {
+    const path = yield* Path.Path;
+    const dir = yield* scratchRepo({ "src/a.ts": "a\n" });
+    yield* writeText(path.join(dir, "src/a.ts"), "b\n");
+    g(dir, "commit", "-qam", "second commit");
+
+    const seal = yield* createSeal({
       mode: "default",
       owner: lead,
       repo: dir,
       target: { commit: "HEAD", kind: "commit" },
-    })
-  );
+    });
 
-  const outside = expectFailure(
-    await run(
-      Effect.exit(history(seal, { kind: "blame", path: "src/a.ts", start: 5 }))
-    ),
-    Schema.is(InvalidRead)
-  );
+    const outside = expectFailure(
+      yield* Effect.exit(
+        history(seal, { kind: "blame", path: "src/a.ts", start: 5 })
+      ),
+      Schema.is(InvalidRead)
+    );
 
-  assert.match(outside.message, /git blame failed/u);
-  assert.match(outside.message, /has only 1 line/u);
+    assert.match(outside.message, /git blame failed/u);
+    assert.match(outside.message, /has only 1 line/u);
 
-  const missing = expectFailure(
-    await run(
-      Effect.exit(history(seal, { kind: "blame", path: "src/nope.ts" }))
-    ),
-    Schema.is(InvalidRead)
-  );
+    const missing = expectFailure(
+      yield* Effect.exit(history(seal, { kind: "blame", path: "src/nope.ts" })),
+      Schema.is(InvalidRead)
+    );
 
-  assert.match(missing.message, /git blame failed/u);
-  assert.match(
-    await run(history(seal, { kind: "log", path: "src/a.ts" })),
-    /second commit/u
-  );
-});
+    assert.match(missing.message, /git blame failed/u);
+    assert.match(
+      yield* history(seal, { kind: "log", path: "src/a.ts" }),
+      /second commit/u
+    );
+  })
+);
 
-test("an installed dependency read from disk is withheld when binary or over 4 MiB", async () => {
-  const dir = repo({ ".gitignore": "node_modules/\n", "src/a.ts": "a\n" });
-  write(dir, "src/a.ts", "b\n");
-  mkdirSync(join(dir, "node_modules/lib"), { recursive: true });
-  writeFileSync(
-    join(dir, "node_modules/lib/addon.node"),
-    Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1])
-  );
-  writeFileSync(
-    join(dir, "node_modules/lib/big.js"),
-    "x".repeat(4 * 1024 * 1024 + 1)
-  );
-  write(dir, "node_modules/lib/index.js", "module.exports = 1\n");
-  const seal = await local(dir);
+test(
+  "an installed dependency read from disk is withheld when binary or over 4 MiB",
+  scopedReviewTest(function* binaryAndOversizedDependencies() {
+    const dir = yield* scratchRepo({
+      ".gitignore": "node_modules/\n",
+      "src/a.ts": "a\n",
+    });
 
-  const binary = expectFailure(
-    await run(Effect.exit(readable(seal, "node_modules/lib/addon.node"))),
-    Schema.is(Withheld)
-  );
+    yield* writeTree(dir, {
+      "src/a.ts": "b\n",
+      "node_modules/lib/addon.node": new Uint8Array([
+        0x7f, 0x45, 0x4c, 0x46, 0, 1,
+      ]),
+      "node_modules/lib/big.js": "x".repeat(4 * 1024 * 1024 + 1),
+      "node_modules/lib/index.js": "module.exports = 1\n",
+    });
+    const seal = yield* captureLocal(dir);
 
-  assert.match(binary.message, /binary file/u);
+    const binary = expectFailure(
+      yield* Effect.exit(readable(seal, "node_modules/lib/addon.node")),
+      Schema.is(Withheld)
+    );
 
-  const big = expectFailure(
-    await run(Effect.exit(readable(seal, "node_modules/lib/big.js"))),
-    Schema.is(Withheld)
-  );
+    assert.match(binary.message, /binary file/u);
 
-  assert.match(big.message, /is 4194305 bytes.*over 4 MiB/u);
-  assert.deepEqual(await run(readable(seal, "node_modules/lib/index.js")), {
-    content: "module.exports = 1\n",
-    live: true,
-  });
-});
+    const big = expectFailure(
+      yield* Effect.exit(readable(seal, "node_modules/lib/big.js")),
+      Schema.is(Withheld)
+    );
 
-test("a file renamed from a secret-like path is withheld on the sealed side only, from one lookup", async () => {
-  const dir = repo({ ".env": "TOKEN=1\n", "src/a.ts": "a\n" });
-  g(dir, "mv", ".env", "config.txt");
-  const seal = await local(dir);
-  const copied = fromSecrets(seal);
+    assert.match(big.message, /is 4194305 bytes.*over 4 MiB/u);
+    assert.deepEqual(yield* readable(seal, "node_modules/lib/index.js"), {
+      content: "module.exports = 1\n",
+      live: true,
+    });
+  })
+);
 
-  assert.deepEqual([...copied], ["config.txt"]);
-  assert.ok(isWithheld(seal, "config.txt"));
-  assert.ok(isWithheld(seal, "config.txt", "new", copied));
-  assert.ok(!isWithheld(seal, "config.txt", "old", copied));
-  assert.ok(isWithheld(seal, ".env", "old", copied));
-  assert.ok(!isWithheld(seal, "src/a.ts", "new", copied));
-  assert.match(await run(listFiles(seal)), /^config\.txt {2}\(withheld\)$/mu);
-});
+test(
+  "a file renamed from a secret-like path is withheld on the sealed side only, from one lookup",
+  scopedReviewTest(function* secretRename() {
+    const dir = yield* scratchRepo({ ".env": "TOKEN=1\n", "src/a.ts": "a\n" });
+    g(dir, "mv", ".env", "config.txt");
+    const seal = yield* captureLocal(dir);
+    const copied = fromSecrets(seal);
+
+    assert.deepEqual([...copied], ["config.txt"]);
+    assert.ok(isWithheld(seal, "config.txt"));
+    assert.ok(isWithheld(seal, "config.txt", "new", copied));
+    assert.ok(!isWithheld(seal, "config.txt", "old", copied));
+    assert.ok(isWithheld(seal, ".env", "old", copied));
+    assert.ok(!isWithheld(seal, "src/a.ts", "new", copied));
+    assert.match(yield* listFiles(seal), /^config\.txt {2}\(withheld\)$/mu);
+  })
+);

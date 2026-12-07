@@ -3,14 +3,12 @@ import { afterEach } from "bun:test";
 import assert from "node:assert/strict";
 import {
   chmodSync,
-  mkdirSync as nodeMkdirSync,
-  mkdtempSync as nodeMkdtempSync,
-  readFileSync as nodeReadFileSync,
+  mkdirSync,
+  mkdtempSync,
   realpathSync,
-  rmSync as nodeRmSync,
-  symlinkSync as nodeSymlinkSync,
-  unlinkSync as nodeUnlinkSync,
-  writeFileSync as nodeWriteFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -45,6 +43,7 @@ import {
   fakeCommandLayer,
 } from "./cached-git-spawner.ts";
 import { createSeal } from "./capture-fixtures.ts";
+import * as Test from "./effect-test.ts";
 import {
   fixtureGit,
   initFixtureRepo,
@@ -60,19 +59,6 @@ export const present = <T>(value: T | null | undefined): T => {
 
   return value;
 };
-
-// The review capture, render, and target suites still import these helpers.
-export const mkdirSync = nodeMkdirSync;
-export const mkdtempSync = nodeMkdtempSync;
-
-export const readFileSync = (file: string, encoding: "utf-8") =>
-  nodeReadFileSync(file, encoding);
-
-export const rmSync = nodeRmSync;
-export const symlinkSync = nodeSymlinkSync;
-export const unlinkSync = (file: string) => nodeUnlinkSync(file);
-
-export const writeFileSync = nodeWriteFileSync;
 
 export const { join } = nodePath;
 
@@ -97,6 +83,8 @@ const platformWithEnv = (
 
 /** The platform, with seals stored under this suite's temporary state directory. */
 export const testPlatform = platformWithEnv({ DIRECTORATE_STATE_DIR: state });
+
+export const scopedReviewTest = Test.scopedTestWith(testPlatform);
 
 export const run = <A, E>(effect: Effect.Effect<A, E, Platform>) =>
   runPromise(effect.pipe(Effect.provide(testPlatform)));
@@ -195,11 +183,7 @@ const repoDir = (): string => {
   return dir;
 };
 
-const commitFiles = (dir: string, files: Record<string, string | Buffer>) => {
-  for (const [p, c] of Object.entries(files)) {
-    write(dir, p, c);
-  }
-
+const commitFixture = (dir: string) => {
   g(dir, "add", ".");
   fixtureGit(dir, ["commit", "-qm", "init"], {
     env: {
@@ -209,6 +193,20 @@ const commitFiles = (dir: string, files: Record<string, string | Buffer>) => {
     },
   });
 };
+
+export const scratchRepo = Effect.fnUntraced(function* scratchRepo(
+  files: Readonly<Record<string, string | Uint8Array>> = defaultFiles
+) {
+  const dir = yield* Test.makeScratchDir("directorate-repo-", {
+    realPath: true,
+  });
+
+  initFixtureRepo(dir);
+  yield* Test.writeTree(dir, files);
+  commitFixture(dir);
+
+  return dir;
+});
 
 const templates = new Map<string, () => string>();
 
@@ -236,7 +234,12 @@ export const repo = (
       repoDir,
       (dir) => {
         initFixtureRepo(dir);
-        commitFiles(dir, files);
+
+        for (const [file, content] of Object.entries(files)) {
+          write(dir, file, content);
+        }
+
+        commitFixture(dir);
       },
       key
     );
@@ -285,10 +288,11 @@ export const refuter = Actor.make({
   session: SessionIdSchema.make("ses_ref"),
 });
 
-export const local = async (dir: string, mode: Mode = "default") =>
-  await run(
-    createSeal({ mode, owner: lead, repo: dir, target: { kind: "local" } })
-  );
+export const captureLocal = (dir: string, mode: Mode = "default") =>
+  createSeal({ mode, owner: lead, repo: dir, target: { kind: "local" } });
+
+export const local = (dir: string, mode: Mode = "default") =>
+  run(captureLocal(dir, mode));
 
 /** Fixture timestamp. */
 export const T0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");

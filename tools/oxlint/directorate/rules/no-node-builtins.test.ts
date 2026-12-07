@@ -292,9 +292,8 @@ tester.run("directorate/no-node-builtins", noNodeBuiltinsRule, {
     },
     {
       code: 'import { chmodSync } from "node:fs";',
-      filename:
-        "packages/opencode-directorate/test/git-tools/seal-fixes.test.ts",
-      name: "permanent named fs allowance in seal-fixes.test.ts",
+      filename: "packages/opencode-directorate/test/harness.test.ts",
+      name: "permanent named fs allowance in harness.test.ts",
     },
     {
       code: 'import path from "node:path"; path.join("fixtures", "golden.json");',

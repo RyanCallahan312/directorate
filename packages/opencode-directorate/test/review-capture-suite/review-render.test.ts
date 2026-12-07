@@ -2,7 +2,7 @@ import { test } from "bun:test";
 // Reading and rendering a seal: coverage, regions, quotes, evidence, listings, and history.
 import assert from "node:assert/strict";
 
-import { Effect, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema } from "effect";
 
 import { isSecret } from "../../src/exclusions.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
@@ -37,24 +37,25 @@ import {
   renderRegions,
 } from "../../src/seal/views.ts";
 import { createSeal } from "../capture-fixtures.ts";
+import { writeText, writeTree } from "../effect-test.ts";
 import { emptyLedger } from "../fixtures.ts";
 import { expectFailure } from "../machine-protocol.ts";
 import {
   MATH,
   at,
+  captureLocal,
   directoryLink,
   entry,
   g,
-  join,
   lead,
   leadOf,
   local,
-  mkdirSync,
   present,
   regions,
   repo,
-  rmSync,
   run,
+  scopedReviewTest,
+  scratchRepo,
   write,
 } from "../review-support.ts";
 
@@ -426,93 +427,94 @@ test("evidence: sealed files, ignored dependencies, URLs; paths normalized; bad 
   );
 });
 
-test("listings: worktree seals list what was sealed; dependency directories list one level from disk with link targets", async () => {
-  const dir = repo({
-    ".gitignore": "node_modules/\n",
-    "old.ts": "x\n",
-    "src/math.ts": MATH,
-  });
+test(
+  "listings: worktree seals list what was sealed; dependency directories list one level from disk with link targets",
+  scopedReviewTest(function* sealedAndLiveListings() {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
 
-  write(dir, "src/new.ts", "export const n = 1\n");
-  rmSync(join(dir, "old.ts"));
-  const seal = await local(dir);
-  // Edits after sealing are not what directorate_read reads, so they are not listed either.
-  write(dir, "src/later.ts", "later\n");
-  rmSync(join(dir, "src/new.ts"));
-  assert.match(
-    await run(listFiles(seal)),
-    /^3 files at the seal\n\.gitignore\nsrc\/math\.ts\nsrc\/new\.ts$/u
-  );
-  assert.match(
-    await run(listFiles(seal, "src")),
-    /^2 files under src at the seal\nsrc\/math\.ts\nsrc\/new\.ts$/u
-  );
+    const dir = yield* scratchRepo({
+      ".gitignore": "node_modules/\n",
+      "old.ts": "x\n",
+      "src/math.ts": MATH,
+    });
 
-  // Bun and pnpm link packages into a store whose names cannot be guessed; a listing shows where each link goes.
-  write(
-    dir,
-    "node_modules/.bun/pkg@1.0.0+abc123/node_modules/pkg/index.js",
-    "module.exports = 1\n"
-  );
-  write(
-    dir,
-    "node_modules/.bun/pkg@1.0.0+abc123/node_modules/pkg/.env",
-    "KEY=1\n"
-  );
-  mkdirSync(join(dir, "app/node_modules"), { recursive: true });
-  directoryLink(
-    join(dir, "node_modules/.bun/pkg@1.0.0+abc123/node_modules/pkg"),
-    join(dir, "app/node_modules/pkg")
-  );
-  const links = await run(listFiles(seal, "app/node_modules"));
-  assert.match(
-    links,
-    /^1 entries in app\/node_modules · installed dependency directory on disk, not part of the sealed change; one level\n/u
-  );
-  assert.match(
-    links,
-    /^pkg\/ -> node_modules\/\.bun\/pkg@1\.0\.0\+abc123\/node_modules\/pkg$/mu
-  );
-  const pkg = await run(listFiles(seal, "app/node_modules/pkg"));
-  assert.match(
-    pkg,
-    /^2 entries in app\/node_modules\/pkg \(resolves to node_modules\/\.bun\/pkg@1\.0\.0\+abc123\/node_modules\/pkg\)/u
-  );
-  assert.match(pkg, /^\.env {2}\(withheld\)$/mu);
-  assert.match(pkg, /^index\.js$/mu);
-  directoryLink(join(dir, ".."), join(dir, "node_modules/up"));
-  assert.match(
-    await run(listFiles(seal, "node_modules")),
-    /^up\/ -> \(outside the repository\)$/mu,
-    "a link to the repository's parent is outside it"
-  );
+    yield* writeText(path.join(dir, "src/new.ts"), "export const n = 1\n");
+    yield* fs.remove(path.join(dir, "old.ts"));
+    const seal = yield* captureLocal(dir);
+    // Edits after sealing are not what directorate_read reads, so they are not listed either.
+    yield* writeText(path.join(dir, "src/later.ts"), "later\n");
+    yield* fs.remove(path.join(dir, "src/new.ts"));
+    assert.match(
+      yield* listFiles(seal),
+      /^3 files at the seal\n\.gitignore\nsrc\/math\.ts\nsrc\/new\.ts$/u
+    );
+    assert.match(
+      yield* listFiles(seal, "src"),
+      /^2 files under src at the seal\nsrc\/math\.ts\nsrc\/new\.ts$/u
+    );
 
-  const liveResult2 = await run(
-    readable(seal, "app/node_modules/pkg/index.js")
-  );
+    // Bun and pnpm link packages into a store whose names cannot be guessed; a listing shows where each link goes.
+    yield* writeTree(dir, {
+      "node_modules/.bun/pkg@1.0.0+abc123/node_modules/pkg/index.js":
+        "module.exports = 1\n",
+      "node_modules/.bun/pkg@1.0.0+abc123/node_modules/pkg/.env": "KEY=1\n",
+    });
+    yield* fs.makeDirectory(path.join(dir, "app/node_modules"), {
+      recursive: true,
+    });
+    directoryLink(
+      path.join(dir, "node_modules/.bun/pkg@1.0.0+abc123/node_modules/pkg"),
+      path.join(dir, "app/node_modules/pkg")
+    );
+    const links = yield* listFiles(seal, "app/node_modules");
+    assert.match(
+      links,
+      /^1 entries in app\/node_modules · installed dependency directory on disk, not part of the sealed change; one level\n/u
+    );
+    assert.match(
+      links,
+      /^pkg\/ -> node_modules\/\.bun\/pkg@1\.0\.0\+abc123\/node_modules\/pkg$/mu
+    );
+    const pkg = yield* listFiles(seal, "app/node_modules/pkg");
+    assert.match(
+      pkg,
+      /^2 entries in app\/node_modules\/pkg \(resolves to node_modules\/\.bun\/pkg@1\.0\.0\+abc123\/node_modules\/pkg\)/u
+    );
+    assert.match(pkg, /^\.env {2}\(withheld\)$/mu);
+    assert.match(pkg, /^index\.js$/mu);
+    directoryLink(path.join(dir, ".."), path.join(dir, "node_modules/up"));
+    assert.match(
+      yield* listFiles(seal, "node_modules"),
+      /^up\/ -> \(outside the repository\)$/mu,
+      "a link to the repository's parent is outside it"
+    );
 
-  assert.equal(liveResult2.live, true);
+    const liveResult2 = yield* readable(seal, "app/node_modules/pkg/index.js");
 
-  const missingDir = expectFailure(
-    await run(Effect.exit(listFiles(seal, "node_modules/missing"))),
-    Schema.is(NotInSeal)
-  );
+    assert.equal(liveResult2.live, true);
 
-  assert.match(
-    missingDir.message,
-    /not found \(installed dependencies: directorate_ls lists a dependency directory\)/u
-  );
+    const missingDir = expectFailure(
+      yield* Effect.exit(listFiles(seal, "node_modules/missing")),
+      Schema.is(NotInSeal)
+    );
 
-  const missingFile = expectFailure(
-    await run(Effect.exit(readable(seal, "app/node_modules/pkg/nope.js"))),
-    Schema.is(NotInSeal)
-  );
+    assert.match(
+      missingDir.message,
+      /not found \(installed dependencies: directorate_ls lists a dependency directory\)/u
+    );
 
-  assert.match(
-    missingFile.message,
-    /directorate_ls lists a dependency directory/u
-  );
-});
+    const missingFile = expectFailure(
+      yield* Effect.exit(readable(seal, "app/node_modules/pkg/nope.js")),
+      Schema.is(NotInSeal)
+    );
+
+    assert.match(
+      missingFile.message,
+      /directorate_ls lists a dependency directory/u
+    );
+  })
+);
 
 // ---------- ledger rules ----------
 // ---------- sealed search and history ----------

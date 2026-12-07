@@ -2,8 +2,6 @@ import { afterEach, test } from "bun:test";
 // Dispatch's hooks and session-event consumer act only on what the door committed: a launch or a child link the seal
 // failed to save is neither sent on nor bound.
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -14,6 +12,7 @@ import {
   FileSystem,
   Layer,
   Option,
+  Path,
   PlatformError,
   Queue,
   Ref,
@@ -38,10 +37,10 @@ import {
 } from "../../src/seal/seal.ts";
 import { createSeal } from "../capture-fixtures.ts";
 import { dispatchConsumer } from "../dispatch-property-support.ts";
+import { makeScratchDir, scopedTest, writeText } from "../effect-test.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { fixtureGit, initFixtureRepo } from "../git-fixture.ts";
-import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
-import { makeSuiteDir, makeTestDir } from "../scratch.ts";
+import { expectWarnings, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
 
@@ -51,37 +50,38 @@ const present = <T>(value: T | null | undefined): T => {
   return value;
 };
 
-const state = makeSuiteDir("directorate-state-");
-
-const testPlatform = platformLayer.pipe(
-  Layer.provide(
-    ConfigProvider.layer(
-      ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: state })
+const testPlatform = (state: string) =>
+  platformLayer.pipe(
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnvRecord({ DIRECTORATE_STATE_DIR: state })
+      )
     )
-  )
-);
+  );
 
-const repo = () => {
-  const dir = makeTestDir("directorate-repo-");
-
-  const g = (...a: string[]) => fixtureGit(dir, a);
+const repo = Effect.fnUntraced(function* repo() {
+  const dir = yield* makeScratchDir("directorate-repo-", { realPath: true });
+  const path = yield* Path.Path;
+  const file = path.join(dir, "src/a.ts");
 
   initFixtureRepo(dir);
-  mkdirSync(path.join(dir, "src"));
-  writeFileSync(path.join(dir, "src/a.ts"), "export const a = 1\n");
-  g("add", ".");
-  g("commit", "-qm", "init");
-  writeFileSync(path.join(dir, "src/a.ts"), "export const a = 2\n");
+  yield* writeText(file, "export const a = 1\n");
+  fixtureGit(dir, ["add", "."]);
+  fixtureGit(dir, ["commit", "-qm", "init"]);
+  yield* writeText(file, "export const a = 2\n");
 
   return dir;
-};
+});
 
 const LEAD = SessionIdSchema.make("ses_lead");
 const lead = Actor.make({ agent: "directorate_liaison", session: LEAD });
 
-test("a launch's origin can be taken only once and disappears from the parent lookup", () =>
-  runPromise(
-    Effect.gen(function* takeOriginOnce() {
+test(
+  "a launch's origin can be taken only once and disappears from the parent lookup",
+  scopedTest(function* takeLaunchOrigin() {
+    const state = yield* makeScratchDir("directorate-state-");
+
+    yield* Effect.gen(function* takeOriginOnce() {
       const launches = yield* LaunchOrigins;
       const door = yield* ReviewDoor;
       const store = yield* Records;
@@ -119,9 +119,10 @@ test("a launch's origin can be taken only once and disappears from the parent lo
       Effect.provide(reviewLayer),
       // SAFETY: recording and taking launch origins reaches no host domain.
       Effect.provideService(Host, Object.create(null) as Plugin.Context),
-      Effect.provide(testPlatform)
-    )
-  ));
+      Effect.provide(testPlatform(state))
+    );
+  })
+);
 
 test("stored Dispatch preserves optional time decoding and encoded key order", () => {
   const decode = Schema.decodeUnknownSync(Dispatch);
@@ -316,12 +317,15 @@ const withDispatch = <A, E>(
     LaunchOrigins | SessionRouting | Records | ReportPublication
   >
 ) =>
-  runPromise(
-    Effect.gen(function* dispatchTest() {
+  scopedTest(function* withDispatchFixtures() {
+    const state = yield* makeScratchDir("directorate-state-");
+    const dir = yield* repo();
+
+    return yield* Effect.gen(function* dispatchTest() {
       const seal = yield* createSeal({
         mode: "default",
         owner: lead,
-        repo: repo(),
+        repo: dir,
         target: { kind: "local" },
       });
 
@@ -340,8 +344,8 @@ const withDispatch = <A, E>(
         Effect.provide(reviewLayer.pipe(Layer.provideMerge(records))),
         Effect.provideService(Host, fake.host)
       );
-    }).pipe(Effect.provide(testPlatform))
-  );
+    }).pipe(Effect.provide(testPlatform(state)));
+  })();
 
 test("a launch the seal failed to save is not sent on: its input is unchanged and no run is recorded", () => {
   expectWarnings(/could not register \S+ in [\s\S]*refused to replace/u);

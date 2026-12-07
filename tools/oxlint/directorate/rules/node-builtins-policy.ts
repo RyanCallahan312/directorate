@@ -173,13 +173,6 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
       "Sizes the control worker pool to the CPUs available to the process.",
   },
   {
-    allowedMembers: ["mkdirSync", "writeFileSync"],
-    module: "node:fs",
-    path: `${tests}/dispatch-services/dispatch-fixes.test.ts`,
-    reason:
-      "Creates and modifies source files between synchronous Git fixture commits.",
-  },
-  {
     allowedMembers: [
       "appendFileSync",
       "cpSync",
@@ -194,20 +187,6 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
     path: `${tests}/git-fixture.ts`,
     reason:
       "Builds and atomically publishes synchronous Git templates, preserving verbatim symlink targets and rejecting non-regular config entries.",
-  },
-  {
-    allowedMembers: ["chmodSync", "symlinkSync", "unlinkSync"],
-    module: "node:fs",
-    path: `${tests}/git-tools/git-listing.test.ts`,
-    reason:
-      "Mutates filesystem mode and symlink metadata in real Git worktrees before comparing the index and worktree.",
-  },
-  {
-    allowedMembers: ["chmodSync", "mkdirSync", "writeFileSync"],
-    module: "node:fs",
-    path: `${tests}/git-tools/seal-fixes.test.ts`,
-    reason:
-      "Creates real worktree fixtures and chmod 0000 permission-denial witnesses for seal capture tests.",
   },
   {
     allowedMembers: ["runInThisContext"],
@@ -419,17 +398,15 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
       "chmodSync",
       "mkdirSync",
       "mkdtempSync",
-      "readFileSync",
       "realpathSync",
       "rmSync",
       "symlinkSync",
-      "unlinkSync",
       "writeFileSync",
     ],
     module: "node:fs",
     path: `${tests}/review-support.ts`,
     reason:
-      "Owns process-lifetime synchronous review Git templates and supports the capture, render, and target fixtures until their migration.",
+      "Owns synchronous review Git templates, worktree fixture mutations, and process-exit cleanup.",
   },
   {
     allowedMembers: ["tmpdir"],

@@ -40,10 +40,17 @@ import {
   renderRegions,
 } from "../../src/seal/views.ts";
 import { createSeal } from "../capture-fixtures.ts";
+import {
+  makeScratchDir,
+  readText,
+  writeText,
+  writeTree,
+} from "../effect-test.ts";
 import { expectFailure } from "../machine-protocol.ts";
 import {
   MATH,
   at,
+  captureLocal,
   diffFile,
   g,
   join,
@@ -51,18 +58,16 @@ import {
   leadOf,
   local,
   present,
-  readFileSync,
   repo,
   run,
+  scopedReviewTest,
+  scratchRepo,
   settingsFile,
   stageLink,
   stateRoot,
-  unlinkSync,
   windows,
   write,
-  writeFileSync,
 } from "../review-support.ts";
-import { makeTestDir } from "../scratch.ts";
 
 test("the global settings file follows OpenCode configuration and the native home directory", async () => {
   const all = {
@@ -337,85 +342,108 @@ test("paths seal serves the captured bytes of an assume-unchanged file, and late
   );
 });
 
-test("a recreated staged deletion is present in the sealed diff, listing and new-side read", async () => {
-  const dir = repo({
-    "src/a.ts": "context\noriginal\n",
-    "src/same.ts": "same\n",
-  });
+test(
+  "a recreated staged deletion is present in the sealed diff, listing and new-side read",
+  scopedReviewTest(function* recreateStagedDeletion() {
+    const paths = yield* Path.Path;
 
-  g(dir, "rm", "--cached", "src/a.ts");
-  g(dir, "rm", "--cached", "src/same.ts");
-  write(dir, "src/a.ts", "context\nreplacement\n");
-  const seal = await local(dir);
-  const patch = readFileSync(await run(diffFile(seal)), "utf-8");
-  assert.match(patch, /^-original$/mu);
-  assert.match(patch, /^\+replacement$/mu);
-  assert.match(patch, /^ context$/mu);
-  assert.doesNotMatch(patch, /src\/same.ts/u);
-  assert.ok(seal.regions.every((r) => r.file !== "src/same.ts"));
-  assert.deepEqual(
-    seal.files.map(({ path, status }) => [path, status]),
-    [["src/a.ts", "modified"]]
-  );
-  assert.match(await run(listFiles(seal, "src")), /^src\/a\.ts$/mu);
-  assert.deepEqual(await run(readable(seal, "src/a.ts")), {
-    content: "context\nreplacement\n",
-    live: false,
-  });
-});
+    const dir = yield* scratchRepo({
+      "src/a.ts": "context\noriginal\n",
+      "src/same.ts": "same\n",
+    });
 
-test("a diff seal covers an assume-unchanged edit git's diff hides with a region of its change", async () => {
-  const dir = repo({ "src/a.ts": "committed\n", "src/b.ts": "same\n" });
-  write(dir, "src/a.ts", "local edit\n");
-  g(dir, "update-index", "--assume-unchanged", "src/a.ts");
-  assert.equal(g(dir, "diff", "--name-only", "HEAD"), "", "git hides it");
-  const seal = await local(dir);
-  const patch = readFileSync(await run(diffFile(seal)), "utf-8").split("\n");
+    g(dir, "rm", "--cached", "src/a.ts");
+    g(dir, "rm", "--cached", "src/same.ts");
+    yield* writeText(paths.join(dir, "src/a.ts"), "context\nreplacement\n");
+    const seal = yield* captureLocal(dir);
+    const patch = yield* readText(yield* diffFile(seal));
+    assert.match(patch, /^-original$/mu);
+    assert.match(patch, /^\+replacement$/mu);
+    assert.match(patch, /^ context$/mu);
+    assert.doesNotMatch(patch, /src\/same.ts/u);
+    assert.ok(seal.regions.every((r) => r.file !== "src/same.ts"));
+    assert.deepEqual(
+      seal.files.map(({ path, status }) => [path, status]),
+      [["src/a.ts", "modified"]]
+    );
+    assert.match(yield* listFiles(seal, "src"), /^src\/a\.ts$/mu);
+    assert.deepEqual(yield* readable(seal, "src/a.ts"), {
+      content: "context\nreplacement\n",
+      live: false,
+    });
+  })
+);
 
-  assert.deepEqual(
-    seal.files.map(({ path, status }) => [path, status]),
-    [["src/a.ts", "modified"]]
-  );
+test(
+  "a diff seal covers an assume-unchanged edit git's diff hides with a region of its change",
+  scopedReviewTest(function* assumeUnchangedDiff() {
+    const paths = yield* Path.Path;
 
-  const region = present(seal.regions.find((r) => r.file === "src/a.ts"));
-  const covered = patch.slice(region.patchStart - 1, region.patchEnd);
-  assert.ok(covered.includes("-committed"), covered.join("\n"));
-  assert.ok(covered.includes("+local edit"), covered.join("\n"));
-  assert.ok(
-    patch.includes("--- a/src/a.ts") && patch.includes("+++ b/src/a.ts")
-  );
-  const current = await run(currentFingerprint(seal));
-  assert.equal(current.fingerprint, seal.fingerprint);
-});
+    const dir = yield* scratchRepo({
+      "src/a.ts": "committed\n",
+      "src/b.ts": "same\n",
+    });
 
-test("a staged deletion whose only working copy is ignored has no new side", async () => {
-  const dir = repo({ "src/a.ts": "original\n", "src/b.ts": "same\n" });
-  write(dir, ".gitignore", "src/a.ts\n");
-  g(dir, "add", ".gitignore");
-  g(dir, "commit", "-qm", "ignore");
-  g(dir, "rm", "--cached", "-q", "src/a.ts");
-  const seal = await local(dir);
-  const patch = readFileSync(await run(diffFile(seal)), "utf-8");
-  assert.match(patch, /^-original$/mu);
+    yield* writeText(paths.join(dir, "src/a.ts"), "local edit\n");
+    g(dir, "update-index", "--assume-unchanged", "src/a.ts");
+    assert.equal(g(dir, "diff", "--name-only", "HEAD"), "", "git hides it");
+    const seal = yield* captureLocal(dir);
+    const patch = (yield* readText(yield* diffFile(seal))).split("\n");
 
-  assert.deepEqual(
-    seal.files.map(({ path, status }) => [path, status]),
-    [["src/a.ts", "deleted"]]
-  );
-  assert.deepEqual(seal.deleted, ["src/a.ts"]);
-  assert.equal(await run(sealedFile(seal, "src/a.ts")), undefined);
+    assert.deepEqual(
+      seal.files.map(({ path, status }) => [path, status]),
+      [["src/a.ts", "modified"]]
+    );
 
-  const missing = expectFailure(
-    await run(Effect.exit(readable(seal, "src/a.ts"))),
-    Schema.is(NotInSeal)
-  );
+    const region = present(seal.regions.find((r) => r.file === "src/a.ts"));
+    const covered = patch.slice(region.patchStart - 1, region.patchEnd);
+    assert.ok(covered.includes("-committed"), covered.join("\n"));
+    assert.ok(covered.includes("+local edit"), covered.join("\n"));
+    assert.ok(
+      patch.includes("--- a/src/a.ts") && patch.includes("+++ b/src/a.ts")
+    );
+    const current = yield* currentFingerprint(seal);
+    assert.equal(current.fingerprint, seal.fingerprint);
+  })
+);
 
-  assert.match(missing.message, /does not exist/u);
-  assert.doesNotMatch(await run(listFiles(seal, "src")), /src\/a\.ts/u);
-  assert.match(await run(listFiles(seal, "src")), /^src\/b\.ts$/mu);
-  const current = await run(currentFingerprint(seal));
-  assert.equal(current.fingerprint, seal.fingerprint);
-});
+test(
+  "a staged deletion whose only working copy is ignored has no new side",
+  scopedReviewTest(function* ignoredStagedDeletion() {
+    const paths = yield* Path.Path;
+
+    const dir = yield* scratchRepo({
+      "src/a.ts": "original\n",
+      "src/b.ts": "same\n",
+    });
+
+    yield* writeText(paths.join(dir, ".gitignore"), "src/a.ts\n");
+    g(dir, "add", ".gitignore");
+    g(dir, "commit", "-qm", "ignore");
+    g(dir, "rm", "--cached", "-q", "src/a.ts");
+    const seal = yield* captureLocal(dir);
+    const patch = yield* readText(yield* diffFile(seal));
+    assert.match(patch, /^-original$/mu);
+
+    assert.deepEqual(
+      seal.files.map(({ path, status }) => [path, status]),
+      [["src/a.ts", "deleted"]]
+    );
+    assert.deepEqual(seal.deleted, ["src/a.ts"]);
+    assert.equal(yield* sealedFile(seal, "src/a.ts"), undefined);
+
+    const missing = expectFailure(
+      yield* Effect.exit(readable(seal, "src/a.ts")),
+      Schema.is(NotInSeal)
+    );
+
+    assert.match(missing.message, /does not exist/u);
+    assert.doesNotMatch(yield* listFiles(seal, "src"), /src\/a\.ts/u);
+    assert.match(yield* listFiles(seal, "src"), /^src\/b\.ts$/mu);
+    const current = yield* currentFingerprint(seal);
+    assert.equal(current.fingerprint, seal.fingerprint);
+  })
+);
 
 test("history clips long patch lines even when all clipped lines fit on one page", async () => {
   const dir = repo({ "long.ts": `${"x".repeat(60_000)}\n` });
@@ -483,106 +511,118 @@ test("diff parsing: names from raw records, hunks and offsets from the patch, mo
   );
 });
 
-test("names git quotes in patch headers (quotes, tabs, non-ASCII) seal exactly; a quoted secret stays withheld", async () => {
-  const secret = windows ? "my dir/.env" : 'my"dir/.env';
-  const renamed = windows ? "ren amed.ts" : 'ren"amed.ts';
-  const tabbed = windows ? "tab here.ts" : "tab\there.ts";
+test(
+  "names git quotes in patch headers (quotes, tabs, non-ASCII) seal exactly; a quoted secret stays withheld",
+  scopedReviewTest(function* quotedPatchPaths() {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const secret = windows ? "my dir/.env" : 'my"dir/.env';
+    const renamed = windows ? "ren amed.ts" : 'ren"amed.ts';
+    const tabbed = windows ? "tab here.ts" : "tab\there.ts";
 
-  const dir = repo({
-    [secret]: "TOKEN=one\n",
-    "café.ts": "b\n",
-    "has space.ts": "a\n",
-    "plain.ts": "p\n",
-    "t.ts": "t\n",
-  });
+    const dir = yield* scratchRepo({
+      [secret]: "TOKEN=one\n",
+      "café.ts": "b\n",
+      "has space.ts": "a\n",
+      "plain.ts": "p\n",
+      "t.ts": "t\n",
+    });
 
-  write(dir, "has space.ts", "a\nconst x = 1\n");
-  write(dir, "café.ts", "b\nconst y = 2\n");
-  write(dir, tabbed, "const tab = 1\n");
-  g(dir, "mv", "plain.ts", renamed);
-  unlinkSync(join(dir, "t.ts"));
-  stageLink(dir, "t.ts", "plain.ts");
-  write(dir, secret, "TOKEN=supersecret\n");
-  const seal = await local(dir);
-  const byPath = new Map(seal.files.map((f) => [f.path, f]));
-  assert.deepEqual(
-    [...byPath.keys()].toSorted(),
-    ["café.ts", "has space.ts", secret, renamed, "t.ts", tabbed].toSorted()
-  );
-  assert.deepEqual(
-    [present(byPath.get(renamed)).status, present(byPath.get(renamed)).oldPath],
-    ["renamed", "plain.ts"]
-  );
-  assert.equal(
-    present(byPath.get("t.ts")).status,
-    "modified",
-    "a typechange is one file with both of git's sections"
-  );
-  assert.match(present(byPath.get(secret)).excluded ?? "", /secret/u);
-  assert.ok(
-    !readFileSync(await run(diffFile(seal)), "utf-8").includes("supersecret")
-  );
-  assert.ok(await run(checkQuote(seal, at("has space.ts", 2), "const x = 1")));
-  assert.ok(await run(checkQuote(seal, at("café.ts", 2), "const y = 2")));
-  assert.ok(await run(checkQuote(seal, at(tabbed, 1), "const tab = 1")));
-  const tc = seal.regions.filter((r) => r.file === "t.ts");
-  assert.ok(tc.length >= 2, "both sections of the typechange are regions");
-  const shown = await run(renderRegions(seal, tc, leadOf(seal)));
-  assert.match(shown.text, /-t$/mu);
-  assert.match(shown.text, /\+symlink -> plain\.ts|\+plain\.ts/mu);
-});
+    yield* writeTree(dir, {
+      "has space.ts": "a\nconst x = 1\n",
+      "café.ts": "b\nconst y = 2\n",
+      [tabbed]: "const tab = 1\n",
+    });
+    g(dir, "mv", "plain.ts", renamed);
+    yield* fs.remove(path.join(dir, "t.ts"));
+    stageLink(dir, "t.ts", "plain.ts");
+    yield* writeText(path.join(dir, secret), "TOKEN=supersecret\n");
+    const seal = yield* captureLocal(dir);
+    const byPath = new Map(seal.files.map((f) => [f.path, f]));
+    assert.deepEqual(
+      [...byPath.keys()].toSorted(),
+      ["café.ts", "has space.ts", secret, renamed, "t.ts", tabbed].toSorted()
+    );
+    assert.deepEqual(
+      [
+        present(byPath.get(renamed)).status,
+        present(byPath.get(renamed)).oldPath,
+      ],
+      ["renamed", "plain.ts"]
+    );
+    assert.equal(
+      present(byPath.get("t.ts")).status,
+      "modified",
+      "a typechange is one file with both of git's sections"
+    );
+    assert.match(present(byPath.get(secret)).excluded ?? "", /secret/u);
+    assert.ok(
+      !(yield* readText(yield* diffFile(seal))).includes("supersecret")
+    );
+    assert.ok(yield* checkQuote(seal, at("has space.ts", 2), "const x = 1"));
+    assert.ok(yield* checkQuote(seal, at("café.ts", 2), "const y = 2"));
+    assert.ok(yield* checkQuote(seal, at(tabbed, 1), "const tab = 1"));
+    const tc = seal.regions.filter((r) => r.file === "t.ts");
+    assert.ok(tc.length >= 2, "both sections of the typechange are regions");
+    const shown = yield* renderRegions(seal, tc, leadOf(seal));
+    assert.match(shown.text, /-t$/mu);
+    assert.match(shown.text, /\+symlink -> plain\.ts|\+plain\.ts/mu);
+  })
+);
 
 // ---------- sealing ----------
-test("local seal: staged+unstaged+untracked, secrets withheld, symlinks as link text, snapshot survives later edits", async () => {
-  const outside = makeTestDir("directorate-out-");
-  const target = join(outside, "outside.txt");
-  writeFileSync(target, "OUTSIDE-CONTENT\n");
-  const dir = repo();
-  write(
-    dir,
-    "src/math.ts",
-    `${MATH}export const half = (n: number) => div(n, 2)\n`
-  );
-  write(dir, "src/new.ts", "export const x = 1\n");
-  write(dir, ".env", "TOKEN=supersecret\n");
-  stageLink(dir, "src/link.ts", target);
-  const seal = await local(dir);
-  assert.deepEqual(seal.files.map((f) => f.path).toSorted(), [
-    ".env",
-    "src/link.ts",
-    "src/math.ts",
-    "src/new.ts",
-  ]);
-  const diff = readFileSync(await run(diffFile(seal)), "utf-8");
-  assert.ok(!diff.includes("supersecret"));
-  assert.match(
-    (await run(sealedFile(seal, "src/link.ts"))) ?? "",
-    /symlink -> .*outside\.txt/u
-  );
-  assert.ok(!diff.includes("OUTSIDE-CONTENT"));
-  write(dir, "src/math.ts", "changed\n");
-  assert.match((await run(sealedFile(seal, "src/math.ts"))) ?? "", /half/u);
+test(
+  "local seal: staged+unstaged+untracked, secrets withheld, symlinks as link text, snapshot survives later edits",
+  scopedReviewTest(function* localSnapshot() {
+    const path = yield* Path.Path;
+    const outside = yield* makeScratchDir("directorate-out-");
+    const target = path.join(outside, "outside.txt");
+    yield* writeText(target, "OUTSIDE-CONTENT\n");
+    const dir = yield* scratchRepo();
+    yield* writeTree(dir, {
+      "src/math.ts": `${MATH}export const half = (n: number) => div(n, 2)\n`,
+      "src/new.ts": "export const x = 1\n",
+      ".env": "TOKEN=supersecret\n",
+    });
+    stageLink(dir, "src/link.ts", target);
+    const seal = yield* captureLocal(dir);
+    assert.deepEqual(seal.files.map((f) => f.path).toSorted(), [
+      ".env",
+      "src/link.ts",
+      "src/math.ts",
+      "src/new.ts",
+    ]);
+    const diff = yield* readText(yield* diffFile(seal));
+    assert.ok(!diff.includes("supersecret"));
+    assert.match(
+      (yield* sealedFile(seal, "src/link.ts")) ?? "",
+      /symlink -> .*outside\.txt/u
+    );
+    assert.ok(!diff.includes("OUTSIDE-CONTENT"));
+    yield* writeText(path.join(dir, "src/math.ts"), "changed\n");
+    assert.match((yield* sealedFile(seal, "src/math.ts")) ?? "", /half/u);
 
-  const withheld = expectFailure(
-    await run(Effect.exit(readLines(seal, ".env", "new"))),
-    Schema.is(Withheld)
-  );
+    const withheld = expectFailure(
+      yield* Effect.exit(readLines(seal, ".env", "new")),
+      Schema.is(Withheld)
+    );
 
-  assert.match(withheld.message, /withheld/u);
-});
+    assert.match(withheld.message, /withheld/u);
+  })
+);
 
-test("seal race: an edit during capture forces a retry, so the diff and snapshot agree", async () => {
-  const dir = repo();
-  write(dir, "src/math.ts", `${MATH}// edit one\n`);
-  let edits = 0;
+test(
+  "seal race: an edit during capture forces a retry, so the diff and snapshot agree",
+  scopedReviewTest(function* captureDuringEdit() {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* scratchRepo();
+    const file = path.join(dir, "src/math.ts");
+    yield* writeText(file, `${MATH}// edit one\n`);
+    let edits = 0;
 
-  const capture = (edit: () => string | undefined) =>
-    Effect.gen(function* captureWithEdit() {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const file = path.join(dir, "src/math.ts");
-
-      return yield* createSeal(
+    const capture = (edit: () => string | undefined) =>
+      createSeal(
         { mode: "default", owner: lead, repo: dir, target: { kind: "local" } },
         () =>
           Effect.suspend(() => {
@@ -593,75 +633,75 @@ test("seal race: an edit during capture forces a retry, so the diff and snapshot
               : fs.writeFileString(file, content).pipe(Effect.orDie);
           })
       );
-    });
 
-  const seal = await run(
-    capture(() => {
+    const seal = yield* capture(() => {
       edits += 1;
 
       return edits === 1 ? `${MATH}// edit two\n` : undefined;
-    })
-  );
+    });
 
-  assert.match(
-    readFileSync(await run(diffFile(seal)), "utf-8"),
-    /\+\/\/ edit two/u
-  );
-  assert.match((await run(sealedFile(seal, "src/math.ts"))) ?? "", /edit two/u);
+    assert.match(yield* readText(yield* diffFile(seal)), /\+\/\/ edit two/u);
+    assert.match((yield* sealedFile(seal, "src/math.ts")) ?? "", /edit two/u);
 
-  const failed = expectFailure(
-    await run(Effect.exit(capture(() => `${MATH}// ${(edits += 1)}\n`))),
-    Schema.is(
-      Schema.TaggedStruct("CaptureFailed", {
-        message: Schema.String,
-      })
-    )
-  );
+    const failed = expectFailure(
+      yield* Effect.exit(capture(() => `${MATH}// ${(edits += 1)}\n`)),
+      Schema.is(
+        Schema.TaggedStruct("CaptureFailed", {
+          message: Schema.String,
+        })
+      )
+    );
 
-  assert.match(failed.message, /kept changing/u);
-});
+    assert.match(failed.message, /kept changing/u);
+  })
+);
 
 // ---------- path policy ----------
-test("deleted and renamed-away paths have no new side; paths mode records deletions", async () => {
-  const dir = repo({
-    "src/keep.ts": "k\n",
-    "src/math.ts": MATH,
-    "src/old.ts": "export const o = 1\n",
-  });
+test(
+  "deleted and renamed-away paths have no new side; paths mode records deletions",
+  scopedReviewTest(function* deletedAndRenamedPaths() {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
 
-  unlinkSync(join(dir, "src/math.ts"));
-  g(dir, "mv", "src/old.ts", "src/renamed.ts");
-  const seal = await local(dir);
-  assert.ok(
-    seal.deleted.includes("src/math.ts") && seal.deleted.includes("src/old.ts"),
-    JSON.stringify(seal.deleted)
-  );
-  assert.equal(await run(sealedFile(seal, "src/old.ts")), undefined);
+    const dir = yield* scratchRepo({
+      "src/keep.ts": "k\n",
+      "src/math.ts": MATH,
+      "src/old.ts": "export const o = 1\n",
+    });
 
-  const rejected = expectFailure(
-    await run(
-      Effect.exit(checkQuote(seal, at("src/math.ts", 2), "return a / b"))
-    ),
-    Schema.is(AnchorRejected)
-  );
+    yield* fs.remove(path.join(dir, "src/math.ts"));
+    g(dir, "mv", "src/old.ts", "src/renamed.ts");
+    const seal = yield* captureLocal(dir);
+    assert.ok(
+      seal.deleted.includes("src/math.ts") &&
+        seal.deleted.includes("src/old.ts"),
+      JSON.stringify(seal.deleted)
+    );
+    assert.equal(yield* sealedFile(seal, "src/old.ts"), undefined);
 
-  assert.match(rejected.message, /does not exist/u);
-  assert.ok(
-    await run(checkQuote(seal, at("src/math.ts", 2, "old"), "return a / b"))
-  );
+    const rejected = expectFailure(
+      yield* Effect.exit(
+        checkQuote(seal, at("src/math.ts", 2), "return a / b")
+      ),
+      Schema.is(AnchorRejected)
+    );
 
-  const p = await run(
-    createSeal({
+    assert.match(rejected.message, /does not exist/u);
+    assert.ok(
+      yield* checkQuote(seal, at("src/math.ts", 2, "old"), "return a / b")
+    );
+
+    const p = yield* createSeal({
       mode: "full",
       owner: lead,
       repo: dir,
       target: { kind: "paths", paths: ["src"] },
-    })
-  );
+    });
 
-  assert.ok(p.deleted.includes("src/math.ts"));
-  assert.equal(await run(sealedFile(p, "src/math.ts")), undefined);
-});
+    assert.ok(p.deleted.includes("src/math.ts"));
+    assert.equal(yield* sealedFile(p, "src/math.ts"), undefined);
+  })
+);
 
 test("reading a sealed blob fails when git fails, instead of reading as a missing file", async () => {
   const dir = repo();
