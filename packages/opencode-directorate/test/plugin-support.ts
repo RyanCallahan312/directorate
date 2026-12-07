@@ -1,7 +1,5 @@
 // What the plugin test files share: fixtures, seal and ship helpers, and the TUI and Desktop drivers.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import nodePath from "node:path";
 
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";
 import { Session } from "@opencode/schema/session";
@@ -27,11 +25,6 @@ import { loadDesktopBundle } from "./gui-bundle.ts";
 import { harness, sealOf, settled, state, testWorld } from "./harness.ts";
 import type { TestRpcClient, ToolInput } from "./harness.ts";
 import { runPromise } from "./logs.ts";
-
-const decodeSeal = Schema.decodeUnknownSync(SealJson);
-
-export const sealJson = (id: string) =>
-  decodeSeal(readFileSync(nodePath.join(state, id, "seal.json"), "utf-8"));
 
 export const readSealJson = Effect.fnUntraced(function* readSealJson(
   id: string

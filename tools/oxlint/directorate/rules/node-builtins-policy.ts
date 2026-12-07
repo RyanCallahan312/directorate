@@ -306,13 +306,6 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
       "Verifies inode independence and exact bytes as synchronous Git fixture copies are edited.",
   },
   {
-    allowedMembers: ["readFileSync"],
-    module: "node:fs",
-    path: `${tests}/plugin-support.ts`,
-    reason:
-      "Provides synchronous on-disk seal and settings fixtures used by plugin lifecycle tests.",
-  },
-  {
     allowedMembers: [
       "chmodSync",
       "mkdirSync",
