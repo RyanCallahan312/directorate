@@ -1,6 +1,12 @@
 # Directorate `src/`: Modeling & Architecture
 
-Rules for everything under `packages/opencode-directorate/src/`. Read the root `AGENTS.md` and the [`effect-ts` skill](../../../.agents/skills/effect-ts/SKILL.md) for general Effect 4 mechanics; this file sets Directorate's domain modeling and the Effect patterns its slices use. [`../ARCHITECTURE.md`](../ARCHITECTURE.md) is the ownership map.
+## Ownership at a glance
+
+- `review/` owns review orchestration and the live writer for each seal. `agents/`, `dispatch/`, `ledger/`, `report/`, and `settings/` own their respective feature decisions.
+- `seal/` owns the aggregate and capture; `records/` owns durable storage, lease, and export; `platform/` owns host I/O, admission, and actor infrastructure.
+- `index.ts` composes capabilities. `gui.ts`, `tui.ts`, and `rpc.ts` stay on the client side of the runtime boundary.
+
+See the [full ownership map](../ARCHITECTURE.md#slices-and-dependency-bands) for dependency bands and field-group writers. Use the [root preflight and command ladder](../../../AGENTS.md) and the [`effect-ts` skill](../../../.agents/skills/effect-ts/SKILL.md) for general Effect mechanics.
 
 ## 1. Schema First
 
@@ -51,113 +57,13 @@ A hand-written data type means a schema is missing.
 
 Build small primitives, instantiate concrete values with factories, and compose them into policies or state machines — instead of scattering name-keyed lookup tables.
 
-### Example A: Primitives, Factories & Time Policy (agents and the budget)
+### Live recipes
 
-See `review/window.ts` and `agents/agent.ts`: `Window` owns budget timing and phase classification, each `Agent` owns its allowed launches and per-phase order, and `budgetLine` composes these after sampling the clock. The `Agents` record is the single total lookup by id.
+- **Budget and role policy:** [`review/window.ts`](review/window.ts) owns timing and phase classification; [`agents/agent.ts`](agents/agent.ts) owns launch permissions and per-phase orders. Follow `budgetLine` for composition after sampling the clock.
+- **Write authority:** Follow the `ReviewDoor` contract in [`seal/sessions.ts`](seal/sessions.ts) into [`review/door.ts`](review/door.ts) for authorization and guarded write admission. Use the existing door for seal mutations.
+- **Linear work:** Prefer `Effect.gen` for a single-shot workflow, adding a semaphore or keyed lock if it only needs serialization. Use a live machine when the workflow owns a concurrent event, timer, or multi-phase cancellation protocol.
 
-```ts
-// 1. Primitives: schemas owning their pure behavior (review/window.ts)
-export const PhaseSchema = Schema.Literals(["normal", "drain", "locked"]);
-
-export type Phase = typeof PhaseSchema.Type;
-
-export class Window extends Schema.Class<
-  Window,
-  { readonly brand: unique symbol }
->("directorate/Window")(
-  Schema.Struct({
-    budgetMinutes: Schema.Finite,
-    createdAt: Schema.DateTimeUtc, // in memory; StoredWindow stores it with Time
-    deadline: Schema.DateTimeUtc,
-  }).check(windowCheck) // the deadline never precedes createdAt
-) {
-  /** When the window drains, in epoch milliseconds: the last 20% (6 minutes if longer, but never more than half). */
-  get drainsAt() {
-    const end = DateTime.toEpochMillis(this.deadline);
-    const total = Math.max(1, end - DateTime.toEpochMillis(this.createdAt));
-
-    return end - Math.max(0.2 * total, Math.min(6 * 60_000, 0.5 * total));
-  }
-
-  /** Normal, then drain for the last 20% (6 minutes if longer, but never more than half), then locked at the deadline. */
-  phaseAt(now: DateTime.Utc) {
-    const at = DateTime.toEpochMillis(now);
-
-    if (at >= DateTime.toEpochMillis(this.deadline)) {
-      return "locked";
-    }
-
-    return at >= this.drainsAt ? "drain" : "normal";
-  }
-}
-
-// (agents/agent.ts)
-export const AgentIdSchema = Schema.Literals(Object.values(AgentIds));
-
-type AgentId = typeof AgentIdSchema.Type;
-
-export class Agent extends Schema.Class<
-  Agent,
-  { readonly brand: unique symbol }
->("directorate/Agent")({
-  dispatches: Schema.Array(AgentIdSchema),
-  id: AgentIdSchema,
-  launchableIn: Schema.Array(PhaseSchema),
-  orders: Schema.Record(PhaseSchema, Schema.String),
-  title: Schema.String,
-}) {
-  mayLaunch(child: Agent, phase: Phase) {
-    return (
-      this.dispatches.includes(child.id) && child.launchableIn.includes(phase)
-    );
-  }
-
-  orderFor(phase: Phase) {
-    return this.orders[phase];
-  }
-}
-
-// 2. Factories: each instance owns its data (including prompt text)
-export const Auditor = Agent.make({
-  dispatches: [],
-  id: AgentIds.auditor,
-  launchableIn: ["normal"],
-  orders: {
-    drain: "DRAIN: file surviving candidates now and hand off",
-    locked: "LOCKED: file final candidates or notes and stop",
-    normal: "investigate",
-  },
-  title: "Auditor",
-});
-
-// … Liaison, Seat, and Compliance alike.
-
-// The single registry: the only name-keyed table
-const Agents = Schema.Record(AgentIdSchema, Agent).make({
-  [AgentIds.auditor]: Auditor,
-  [AgentIds.compliance]: Compliance,
-  [AgentIds.liaison]: Liaison,
-  [AgentIds.seat]: Seat,
-});
-
-export const agentOf = (id: AgentId) => Agents[id];
-
-// 3. Composition: pure policy below, one effectful operation at the edge
-export const budgetLine = Effect.fnUntraced(function* budgetLine(
-  agent: Agent,
-  window: Window
-) {
-  const b = yield* budget(window); // the phase and minutes left now
-
-  return phaseLine(
-    agent,
-    b.phase,
-    `${b.minutesLeft} min left of ${window.budgetMinutes} · phase ${b.phase}`
-  );
-});
-```
-
-### Example B: Stateful Transitions (dispatches)
+### Stateful transitions (dispatches)
 
 Derive values when time is the source of truth (`Window.phaseAt`). Keep I/O outside transitions, and choose the state representation by what the data needs. A live machine (see [Live machines](#live-machines)) decides when a transition runs and who writes its result; the transition itself stays a pure function of the stored record:
 
@@ -233,23 +139,4 @@ Seven live `@xstate/effect` machines run the plugin: `stationMachine`, `activati
 
 ## Fast iteration and verification
 
-See the root [`AGENTS.md`](../../../AGENTS.md#fast-iteration-and-testing) for the repository command ladder, [`../test/README.md`](../test/README.md) for runner/harness details, and [`../test/PROPERTIES.md`](../test/PROPERTIES.md) for suite ownership and compatibility rules.
-
-### Iterating on `src/`
-
-- **Start narrow:** run `bun run oxfmt <files>`, `bun run oxlint <files>`, and `bun run --cwd packages/opencode-directorate test:file ./test/<path> [-t "<title>"]` while editing, then `bun run --cwd packages/opencode-directorate test:changed` to exercise affected tests. Add `--all` for any checks the selector reports as deferred.
-- **Test at the fastest level that proves the guarantee:** test pure policies and transitions directly (`test/pure-*`), service/actor protocols on in-memory runtimes (`test/inmemory-runtime`, `test/*-services`), and host-facing behavior through the plugin boundary (`test/plugin-*`). Drive timers with `TestClock`; never add real wall-clock sleeps.
-- **Run targeted deferred checks when your edit touches them** (omitted from `bun run test` / `bun run check` for speed):
-  - Stored schemas or wire codecs → `test:file ./test/wire-compatibility.test.ts` and `test:file ./test/restart-upgrade.test.ts` (in separate invocations; keep historical wire inputs intact and add new fixtures under `test/stored/`).
-  - Live machines, machine schemas, or JSON/storage boundaries → `bun test/run.ts --suite policy` from `packages/opencode-directorate`.
-  - Host tools, hooks, commands, agents, skills, or RPCs → `test:file ./test/surface.test.ts` (regenerate with `bun test/surface.ts` and review the diff when intentional).
-  - Guarded invariants → `bun run controls --changed` (or `--only <id>`).
-
-### Done criteria
-
-A change under `src/` is done when:
-
-1. `bun run check` passes (and `bun run ci` before merge or whenever deferred policy/compatibility surfaces changed).
-2. `bun run typecheck` output contains no Effect language-service suggestions (`effect(schemaNumber)`, `effect(schemaClassMissingBrand)`); they fail its exit code (`ignoreEffectSuggestionsInTscExitCode: false`), but read the output too.
-3. Any persisted-schema change includes round-trip and legacy-fixture tests.
-4. Every command prints no diagnostic at all: no errors, warnings, hints, notices, or informational lines from lint, formatting, type checking (Effect language-service suggestions included, at any severity), the build, or tests. Tests print only the runner's results. Run effects through `test/logs.ts`'s runners and register `afterEach(verifyLogs)`, so an undeclared warning fails the test; a test that triggers a logged failure on purpose declares it with `expectWarnings`. Fix a diagnostic's cause. Never silence it with a disable comment, an ignore entry, or a relaxed config, and never leave it as "informational".
+Follow the root [command ladder](../../../AGENTS.md#fast-iteration-and-testing) and [diagnostic policy](../../../AGENTS.md#every-diagnostic-is-a-failure). Use the [test recipes](../test/README.md#test-style-chooser) for scoped effects, warning capture, and the host harness. The [property matrix](../test/PROPERTIES.md) documents suite ownership and the compatibility cases to run for stored changes.

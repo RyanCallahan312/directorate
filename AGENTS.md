@@ -1,8 +1,23 @@
 # Directorate
 
+## Before the first edit: Model / Own / Bound / Prove
+
+- **Model:** Give the domain concept an Effect Schema and derive its type.
+- **Own:** Find the owning slice, its writer, and the Scope that owns its resources. See the [ownership map](packages/opencode-directorate/ARCHITECTURE.md#slices-and-dependency-bands).
+- **Bound:** Trace the normal entry point and use its existing capability seam for I/O, waits, and writes.
+- **Prove:** Choose the smallest check that observes the actual promise. Start with the [test style chooser](packages/opencode-directorate/test/README.md#test-style-chooser).
+
+For lifecycle, ownership, or authority edits only (skip for routine changes), record five lines in the existing plan or task:
+
+1. Ordinary entry point and its caller-visible promise.
+2. Data owner, authorized writer, and resource lifetime owner.
+3. Wait, admission, and cancellation protocol.
+4. One vulnerable sequence and the assertion that observes its outcome.
+5. Exact proof artifact: test file and case, replay command, or control ID.
+
 Use the [`effect-ts` skill](.agents/skills/effect-ts/SKILL.md) when writing or reviewing Effect code. Prefer the installed Effect source and documentation over upstream examples when APIs differ.
 
-Run `bun install --frozen-lockfile` to install dependencies. Use `bun run typecheck` for TypeScript and Effect diagnostics.
+Run `bun install --frozen-lockfile` to install dependencies.
 
 From the repository root, use `bun run` for project scripts and installed tools. Do not use `bun x` or hardcode `node_modules/.bin` paths for tools already installed by the project.
 

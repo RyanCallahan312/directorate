@@ -36,7 +36,12 @@ tester.run("directorate/module-boundaries", moduleBoundariesRule, {
     },
     {
       code: 'import "../dispatch/ports.ts";',
-      errors: [internal],
+      errors: [
+        {
+          message:
+            /Importer "src\/review\/bureau\.ts".*"src\/dispatch\/ports\.ts".*public entry "#dispatch\/dispatch\.ts"/u,
+        },
+      ],
       filename: "src/review/bureau.ts",
     },
     {
@@ -110,7 +115,12 @@ tester.run("directorate/module-boundaries", moduleBoundariesRule, {
     },
     {
       code: 'import "../seal/seal";',
-      errors: [entry],
+      errors: [
+        {
+          message:
+            /Importer "src\/records\/reads\.ts".*"src\/seal\/seal\.ts".*consumer-owned port.*src\/index\.ts/u,
+        },
+      ],
       filename: "src/records/reads.ts",
     },
     {
@@ -120,7 +130,12 @@ tester.run("directorate/module-boundaries", moduleBoundariesRule, {
     },
     {
       code: 'import "./settings/settings.ts";',
-      errors: [entry],
+      errors: [
+        {
+          message:
+            /Importer "src\/gui\.ts".*"src\/settings\/settings\.ts".*RPC contract in "#settings\/rpc\.ts"/u,
+        },
+      ],
       filename: "src/gui.ts",
     },
     {
@@ -153,7 +168,12 @@ tester.run("directorate/module-boundaries", moduleBoundariesRule, {
     })),
     {
       code: 'import { Plugin } from "@opencode/plugin/tui";',
-      errors: [client],
+      errors: [
+        {
+          message:
+            /Importer "src\/tui\.ts".*"@opencode\/plugin\/tui".*type-only import from "@opencode\/plugin\/tui"/u,
+        },
+      ],
       filename: "src/tui.ts",
       name: "tui client value import of type-only host SDK",
     },
@@ -410,7 +430,12 @@ export const run = (p: Plugin.Context) => ({ note, p });`,
       invalid: [
         {
           code: 'import "#review/aliased-service.ts";',
-          errors: [internal],
+          errors: [
+            {
+              message:
+                /Importer "src\/ledger\/add\.ts".*"src\/review\/aliased-service\.ts".*primitive owned by review\/.*consumer-owned port.*composition root/u,
+            },
+          ],
           filename: "src/ledger/add.ts",
         },
         {

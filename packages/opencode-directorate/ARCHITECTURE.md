@@ -2,7 +2,7 @@
 
 Directorate organizes its Effect Schema–first model into vertical slices. `Seal` and its ledger form the Review aggregate. Each concern owns its field group, and writes run through one Review actor per seal. Schema primitives stay usable by the stored codecs and by the settings GUI without including the server runtime.
 
-[`src/AGENTS.md`](src/AGENTS.md) defines the modeling and EffectActor rules. [`THEME.md`](THEME.md) defines the product voice.
+[`src/AGENTS.md`](src/AGENTS.md) defines the modeling and EffectActor rules, with [working source examples](src/AGENTS.md#live-recipes). [`THEME.md`](THEME.md) defines the product voice.
 
 ## Slices and dependency bands
 
@@ -77,7 +77,7 @@ Seven live machines use `createEffectActor`. All have Schema-backed protocols, r
 
 ## Review, Binding and Observer
 
-`/directorate-review` asks the session to dispatch a Liaison. `directorate_seal` starts containment or opens a recheck of a reported seal; a recheck creates a new seal and carries relevant findings and evidence forward. The review owns the Window and Custody. Agents decide what they may do in each phase. The budget moves from normal to drain (the last 20%, or six minutes if longer, capped at half the budget) to locked. The phase constrains tools and dispatch; filing is explicit.
+`/directorate-review` asks the session to dispatch a Liaison. `directorate_seal` starts containment or opens a recheck of a reported seal; a recheck creates a new seal and carries relevant findings and evidence forward. The review owns the Window and Custody. [`Window`](src/review/window.ts) classifies the budget phase, and [`Agent`](src/agents/agent.ts) determines what each role may do in that phase. Filing is explicit.
 
 **Review.** The bureau composes writer registration, capture, the door, filing, settings, launches and observation. A new capture queues its work by request ID and commits the first seal and ledger as a pair before opening. A restored writer uses `Records.open`, which returns a seal, ledger and store version. In `open`:
 
@@ -171,7 +171,7 @@ The Review prefix composes harness withholding, the frozen settings line and bud
 - [`test/contracts.test.ts`](test/contracts.test.ts) and [`test/surface.test.ts`](test/surface.test.ts) pin stored shapes and the registered surface. Use stored fixtures for legacy inputs and intentional encoded changes.
 - `bun run lint` runs `directorate/module-boundaries` on `src/` imports and re-exports. It checks internal slice access, runtime entry dependency bands, and client runtime imports. Primitive eligibility is derived from imports and re-exports transitively; service and Layer definitions and runtime entries are excluded.
 - `bun test/run.ts --suite policy` from the package root uses the resolved TypeScript project to check eager runtime cycles, facade back-edges and platform subdomain privacy. It also checks consumer-owned port bindings, data types at designated boundaries, client signatures, and the compiler machine inventory against these docs and `src/AGENTS.md`.
-- [`test/README.md`](test/README.md) documents the verification ladder and mutation controls.
+- The [root command ladder](../../AGENTS.md#fast-iteration-and-testing) covers verification; the [test guide](test/README.md) covers test styles and mutation controls.
 
 ### Where new code goes
 

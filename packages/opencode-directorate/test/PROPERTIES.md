@@ -4,7 +4,7 @@ Which decision should change when a test fails? Read the expectation in its suit
 
 | Promise | Suites and consumer | Evidence that matters |
 | --- | --- | --- |
-| `product` | Plugin, pure, service, lifecycle, Git, records, in-memory runtime, machine routing/protocol, Dispatch settlement and Ship handoff. A caller, concurrent writer or recovering reader relies on the result. | Replies, evidence ownership, durable records, deadline and cleanup outcomes. Rendering a marker without a successful turn must not advance Ship. |
+| `product` | Plugin, pure, service, lifecycle, Git, records, in-memory runtime, machine routing/protocol, and Dispatch settlement. A caller, concurrent writer or recovering reader relies on the result. | Replies, evidence ownership, durable records, deadline and cleanup outcomes. |
 | `compatibility` | Stored contracts and wire, restart upgrade, surface, package entries, and the OpenCode host conformance witness. | The pinned release reads or resumes real data; the doubles match the published runtime trace for the probed registration, invocation, hook, storage, instruction, and inbox behaviors. Same-hook order matters when the second callback sees the first one's effects. |
 | `harness` | Test selection, host harness, and worker and native compiler lifecycle. CI also runs mutation controls and tooling tests as harness checks. | A missed test, surviving fault, or unreaped child fails the check that owns it. |
 | `policy` | Arbitrary coverage, machine inventory, event matrix, semantic policy, and XState/Effect runtime assumptions. Lint, typechecking, and Effect skill checks are separate engineering policy gates in CI. | A missing registration, unhandled event or discarded Effect fails its check. Moving a definition without changing the policy should pass. |
@@ -53,7 +53,9 @@ The [historical acceptance record](https://github.com/RyanCallahan312/directorat
 
 The [foundation exit record](https://github.com/RyanCallahan312/directorate/blob/da1eacf69be7f70badfbeb05e6c3621982aa50f2/refactor/admissions/foundation-exit.md) pins the Wave 1 starting tree and its completed preservation gates.
 
-### Baseline rows
+### Historical baseline rows
+
+These rows describe the linked foundation revision, including retired capabilities such as Ship. Use the current suite table above for live coverage.
 
 | Ownership unit | Draft rows | Evidence |
 | --- | --- | --- |

@@ -28,6 +28,30 @@ Config.string, Schedule.both/take, or unstable subpaths—see
 [Installed Version](./references/installed-version.md)) or assume optional
 `@effect/*` integrations are installed.
 
+## Implementation Order
+
+1. **Model the domain with Effect Schema first.** Define branded `Schema.Class`
+   values, tagged unions (`Schema.TaggedClass` +
+   `Schema.toTaggedUnion("_tag")`), and `Schema.TaggedError` failures before
+   writing behavior—even when no external parsing is needed yet. Derive types
+   from schemas instead of maintaining parallel `interface` or union types.
+2. **Build the service with a `make` factory next when owning I/O or state.**
+   Introduce `Context.Service` for a real capability seam. Express its
+   operations in those schema-backed types and typed errors, implement it in a
+   `const make = Effect.gen(...)` factory that captures dependencies (`R = never`
+   on methods), and expose `static readonly layer = Layer.effect(Self, make)`
+   with `Effect.Success<typeof make>`. Keep pure domain logic on schema classes
+   or exported functions rather than wrapping it in a service.
+3. **Colocate by capability and grow in place.** Start a new capability in one
+   domain-named module (owned schemas and errors -> pure functions -> `make`
+   factory -> `Context.Service` + `layer`). Promote to a slice directory, then
+   group distinct internal subdomains with sibling facades (`<subdomain>.ts` +
+   `<subdomain>/`) and ordered bands, only when a trigger in
+   [Architecture](./references/architecture.md) fires in the code you are
+   touching. An established repository layout wins.
+4. **Decode at ingress; don't wait for ingress to model the domain.** Boundary
+   decoding and domain modeling are separate decisions.
+
 ## Branch Chooser
 
 Read only the references matching the task. Read every matching branch when a
@@ -53,30 +77,6 @@ change crosses concerns.
 | Durable workflows and activities | [Workflows](./references/workflows.md) |
 | Entities, sharding, cluster transport and storage | [Clustering](./references/clustering.md) |
 | AI, CLI, GraphQL, RPC, HTTP API, OpenAPI, other specialized modules | [Specialized Modules](./references/specialized.md) |
-
-## Implementation Order
-
-1. **Model the domain with Effect Schema first.** Define branded `Schema.Class`
-   values, tagged unions (`Schema.TaggedClass` +
-   `Schema.toTaggedUnion("_tag")`), and `Schema.TaggedError` failures before
-   writing behavior—even when no external parsing is needed yet. Derive types
-   from schemas instead of maintaining parallel `interface` or union types.
-2. **Build the service with a `make` factory next when owning I/O or state.**
-   Introduce `Context.Service` for a real capability seam. Express its
-   operations in those schema-backed types and typed errors, implement it in a
-   `const make = Effect.gen(...)` factory that captures dependencies (`R = never`
-   on methods), and expose `static readonly layer = Layer.effect(Self, make)`
-   with `Effect.Success<typeof make>`. Keep pure domain logic on schema classes
-   or exported functions rather than wrapping it in a service.
-3. **Colocate by capability and grow in place.** Start a new capability in one
-   domain-named module (owned schemas and errors -> pure functions -> `make`
-   factory -> `Context.Service` + `layer`). Promote to a slice directory, then
-   group distinct internal subdomains with sibling facades (`<subdomain>.ts` +
-   `<subdomain>/`) and ordered bands, only when a trigger in
-   [Architecture](./references/architecture.md) fires in the code you are
-   touching. An established repository layout wins.
-4. **Decode at ingress; don't wait for ingress to model the domain.** Boundary
-   decoding and domain modeling are separate decisions.
 
 ## Core Defaults
 
@@ -190,4 +190,5 @@ change crosses concerns.
 | `Schema.make` type/runtime mismatch | Module-level `Schema.make` builds a schema from an AST; construct values with `MyClass.make(...)`, `new MyClass(...)`, or `.makeEffect(...)`. |
 | Scoped resource closes before service use | Remove inner `Effect.scoped` inside `Layer.effect`; the layer already owns the `Scope`. |
 | `TestClock` test hangs on sleep or retry | Fork the waiting effect (`Effect.forkChild`) before calling `TestClock.adjust`. |
-| Effect language-service suggestion (`schemaNumber`, `schemaClassMissingBrand`, `floatingEffect`, unstable API) | Read `tsc --noEmit` output (suggestions fail `tsc` when `ignoreEffectSuggestionsInTscExitCode: false` is set, as in this workspace; otherwise they exit `0`), use `Schema.Finite` / brand / yield the effect, or allowlist intentional unstable subpaths in `tsconfig.json`. |
+| Effect language-service suggestion (`schemaNumber`, `schemaClassMissingBrand`, `floatingEffect`) | Read the typecheck output and fix the cause: use `Schema.Finite`, add the schema brand, or compose/yield the Effect. `ignoreEffectSuggestionsInTscExitCode: false` makes suggestions fail typecheck in this workspace. |
+| Unstable API diagnostic | Check the installed package exports and declarations. Use the current public subpath when an API graduated; if a capability is only exposed through an unstable API, use it only when the installed version exports it and repository policy already permits it. Otherwise choose a supported alternative or raise the dependency decision explicitly. Do not add allowlist entries or silence diagnostics to pass typecheck. |

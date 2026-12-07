@@ -839,54 +839,109 @@ export const createModuleBoundariesRule = (
       const from = sliceOf(file);
       const isClient = clientAllowlists.has(file);
       const reachingClients = clientsReachingValue.get(file) ?? [];
+      const clients = isClient ? [file] : reachingClients;
+
+      const clientFix = (target: string, isTypeOnly: boolean) => {
+        if (
+          !isTypeOnly &&
+          clients.every((client) =>
+            isClientPackageAllowed(client, target, true)
+          )
+        ) {
+          return `Use a type-only import from "${target}" for types; keep runtime calls on the server.`;
+        }
+
+        const rpc = primitives.has("settings/rpc.ts")
+          ? ' For settings operations, use the RPC contract in "#settings/rpc.ts".'
+          : "";
+
+        return `Keep the dependency on the server side of the client boundary (${clients.map((client) => `src/${client}`).join(", ")}); share data through a local primitive.${rpc}`;
+      };
+
+      const portFix = files.has("index.ts")
+        ? "Declare a consumer-owned port and wire it at src/index.ts."
+        : "Declare a consumer-owned port and wire it at the composition root.";
 
       const check = ({ isTypeOnly, node, specifier }: ModuleReference) => {
+        const report = (
+          messageId:
+            | "clientRuntimeImport"
+            | "crossSliceInternal"
+            | "disallowedEntryImport",
+          target: string,
+          fix: string
+        ) => {
+          context.report({
+            data: { fix, importer: `src/${file}`, target },
+            messageId,
+            node,
+          });
+        };
+
         const local = localPathOf(file, specifier);
 
         if (local === undefined) {
-          if (isClient) {
-            if (!isClientPackageAllowed(file, specifier, isTypeOnly)) {
-              context.report({ messageId: "clientRuntimeImport", node });
-            }
-
-            return;
-          }
-
           if (
-            reachingClients.length > 0 &&
-            !reachingClients.every((client) =>
+            !clients.every((client) =>
               isClientPackageAllowed(client, specifier, isTypeOnly)
             )
           ) {
-            context.report({ messageId: "clientRuntimeImport", node });
+            report(
+              "clientRuntimeImport",
+              specifier,
+              clientFix(specifier, isTypeOnly)
+            );
           }
 
           return;
         }
 
         const target = localTarget(local, files);
+
+        const resolved = files.has(target)
+          ? `src/${target}`
+          : `${path.posix.normalize(`src/${target}`)} (outside the indexed source modules)`;
+
         const to = sliceOf(target);
 
         if (from !== to && entryDependencies.has(to)) {
+          const mayImportEntry =
+            compositionRoots.has(file) ||
+            entryDependencies.get(from)?.includes(to);
+
           if (isEntry(target, to)) {
-            if (
-              !compositionRoots.has(file) &&
-              !entryDependencies.get(from)?.includes(to)
-            ) {
-              context.report({ messageId: "disallowedEntryImport", node });
+            if (!mayImportEntry) {
+              report(
+                "disallowedEntryImport",
+                resolved,
+                clients.length > 0 ? clientFix(target, isTypeOnly) : portFix
+              );
             }
           } else if (!primitives.has(target)) {
-            context.report({ messageId: "crossSliceInternal", node });
+            const entry = `${to}/${to}.ts`;
+
+            const fix =
+              mayImportEntry && files.has(entry)
+                ? `Use the owning slice's public entry "#${entry}"; expose a named capability there if needed.`
+                : portFix;
+
+            report(
+              "crossSliceInternal",
+              resolved,
+              clients.length > 0
+                ? clientFix(target, isTypeOnly)
+                : `For shared data or pure policy, import from a primitive owned by ${to}/ (extract it there if needed). For runtime behavior: ${fix}`
+            );
           }
-        } else if (isClient && !primitives.has(target)) {
-          context.report({ messageId: "clientRuntimeImport", node });
         } else if (
-          !isClient &&
-          reachingClients.length > 0 &&
-          !isTypeOnly &&
+          (isClient || (reachingClients.length > 0 && !isTypeOnly)) &&
           !primitives.has(target)
         ) {
-          context.report({ messageId: "clientRuntimeImport", node });
+          report(
+            "clientRuntimeImport",
+            resolved,
+            clientFix(target, isTypeOnly)
+          );
         }
       };
 
@@ -899,11 +954,11 @@ export const createModuleBoundariesRule = (
       },
       messages: {
         clientRuntimeImport:
-          "Client entrypoints and their reachable value graph may only import local primitive modules and explicitly allowed client packages.",
+          'Importer "{{importer}}" cannot use "{{target}}" across the client boundary. {{fix}}',
         crossSliceInternal:
-          "Import a primitive module or the owning slice's runtime entry instead of reaching into its internals.",
+          'Importer "{{importer}}" cannot reach into the internals of "{{target}}". {{fix}}',
         disallowedEntryImport:
-          "This runtime entry is outside the allowed dependency bands for this module.",
+          'Importer "{{importer}}" cannot use runtime entry "{{target}}" from its dependency band. {{fix}}',
       },
       type: "problem",
     },

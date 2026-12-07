@@ -26,7 +26,7 @@ This installs the plugin and adds it to your global OpenCode config. Next, set `
 }
 ```
 
-Restart OpenCode (or run `/reload`) to load the plugin's commands, agents, and review lenses, then run `/directorate-review` in any Git repository. It uses your existing OpenCode model out of the box—no extra API keys or config required. Restart OpenCode when upgrading between Directorate versions.
+Load the plugin's commands, agents, and review lenses in a fresh OpenCode process, then run `/directorate-review` in any Git repository. It uses your existing OpenCode model out of the box—no extra API keys or config required. Use a fresh process when upgrading between Directorate versions.
 
 > **One OpenCode server at a time:** Only one OpenCode server runs The Directorate actively; in additional servers, the plugin stands by (commands point to the active server) until that server exits.
 
@@ -110,7 +110,7 @@ bun run check   # lint, format check, build, typecheck, and fast tests
 bun run ci      # full local verification gate before merge
 ```
 
-To test a local checkout in OpenCode, run `bun run build`, add `<repo>/packages/opencode-directorate` to `plugins` in `~/.config/opencode/opencode.jsonc` (or a local `opencode.jsonc`), and ensure `experimental.subagent_depth` is at least `2` (`3` recommended). Run `/reload` after edits (re-run `bun run build` first after TUI or Desktop settings UI edits, and restart OpenCode when switching plugin versions).
+To test a local checkout in OpenCode, run `bun run build`, add `<repo>/packages/opencode-directorate` to `plugins` in `~/.config/opencode/opencode.jsonc` (or a local `opencode.jsonc`), and ensure `experimental.subagent_depth` is at least `2` (`3` recommended). `/reload` requests an OpenCode reload; local source edits are not guaranteed to load in a running process. Rebuild after TUI or Desktop settings UI edits and use a fresh OpenCode process to verify the result.
 
 - [ARCHITECTURE.md](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/ARCHITECTURE.md) — vertical slices, live machines, and module boundaries
 - [THEME.md](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/THEME.md) — Directorate naming and voice guide

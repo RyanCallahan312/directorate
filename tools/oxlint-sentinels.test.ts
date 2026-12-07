@@ -58,7 +58,7 @@ const runOxlintFixture = async (
   filename: string,
   content: string,
   configPath = oxlintConfig
-): Promise<SentinelOutcome> => {
+) => {
   const file = path.join(dir, filename);
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, content);
@@ -91,7 +91,7 @@ const runOxlintFixture = async (
   ]);
 
   if (stderr !== "") {
-    return { code, diagnostics: [], files: 0, stderr };
+    return { code, diagnostics: [], files: 0, messages: [], stderr };
   }
 
   const parsed = decodeOxlintOutput(JSON.parse(stdout));
@@ -100,6 +100,7 @@ const runOxlintFixture = async (
     code,
     diagnostics: parsed.diagnostics.map((diagnostic) => diagnostic.code),
     files: parsed.number_of_files,
+    messages: parsed.diagnostics.map((diagnostic) => diagnostic.message),
     stderr,
   };
 };
@@ -378,6 +379,46 @@ test.concurrent("directorate/prefer-effect-platform-service applies to an ordina
   );
 
   validateSentinel(outcome, ["directorate(prefer-effect-platform-service)"]);
+});
+
+test("directorate/module-boundaries names the importer, resolved target, and legal entry", async () => {
+  // Use a real source path so the rule resolves against the package's graph.
+  // The temporary .mts is linted by the root config and is not part of that graph.
+  const review = path.join(
+    repoRoot,
+    "packages/opencode-directorate/src/review"
+  );
+
+  const dir = await mkdtemp(path.join(review, "module-boundary-sentinel-"));
+
+  try {
+    const name = "entry.mts";
+
+    const violating = await runOxlintFixture(
+      dir,
+      name,
+      'import { ReviewObservation } from "#dispatch/ports.js";\n\nexport const observation = () => ReviewObservation;\n'
+    );
+
+    validateSentinel(violating, ["directorate(module-boundaries)"]);
+    const [message] = violating.messages;
+    assert.ok(message);
+    assert.ok(
+      message.includes(`Importer "src/review/${path.basename(dir)}/${name}"`)
+    );
+    assert.ok(message.includes('"src/dispatch/ports.ts"'));
+    assert.ok(message.includes('public entry "#dispatch/dispatch.ts"'));
+
+    const clean = await runOxlintFixture(
+      dir,
+      name,
+      'import { ReviewObservation } from "#dispatch/dispatch.ts";\n\nexport const observation = () => ReviewObservation;\n'
+    );
+
+    validateSentinel(clean, []);
+  } finally {
+    await rm(dir, { force: true, recursive: true });
+  }
 });
 
 const loaderFor = (filePath: string): "js" | "ts" | "tsx" => {

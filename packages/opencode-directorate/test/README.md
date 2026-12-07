@@ -19,6 +19,50 @@ Tests on the `TestClock` must not wait on the wall clock: step virtual time (`se
 
 ## Platform Utilities & Guardrails
 
+### Test Style Chooser
+
+| Use | When |
+| --- | --- |
+| Plain `bun:test` | Pure schemas, policy, and transitions; independent runner or artifact checks. |
+| `scopedTest` / `scopedTestWith` | Effect services, scoped resources, and in-memory protocols. Add an explicit test Layer for doubles or virtual time. |
+| `harness` | Behavior through the registered OpenCode plugin: tools, hooks, RPC, or activation lifecycle. |
+
+Copy this into a file directly under `test/` for a scoped fixture. `scopedTest` provides the Effect platform and captures logs; `verifyLogs` checks that the expected warning was produced and that no unexpected warning or error escaped.
+
+```ts
+import { afterEach, test } from "bun:test";
+import assert from "node:assert/strict";
+
+import { Effect, Path } from "effect";
+
+import {
+  makeScratchDir,
+  readText,
+  scopedTest,
+  writeText,
+} from "./effect-test.ts";
+import { expectWarnings, verifyLogs } from "./logs.ts";
+
+afterEach(verifyLogs);
+
+test(
+  "round-trips a scoped fixture and captures the expected warning",
+  scopedTest(function* () {
+    expectWarnings(/using the fallback fixture/u);
+
+    const path = yield* Path.Path;
+    const root = yield* makeScratchDir("directorate-fixture-");
+    const file = path.join(root, "fixture.txt");
+
+    yield* writeText(file, "fallback");
+    yield* Effect.logWarning("using the fallback fixture");
+    assert.equal(yield* readText(file), "fallback");
+  })
+);
+```
+
+For plugin-facing tests, follow the [harness recipe](#the-fake-opencode-host).
+
 | Choose | When to use it |
 | --- | --- |
 | Effect-native | For behavior under test and resources owned by an Effect, use `FileSystem`, `Path`, `effect/process` (`ChildProcessSpawner`), `SecureRandom`, `Stream`, and `Scope`. |
@@ -37,10 +81,30 @@ Keep the default `node:assert/strict` import: its `AssertionError` preserves mut
 
 ## The fake OpenCode host
 
-Tests run the plugin against a shared fake OpenCode host in `test/blackbox/`: the event bus (`event-bus.ts`), the inbox and its history projection (`inbox.ts`), the session, instruction, and storage doubles (`doubles.ts`), the registration editors (`registry.ts`), the invokers (`invokers.ts`), and the admission and ship-write faults (`faults.ts`). Where two hosts need different behaviour, change the shared piece rather than copying it.
+Tests run the plugin against a shared fake OpenCode host in `test/blackbox/`: the event bus (`event-bus.ts`), the inbox and its history projection (`inbox.ts`), the session, instruction, and storage doubles (`doubles.ts`), the registration editors (`registry.ts`), the invokers (`invokers.ts`), and the admission faults (`faults.ts`). Where two hosts need different behaviour, change the shared piece rather than copying it.
 
 - `blackbox/fake-host.ts` assembles the host the example tests use. `harness.ts` is its `bun:test` adapter: it owns the temporary state root and repositories, closes each test's activations and releases its holds when the test ends, and checks logs and process tables after every test. Each test gets its own host world, `testWorld()`, holding storage, instruction entries, the inbox, and session records. Every activation the test builds shares that world, including a second Location and the activation a reload builds, unless the test passes another. The next test starts from an empty world.
-- `ship-property-support.ts` and `dispatch-property-support.ts` assemble the hosts for the Ship handoff and Dispatch settlement properties. `surface.ts` records the plugin's registrations through the shared registry.
+- `dispatch-property-support.ts` assembles the Dispatch settlement property host. `surface.ts` records the plugin's registrations through the shared registry.
+
+For example, invoke the registered settings tool and assert its reply as in [`plugin-settings.test.ts`](plugin-settings.test.ts). The harness registers its own teardown and log checks:
+
+```ts
+import { test } from "bun:test";
+import assert from "node:assert/strict";
+
+import { harness, repo } from "./harness.ts";
+
+test("the settings tool shows the defaults", async () => {
+  const { call } = await harness(repo());
+  const { content } = await call(
+    "directorate_configure",
+    { action: "show" },
+    "build",
+    "cfg"
+  );
+  assert.match(content, /^Effective: Directorate defaults\.$/mu);
+});
+```
 
 A change to a shared piece can affect every fake-host suite. Run `bun run test:changed` and the properties whose host uses the piece.
 
@@ -65,6 +129,6 @@ On macOS, when `PATH` selects `/usr/bin/git`, CI resolves its real binary with `
 
 ## Stress testing: explicit request only
 
-Run `bun run ci:stress` from the repository root only when explicitly requested. It installs dependencies and builds the GUI once, then runs the whole package suite in up to three sequential passes (stopping on failure), with limits of 4, 8, and 12 concurrent Bun jobs. Each pass uses a different seed for the Dispatch, Ship handoff, and in-memory scheduling properties. Each of the three Dispatch shards derives a distinct seed from the pass seed and its shard ID and generates 200 traces (600 total). Normal CI and mutation controls retain their fixed seeds.
+Run `bun run ci:stress` from the repository root only when explicitly requested. It installs dependencies and builds the GUI once, then runs the whole package suite in up to three sequential passes (stopping on failure), with limits of 4, 8, and 12 concurrent Bun jobs. Each pass uses a different seed for the Dispatch and in-memory scheduling properties. Each of the three Dispatch shards derives a distinct seed from the pass seed and its shard ID and generates 200 traces (600 total). Normal CI and mutation controls retain their fixed seeds.
 
 Run the printed replay command from `packages/opencode-directorate`. `bun test/run.ts --stress-seed <seed> --jobs <concurrency>` repeats the pass and its job limit; append the printed `--shard <index>` to replay only the failing job with its original files, preloads, and shard settings. To replay a Dispatch shard directly, set both `DIRECTORATE_DISPATCH_SEED` to the pass seed and `DIRECTORATE_DISPATCH_SHARD` to the original shard ID (`0/3`, `1/3`, or `2/3`) when running `bun run test:file test/dispatch-settlement.property.test.ts -t "generated traces:"`. Use full-pass replay when investigating interference among jobs.
