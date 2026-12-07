@@ -10,6 +10,7 @@ import { noHandwrittenObjectTypeRule } from "./rules/no-handwritten-object-type.
 import { noIncidentalFacadeRule } from "./rules/no-incidental-facade.ts";
 import { noInlineMachineEffectRule } from "./rules/no-inline-machine-effect.ts";
 import { noManualSignalRegistryRule } from "./rules/no-manual-signal-registry.ts";
+import { noManualTestProcessControlRule } from "./rules/no-manual-test-process-control.ts";
 import { noNameComparisonRule } from "./rules/no-name-comparison.ts";
 import { noNativeWaitRule } from "./rules/no-native-wait.ts";
 import { noNodeBuiltinsRule } from "./rules/no-node-builtins.ts";
@@ -32,6 +33,7 @@ const directoratePlugin = eslintCompatPlugin({
     "no-incidental-facade": noIncidentalFacadeRule,
     "no-inline-machine-effect": noInlineMachineEffectRule,
     "no-manual-signal-registry": noManualSignalRegistryRule,
+    "no-manual-test-process-control": noManualTestProcessControlRule,
     "no-name-comparison": noNameComparisonRule,
     "no-native-wait": noNativeWaitRule,
     "no-node-builtins": noNodeBuiltinsRule,

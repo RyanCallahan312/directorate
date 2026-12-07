@@ -1,4 +1,4 @@
-import { afterAll, test } from "bun:test";
+import { afterAll, describe, test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   mkdir,
@@ -294,6 +294,39 @@ const writeMirroredRootConfig = async (dir: string) => {
 
   return configPath;
 };
+
+describe("directorate/no-manual-test-process-control", () => {
+  test.concurrent("rejects group signalling and allows PID liveness probes via the root config", async () => {
+    const dir = await makeFixtureDir();
+    const config = await writeMirroredRootConfig(dir);
+
+    const [probe, group, shell] = await Promise.all([
+      runOxlintFixture(
+        dir,
+        "packages/opencode-directorate/test/process-probe.ts",
+        "export const probe = (pid: number) => process.kill(pid, 0);\n",
+        config
+      ),
+      runOxlintFixture(
+        dir,
+        "packages/opencode-directorate/test/process-group.mjs",
+        'export const terminate = (pid) => process.kill(-pid, "SIGKILL");\n',
+        config
+      ),
+      runOxlintFixture(
+        dir,
+        "tools/process-shell.ts",
+        'export const terminate = () => Bun.spawn(["sh", "-c", "killall opencode"]);\n',
+        config
+      ),
+    ]);
+
+    const expected = ["directorate(no-manual-test-process-control)"];
+    validateSentinel(probe, []);
+    validateSentinel(group, expected);
+    validateSentinel(shell, expected);
+  });
+});
 
 test.concurrent("directorate/no-node-builtins fires on .ts, .mjs, and timer-exception test files via root oxlint.config.ts", async () => {
   const dir = await makeFixtureDir();

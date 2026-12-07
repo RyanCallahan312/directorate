@@ -42,7 +42,9 @@ import {
 } from "../src/records/lease/protocol.ts";
 import { holdingKey, leaseRegistry } from "../src/records/lease/registry.ts";
 import { StateRoot } from "../src/records/state-root.ts";
+import { isolatedTestEnv } from "./env.ts";
 import { runPromise as runLogged, verifyLogs } from "./logs.ts";
+import { spawnOwned } from "./process.ts";
 import { makeTestDir } from "./scratch.ts";
 import { checkpoints } from "./sync.ts";
 
@@ -958,48 +960,29 @@ test.skipIf(process.platform === "win32")(
   async () => {
     const { dir, state } = fresh();
 
-    const env = {
-      DIRECTORATE_STATE_DIR: state,
-      XDG_STATE_HOME: join(dir, "xdg"),
-    };
+    const env = isolatedTestEnv(dir, {
+      overrides: { DIRECTORATE_STATE_DIR: state },
+    });
 
     const ready = await runPromise(Deferred.make<unknown>());
 
-    const child = Bun.spawn(
+    const child = spawnOwned(
       [process.execPath, join(import.meta.dirname, "records-lease-holder.ts")],
       {
-        env: { ...process.env, ...env },
+        env,
         ipc: (message) => {
           Deferred.doneUnsafe(ready, Effect.succeed(message));
         },
-        killSignal: "SIGKILL",
-        stderr: "pipe",
-        stdout: "pipe",
-        timeout: 15_000,
       }
     );
-
-    const output = Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
 
     try {
       assert.equal(
         await runPromise(
           Effect.raceFirst(
             Deferred.await(ready),
-            Effect.gen(function* exitedBeforeAcquiring() {
-              const code = yield* Effect.promise(() => child.exited);
-              const [stdout, stderr] = yield* Effect.promise(() => output);
-
-              return yield* Effect.die(
-                new Error(
-                  `holder exited before acquiring (${code}): ${stdout}${stderr}`
-                )
-              );
-            })
-          )
+            child.exitedBefore("acquiring the server lease")
+          ).pipe(Effect.timeout("10 seconds"))
         ),
         "granted"
       );
@@ -1016,7 +999,7 @@ test.skipIf(process.platform === "win32")(
         );
 
       await refuse();
-      child.kill("SIGSTOP");
+      child.pause();
 
       // A successful kill(2) sends the signal; ps confirms the process has stopped.
       await runPromise(
@@ -1046,9 +1029,8 @@ test.skipIf(process.platform === "win32")(
       );
 
       await refuse();
-      child.kill("SIGKILL");
-      await child.exited;
-      assert.equal(child.signalCode, "SIGKILL");
+      const { signalCode, stdout, stderr } = await child.close("SIGKILL");
+      assert.equal(signalCode, "SIGKILL");
 
       await runPromise(
         Effect.gen(function* takeOver() {
@@ -1060,13 +1042,9 @@ test.skipIf(process.platform === "win32")(
           assert.equal(yield* holderPid(disk, state), process.pid);
         }).pipe(Effect.scoped)
       );
-      assert.deepEqual(await output, ["", ""]);
+      assert.deepEqual([stdout, stderr], ["", ""]);
     } finally {
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill("SIGKILL");
-      }
-
-      await child.exited;
+      await child.close();
     }
   },
   20_000

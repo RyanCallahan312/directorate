@@ -1,0 +1,128 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { probeSync } from "../packages/opencode-directorate/test/process.ts";
+import { unsafeProcessCommand } from "./oxlint/directorate/rules/no-manual-test-process-control.ts";
+
+const plugin = path.join(import.meta.dirname, "oxlint/directorate/index.ts");
+
+const targets = [
+  "packages/opencode-directorate/test/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
+  "tools/**/*.{ts,js,mjs,cjs,mts,cts}",
+];
+
+const ptyFixture =
+  "packages/opencode-directorate/test/package-fixtures/opencode-pty.py";
+
+interface PreflightTargets {
+  readonly files?: readonly string[];
+  readonly pty?: string;
+}
+
+// Parse the fixture without importing it. Only the Popen handle may signal a child.
+const pythonAudit = `
+import ast, json, pathlib, sys
+source = pathlib.Path(sys.argv[1])
+tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+unowned = {"killpg", "getpgid", "getsid", "pkill", "killall"}
+strings = []
+for node in ast.walk(tree):
+    name = getattr(node, "attr", None) or getattr(node, "name", None)
+    if isinstance(node, ast.Attribute) and node.attr == "kill":
+        receiver = node.value
+        if not (isinstance(receiver, ast.Name) and receiver.id == "child"):
+            raise ValueError(f"line {node.lineno}: signal only the owned Popen child")
+    if (isinstance(node, ast.alias) and node.name == "kill") or name in unowned:
+        raise ValueError(f"line {node.lineno}: unowned process control ({name})")
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        strings.append(node.value)
+print(json.dumps(strings))
+`;
+
+/** Run the production Oxlint rule and audit the inert PTY source before launching tests. */
+export const assertProcessSafety = (
+  repoRoot: string,
+  selection: PreflightTargets = {}
+) => {
+  const files =
+    selection.files ??
+    targets
+      .flatMap((pattern) => [
+        ...new Bun.Glob(pattern).scanSync({ cwd: repoRoot }),
+      ])
+      .filter((file) => !file.startsWith("tools/oxlint/anti-slop/"))
+      .toSorted();
+
+  if (files.length === 0) {
+    throw new Error(
+      "Process safety preflight found no test or tool files to lint"
+    );
+  }
+
+  const scratch = mkdtempSync(
+    path.join(tmpdir(), "directorate-process-safety-")
+  );
+
+  try {
+    const config = path.join(scratch, ".oxlintrc.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        categories: { correctness: "off" },
+        jsPlugins: [{ name: "directorate", specifier: plugin }],
+        rules: { "directorate/no-manual-test-process-control": "error" },
+      })
+    );
+
+    const lint = probeSync(
+      [
+        process.execPath,
+        "run",
+        "--silent",
+        "oxlint",
+        "--config",
+        config,
+        "--disable-nested-config",
+        "--no-ignore",
+        "--threads=1",
+        "--max-warnings=0",
+        ...files,
+      ],
+      { cwd: repoRoot }
+    );
+
+    if (lint.exitCode !== 0 || lint.stderr !== "") {
+      throw new Error(
+        `Process safety preflight failed:\n${lint.stderr}${lint.stdout}`
+      );
+    }
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+
+  const pty = selection.pty ?? ptyFixture;
+
+  const audit = probeSync(["python3", "-I", "-c", pythonAudit, pty], {
+    cwd: repoRoot,
+  });
+
+  if (audit.exitCode !== 0 || audit.stderr !== "") {
+    throw new Error(
+      `${pty}: PTY process safety audit failed:\n${audit.stderr}`
+    );
+  }
+
+  const strings: string[] = JSON.parse(audit.stdout);
+  const command = strings.find(unsafeProcessCommand);
+
+  if (command !== undefined) {
+    throw new Error(
+      `${pty}: use the owned Popen child for PTY teardown: ${command}`
+    );
+  }
+};
+
+if (import.meta.main) {
+  assertProcessSafety(process.cwd());
+}

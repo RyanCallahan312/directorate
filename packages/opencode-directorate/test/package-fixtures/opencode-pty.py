@@ -17,32 +17,34 @@ import time
 import urllib.request
 
 
-def terminate_group(pid, sig):
+def setup_terminal():
+    # Popen calls setsid before preexec_fn. Give the session its own controlling terminal.
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+def read_pty(fd):
     try:
-        os.killpg(pid, sig)
-    except ProcessLookupError:
-        pass
+        return os.read(fd, 65536)
+    except OSError as error:
+        if error.errno != errno.EIO:
+            raise
+        return b""
 
 
-def reap_session(leader):
-    # The v2.4.4 JS plugin host can create a second process group. It
-    # inherits the PTY session even when its own resolver is stuck.
-    terminate_group(leader, signal.SIGKILL)
+def close_child(child, fd):
+    child.terminate()
+    deadline = time.monotonic() + 1
+    while child.poll() is None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        if select.select([fd], [], [], min(0.05, remaining))[0] and not read_pty(fd):
+            break
     try:
-        processes = subprocess.check_output(["ps", "-axo", "pid="], timeout=2)
-        for field in processes.split():
-            pid = int(field)
-            try:
-                if os.getsid(pid) == leader:
-                    terminate_group(os.getpgid(pid), signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
-    finally:
-        os.waitpid(leader, 0)
-
-
-def interrupt(_signal, _frame):
-    raise RuntimeError("PTY smoke interrupted")
+        child.wait(timeout=max(0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
 
 
 def exercise(fd):
@@ -56,12 +58,7 @@ def exercise(fd):
             remaining = deadline - time.monotonic()
             if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
                 raise RuntimeError(f"PTY never showed {text!r}: {transcript[-4000:]!r}")
-            try:
-                data = os.read(fd, 65536)
-            except OSError as error:
-                if error.errno != errno.EIO:
-                    raise
-                data = b""
+            data = read_pty(fd)
             if not data:
                 raise RuntimeError(f"OpenCode exited before showing {text!r}: {transcript[-4000:]!r}")
             transcript = (transcript + data)[-65536:]
@@ -88,7 +85,7 @@ def exercise_server(fd, pid, directory, expected):
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
             raise RuntimeError(f"server did not start: {transcript[-4000:]!r}")
-        data = os.read(fd, 65536)
+        data = read_pty(fd)
         if not data:
             raise RuntimeError(f"server exited at startup: {transcript[-4000:]!r}")
         transcript = (transcript + data)[-65536:]
@@ -127,23 +124,43 @@ def exercise_server(fd, pid, directory, expected):
 
 
 def main():
+    child = None
+    interrupted = False
+
+    def interrupt(_signal, _frame):
+        nonlocal interrupted
+        interrupted = True
+        if child is not None:
+            raise RuntimeError("PTY smoke interrupted")
+
     signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGINT, interrupt)
     executable = sys.argv[1]
     server = len(sys.argv) > 2
-    pid, fd = pty.fork()
-    if pid == 0:
-        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
-        args = ["serve", "--hostname", "127.0.0.1", "--port", "0"] if server else ["--standalone"]
-        os.execv(executable, [executable, *args])
-
+    args = ["serve", "--hostname", "127.0.0.1", "--port", "0"] if server else ["--standalone"]
+    fd, terminal = pty.openpty()
     try:
+        try:
+            fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+            child = subprocess.Popen(
+                [executable, *args], stdin=terminal, stdout=terminal, stderr=terminal,
+                start_new_session=True, preexec_fn=setup_terminal,
+            )
+        finally:
+            os.close(terminal)
+
+        if interrupted:
+            raise RuntimeError("PTY smoke interrupted")
         if server:
-            exercise_server(fd, pid, os.getcwd(), *sys.argv[2:])
+            exercise_server(fd, child.pid, os.getcwd(), *sys.argv[2:])
         else:
             exercise(fd)
     finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         try:
-            reap_session(pid)
+            if child is not None:
+                close_child(child, fd)
         finally:
             os.close(fd)
 

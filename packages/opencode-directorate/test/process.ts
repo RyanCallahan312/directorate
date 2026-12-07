@@ -1,3 +1,5 @@
+import { Effect, Option } from "effect";
+
 interface ProcessOptions {
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
@@ -18,11 +20,11 @@ interface ProcessResult {
 
 const failure = (
   cmd: readonly string[],
-  { exitCode, signalCode, stderr, error }: ProcessResult,
+  { exitCode, signalCode, stdout, stderr, error }: ProcessResult,
   reason = "failed"
 ) =>
   new Error(
-    `Command ${JSON.stringify(cmd)} ${reason} (exitCode: ${exitCode}, signal: ${signalCode}):\n${stderr}`,
+    `Command ${JSON.stringify(cmd)} ${reason} (exitCode: ${exitCode}, signal: ${signalCode}):\n${stderr}${stdout}`,
     { cause: error }
   );
 
@@ -141,4 +143,118 @@ export const runAsync = async (
   }
 
   return { stdout, stderr };
+};
+
+type OwnedProcessOptions = ProcessOptions &
+  Pick<Bun.Spawn.SpawnOptions<"ignore", "pipe", "pipe">, "ipc">;
+
+type StopSignal = "SIGTERM" | "SIGINT" | "SIGKILL";
+
+/** Owns one direct child. Always call close in a finally block; the child owns any descendants it launches. */
+export const spawnOwned = (
+  cmd: readonly string[],
+  options?: OwnedProcessOptions
+) => {
+  const child = Bun.spawn([...cmd], {
+    ...options,
+    env: options?.env ?? process.env,
+    stderr: "pipe",
+    stdin: "ignore",
+    stdout: "pipe",
+  });
+
+  const drains = new AbortController();
+
+  const drain = (pipe: ReadableStream<Uint8Array>) =>
+    new Response(
+      pipe.pipeThrough(new TransformStream(), { signal: drains.signal })
+    ).text();
+
+  const snapshot = (stdout = "", stderr = ""): ProcessResult => ({
+    exitCode: child.exitCode,
+    signalCode: child.signalCode,
+    stderr,
+    stdout,
+  });
+
+  const collect = async (): Promise<ProcessResult> => {
+    const [stdout, stderr, exit] = await Promise.allSettled([
+      drain(child.stdout),
+      drain(child.stderr),
+      child.exited,
+    ]);
+
+    const output = snapshot(
+      stdout.status === "fulfilled" ? stdout.value : "",
+      stderr.status === "fulfilled" ? stderr.value : ""
+    );
+
+    const rejected = [stdout, stderr, exit].find(
+      (entry) => entry.status === "rejected"
+    );
+
+    return rejected === undefined
+      ? output
+      : { ...output, error: rejected.reason };
+  };
+
+  const result = collect();
+
+  const send = (signal: StopSignal | "SIGSTOP") => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill(signal);
+    }
+  };
+
+  const wait = Effect.promise(() => result).pipe(
+    Effect.timeoutOption("2 seconds")
+  );
+
+  const signalAndWait = async (signal: StopSignal) => {
+    send(signal);
+    const output = await Effect.runPromise(wait);
+
+    if (Option.isSome(output) && output.value.error !== undefined) {
+      throw failure(cmd, output.value, "failed while collecting output");
+    }
+
+    return Option.getOrUndefined(output);
+  };
+
+  const finish = async (signal: StopSignal) => {
+    const stopped =
+      (await signalAndWait(signal)) ?? (await signalAndWait("SIGKILL"));
+
+    if (stopped !== undefined) {
+      return stopped;
+    }
+
+    drains.abort();
+    throw failure(
+      cmd,
+      snapshot(),
+      "did not exit and drain its pipes after shutdown"
+    );
+  };
+
+  let closing: Promise<ProcessResult> | undefined;
+
+  return {
+    close: (signal: StopSignal = "SIGTERM") => (closing ??= finish(signal)),
+    exitedBefore: (milestone: string) =>
+      Effect.promise(() => child.exited).pipe(
+        Effect.andThen(wait),
+        Effect.flatMap((output) =>
+          Effect.fail(
+            failure(
+              cmd,
+              Option.getOrElse(output, snapshot),
+              `exited before ${milestone}`
+            )
+          )
+        )
+      ),
+    pause: () => send("SIGSTOP"),
+    pid: child.pid,
+  };
 };

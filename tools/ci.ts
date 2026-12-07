@@ -38,6 +38,9 @@ try {
   process.exitCode = install.status ?? 1;
 
   if (process.exitCode === 0) {
+    const { assertProcessSafety } = await import("./process-safety.ts");
+    assertProcessSafety(root);
+
     const { run } =
       await import("../packages/opencode-directorate/test/ci/run.ts");
 

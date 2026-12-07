@@ -17,6 +17,9 @@ import path from "node:path";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Data, Effect, FileSystem, Schedule, Stream } from "effect";
 
+import { isolatedTestEnv } from "../env.ts";
+import { spawnOwned } from "../process.ts";
+
 class GuardStartupError extends Data.TaggedError("GuardStartupError")<{
   readonly cause?: unknown;
   readonly message: string;
@@ -73,6 +76,9 @@ const makeFixture = () => {
   );
 
   writeFileSync(path.join(folder, "run.ts"), runnerSource);
+  // The synthetic runner has no repository checkout to preflight.
+  mkdirSync(path.join(root, "tools"));
+  writeFileSync(path.join(root, "tools", "process-safety.ts"), "export {};\n");
 
   // The fixture uses real bun test runs, without running the production controls.
   writeFileSync(path.join(pkg, "package.json"), '{"type":"module"}\n');
@@ -142,7 +148,9 @@ const makeFixture = () => {
       {
         cwd: pkg,
         // Each compiler only checks one tiny source file; --jobs supplies the parallelism.
-        env: { ...process.env, GOMAXPROCS: "1", TMPDIR: scratch },
+        env: isolatedTestEnv(root, {
+          overrides: { GOMAXPROCS: "1", TMPDIR: scratch },
+        }),
         stderr: "pipe",
         stdin: "ignore",
         stdout: "pipe",
@@ -378,12 +386,16 @@ test.concurrent.each([
     const scratch = path.join(root, "scratch");
     mkdirSync(scratch);
     const readyFile = path.join(root, "ready");
+    const releaseFile = path.join(root, "release");
 
     const grandchild = `
-    import { renameSync, writeFileSync } from "node:fs";
+    import { existsSync, renameSync, writeFileSync } from "node:fs";
     writeFileSync(${JSON.stringify(`${readyFile}.tmp`)}, [process.ppid, process.pid].join(" "));
     renameSync(${JSON.stringify(`${readyFile}.tmp`)}, ${JSON.stringify(readyFile)});
-    setInterval(() => {}, 1000);
+    const timer = setInterval(() => {
+      if (existsSync(${JSON.stringify(releaseFile)})) clearInterval(timer);
+    }, 50);
+    setTimeout(() => clearInterval(timer), 40_000).unref();
   `;
 
     writeFileSync(
@@ -400,36 +412,15 @@ test.concurrent.each([
     `
     );
 
-    const child = Bun.spawn(
+    const child = spawnOwned(
       [process.execPath, "test/controls/run.ts", "--applies", "--only", "A13"],
       {
         cwd: pkg,
-        env: { ...process.env, TMPDIR: scratch },
-        killSignal: "SIGKILL",
-        stderr: "pipe",
-        stdout: "ignore",
-        timeout: 40_000,
+        env: isolatedTestEnv(root, { overrides: { TMPDIR: scratch } }),
       }
     );
 
-    const stderr = new Response(child.stderr).text();
-    let guardGroup: number | undefined;
-
     try {
-      const exited = Effect.promise(() => child.exited).pipe(
-        Effect.flatMap((status) =>
-          Effect.promise(() => stderr).pipe(
-            Effect.flatMap((output) =>
-              Effect.fail(
-                new GuardStartupError({
-                  message: `controls runner exited (${status}) before the guard was ready:\n${output}`,
-                })
-              )
-            )
-          )
-        )
-      );
-
       await Effect.runPromise(
         Effect.gen(function* awaitGuardStartup() {
           const fs = yield* FileSystem.FileSystem;
@@ -457,7 +448,11 @@ test.concurrent.each([
             Effect.asVoid
           );
 
-          yield* Effect.raceAllFirst([watched, polled, exited]);
+          yield* Effect.raceAllFirst([
+            watched,
+            polled,
+            child.exitedBefore("the guard was ready"),
+          ]);
         }).pipe(
           Effect.timeoutOrElse({
             duration: 30_000,
@@ -477,12 +472,11 @@ test.concurrent.each([
         .map(Number);
 
       assert.ok(guardPid && grandchildPid);
-      guardGroup = guardPid;
       assert.match(readdirSync(scratch).join(" "), /^directorate-controls-/u);
 
-      child.kill(signal);
-      assert.equal(await child.exited, code, await stderr);
-      assert.equal(await stderr, "");
+      const { exitCode, stderr } = await child.close(signal);
+      assert.equal(exitCode, code, stderr);
+      assert.equal(stderr, "");
       assert.deepEqual(readdirSync(scratch), []);
 
       const statuses = Bun.spawnSync([
@@ -497,21 +491,9 @@ test.concurrent.each([
 
       // A recently orphaned descendant may still appear as a zombie.
       assert.doesNotMatch(statuses.stdout.toString(), /^\s*[^Z\s]/mu);
-      guardGroup = undefined;
     } finally {
-      child.kill("SIGKILL");
-
-      if (guardGroup !== undefined) {
-        try {
-          process.kill(-guardGroup, "SIGKILL");
-        } catch (error) {
-          assert.ok(
-            error instanceof Error && "code" in error && error.code === "ESRCH"
-          );
-        }
-      }
-
-      await child.exited;
+      writeFileSync(releaseFile, "");
+      await child.close();
     }
   },
   45_000

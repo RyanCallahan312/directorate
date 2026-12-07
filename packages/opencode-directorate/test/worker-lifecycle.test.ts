@@ -5,6 +5,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
   Data,
+  Deferred,
   Effect,
   FileSystem,
   Option,
@@ -14,6 +15,7 @@ import {
 } from "effect";
 
 import { runWorker, withWorkerRoot } from "./overlap/worker.ts";
+import { spawnOwned } from "./process.ts";
 import { withRevision } from "./wire/revision.ts";
 
 class OverlapError extends Data.TaggedError("OverlapError")<{
@@ -46,6 +48,115 @@ const stat = (location: string) =>
   );
 
 const abortTestTimeout = 15_000;
+
+test.skipIf(process.platform === "win32")(
+  "owned children report readiness and drain both pipes through cooperative shutdown",
+  async () => {
+    const started = await Effect.runPromise(Deferred.make<string>());
+
+    const child = spawnOwned(
+      [
+        process.execPath,
+        "-e",
+        `
+process.on("SIGTERM", async () => {
+  await Promise.all([
+    Bun.write(Bun.stdout, "o".repeat(128 * 1024)),
+    Bun.write(Bun.stderr, "e".repeat(128 * 1024)),
+  ]);
+  process.exit(0);
+});
+process.send("ready");
+setInterval(() => {}, 1000);
+`,
+      ],
+      {
+        ipc: (message) => {
+          Deferred.doneUnsafe(started, Effect.succeed(String(message)));
+        },
+      }
+    );
+
+    try {
+      const milestone = await Effect.runPromise(
+        Effect.raceFirst(
+          Deferred.await(started),
+          child.exitedBefore("readiness")
+        ).pipe(Effect.timeout("3 seconds"))
+      );
+
+      assert.equal(milestone, "ready");
+      assert.equal(process.kill(child.pid, 0), true);
+      const closing = child.close();
+      assert.equal(child.close(), closing);
+      const { exitCode, signalCode, stdout, stderr } = await closing;
+      assert.equal(exitCode, 0);
+      assert.equal(signalCode, null);
+      assert.equal(stdout.length, 128 * 1024);
+      assert.equal(stderr.length, 128 * 1024);
+      assert.match(stdout, /^o+$/u);
+      assert.match(stderr, /^e+$/u);
+      assert.throws(() => process.kill(child.pid, 0), { code: "ESRCH" });
+    } finally {
+      await child.close();
+    }
+  }
+);
+
+test("owned child startup reports the early status and output", async () => {
+  const child = spawnOwned([
+    process.execPath,
+    "-e",
+    'console.error("startup failed"); process.exit(17);',
+  ]);
+
+  try {
+    await assert.rejects(
+      Effect.runPromise(
+        child.exitedBefore("readiness").pipe(Effect.timeout("3 seconds"))
+      ),
+      /exited before readiness \(exitCode: 17, signal: null\):\nstartup failed/u
+    );
+  } finally {
+    await child.close();
+  }
+});
+
+test.skipIf(process.platform === "win32")(
+  "owned child teardown escalates when the child ignores its stop request",
+  async () => {
+    const started = await Effect.runPromise(Deferred.make<string>());
+
+    const child = spawnOwned(
+      [
+        process.execPath,
+        "-e",
+        'process.on("SIGTERM", () => {}); process.send("ready"); setInterval(() => {}, 1000);',
+      ],
+      {
+        ipc: (message) => {
+          Deferred.doneUnsafe(started, Effect.succeed(String(message)));
+        },
+      }
+    );
+
+    try {
+      await Effect.runPromise(
+        Effect.raceFirst(
+          Deferred.await(started),
+          child.exitedBefore("readiness")
+        ).pipe(Effect.timeout("3 seconds"))
+      );
+      const stopped = await child.close();
+
+      assert.equal(stopped.signalCode, "SIGKILL");
+      assert.throws(() => process.kill(child.pid, 0), { code: "ESRCH" });
+    } finally {
+      await child.close();
+    }
+  },
+  10_000
+);
 
 test.concurrent(
   "worker abort reaps a stuck worker group before removing its roots and source",

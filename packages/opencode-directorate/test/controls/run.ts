@@ -46,6 +46,8 @@ import {
   reachedFrom,
   TEST_TIMEOUT_MS,
 } from "../changed.ts";
+import { isolatedTestEnv } from "../env.ts";
+import { runAsync } from "../process.ts";
 import { controls } from "./catalog.ts";
 import type { CompileGuard, Control, Guard } from "./control.ts";
 import {
@@ -510,23 +512,22 @@ const spawnChecked = (
   Effect.gen(function* runChild() {
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
-    const home = paths.join(pkg, "..", "..", "home");
-    yield* fs.makeDirectory(home, { recursive: true });
+
+    const root = yield* fs.makeTempDirectoryScoped({
+      directory: paths.join(pkg, "..", ".."),
+      prefix: "guard-env-",
+    });
+
+    const childEnv = isolatedTestEnv(root, {
+      overrides: { AGENT: "0", ...env },
+    });
+
+    yield* fs.makeDirectory(childEnv.HOME);
 
     const child = yield* ChildProcess.make(process.execPath, args, {
       cwd: pkg,
-      // The tests isolate their own state roots; keep anything else they touch out of the real ones too.
-      env: {
-        AGENT: "0",
-        DIRECTORATE_STATE_DIR: paths.join(home, "state"),
-        FORCE_COLOR: undefined,
-        HOME: home,
-        NO_COLOR: "1",
-        XDG_CONFIG_HOME: paths.join(home, ".config"),
-        XDG_STATE_HOME: paths.join(home, ".local", "state"),
-        ...env,
-      },
-      extendEnv: true,
+      env: childEnv,
+      extendEnv: false,
       forceKillAfter: "1 second",
       stderr: "pipe",
       stdin: "ignore",
@@ -1418,6 +1419,11 @@ process.on("SIGINT", interrupt);
 process.on("SIGTERM", interrupt);
 
 try {
+  await runAsync([process.execPath, "tools/process-safety.ts"], {
+    cwd: repoRoot,
+    timeout: 15_000,
+  });
+
   // Interrupt the runner so scoped child processes close before scratch is removed.
   const exit = await Effect.runPromiseExit(program, { signal: abort.signal });
 

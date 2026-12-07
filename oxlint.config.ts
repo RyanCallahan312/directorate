@@ -107,6 +107,13 @@ export default defineConfig({
       rules: { "directorate/prefer-effect-platform-service": "error" },
     },
     {
+      files: [
+        "packages/opencode-directorate/test/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
+        "tools/**/*.{ts,js,mjs,cjs,mts,cts}",
+      ],
+      rules: { "directorate/no-manual-test-process-control": "error" },
+    },
+    {
       // Native waits and raw promises bypass Effect's Clock, TestClock, Deferred, Latch, and interruption semantics.
       files: [
         "packages/opencode-directorate/src/**/*.{ts,tsx,cts,mts}",
