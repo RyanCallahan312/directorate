@@ -1,9 +1,13 @@
 import { spawnSync } from "node:child_process";
 
-for (const script of ["check-links", "verify-apis", "typecheck-examples"]) {
+for (const [script, ...args] of [
+  ["check-links"],
+  ["verify-apis"],
+  ["typecheck-examples", "--test"],
+]) {
   const result = spawnSync(
     "bun",
-    [`.agents/skills/effect-ts/scripts/${script}.ts`],
+    [`.agents/skills/effect-ts/scripts/${script}.ts`, ...args],
     {
       encoding: "utf-8",
       stdio: ["ignore", "inherit", "pipe"],

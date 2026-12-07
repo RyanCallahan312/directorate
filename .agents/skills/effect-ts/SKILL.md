@@ -1,6 +1,6 @@
 ---
 name: effect-ts
-description: Write, refactor, and review Effect 4 (4.1.x) TypeScript code—schemas, services, layers, domain modeling, module layout, streams, fibers, schedules, caching, config, platform I/O, HTTP, SQL, workflows, clusters, and tests—avoiding stale v3/beta APIs. Do not use for Effect v3 codebases, non-Effect TypeScript, or unrelated UI/build/linter configuration.
+description: Write, refactor, and review Effect 4 (4.1.x) TypeScript code—schemas, services, layers, domain modeling, module layout, streams, fibers, schedules, caching, config, platform I/O, HTTP, SQL, workflows, clusters, AI, RPC, and tests—avoiding stale v3/beta APIs. Do not use for Effect v3 codebases, non-Effect TypeScript, or unrelated UI/build/linter configuration.
 license: MIT
 ---
 
@@ -77,6 +77,41 @@ change crosses concerns.
 | Durable workflows and activities | [Workflows](./references/workflows.md) |
 | Entities, sharding, cluster transport and storage | [Clustering](./references/clustering.md) |
 | AI, CLI, GraphQL, RPC, HTTP API, OpenAPI, other specialized modules | [Specialized Modules](./references/specialized.md) |
+
+### Advanced design patterns
+
+Start with the simplest implementation that meets the caller's contract. Use
+an ordinary layer for a fixed provider, a single schema for a fixed wire
+shape, and one chat for turns that should share history. Introduce a pattern
+below when you can identify the variation, boundary, or lifetime it protects.
+
+| When the task calls for… | Read |
+| --- | --- |
+| A family of services, caller-supplied plugins, optional capabilities, or callbacks that run after registration | [Service composition and scope](./references/composition.md) |
+| An atomic file write, related storage and wire schemas, shared deployment settings, or an error with a consistent HTTP response | [Data and resource boundaries](./references/data-boundaries.md) |
+| Independent chat histories, model comparison, typed judgments and review traits, runtime-generated schemas, or iframe RPC | [AI and RPC patterns](./references/ai-and-rpc.md) |
+
+The examples adapt patterns from Harry Solovay’s Effect Miami talk. [Slides](https://github.com/harrysolovay/effect-miami/blob/main/slides.md) · [Recording](https://www.youtube.com/watch?v=_tSGby_q890)
+
+### Review decisions the compiler cannot make
+
+Apply the row that matches the changed code. In a review, point to the line
+that permits the failure, describe the input or event order that triggers it,
+and name the observable result. In an implementation, use an existing test
+that exercises that result or add a focused regression case.
+
+| If the code does this | Required correction and evidence |
+| --- | --- |
+| A stored callback re-provides its entire registration context | Capture the services it owns by name. Open a scope per invocation for per-call handles. Interrupt a call after acquisition and verify its release count **before** shutting down the application. [Callback example](./references/composition.md#dependencies-of-a-stored-callback) |
+| A failed side-effecting adapter triggers a fallthrough to the next adapter | Use preference order to resolve availability before execution. Preserve the selected adapter's failure unless the operation defines a safe retry or fallback contract. With two adapters installed, fail the first after it starts and count calls to the second. [Optional capabilities](./references/composition.md#ordered-optional-capabilities) |
+| A database row gets a public TypeScript annotation and is returned directly | Encode through the public schema at the response boundary. Assert the exact serialized object from a row containing a private sentinel. [Public payload example](./references/data-boundaries.md#derive-database-and-public-schemas) |
+| A create-only file write checks existence and then writes | Stage on the target filesystem and publish with an exclusive operation. Race two creators and check the losing error, the complete winning bytes, and staging cleanup. [File publication](./references/data-boundaries.md#publish-a-file-atomically) |
+| Independent model reviewers share one chat | Snapshot the parent once and allocate a chat inside each branch. Give the reviewers distinct prompts and verify each sees only its own follow-up and the parent keeps its original history. [Chat isolation](./references/ai-and-rpc.md#branch-a-chat-from-one-snapshot) |
+| Model output reaches a consumer through a cast or an unchecked action threshold | Decode a bounded plan, then validate the answer against its derived schema. For a decision that triggers an action, handle inconclusive and missing answers explicitly. Feed an invalid value or unanswered decision and count consumer calls. [Generated schemas](./references/ai-and-rpc.md#generate-a-schema-in-two-stages) · [Typed decisions](./references/ai-and-rpc.md#ask-for-a-decision-a-caller-can-act-on) |
+
+For product changes, exercise the contract through its normal entry point.
+When a guarantee depends on a browser or a particular filesystem, identify
+where it was tested.
 
 ## Core Defaults
 
@@ -192,3 +227,22 @@ change crosses concerns.
 | `TestClock` test hangs on sleep or retry | Fork the waiting effect (`Effect.forkChild`) before calling `TestClock.adjust`. |
 | Effect language-service suggestion (`schemaNumber`, `schemaClassMissingBrand`, `floatingEffect`) | Read the typecheck output and fix the cause: use `Schema.Finite`, add the schema brand, or compose/yield the Effect. `ignoreEffectSuggestionsInTscExitCode: false` makes suggestions fail typecheck in this workspace. |
 | Unstable API diagnostic | Check the installed package exports and declarations. Use the current public subpath when an API graduated; if a capability is only exposed through an unstable API, use it only when the installed version exports it and repository policy already permits it. Otherwise choose a supported alternative or raise the dependency decision explicitly. Do not add allowlist entries or silence diagnostics to pass typecheck. |
+
+## Validate Skill Changes
+
+Each TypeScript fence compiles in isolation. When documenting an unstable
+API, explain its status and add `unstable=effect/module#export` to that
+example's opening fence. Separate multiple entries with commas. These
+permissions apply only to the example compiler, not to product code.
+
+Mark a fence `ts test` when it contains a `bun:test` regression case alongside
+the implementation it exercises. Use deterministic providers and resource
+signals so tests can run without network credentials or sleeps.
+
+From the repository root, run:
+
+```sh
+bun run check:effect-skill
+```
+
+This check typechecks every fence before running the marked ones.

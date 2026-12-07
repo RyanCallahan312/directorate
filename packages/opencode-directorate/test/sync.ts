@@ -130,79 +130,82 @@ export const checkpoints = Effect.sync(() => {
       )
     );
 
-  const checkpoint = <A = true>(name: string) =>
-    Effect.gen(function* createCheckpoint() {
-      const reached = yield* Deferred.make<A>();
-      let recorded = false;
+  const checkpoint = Effect.fnUntraced(function* createCheckpoint<A = true>(
+    name: string
+  ) {
+    const reached = yield* Deferred.make<A>();
+    let recorded = false;
 
-      const reachUnsafe = (value: A) => {
-        if (!recorded) {
-          recorded = true;
-          record(name);
+    const reachUnsafe = (value: A) => {
+      if (!recorded) {
+        recorded = true;
+        record(name);
+      }
+
+      return Deferred.doneUnsafe(reached, Exit.succeed(value));
+    };
+
+    const reach = (value: A) => Effect.sync(() => reachUnsafe(value));
+
+    return {
+      await: Deferred.await(reached),
+      awaitBounded: (options?: WatchdogOptions) =>
+        watchdog(`checkpoint:${name}`, Deferred.await(reached), options),
+      isReached: Deferred.isDone(reached),
+      isReachedUnsafe: () => Deferred.isDoneUnsafe(reached),
+      name,
+      reach,
+      reachUnsafe,
+    };
+  });
+
+  const gate = Effect.fnUntraced(function* createGate(
+    name: string,
+    options: GateOptions = {}
+  ) {
+    const onClose: GateOutcome =
+      options.onClose === "cancel" ? "cancelled" : "released";
+
+    const entered = yield* Deferred.make<true>();
+    const decision = yield* Deferred.make<GateOutcome>();
+
+    const settle = (outcome: GateOutcome) =>
+      Effect.sync(() => {
+        const settled = Deferred.doneUnsafe(decision, Exit.succeed(outcome));
+
+        if (settled) {
+          openGates.delete(name);
+          record(`${name}:${outcome}`);
         }
-
-        return Deferred.doneUnsafe(reached, Exit.succeed(value));
-      };
-
-      const reach = (value: A) => Effect.sync(() => reachUnsafe(value));
-
-      return {
-        await: Deferred.await(reached),
-        awaitBounded: (options?: WatchdogOptions) =>
-          watchdog(`checkpoint:${name}`, Deferred.await(reached), options),
-        isReached: Deferred.isDone(reached),
-        isReachedUnsafe: () => Deferred.isDoneUnsafe(reached),
-        name,
-        reach,
-        reachUnsafe,
-      };
-    });
-
-  const gate = (name: string, options: GateOptions = {}) =>
-    Effect.gen(function* createGate() {
-      const onClose: GateOutcome =
-        options.onClose === "cancel" ? "cancelled" : "released";
-
-      const entered = yield* Deferred.make<true>();
-      const decision = yield* Deferred.make<GateOutcome>();
-
-      const settle = (outcome: GateOutcome) =>
-        Effect.sync(() => {
-          const settled = Deferred.doneUnsafe(decision, Exit.succeed(outcome));
-
-          if (settled) {
-            openGates.delete(name);
-            record(`${name}:${outcome}`);
-          }
-        });
-
-      yield* Effect.addFinalizer(() => settle(onClose));
-
-      const enter: Effect.Effect<GateOutcome> = Effect.suspend(() => {
-        openGates.add(name);
-        record(`${name}:entered`);
-        Deferred.doneUnsafe(entered, Exit.succeed(true));
-
-        return Deferred.await(decision).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              openGates.delete(name);
-            })
-          )
-        );
       });
 
-      return {
-        cancel: settle("cancelled"),
-        enter,
-        entered: Deferred.await(entered),
-        isEntered: Deferred.isDone(entered),
-        isEnteredUnsafe: () => Deferred.isDoneUnsafe(entered),
-        isOpen: Effect.sync(() => openGates.has(name)),
-        name,
-        release: settle("released"),
-      };
+    yield* Effect.addFinalizer(() => settle(onClose));
+
+    const enter: Effect.Effect<GateOutcome> = Effect.suspend(() => {
+      openGates.add(name);
+      record(`${name}:entered`);
+      Deferred.doneUnsafe(entered, Exit.succeed(true));
+
+      return Deferred.await(decision).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            openGates.delete(name);
+          })
+        )
+      );
     });
+
+    return {
+      cancel: settle("cancelled"),
+      enter,
+      entered: Deferred.await(entered),
+      isEntered: Deferred.isDone(entered),
+      isEnteredUnsafe: () => Deferred.isDoneUnsafe(entered),
+      isOpen: Effect.sync(() => openGates.has(name)),
+      name,
+      release: settle("released"),
+    };
+  });
 
   return {
     checkpoint,

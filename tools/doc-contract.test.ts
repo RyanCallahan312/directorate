@@ -17,6 +17,9 @@ import {
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const scratchDirs: string[] = [];
 
+const installedVersionDoc =
+  ".agents/skills/effect-ts/references/installed-version.md";
+
 const makeRepo = (files: ReadonlyMap<string, string>) => {
   const dir = mkdtempSync(path.join(tmpdir(), "directorate-doc-contract-"));
   scratchDirs.push(dir);
@@ -36,6 +39,7 @@ const baseFixtureFiles = () =>
       "package.json",
       JSON.stringify({
         catalog: { effect: "4.1.0" },
+        devDependencies: { "@effect/tsgo": "0.74.4" },
         scripts: {
           build: "turbo run build",
           check: "turbo run test",
@@ -132,6 +136,10 @@ const baseFixtureFiles = () =>
         "Follow `package.json` `imports` for `#` imports.",
         "Suggestions fail `tsc` when `ignoreEffectSuggestionsInTscExitCode: false` is set.",
       ].join("\n"),
+    ],
+    [
+      installedVersionDoc,
+      "- Toolchain: TypeScript 7.x and `@effect/tsgo@0.74.4`; run the installed `tsc`.\n",
     ],
   ]);
 
@@ -289,5 +297,17 @@ describe("doc-contract gate", () => {
       issues.join("\n"),
       /targets effect@4\.1\.2, contradicting root package\.json catalog effect@4\.1\.0/u
     );
+  });
+
+  test("rejects @effect/tsgo version drift in the installed-version Toolchain line", () => {
+    const files = baseFixtureFiles();
+    files.set(
+      installedVersionDoc,
+      "- Toolchain: TypeScript 7.x and `@effect/tsgo@0.74.40`; run the installed `tsc`.\n"
+    );
+
+    assert.deepEqual(verifySkillPolicyConsistency(makeRepo(files)), [
+      `${installedVersionDoc} must document \`@effect/tsgo@0.74.4\` on its Toolchain line to match root package.json`,
+    ]);
   });
 });

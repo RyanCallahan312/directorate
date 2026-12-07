@@ -31,13 +31,6 @@ export const memberName = (node: ESTree.Node) =>
     ? nameOf(node.property)
     : undefined;
 
-export const calleeName = (node: ESTree.Node) =>
-  node.type === "Identifier" ? node.name : memberName(node);
-
-export const propertyName = (
-  node: ESTree.ObjectProperty | ESTree.ObjectMethodProperty
-) => (node.computed ? staticStringOf(node.key) : nameOf(node.key));
-
 export const enclosingFunction = (node: ESTree.Node) => {
   for (let { parent } = node; parent; { parent } = parent) {
     if (
@@ -72,23 +65,8 @@ export type NamedNode =
   | ESTree.IdentifierName
   | ESTree.IdentifierReference;
 
-export const isUnboundGlobal = (
-  source: SourceCode,
-  node: NamedNode,
-  expected?: string | ReadonlySet<string>
-) => {
-  if (expected !== undefined) {
-    const matches = Predicate.isString(expected)
-      ? node.name === expected
-      : expected.has(node.name);
-
-    if (!matches) {
-      return false;
-    }
-  }
-
-  return !(bindingOf(source, node)?.defs.length ?? 0);
-};
+const isUnboundGlobal = (source: SourceCode, node: NamedNode) =>
+  !(bindingOf(source, node)?.defs.length ?? 0);
 
 export const carriesValue = (parent: ESTree.Node, node: ESTree.Node) => {
   switch (parent.type) {
@@ -182,7 +160,6 @@ export const destructuredPathOf = (
 };
 
 export interface ImmutableVariableBinding {
-  readonly declarator: ESTree.VariableDeclarator;
   readonly init: ESTree.Expression;
   readonly path: readonly string[];
 }
@@ -220,71 +197,7 @@ export const immutableVariableBinding = (
     return;
   }
 
-  return { declarator: def.node, init: def.node.init, path };
-};
-
-const effectImportPath = (source: SourceCode, node: NamedNode) => {
-  for (const { node: specifier } of bindingOf(source, node)?.defs ?? []) {
-    if (
-      (specifier.type !== "ImportSpecifier" &&
-        specifier.type !== "ImportNamespaceSpecifier") ||
-      specifier.parent.type !== "ImportDeclaration" ||
-      specifier.parent.importKind === "type"
-    ) {
-      continue;
-    }
-
-    const moduleName = staticStringOf(specifier.parent.source);
-
-    if (!moduleName || !/^effect(?:\/[^/]+)?$/u.test(moduleName)) {
-      continue;
-    }
-
-    if (specifier.type === "ImportNamespaceSpecifier") {
-      return moduleName;
-    }
-
-    if (specifier.importKind !== "type") {
-      return `${moduleName}/${nameOf(specifier.imported)}`;
-    }
-  }
-};
-
-/** Resolve a runtime Effect export through imports, static members, and immutable aliases. */
-export const effectExportPath = (
-  source: SourceCode,
-  expression: ESTree.Node,
-  seen = new Set<ESTree.Node>()
-): string | undefined => {
-  const node = unwrap(expression);
-
-  if (seen.has(node)) {
-    return;
-  }
-
-  seen.add(node);
-
-  if (node.type === "MemberExpression") {
-    const base = effectExportPath(source, node.object, seen);
-    const member = memberName(node);
-
-    return base && member !== undefined ? `${base}/${member}` : undefined;
-  }
-
-  if (node.type !== "Identifier") {
-    return;
-  }
-
-  const imported = effectImportPath(source, node);
-
-  if (imported) {
-    return imported;
-  }
-
-  const alias = immutableVariableBinding(source, node);
-  const base = alias && effectExportPath(source, alias.init, seen);
-
-  return base && alias ? [base, ...alias.path].join("/") : undefined;
+  return { init: def.node.init, path };
 };
 
 interface ReferencePath {
@@ -497,46 +410,6 @@ export const returnedExpressions = function* returnedExpressions(
   } else {
     yield body;
   }
-};
-
-export const isGlobalObject = (
-  source: SourceCode,
-  expression: ESTree.Node,
-  seen = new Set<ESTree.Node>()
-): boolean => {
-  const node = unwrap(expression);
-
-  if (seen.has(node)) {
-    return false;
-  }
-
-  seen.add(node);
-
-  if (node.type === "Identifier") {
-    if (isUnboundGlobal(source, node, GLOBAL_OBJECTS)) {
-      return true;
-    }
-
-    const bound = immutableVariableBinding(source, node);
-
-    if (!bound || !isGlobalObject(source, bound.init, seen)) {
-      return false;
-    }
-
-    return bound.path.every((segment) => GLOBAL_OBJECTS.has(segment));
-  }
-
-  if (node.type === "MemberExpression") {
-    const prop = memberName(node);
-
-    return (
-      prop !== undefined &&
-      GLOBAL_OBJECTS.has(prop) &&
-      isGlobalObject(source, node.object, seen)
-    );
-  }
-
-  return false;
 };
 
 export interface ModuleReference {

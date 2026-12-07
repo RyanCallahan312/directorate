@@ -91,13 +91,14 @@ const withCapture = <A, E>(
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
   );
 
-const sealExists = (records: Records["Service"]) =>
-  Effect.gen(function* checkingSeal() {
-    const files = yield* FileSystem.FileSystem;
-    const paths = yield* Path.Path;
+const sealExists = Effect.fnUntraced(function* checkingSeal(
+  records: Records["Service"]
+) {
+  const files = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
 
-    return yield* files.exists(paths.join(records.root, ID));
-  });
+  return yield* files.exists(paths.join(records.root, ID));
+});
 
 test("an explicit capture latch cancels the uncommitted attempt but still answers its waiter", () =>
   withCapture((capture, records) =>

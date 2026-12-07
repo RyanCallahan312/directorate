@@ -21,7 +21,7 @@ Run `bun install --frozen-lockfile` to install dependencies.
 
 From the repository root, use `bun run` for project scripts and installed tools. Do not use `bun x` or hardcode `node_modules/.bin` paths for tools already installed by the project.
 
-For Effect/Bun platform utilities and the `directorate/no-node-builtins` and `directorate/prefer-effect-platform-service` guardrails, see the [test utility guide](packages/opencode-directorate/test/README.md) and the [source platform boundaries](packages/opencode-directorate/src/AGENTS.md#platform-boundaries).
+For Effect/Bun platform utilities and the `strict/no-node-builtins` and `strict/prefer-effect-platform-service` guardrails, see the [test utility guide](packages/opencode-directorate/test/README.md) and the [source platform boundaries](packages/opencode-directorate/src/AGENTS.md#platform-boundaries).
 
 ## Fast iteration and testing
 
@@ -31,13 +31,14 @@ Work from the narrowest check outward; do not run full suites while iterating on
    - Format and lint touched paths only: `bun run oxfmt <path>` and `bun run oxlint <path>`.
    - Run one test file or case: `bun run --cwd packages/opencode-directorate test:file ./test/<path> [-t "<title>"]`.
    - Run tests reached by your diff: `bun run --cwd packages/opencode-directorate test:changed` (use `HEAD` for only uncommitted changes; add `--all` to include the deferred release and compiler checks). Preview with `bun test/changed.ts` from the package.
-   - When editing `tools/` or lint rules: `bun run test:tools` (~2s) or `node --test 'tools/oxlint/directorate/**/*.test.ts'` (`tools/oxlint/anti-slop/` is vendored).
+   - When editing `tools/` or lint rules: `bun run test:tools` (~2s) or `node --test 'tools/oxlint/directorate/**/*.test.ts'`.
 2. **Pre-handoff verification:**
    - `bun run lint` runs full format and Oxlint checks; `bun run typecheck` checks TypeScript and Effect diagnostics across the package and `tools/`.
    - `bun run test` runs the fast inner-loop package suite and `test:tools`.
    - `bun run check` runs lint, typecheck, fast tests, `test:tools`, and `controls --applies`.
 3. **Deferred checks and local pre-merge gate:**
    - The fast loop omits the compiler architecture, arbitrary, and machine checks (`--suite policy`) and cross-release `v0.2.2` wire/restart-upgrade checks (`--suite compatibility`).
+   - Run `bun run check:effect-skill` when changing the Effect skill or its toolchain; it checks links, APIs, and examples.
    - Run targeted checks when relevant: `bun run controls --changed` (or `--only <id>`, `--tier contract|regression`), `bun test/run.ts --suite <product|compatibility|harness|policy>` from `packages/opencode-directorate`, or `bun run --cwd packages/opencode-directorate test:all` for the complete package suite.
    - Run `bun run ci` locally as the complete verification gate before merge.
    - Do not run `bun run ci:stress` unless the user explicitly asks for it, even for concurrency or test-harness changes.

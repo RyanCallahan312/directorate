@@ -40,7 +40,7 @@ test("preflight uses the Oxlint rule and parses PTY source without running eithe
     );
     assert.throws(
       () => assertProcessSafety(repo, { files, pty }),
-      /no-manual-test-process-control[\s\S]*spawnOwned/u
+      /no-manual-test-process-control[\s\S]*owned handle/u
     );
 
     await writeFile(

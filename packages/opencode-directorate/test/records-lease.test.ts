@@ -107,13 +107,15 @@ const server = (state: string, pid: number) => {
 };
 
 /** Acquires in a fresh scope; closing the returned scope releases. */
-const acquireIn = (lease: ServerLease["Service"], makeScope = Scope.make()) =>
-  Effect.gen(function* acquiring() {
-    const scope = yield* makeScope;
-    const outcome = yield* lease.acquire.pipe(Scope.provide(scope));
+const acquireIn = Effect.fnUntraced(function* acquiring(
+  lease: ServerLease["Service"],
+  makeScope: Effect.Effect<Scope.Closeable> = Scope.make()
+) {
+  const scope = yield* makeScope;
+  const outcome = yield* lease.acquire.pipe(Scope.provide(scope));
 
-    return { outcome, release: Scope.close(scope, Exit.void) };
-  });
+  return { outcome, release: Scope.close(scope, Exit.void) };
+});
 
 const acquireScopedIn = (lease: ServerLease["Service"]) =>
   Scope.Scope.pipe(
@@ -303,25 +305,24 @@ const heartbeatsIn = (state: string, lease: ServerLease["Service"]) =>
         );
       });
 
-      const beatAt = (expectedMtime?: number) =>
-        Effect.gen(function* beat() {
-          yield* TestClock.adjust(HEARTBEAT_MS);
+      const beatAt = Effect.fnUntraced(function* beat(expectedMtime?: number) {
+        yield* TestClock.adjust(HEARTBEAT_MS);
 
-          const now = yield* Clock.currentTimeMillis;
-          const deadline = yield* armed;
-          const file = join(state, LEASE_FILE);
+        const now = yield* Clock.currentTimeMillis;
+        const deadline = yield* armed;
+        const file = join(state, LEASE_FILE);
 
-          assert.equal(
-            (yield* disk.exists(file)) ? yield* mtime(disk, file) : undefined,
-            expectedMtime ?? now,
-            `the heartbeat at ${now} ms refreshed the lease`
-          );
-          assert.equal(
-            Option.getOrUndefined(deadline),
-            now + HEARTBEAT_MS,
-            "the next heartbeat is armed before advancing time"
-          );
-        });
+        assert.equal(
+          (yield* disk.exists(file)) ? yield* mtime(disk, file) : undefined,
+          expectedMtime ?? now,
+          `the heartbeat at ${now} ms refreshed the lease`
+        );
+        assert.equal(
+          Option.getOrUndefined(deadline),
+          now + HEARTBEAT_MS,
+          "the next heartbeat is armed before advancing time"
+        );
+      });
 
       // The placing holder captures this clock; neither contenders nor test deadlines use it.
       const acquire = acquireScopedIn(lease).pipe(

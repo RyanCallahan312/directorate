@@ -637,6 +637,17 @@ const pack = Effect.fnUntraced(function* pack(
   return { stderr, stdout };
 }, Effect.scoped);
 
+class PackageCheckFailed extends Schema.TaggedError<
+  PackageCheckFailed,
+  { readonly brand: unique symbol }
+>()("PackageCheckFailed", { cause: Schema.Defect() }) {}
+
+const packageCheck = <A>(run: () => PromiseLike<A>) =>
+  Effect.tryPromise({
+    catch: (cause) => new PackageCheckFailed({ cause }),
+    try: run,
+  });
+
 test("the packed GUI and TUI exports load with only the modules OpenCode provides", () =>
   Effect.runPromise(
     Effect.gen(function* packedGui() {
@@ -658,7 +669,7 @@ test("the packed GUI and TUI exports load with only the modules OpenCode provide
         paths.resolve(directory, stdout.trim())
       );
 
-      const files = yield* Effect.promise(() => readArchiveTextFiles(archive));
+      const files = yield* packageCheck(() => readArchiveTextFiles(archive));
       const assets = requiredBundledAssets();
       const issues = validatePackedArchive(files, assets);
 
@@ -670,7 +681,7 @@ test("the packed GUI and TUI exports load with only the modules OpenCode provide
         "the tarball contains package/dist/gui-experimental.cjs"
       );
 
-      yield* Effect.promise(() => assertDesktopBundleLoads(guiSource));
+      yield* packageCheck(() => assertDesktopBundleLoads(guiSource));
     }).pipe(Effect.scoped, Effect.provide(platform))
   ));
 
@@ -718,7 +729,7 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
       assert.ok(tarball);
 
       const archive = yield* fs.readFile(paths.join(outDir, tarball));
-      const files = yield* Effect.promise(() => readArchiveTextFiles(archive));
+      const files = yield* packageCheck(() => readArchiveTextFiles(archive));
       const assets = requiredBundledAssets();
       const issues = validatePackedArchive(files, assets);
 
@@ -730,9 +741,9 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
         "prepack produced package/dist/gui-experimental.cjs"
       );
 
-      yield* Effect.promise(() => assertDesktopBundleLoads(guiSource));
-      yield* Effect.promise(() => assertPackedTuiLoads(archive, stagingRoot));
-      yield* Effect.promise(() =>
+      yield* packageCheck(() => assertDesktopBundleLoads(guiSource));
+      yield* packageCheck(() => assertPackedTuiLoads(archive, stagingRoot));
+      yield* packageCheck(() =>
         assertPackedServerReloads(archive, stagingRoot)
       );
     }).pipe(Effect.scoped, Effect.provide(platform))
@@ -904,7 +915,7 @@ test("Vite-inlined dynamic imports pass the emitted bundle scan", () =>
         'export const message = "directorate-vite-inline-value";'
       );
 
-      const output = yield* Effect.promise(() =>
+      const output = yield* packageCheck(() =>
         viteBuild({
           build: {
             lib: { entry, fileName: () => "tui.js", formats: ["es"] },
@@ -1016,7 +1027,7 @@ test("Vite build hook fails when a client bundle inlines a server module or impo
         `export { createMachine } from ${JSON.stringify(xstateEntry)};\n`
       );
 
-      yield* Effect.promise(() =>
+      yield* packageCheck(() =>
         assert.rejects(
           () =>
             viteBuild({
@@ -1044,7 +1055,7 @@ test("Vite build hook fails when a client bundle inlines a server module or impo
         'export { readFileSync } from "node:fs";\n'
       );
 
-      yield* Effect.promise(() =>
+      yield* packageCheck(() =>
         assert.rejects(
           () =>
             viteBuild({
@@ -1194,6 +1205,44 @@ const REQUIRED_EXPORTS = {
   "@rc312/opencode-directorate/rpc": "DirectorateRpc",
   "@rc312/opencode-directorate/tui": "default",
 };
+
+test("the workspace and its adapters resolve one physical Effect installation", () =>
+  Effect.runPromise(
+    Effect.gen(function* singleEffectInstallation() {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+
+      const rootEffect = yield* fs.realPath(
+        Bun.resolveSync("effect/package.json", repoRoot)
+      );
+
+      const workspaceEffect = yield* fs.realPath(
+        Bun.resolveSync("effect/package.json", packageRoot)
+      );
+
+      assert.equal(
+        workspaceEffect,
+        rootEffect,
+        "packages/opencode-directorate"
+      );
+
+      for (const adapter of [
+        "@effect/platform-node",
+        "@effect/platform-node-shared",
+        "@xstate/effect",
+      ]) {
+        const adapterManifest = yield* fs.realPath(
+          Bun.resolveSync(`${adapter}/package.json`, packageRoot)
+        );
+
+        const adapterEffect = yield* fs.realPath(
+          Bun.resolveSync("effect/package.json", paths.dirname(adapterManifest))
+        );
+
+        assert.equal(adapterEffect, rootEffect, adapter);
+      }
+    }).pipe(Effect.provide(platform))
+  ));
 
 test("published entries provide their required runtime exports", async () => {
   await Promise.all(

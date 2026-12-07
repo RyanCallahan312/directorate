@@ -163,19 +163,18 @@ const run = <A, E>(body: (fake: FakeHost) => Effect.Effect<A, E>) =>
   );
 
 /** Observe the session as read now, moving the test clock past the wait's timeout if it blocks. */
-const observe = (fake: FakeHost) =>
-  Effect.gen(function* observing() {
-    const fiber = yield* Effect.forkChild(
-      fake.read.pipe(
-        Effect.flatMap((info) => readHostSessionActivity(fake.host, info))
-      )
-    );
+const observe = Effect.fnUntraced(function* observing(fake: FakeHost) {
+  const fiber = yield* Effect.forkChild(
+    fake.read.pipe(
+      Effect.flatMap((info) => readHostSessionActivity(fake.host, info))
+    )
+  );
 
-    yield* Effect.yieldNow;
-    yield* TestClock.adjust("250 millis");
+  yield* Effect.yieldNow;
+  yield* TestClock.adjust("250 millis");
 
-    return yield* Fiber.join(fiber);
-  });
+  return yield* Fiber.join(fiber);
+});
 
 const T = 1_000_000;
 

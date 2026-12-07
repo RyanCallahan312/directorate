@@ -94,56 +94,53 @@ test(
       Array.from({ length: 4097 }, () => block)
     );
 
-    const listingWithOverflow = (output: "stdout" | "stderr") =>
-      Effect.gen(function* simulateOverflow() {
-        const native = yield* ChildProcessSpawner;
-        const listings: string[] = [];
+    const listingWithOverflow = Effect.fnUntraced(function* simulateOverflow(
+      output: "stdout" | "stderr"
+    ) {
+      const native = yield* ChildProcessSpawner;
+      const listings: string[] = [];
 
-        const spawner = {
-          ...native,
-          spawn: (request: ChildProcess.Command) => {
-            const child = native.spawn(request);
+      const spawner = {
+        ...native,
+        spawn: (request: ChildProcess.Command) => {
+          const child = native.spawn(request);
 
-            if (
-              !ChildProcess.isStandardCommand(request) ||
-              !request.args.includes("ls-files")
-            ) {
-              return child;
-            }
+          if (
+            !ChildProcess.isStandardCommand(request) ||
+            !request.args.includes("ls-files")
+          ) {
+            return child;
+          }
 
-            if (!request.args.includes("--cached")) {
-              listings.push(
-                request.args.includes("--others") ? "others" : "index"
-              );
-
-              return child;
-            }
-
-            listings.push("combined");
-
-            return child.pipe(
-              Effect.map((handle) =>
-                makeHandle({ ...handle, [output]: overCap })
-              )
+          if (!request.args.includes("--cached")) {
+            listings.push(
+              request.args.includes("--others") ? "others" : "index"
             );
-          },
-        };
 
-        const changes = yield* Effect.gen(function* changes() {
-          const listing = yield* GitListing;
-          const history = yield* GitHistory;
+            return child;
+          }
 
-          return yield* listing.changes(dir, yield* history.head(dir), [
-            "[dir]",
-          ]);
-        }).pipe(
-          Effect.provide(Layer.fresh(gitLayer)),
-          Effect.provideService(ChildProcessSpawner, spawner),
-          Effect.result
-        );
+          listings.push("combined");
 
-        return { changes, listings };
-      });
+          return child.pipe(
+            Effect.map((handle) => makeHandle({ ...handle, [output]: overCap }))
+          );
+        },
+      };
+
+      const changes = yield* Effect.gen(function* changes() {
+        const listing = yield* GitListing;
+        const history = yield* GitHistory;
+
+        return yield* listing.changes(dir, yield* history.head(dir), ["[dir]"]);
+      }).pipe(
+        Effect.provide(Layer.fresh(gitLayer)),
+        Effect.provideService(ChildProcessSpawner, spawner),
+        Effect.result
+      );
+
+      return { changes, listings };
+    });
 
     const stdout = yield* listingWithOverflow("stdout");
     assert.deepEqual(Result.getOrThrow(stdout.changes), {

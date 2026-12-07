@@ -250,163 +250,162 @@ const scheduledBinding = Effect.fnUntraced(function* scheduledBinding(
   };
 });
 
-const runSchedule = (seed: number, sync: Checkpoints) =>
-  Effect.gen(function* exerciseSchedule() {
-    const path = yield* Path.Path;
-    const fixture = yield* scheduledBinding(sync);
-    const cut = cuts[seed % cuts.length];
-    const closeDuringPut = seed < cuts.length;
+const runSchedule = Effect.fnUntraced(function* exerciseSchedule(
+  seed: number,
+  sync: Checkpoints
+) {
+  const path = yield* Path.Path;
+  const fixture = yield* scheduledBinding(sync);
+  const cut = cuts[seed % cuts.length];
+  const closeDuringPut = seed < cuts.length;
 
-    const {
-      binding,
-      compared,
-      comparedTwice,
-      hint,
-      markerId,
-      markers,
-      marking,
-      prepare,
-      prior,
-      publishing,
-      raw,
-      retiring,
-      trace,
-      writing,
-    } = fixture;
+  const {
+    binding,
+    compared,
+    comparedTwice,
+    hint,
+    markerId,
+    markers,
+    marking,
+    prepare,
+    prior,
+    publishing,
+    raw,
+    retiring,
+    trace,
+    writing,
+  } = fixture;
 
-    yield* Effect.gen(function* replace() {
-      yield* fixture.arm;
+  yield* Effect.gen(function* replace() {
+    yield* fixture.arm;
 
-      const start = yield* binding
-        .start(liaison, { abandon: true, target })
-        .pipe(Effect.forkChild({ startImmediately: true }));
+    const start = yield* binding
+      .start(liaison, { abandon: true, target })
+      .pipe(Effect.forkChild({ startImmediately: true }));
 
-      yield* sync.watchdog(prepare.name, prepare.entered);
-      const next = fixture.replacement();
-      assert.ok(next);
-      const request = trace.events.findLast((event) => event.kind === "open");
-      assert.ok(request);
+    yield* sync.watchdog(prepare.name, prepare.entered);
+    const next = fixture.replacement();
+    assert.ok(next);
+    const request = trace.events.findLast((event) => event.kind === "open");
+    assert.ok(request);
 
-      const reply = sync.watchdog(
-        "replacement reply attempt",
-        trace.until(
-          (event): event is ReplyResult =>
-            event.kind === "result" && event.id === request.id
-        )
-      );
+    const reply = sync.watchdog(
+      "replacement reply attempt",
+      trace.until(
+        (event): event is ReplyResult =>
+          event.kind === "result" && event.id === request.id
+      )
+    );
 
-      const interrupt = Effect.gen(function* interruptCaller() {
-        yield* Fiber.interrupt(start);
-        expectInterrupt(yield* Fiber.await(start));
-        sync.record("caller interrupted");
-      });
+    const interrupt = Effect.gen(function* interruptCaller() {
+      yield* Fiber.interrupt(start);
+      expectInterrupt(yield* Fiber.await(start));
+      sync.record("caller interrupted");
+    });
 
-      assert.equal(yield* raw.find(next), undefined);
-      assert.equal((yield* raw.load(prior.id)).reportedAt, undefined);
-      assert.equal(yield* hint, prior.id);
+    assert.equal(yield* raw.find(next), undefined);
+    assert.equal((yield* raw.load(prior.id)).reportedAt, undefined);
+    assert.equal(yield* hint, prior.id);
 
-      if (cut !== "reserved") {
-        yield* prepare.release;
-        yield* sync.watchdog(writing.name, writing.entered);
-      }
+    if (cut !== "reserved") {
+      yield* prepare.release;
+      yield* sync.watchdog(writing.name, writing.entered);
+    }
 
-      if (cut === "reserved" || cut === "writing diff") {
-        yield* interrupt;
-        yield* prepare.release;
-        yield* writing.release;
-        assert.equal((yield* reply).accepted, false);
-        assert.equal(yield* retiring.isEntered, false);
-        assert.equal(yield* publishing.isEntered, false);
-        assert.equal(
-          yield* fixture.fs.exists(path.join(raw.root, next)),
-          false
-        );
-        assert.equal((yield* raw.load(prior.id)).reportedAt, undefined);
-        assert.equal(markerId(), prior.id);
-        assert.equal(yield* hint, prior.id);
-
-        return;
-      }
-
+    if (cut === "reserved" || cut === "writing diff") {
+      yield* interrupt;
+      yield* prepare.release;
       yield* writing.release;
-      yield* sync.watchdog(publishing.name, publishing.entered);
-      assert.equal(
-        yield* fixture.fs.exists(path.join(raw.root, next, "seal.json")),
-        false
-      );
-      assert.equal(
-        yield* fixture.fs.exists(path.join(raw.root, next, "ledger.json")),
-        false
-      );
-      const published = yield* fixture.assertPublished(next);
+      assert.equal((yield* reply).accepted, false);
       assert.equal(yield* retiring.isEntered, false);
+      assert.equal(yield* publishing.isEntered, false);
+      assert.equal(yield* fixture.fs.exists(path.join(raw.root, next)), false);
       assert.equal((yield* raw.load(prior.id)).reportedAt, undefined);
-      assert.equal(yield* hint, prior.id);
       assert.equal(markerId(), prior.id);
-      assert.equal(start.pollUnsafe(), undefined);
-      sync.record(
-        "reader saw complete pair from journal before retirement and binding adoption"
-      );
-
-      if (cut === "published") {
-        yield* interrupt;
-      }
-
-      yield* publishing.release;
-      yield* sync.watchdog(retiring.name, retiring.entered);
-      const committed = yield* fixture.assertPublished(next);
-      assert.deepEqual(committed.seal, published.seal);
-      assert.deepEqual(committed.ledger, published.ledger);
-      assert.equal((yield* raw.load(prior.id)).reportedAt, undefined);
       assert.equal(yield* hint, prior.id);
-      sync.record("reader saw committed pair before prior retirement");
-      yield* retiring.release;
-      yield* sync.watchdog(marking.name, marking.entered);
-      assert.ok((yield* raw.load(prior.id)).reportedAt);
-      assert.equal(yield* hint, next);
-      assert.equal(markerId(), prior.id);
-      assert.deepEqual(compared, []);
 
-      if (cut === "marking") {
-        yield* interrupt;
-      }
+      return;
+    }
 
-      if (closeDuringPut) {
-        yield* markers.close(prior);
-        sync.record("repeated old close while replacement marker put was held");
-      }
+    yield* writing.release;
+    yield* sync.watchdog(publishing.name, publishing.entered);
+    assert.equal(
+      yield* fixture.fs.exists(path.join(raw.root, next, "seal.json")),
+      false
+    );
+    assert.equal(
+      yield* fixture.fs.exists(path.join(raw.root, next, "ledger.json")),
+      false
+    );
+    const published = yield* fixture.assertPublished(next);
+    assert.equal(yield* retiring.isEntered, false);
+    assert.equal((yield* raw.load(prior.id)).reportedAt, undefined);
+    assert.equal(yield* hint, prior.id);
+    assert.equal(markerId(), prior.id);
+    assert.equal(start.pollUnsafe(), undefined);
+    sync.record(
+      "reader saw complete pair from journal before retirement and binding adoption"
+    );
 
-      yield* marking.release;
-      assert.equal((yield* reply).accepted, cut === "none");
+    if (cut === "published") {
+      yield* interrupt;
+    }
 
-      if (!closeDuringPut) {
-        yield* markers.close(prior);
-        sync.record("repeated old close after replacement marker installation");
-      }
+    yield* publishing.release;
+    yield* sync.watchdog(retiring.name, retiring.entered);
+    const committed = yield* fixture.assertPublished(next);
+    assert.deepEqual(committed.seal, published.seal);
+    assert.deepEqual(committed.ledger, published.ledger);
+    assert.equal((yield* raw.load(prior.id)).reportedAt, undefined);
+    assert.equal(yield* hint, prior.id);
+    sync.record("reader saw committed pair before prior retirement");
+    yield* retiring.release;
+    yield* sync.watchdog(marking.name, marking.entered);
+    assert.ok((yield* raw.load(prior.id)).reportedAt);
+    assert.equal(yield* hint, next);
+    assert.equal(markerId(), prior.id);
+    assert.deepEqual(compared, []);
 
-      yield* comparedTwice.awaitBounded();
-      yield* sync.watchdog(
-        "Binding finished both clears",
-        Effect.promise((signal) => settled(undefined, signal))
-      );
-      assert.deepEqual(compared, [next, next]);
-      assert.deepEqual(fixture.removed, []);
-      assert.equal(markerId(), next);
-      assert.equal(yield* hint, next);
-      assert.ok((yield* raw.load(prior.id)).reportedAt);
-      const applied = yield* fixture.assertPublished(next);
-      assert.deepEqual(applied.seal, published.seal);
-      assert.deepEqual(applied.ledger, published.ledger);
-      assert.equal(
-        yield* fixture.fs.exists(path.join(raw.root, next, journalFile)),
-        false
-      );
+    if (cut === "marking") {
+      yield* interrupt;
+    }
 
-      if (cut === "none") {
-        assert.equal(sealIdIn(yield* Fiber.join(start)), next);
-      }
-    }).pipe(Effect.ensuring(fixture.release));
-  });
+    if (closeDuringPut) {
+      yield* markers.close(prior);
+      sync.record("repeated old close while replacement marker put was held");
+    }
+
+    yield* marking.release;
+    assert.equal((yield* reply).accepted, cut === "none");
+
+    if (!closeDuringPut) {
+      yield* markers.close(prior);
+      sync.record("repeated old close after replacement marker installation");
+    }
+
+    yield* comparedTwice.awaitBounded();
+    yield* sync.watchdog(
+      "Binding finished both clears",
+      Effect.promise((signal) => settled(undefined, signal))
+    );
+    assert.deepEqual(compared, [next, next]);
+    assert.deepEqual(fixture.removed, []);
+    assert.equal(markerId(), next);
+    assert.equal(yield* hint, next);
+    assert.ok((yield* raw.load(prior.id)).reportedAt);
+    const applied = yield* fixture.assertPublished(next);
+    assert.deepEqual(applied.seal, published.seal);
+    assert.deepEqual(applied.ledger, published.ledger);
+    assert.equal(
+      yield* fixture.fs.exists(path.join(raw.root, next, journalFile)),
+      false
+    );
+
+    if (cut === "none") {
+      assert.equal(sealIdIn(yield* Fiber.join(start)), next);
+    }
+  }).pipe(Effect.ensuring(fixture.release));
+});
 
 for (const seed of [0, 1, 2, 3, 4, 6, 7, 8]) {
   test(

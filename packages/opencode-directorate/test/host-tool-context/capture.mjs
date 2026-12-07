@@ -186,11 +186,10 @@ const observed = await Effect.runPromise(
     const seen = [];
     let context;
 
-    const setup = (label, ctx) =>
-      Effect.gen(function* register() {
-        yield* ctx.session.hook("context", recordSessionContext(label, seen));
-        yield* ctx.permission.hook("evaluate", recordPermission(label, seen));
-      });
+    const setup = Effect.fnUntraced(function* register(label, ctx) {
+      yield* ctx.session.hook("context", recordSessionContext(label, seen));
+      yield* ctx.permission.hook("evaluate", recordPermission(label, seen));
+    });
 
     const primary = (revision) =>
       witness("witness", revision, (ctx) =>

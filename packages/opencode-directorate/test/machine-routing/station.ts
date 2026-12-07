@@ -133,14 +133,13 @@ test("routing: Station gates subscription items, retries, deposes and then drain
           })
         );
 
-      const settle = (item: number) =>
-        Effect.gen(function* settleItem() {
-          assert.equal(item, events[settled.length]?.item);
-          settled.push(item);
-          const gate = gates.get(item);
-          assert.ok(gate);
-          yield* Deferred.completeWith(gate, Effect.undefined);
-        });
+      const settle = Effect.fnUntraced(function* settleItem(item: number) {
+        assert.equal(item, events[settled.length]?.item);
+        settled.push(item);
+        const gate = gates.get(item);
+        assert.ok(gate);
+        yield* Deferred.completeWith(gate, Effect.undefined);
+      });
 
       const machine = stationMachine.provide({
         actions: {

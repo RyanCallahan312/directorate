@@ -35,81 +35,84 @@ export const drained = Effect.repeat(Effect.yieldNow, { times: 20 });
  * Records every transition of `actor`'s system (the actor and its children) from now until the Scope closes. Unhandled
  * events appear too, with the state they left unchanged.
  */
-export const recordTrace = (actor: AnyActorRef) =>
-  Effect.gen(function* tracing() {
-    const steps: Step[] = [];
+export const recordTrace = Effect.fnUntraced(function* tracing(
+  actor: AnyActorRef
+) {
+  const steps: Step[] = [];
 
-    yield* inspect(actor).pipe(
-      Stream.runForEach((event) =>
-        Effect.sync(() => {
-          if (event.type === "@xstate.transition") {
-            steps.push({
-              event: event.eventType,
-              root: event.actorRef.sessionId === event.rootId,
-              status: event.snapshot.status,
-              value: valueOf(event.snapshot),
-            });
-          }
-        })
-      ),
-      Effect.forkScoped
-    );
-    yield* settled;
+  yield* inspect(actor).pipe(
+    Stream.runForEach((event) =>
+      Effect.sync(() => {
+        if (event.type === "@xstate.transition") {
+          steps.push({
+            event: event.eventType,
+            root: event.actorRef.sessionId === event.rootId,
+            status: event.snapshot.status,
+            value: valueOf(event.snapshot),
+          });
+        }
+      })
+    ),
+    Effect.forkScoped
+  );
+  yield* settled;
 
-    return steps;
-  });
+  return steps;
+});
 
 /** The traced actor's own transitions, as `event → value` lines. */
 export const rootSteps = (steps: readonly Step[]) =>
   steps.flatMap((step) => (step.root ? [`${step.event} → ${step.value}`] : []));
 
 /** Records each snapshot `actor` publishes from now until it stops or the Scope closes, starting with the current one. */
-export const recordSnapshots = <TActor extends AnyActorRef>(actor: TActor) =>
-  Effect.gen(function* recording() {
-    const seen: SnapshotFrom<TActor>[] = [];
+export const recordSnapshots = Effect.fnUntraced(function* recording<
+  TActor extends AnyActorRef,
+>(actor: TActor) {
+  const seen: SnapshotFrom<TActor>[] = [];
 
-    yield* snapshots(actor).pipe(
-      Stream.runForEach((snapshot) =>
-        Effect.sync(() => {
-          seen.push(snapshot);
-        })
-      ),
-      Effect.forkScoped
-    );
-    yield* settled;
+  yield* snapshots(actor).pipe(
+    Stream.runForEach((snapshot) =>
+      Effect.sync(() => {
+        seen.push(snapshot);
+      })
+    ),
+    Effect.forkScoped
+  );
+  yield* settled;
 
-    return seen;
-  });
+  return seen;
+});
 
 /**
  * Watches `actor`'s system for dead letters from now until the Scope closes: `letters` is what it saw, and
  * `assertNone` fails the test with each rejected event's type and reason if there was any.
  */
-export const watchDeadLetters = (actor: AnyActorRef) =>
-  Effect.gen(function* watching() {
-    const letters: EventRejection[] = [];
+export const watchDeadLetters = Effect.fnUntraced(function* watching(
+  actor: AnyActorRef
+) {
+  const letters: EventRejection[] = [];
 
-    yield* deadLetters(actor).pipe(
-      Stream.runForEach((letter) =>
-        Effect.sync(() => {
-          letters.push(letter);
-        })
-      ),
-      Effect.forkScoped
-    );
-    yield* settled;
+  yield* deadLetters(actor).pipe(
+    Stream.runForEach((letter) =>
+      Effect.sync(() => {
+        letters.push(letter);
+      })
+    ),
+    Effect.forkScoped
+  );
+  yield* settled;
 
-    return {
-      assertNone: Effect.sync(() =>
-        assert.deepEqual(
-          letters.map((letter) => `${letter.event.type} (${letter.reason})`),
-          [],
-          "the actor system reported dead letters"
-        )
-      ),
-      letters,
-    };
-  });
+  return {
+    assertNone: Effect.sync(() =>
+      assert.deepEqual(
+        letters.map((letter) => `${letter.event.type} (${letter.reason})`),
+        [],
+        "the actor system reported dead letters"
+      )
+    ),
+    letters,
+  };
+});
 
 /** Fails the test unless the Mailroom's actors delivered every event they were sent. */
 export const assertNoDeadLetters = MailroomTelemetry.use((telemetry) =>

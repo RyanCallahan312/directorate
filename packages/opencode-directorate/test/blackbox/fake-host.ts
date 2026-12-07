@@ -13,6 +13,7 @@ import type {
 import { Session } from "@opencode/schema/session";
 import type { SessionInbox } from "@opencode/schema/session-inbox";
 import { SessionMessage } from "@opencode/schema/session-message";
+import type { Tool } from "@opencode/schema/tool";
 import { Data, DateTime, Deferred, Effect } from "effect";
 import type { Schema, Types } from "effect";
 
@@ -147,7 +148,7 @@ export interface RegisteredTool {
   execute: (
     input: ToolInput,
     context: ToolContext
-  ) => Effect.Effect<{ content: string }, Error>;
+  ) => Effect.Effect<{ content: string }, Tool.Error>;
   input: Schema.Codec<ToolInput, ToolInput>;
   name: string;
 }

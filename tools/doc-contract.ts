@@ -11,6 +11,7 @@ const StringRecordSchema = Schema.Record(Schema.String, Schema.String);
 const RootManifestSchema = Schema.fromJsonString(
   Schema.Struct({
     catalog: Schema.optionalKey(StringRecordSchema),
+    devDependencies: Schema.optionalKey(StringRecordSchema),
     scripts: Schema.optionalKey(StringRecordSchema),
     workspaces: Schema.optionalKey(Schema.Array(Schema.String)),
   })
@@ -713,6 +714,31 @@ const checkCatalogVersionPolicy = (
   return issues;
 };
 
+const installedVersionDoc =
+  ".agents/skills/effect-ts/references/installed-version.md";
+
+const checkTsgoVersionPolicy = (
+  installedVersionText: string,
+  rootManifest: typeof RootManifestSchema.Type
+): readonly string[] => {
+  const pinned = rootManifest.devDependencies?.["@effect/tsgo"];
+
+  if (pinned === undefined || pinned === "") {
+    return ["root package.json devDependencies must pin @effect/tsgo"];
+  }
+
+  const documented =
+    /^- Toolchain:[^\r\n]*`@effect\/tsgo@(?<version>[^`\r\n]+)`/mu.exec(
+      installedVersionText
+    )?.groups?.["version"];
+
+  return documented === pinned
+    ? []
+    : [
+        `${installedVersionDoc} must document \`@effect/tsgo@${pinned}\` on its Toolchain line to match root package.json`,
+      ];
+};
+
 export const verifySkillPolicyConsistency = (
   repoRoot: string
 ): readonly string[] => {
@@ -729,6 +755,7 @@ export const verifySkillPolicyConsistency = (
   );
 
   const rootManifestPath = path.join(repoRoot, "package.json");
+  const installedVersionPath = path.join(repoRoot, installedVersionDoc);
 
   const pkgTsConfigPath = path.join(
     repoRoot,
@@ -741,6 +768,7 @@ export const verifySkillPolicyConsistency = (
     pkgManifestPath,
     rootManifestPath,
     pkgTsConfigPath,
+    installedVersionPath,
   ].flatMap((required) =>
     existsSync(required)
       ? []
@@ -770,6 +798,10 @@ export const verifySkillPolicyConsistency = (
     ...checkHashImportPolicy(skillText, srcAgentsText, pkgManifest),
     ...checkSuggestionExitPolicy(skillText, pkgTsConfig),
     ...checkCatalogVersionPolicy(skillText, rootManifest),
+    ...checkTsgoVersionPolicy(
+      readFileSync(installedVersionPath, "utf-8"),
+      rootManifest
+    ),
   ];
 };
 

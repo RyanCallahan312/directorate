@@ -51,15 +51,16 @@ const leasePid = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ pid: Schema.Finite }))
 );
 
-const acquire = (server: ServerLease["Service"]) =>
-  Effect.gen(function* acquireInScope() {
-    const scope = yield* Scope.fork(yield* Scope.Scope);
+const acquire = Effect.fnUntraced(function* acquireInScope(
+  server: ServerLease["Service"]
+) {
+  const scope = yield* Scope.fork(yield* Scope.Scope);
 
-    return {
-      outcome: yield* server.acquire.pipe(Scope.provide(scope)),
-      release: Scope.close(scope, Exit.void),
-    };
-  });
+  return {
+    outcome: yield* server.acquire.pipe(Scope.provide(scope)),
+    release: Scope.close(scope, Exit.void),
+  };
+});
 
 const run = (schedule: typeof Schedule.Type) =>
   TestClock.testClockWith((clock) =>

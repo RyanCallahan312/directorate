@@ -77,7 +77,7 @@ For plugin-facing tests, follow the [harness recipe](#the-fake-opencode-host).
 
 Keep the default `node:assert/strict` import: its `AssertionError` preserves mutation-control pins and property shrinking, and its assertion signatures narrow TypeScript types. At typed boundaries, assert on `Effect.exit` when the cause matters (failure, defect, or interruption), `Effect.result` for typed success or failure, and `Schema.decodeUnknownResult` for synchronous decode outcomes.
 
-`directorate/no-node-builtins` denies `node:*` and bare Node built-ins by default; member-scoped allowances are in [`tools/oxlint/directorate/rules/node-builtins-policy.ts`](../../../tools/oxlint/directorate/rules/node-builtins-policy.ts). `directorate/prefer-effect-platform-service` rejects raw Node or Bun I/O inside Effect callbacks where an Effect service is available, including filesystem and subprocess calls.
+`strict/no-node-builtins` denies `node:*` and bare Node built-ins by default; member-scoped allowances are in [`tools/oxlint/directorate/rules/node-builtins-policy.ts`](../../../tools/oxlint/directorate/rules/node-builtins-policy.ts). `strict/prefer-effect-platform-service` rejects raw Node or Bun I/O inside Effect callbacks where an Effect service is available, including filesystem and subprocess calls.
 
 ## The fake OpenCode host
 

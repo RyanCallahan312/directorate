@@ -6,7 +6,8 @@
     "./**/*.tsx",
     "./**/*.mts",
     "./**/*.cts",
-    "../oxlint.config.ts"
+    "../oxlint.config.ts",
+    "../oxfmt.config.ts"
   ],
-  "exclude": ["./oxlint/anti-slop", "./oxlint/directorate"]
+  "exclude": ["./oxlint/directorate"]
 }

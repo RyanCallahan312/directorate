@@ -176,22 +176,21 @@ const prefixed = <A, E>(
       assert.ok(hook);
 
       /** One model request's prefix: what the hook pushes onto its system prompt. */
-      const push = () =>
-        Effect.gen(function* pushed() {
-          const system: { text: string; type: string }[] = [];
+      const push = Effect.fnUntraced(function* pushed() {
+        const system: { text: string; type: string }[] = [];
 
-          // SAFETY: the hook reads only the agent, the session, the system prompt it appends to, and the tools.
-          const event = Object.assign(Object.create(null) as SessionContext, {
-            agent: Liaison.id,
-            sessionID: LEAD,
-            system,
-            tools: {},
-          });
-
-          yield* hook(event);
-
-          return system.map((s) => s.text);
+        // SAFETY: the hook reads only the agent, the session, the system prompt it appends to, and the tools.
+        const event = Object.assign(Object.create(null) as SessionContext, {
+          agent: Liaison.id,
+          sessionID: LEAD,
+          system,
+          tools: {},
         });
+
+        yield* hook(event);
+
+        return system.map((s) => s.text);
+      });
 
       const out = yield* body({ push, seal });
       assert.equal(

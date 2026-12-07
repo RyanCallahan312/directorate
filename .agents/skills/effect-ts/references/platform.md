@@ -2,7 +2,7 @@
 
 Read this for `FileSystem`, `Path`, child processes (`effect/process`), binary
 or structured encoding (`effect/encoding`), or platform Layers. Target installed
-Effect 4.1.2; verify runtime package presence (`@effect/platform-bun` or
+Effect 4.1.0; verify runtime package presence (`@effect/platform-bun` or
 `@effect/platform-node`) before wiring Layers.
 
 ## Choose
@@ -32,7 +32,7 @@ Effect 4.1.2; verify runtime package presence (`@effect/platform-bun` or
   `allowedExperimentalApis` in `tsconfig.json` rather than suppressing
   diagnostics inline.
 
-```ts
+```ts unstable=effect/process/ChildProcess#make,effect/process/ChildProcessSpawner#ChildProcessSpawner
 import { Context, Effect, Layer, Schema } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 

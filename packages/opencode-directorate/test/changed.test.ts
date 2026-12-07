@@ -122,7 +122,6 @@ export type Markers = Marker | NamedMarker;
     });
     yield* writeTree(root, {
       "tools/nested/omitted.test.js": passing,
-      "tools/oxlint/anti-slop/nested/vendored.test.ts": passing,
     });
 
     const result = yield* Effect.promise(() =>
