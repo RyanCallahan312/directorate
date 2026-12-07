@@ -1,7 +1,7 @@
 // Runs the fast package tests by default (sharding pure, TypeScript-project, and harness files into
 // balanced processes), with isolated Git config and resolved macOS Git binary.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { availableParallelism, devNull, tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
@@ -22,7 +22,8 @@ import {
   runBunTests,
   scheduleJobs,
 } from "./ci/run.ts";
-import { inheritSync } from "./process.ts";
+import { isolatedTestEnv } from "./env.ts";
+import { inheritSync, runAsync } from "./process.ts";
 
 interface ShardSpec {
   readonly ciOnly?: boolean;
@@ -726,22 +727,50 @@ if (import.meta.main) {
   try {
     const gitCache = path.join(runCache, "git-cache");
     const templateCache = path.join(runCache, "tpl-cache");
-    const xdgConfig = path.join(runCache, "xdg-config");
 
     mkdirSync(gitCache);
     mkdirSync(templateCache);
-    mkdirSync(xdgConfig);
 
-    const env = {
-      ...process.env,
-      DIRECTORATE_GIT_CACHE_DIR: gitCache,
-      DIRECTORATE_TEMPLATE_CACHE_DIR: templateCache,
-      GIT_ATTR_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: devNull,
-      GIT_CONFIG_NOSYSTEM: "1",
-      PATH: gitPath,
-      XDG_CONFIG_HOME: process.env["XDG_CONFIG_HOME"] ?? xdgConfig,
-    };
+    const passthrough = [
+      "AGENT",
+      "BUN_INSTALL_CACHE_DIR",
+      "CI",
+      "DIRECTORATE_DISPATCH_SEED",
+      "DIRECTORATE_DISPATCH_SHARD",
+      "DIRECTORATE_NATIVE_GIT",
+      "DIRECTORATE_REAL_OPENCODE",
+      "DIRECTORATE_SCHEDULE_SEED",
+      "GOMAXPROCS",
+      "SHIP_HANDOFF_REPLAY",
+      "SHIP_HANDOFF_RUNS",
+      "SHIP_HANDOFF_SEED",
+    ] as const;
+
+    const env = isolatedTestEnv(runCache, {
+      overrides: {
+        ...Object.fromEntries(
+          passthrough.flatMap((key) => {
+            const value = process.env[key];
+
+            return value === undefined ? [] : [[key, value] as const];
+          })
+        ),
+        DIRECTORATE_GIT_CACHE_DIR: gitCache,
+        DIRECTORATE_TEMPLATE_CACHE_DIR: templateCache,
+        PATH: gitPath,
+      },
+    });
+
+    mkdirSync(env.HOME, { recursive: true });
+
+    const repoRoot = path.resolve(pkg, "..", "..");
+
+    if (await Bun.file(path.join(repoRoot, "oxlint.config.ts")).exists()) {
+      await runAsync([process.execPath, "tools/process-safety.ts"], {
+        cwd: repoRoot,
+        timeout: 15_000,
+      });
+    }
 
     const args = process.argv.slice(2);
     const [mode] = args;

@@ -335,11 +335,10 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
       "Plans and dispatches tests from synchronous source scans and owns the per-run fixture cache.",
   },
   {
-    allowedMembers: ["availableParallelism", "devNull", "tmpdir"],
+    allowedMembers: ["availableParallelism", "tmpdir"],
     module: "node:os",
     path: `${tests}/run.ts`,
-    reason:
-      "Sizes the test shard pool and sets the native Git null device and runner cache root.",
+    reason: "Sizes the test shard pool and creates the runner's scratch root.",
   },
   {
     allowedMembers: ["parseArgs"],

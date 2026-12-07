@@ -16,6 +16,7 @@ import {
   packageTestMembershipIssues,
   unassignedToolTests,
 } from "../packages/opencode-directorate/test/test-membership.ts";
+import { assertProcessSafety } from "./process-safety.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -63,6 +64,12 @@ const planToolTestJobs = (directory: string): readonly Job[] => [
     command: "bun",
     files: ["tools/oxlint-sentinels.test.ts"],
     label: "oxlint external rule sentinels",
+  },
+  {
+    args: ["--timeout", "60000"],
+    command: "bun",
+    files: ["tools/process-safety.test.ts"],
+    label: "process safety preflight",
   },
   {
     args: ["--timeout", "60000"],
@@ -295,6 +302,7 @@ if (import.meta.main) {
     verifyMembership(jobs);
   } else {
     validateToolTestCoverage(root, jobs);
+    assertProcessSafety(root);
 
     // On macOS, launching Bun from fixtures under the per-user system temp
     // directory contends in the kernel. Give each run a private workspace here.
