@@ -28,6 +28,7 @@ import { SessionMessage } from "@opencode/schema/session-message";
 import {
   Bytes,
   Cause,
+  Context,
   DateTime,
   Deferred,
   Effect,
@@ -54,7 +55,10 @@ import { claimsTable } from "../src/platform/claims/claims-table.ts";
 import { HostLocationKeySchema } from "../src/platform/host/records.ts";
 import { inspection } from "../src/platform/mailroom/inspect.ts";
 import { permitsTable } from "../src/platform/permits.ts";
-import { nodeProcessIdentity } from "../src/platform/process-identity.ts";
+import {
+  nodeProcessIdentity,
+  ProcessIdentity,
+} from "../src/platform/process-identity.ts";
 import { tapsTable } from "../src/platform/station/taps.ts";
 import { LEASE_FILE, openLeaseFile } from "../src/records/lease/file.ts";
 import { openHolding } from "../src/records/lease/holding.ts";
@@ -64,6 +68,14 @@ import {
   cachedGitSpawnerLayer,
   trackedGitSpawnerLayer,
 } from "./cached-git-spawner.ts";
+import {
+  makeScratchDir,
+  readText,
+  runScoped,
+  scopedTest,
+  scopedTestWith,
+  writeTree,
+} from "./effect-test.ts";
 import { fixtureGit, initFixtureRepo, repoTemplate } from "./git-fixture.ts";
 import { nothingLive, verifyGlobals } from "./globals.ts";
 import {
@@ -92,6 +104,80 @@ import {
   testSignal,
 } from "./logs.ts";
 import { probeSync } from "./process.ts";
+
+test("scopedTest provides the platform and removes scratch files after success", async () => {
+  const dir = await scopedTest(function* writeScratchTree() {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    const identity = yield* ProcessIdentity;
+    const root = yield* makeScratchDir("directorate-");
+    const bytes = new Uint8Array([0, 255]);
+
+    assert.equal(yield* identity.isAlive(identity.pid), true);
+    yield* writeTree(root, {
+      "nested/hello.txt": "hello",
+      "binary/data.bin": bytes,
+    });
+    assert.equal(
+      yield* readText(paths.join(root, "nested/hello.txt")),
+      "hello"
+    );
+    const binary = yield* fs.readFile(paths.join(root, "binary/data.bin"));
+    assert.deepEqual([...binary], [...bytes]);
+
+    return root;
+  })();
+
+  await runScoped(
+    Effect.gen(function* verifyScratchCleanup() {
+      const fs = yield* FileSystem.FileSystem;
+      assert.equal(yield* fs.exists(dir), false);
+    })
+  );
+});
+
+test("scopedTest removes the scratch directory after a failure", async () => {
+  let dir: string | undefined;
+  const failure = "scoped test failed";
+
+  await assert.rejects(
+    scopedTest(function* failAfterAcquiringScratch() {
+      const fs = yield* FileSystem.FileSystem;
+      dir = yield* makeScratchDir("directorate-");
+      assert.equal(yield* fs.exists(dir), true);
+
+      return yield* Effect.fail(failure);
+    }),
+    (reason: string) => reason === failure
+  );
+
+  const root = present(dir);
+  await runScoped(
+    Effect.gen(function* verifyFailedScratchCleanup() {
+      const fs = yield* FileSystem.FileSystem;
+      assert.equal(yield* fs.exists(root), false);
+    })
+  );
+});
+
+class FixtureDirectory extends Context.Service<FixtureDirectory, string>()(
+  "test/FixtureDirectory"
+) {}
+
+const fixtureDirectoryLayer = Layer.effect(
+  FixtureDirectory,
+  makeScratchDir("directorate-")
+);
+
+test(
+  "scopedTestWith builds the supplied layer with platform services",
+  scopedTestWith(fixtureDirectoryLayer)(function* checkFixtureDirectory() {
+    const fs = yield* FileSystem.FileSystem;
+    const dir = yield* FixtureDirectory;
+
+    assert.equal(yield* fs.exists(dir), true);
+  })
+);
 
 const leakOwner = ActivationIdSchema.make("leak-owner");
 const leakClaim = ClaimKeySchema.make("review:leak-test");
