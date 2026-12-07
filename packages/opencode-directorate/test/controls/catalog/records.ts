@@ -107,4 +107,25 @@ export const records = [
     mutation: "`Records.open` retries past its 3-attempt bound",
     rule: "`Records.open` bounds loose-file read retries to 3 attempts",
   }),
+  control({
+    edits: [
+      {
+        file: "src/records/export-copy.ts",
+        find: "return seal.reportedAt !== undefined;",
+        replace: "return true;",
+      },
+    ],
+    guards: [
+      {
+        assertionId: "uncommitted-report-excluded",
+        caseId: "export-report-publication",
+        file: "test/records-store/records-export.test.ts",
+        title:
+          "export includes report bytes only after the seal commits its Directive",
+      },
+    ],
+    id: "Z3",
+    mutation: "export copies report.md even when the seal is still open",
+    rule: "the export ZIP exposes a Directive only after its seal commits the filing",
+  }),
 ];

@@ -25,7 +25,7 @@ import { TestClock } from "effect/testing";
 import { platformLayer } from "../../src/composition.ts";
 import { Host } from "../../src/platform/platform.ts";
 import { ExportFailed, zipRegularFileTree } from "../../src/records/archive.ts";
-import { exportReview } from "../../src/records/export.ts";
+import { ExportManifest, exportReview } from "../../src/records/export.ts";
 import {
   ActiveSeal,
   Records,
@@ -33,9 +33,11 @@ import {
 } from "../../src/records/records.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { fakeCommandLayer } from "../cached-git-spawner.ts";
+import { scopedTest } from "../effect-test.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { makeScratchDir, makeTestDir } from "../scratch.ts";
+import { archiveEntries } from "../wire/archive.ts";
 
 afterEach(verifyLogs);
 
@@ -79,10 +81,8 @@ const holding = (events: string[], busy?: string) =>
         : Effect.fail(new SealUnavailable({ message: busy, seal })),
   });
 
-const exported = (events: string[], busy?: string) => {
-  const dir = makeTestDir("directorate-export-");
-
-  const layer = platformLayer.pipe(
+const exportPlatform = (dir: string) =>
+  platformLayer.pipe(
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromEnvRecord({
@@ -92,6 +92,9 @@ const exported = (events: string[], busy?: string) => {
       )
     )
   );
+
+const exported = (events: string[], busy?: string) => {
+  const dir = makeTestDir("directorate-export-");
 
   return runPromise(
     Effect.gen(function* exporting() {
@@ -113,7 +116,7 @@ const exported = (events: string[], busy?: string) => {
         Effect.provideService(Host, host),
         Effect.result
       );
-    }).pipe(Effect.provide(layer))
+    }).pipe(Effect.provide(exportPlatform(dir)))
   );
 };
 
@@ -197,3 +200,93 @@ test("a review that cannot be held still fails the export with ActiveSeal's word
   assert.equal(out.failure.message, busy);
   assert.deepEqual(events, []);
 });
+
+test(
+  "[case:export-report-publication] export includes report bytes only after the seal commits its Directive",
+  scopedTest(function* exportAtPublicationCut() {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    const dir = yield* makeScratchDir("directorate-export-report-");
+    const state = paths.join(dir, "state");
+    const review = paths.join(state, ID);
+    const output = paths.join(state, "exports");
+    const report = paths.join(review, "report.md");
+
+    const layer = exportPlatform(dir);
+    const seal = bareSeal({ id: ID, ownerSession: undefined });
+
+    yield* Records.use((store) =>
+      store.create(
+        ID,
+        store.commit(ID, { ledger: emptyLedger, out: undefined, seal })
+      )
+    ).pipe(Effect.provide(layer));
+    yield* fs.writeFileString(paths.join(review, "diff.patch"), "g0");
+    yield* fs.writeFileString(report, "# Uncommitted Directive\n");
+
+    const exportAndRead = Effect.gen(function* readExport() {
+      const message = yield* exportReview(ID).pipe(
+        Effect.provideService(ActiveSeal, holding([])),
+        Effect.provideService(Host, host),
+        Effect.provide(layer)
+      );
+
+      const archives = yield* fs.readDirectory(output);
+      assert.equal(archives.length, 1);
+      const [name] = archives;
+      assert.ok(name);
+      const archive = paths.join(output, name);
+      const entries = yield* Effect.promise(() => archiveEntries(archive));
+      yield* fs.remove(archive);
+
+      const files = new Map(
+        entries.map(({ bytes, path }) => [
+          path,
+          Buffer.from(bytes, "base64").toString("utf-8"),
+        ])
+      );
+
+      const raw = files.get("manifest.json");
+      assert.ok(raw);
+
+      const manifest = yield* Schema.decodeEffect(ExportManifest)(raw);
+
+      return { files, manifest, message };
+    });
+
+    const open = yield* exportAndRead;
+    assert.equal(open.manifest.reported, false);
+    assert.equal(
+      open.manifest.artifacts.includes("seal/report.md"),
+      false,
+      "[assert:uncommitted-report-excluded] the open seal's report is absent from the export manifest"
+    );
+    assert.equal(open.files.has("seal/report.md"), false);
+    assert.deepEqual(open.manifest.missingArtifacts, []);
+    assert.doesNotMatch(open.message, /Some review data was unavailable/u);
+
+    const committedReport = "# Committed Directive\n";
+    yield* Records.use((store) =>
+      store.commit(ID, {
+        out: undefined,
+        report: committedReport,
+        seal: seal.withProtocol({ reportedAt: seal.createdAt }),
+      })
+    ).pipe(Effect.provide(layer));
+
+    const filed = yield* exportAndRead;
+    assert.equal(filed.manifest.reported, true);
+    assert.ok(filed.manifest.artifacts.includes("seal/report.md"));
+    assert.equal(filed.files.get("seal/report.md"), committedReport);
+    assert.deepEqual(filed.manifest.missingArtifacts, []);
+    assert.doesNotMatch(filed.message, /Some review data was unavailable/u);
+
+    yield* fs.remove(report);
+    const missing = yield* exportAndRead;
+    assert.equal(missing.manifest.reported, true);
+    assert.equal(missing.manifest.artifacts.includes("seal/report.md"), false);
+    assert.equal(missing.files.has("seal/report.md"), false);
+    assert.deepEqual(missing.manifest.missingArtifacts, ["report.md"]);
+    assert.match(missing.message, /Some review data was unavailable/u);
+  })
+);

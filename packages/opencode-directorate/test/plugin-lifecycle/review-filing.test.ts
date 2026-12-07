@@ -2,7 +2,16 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 
+import { Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { badArgument } from "effect/PlatformError";
+
+import { SealJson } from "../../src/seal/record.ts";
+import { fakeCommandLayer } from "../cached-git-spawner.ts";
+import { scopedTest } from "../effect-test.ts";
+import { harness, reload, repo, settled, state } from "../harness.ts";
 import { runPromise, testSignal } from "../logs.ts";
+import { following, readSealJson } from "../plugin-support.ts";
+import { archiveEntries } from "../wire/archive.ts";
 import { beginReview } from "./review-commands.ts";
 
 test("a report that holds leaves the review open; a later report files it", async () => {
@@ -86,3 +95,165 @@ test("a report its caller cancels before commit writes nothing, and the review s
   const { content } = await h.call("directorate_report", { seal });
   assert.match(content, /Directorate Directive/u);
 });
+
+test(
+  "a failed seal commit leaves staged filing bytes private until the review reopens and files",
+  scopedTest(function* retryFiling() {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    let stopAt: string | undefined;
+
+    const fault = badArgument({
+      description: "injected stop at the reported seal commit",
+      method: "rename",
+      module: "FileSystem",
+    });
+
+    const interruptedPublication = Layer.succeed(
+      FileSystem.FileSystem,
+      FileSystem.FileSystem.of({
+        ...fs,
+        rename: (from, to) =>
+          Effect.gen(function* renameForFiling() {
+            if (to === stopAt) {
+              const text = yield* fs.readFileString(from);
+
+              const next = yield* Schema.decodeEffect(SealJson)(text).pipe(
+                Effect.orDie
+              );
+
+              if (next.reportedAt !== undefined) {
+                stopAt = undefined;
+
+                return yield* fault;
+              }
+            }
+
+            yield* fs.rename(from, to);
+          }),
+      })
+    );
+
+    const commands = fakeCommandLayer("opencode", () => ({ exitCode: 1 }));
+    const layer = Layer.merge(commands, interruptedPublication);
+    const dir = repo();
+
+    const first = yield* Effect.promise(() =>
+      harness(dir, undefined, runPromise, undefined, undefined, layer)
+    );
+
+    const opened = yield* Effect.promise(() =>
+      first.call("directorate_seal", { target: { kind: "local" } })
+    );
+
+    const seal = first.sealOf(opened.content);
+    const report = paths.join(state, seal, "report.md");
+
+    yield* Effect.promise(() => first.call("directorate_diff", { seal }));
+    yield* Effect.promise(() =>
+      first.launch("c1", "directorate_auditor", `seal: ${seal}`, "a", "running")
+    );
+    yield* Effect.promise(() => settled(undefined, testSignal()));
+    yield* Effect.promise(() =>
+      assert.rejects(
+        first.call("directorate_report", { seal }),
+        /Protocol hold \(Active Personnel\)/u
+      )
+    );
+
+    stopAt = paths.join(state, seal, "seal.json");
+    yield* Effect.promise(() =>
+      assert.rejects(
+        first.call("directorate_report", { approach: "Staged attempt.", seal }),
+        /injected stop at the reported seal commit/u
+      )
+    );
+    const staged = yield* fs.readFileString(report);
+    assert.match(staged, /Staged attempt\./u);
+    assert.equal((yield* readSealJson(seal)).reportedAt, undefined);
+
+    const reopened = yield* Effect.promise(() => reload(first));
+
+    const exportEntries = Effect.gen(function* readExport() {
+      const exported = yield* Effect.promise(() =>
+        reopened.call("directorate_export", { seal }, "build", "requester")
+      );
+
+      const archive = / to (?<archive>.+\.zip)\./u.exec(exported.content)
+        ?.groups?.["archive"];
+
+      assert.ok(archive, exported.content);
+
+      return yield* Effect.promise(() => archiveEntries(archive));
+    });
+
+    const open = yield* exportEntries;
+    assert.equal(
+      open.some((entry) => entry.path === "seal/report.md"),
+      false
+    );
+
+    const follow = following(testSignal());
+
+    const waiting = reopened.call(
+      "directorate_wait",
+      { seal },
+      undefined,
+      undefined,
+      follow.run
+    );
+
+    yield* Effect.promise(() =>
+      Promise.race([
+        follow.started,
+        waiting.then(({ content }) => assert.fail(content)),
+      ])
+    );
+
+    const filed = yield* Effect.promise(() =>
+      reopened.call("directorate_report", { approach: "Filed retry.", seal })
+    );
+
+    assert.match(filed.content, /Filed retry\./u);
+    assert.notEqual(filed.content, staged);
+    assert.ok((yield* readSealJson(seal)).reportedAt);
+    assert.equal(yield* fs.readFileString(report), filed.content);
+
+    const waited = yield* Effect.promise(() => waiting);
+    assert.equal(
+      waited.content,
+      `This review has a filed Directive. Output it verbatim:\n\n${filed.content}`
+    );
+
+    const reread = yield* Effect.promise(() =>
+      reopened.call("directorate_report", { approach: "Ignored.", seal })
+    );
+
+    assert.equal(reread.content, filed.content);
+
+    const entries = yield* exportEntries;
+
+    const directives = entries.filter(
+      (entry) => entry.path === "seal/report.md"
+    );
+
+    assert.deepEqual(directives, [
+      {
+        bytes: Buffer.from(filed.content).toString("base64"),
+        path: "seal/report.md",
+        type: "File",
+      },
+    ]);
+
+    yield* fs.remove(report);
+
+    const missing = yield* Effect.promise(() =>
+      reopened.call("directorate_report", { seal })
+    );
+
+    assert.equal(
+      missing.content,
+      `${seal} was reported, but its report file is missing.`
+    );
+  })
+);

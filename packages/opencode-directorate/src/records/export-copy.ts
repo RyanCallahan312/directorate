@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Predicate } from "effect";
+import { Effect, FileSystem, Path, Predicate, Schema } from "effect";
 
 import { isDirectory, isFile } from "#platform/platform.ts";
 import { ActiveSeal } from "#records/active-seal.ts";
@@ -36,10 +36,16 @@ const copyArtifact: (
     );
   });
 
-const committedArtifact = (name: string, generation: number) => {
+const isReportFile = Schema.is(Schema.Literal("report.md"));
+
+const committedArtifact = (name: string, seal: Seal) => {
+  if (isReportFile(name)) {
+    return seal.reportedAt !== undefined;
+  }
+
   const gen = generationOf(name);
 
-  return gen === undefined ? isRecordFile(name) : gen <= generation;
+  return gen === undefined ? isRecordFile(name) : gen <= seal.gen;
 };
 
 const sessionIdsForExport = (seal: Seal) => [
@@ -85,7 +91,7 @@ export const copyReview = Effect.fn("Directorate.copyReview")(
         const saved = yield* store.load(id);
 
         const names = (yield* fs.readDirectory(source))
-          .filter((name) => committedArtifact(name, saved.gen))
+          .filter((name) => committedArtifact(name, saved))
           .toSorted();
 
         yield* Effect.forEach(
