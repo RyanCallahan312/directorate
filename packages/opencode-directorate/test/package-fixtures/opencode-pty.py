@@ -126,7 +126,7 @@ def request_server(url, deadline, route, payload=None):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise RuntimeError(f"Deadline expired before {route}")
-    with urllib.request.urlopen(request, timeout=min(remaining, 10)) as response:
+    with urllib.request.urlopen(request, timeout=remaining) as response:
         return json.load(response)
 
 

@@ -5,6 +5,7 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect, FileSystem, Layer, Path } from "effect";
 
 import workspace from "../../../../package.json" with { type: "json" };
+import manifest from "../../package.json" with { type: "json" };
 import { isolatedTestEnv } from "../env.ts";
 import {
   candidateOpenCode,
@@ -28,14 +29,17 @@ const captureWitness = async (scratch: string) => {
   await freshRegistryInstall(
     scratch,
     {
-      "@effect/platform-node": workspace.catalog["@effect/platform-node"],
-      "@opencode/core": candidateOpenCode,
-      "@opencode/plugin": candidateOpenCode,
-      "@opencode/schema": candidateOpenCode,
-      "@opencode/util": candidateOpenCode,
-      "@xstate/effect": workspace.catalog["@xstate/effect"],
-      effect: workspace.catalog.effect,
-      xstate: workspace.catalog.xstate,
+      dependencies: {
+        "@effect/platform-node": workspace.catalog["@effect/platform-node"],
+        "@opencode/core": candidateOpenCode,
+        "@opencode/plugin": candidateOpenCode,
+        "@opencode/schema": candidateOpenCode,
+        "@opencode/util": candidateOpenCode,
+        "@xstate/effect": workspace.catalog["@xstate/effect"],
+        effect: workspace.catalog.effect,
+        xstate: workspace.catalog.xstate,
+      },
+      imports: manifest.imports,
     },
     env
   );

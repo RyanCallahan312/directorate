@@ -43,14 +43,17 @@ export const releaseSandbox = (repo: string) =>
 
 export const freshRegistryInstall = async (
   root: string,
-  dependencies: Readonly<Record<string, string>>,
+  manifest: {
+    readonly dependencies: Readonly<Record<string, string>>;
+    readonly imports?: Readonly<Record<string, string>>;
+  },
   env = isolatedTestEnv(root)
 ) => {
   const config = path.join(root, "bunfig.toml");
   await Bun.write(config, `[install]\nregistry = "${registry}"\n`);
   await Bun.write(
     path.join(root, "package.json"),
-    JSON.stringify({ dependencies, private: true, type: "module" })
+    JSON.stringify({ ...manifest, private: true, type: "module" })
   );
   assert.ok(!(await Bun.file(path.join(root, "bun.lock")).exists()));
   assert.ok(!(await Bun.file(path.join(root, "bun.lockb")).exists()));
@@ -127,11 +130,13 @@ export const installFreshConsumer = async (
   const lock = await freshRegistryInstall(
     root,
     {
-      [manifest.name]: tarball,
-      "@types/node": pins["@types/node"],
-      [host]: candidateOpenCode,
-      "solid-js": pins["solid-js"],
-      typescript: pins.typescript,
+      dependencies: {
+        [manifest.name]: tarball,
+        "@types/node": pins["@types/node"],
+        [host]: candidateOpenCode,
+        "solid-js": pins["solid-js"],
+        typescript: pins.typescript,
+      },
     },
     env
   );
