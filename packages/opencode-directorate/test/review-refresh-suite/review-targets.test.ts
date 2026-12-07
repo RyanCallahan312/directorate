@@ -1,10 +1,9 @@
 import { test } from "bun:test";
 // Review targets: auto, range, PR, and commit seals, shallow clones, submodules, SHA-256 repositories, the store.
 import assert from "node:assert/strict";
-import { tmpdir } from "node:os";
-import nodePath from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
 import {
   DateTime,
@@ -13,21 +12,31 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Path,
   Result,
+  Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
 
 import { EntryIdSchema } from "../../src/ledger/entry.ts";
+import { UnreadableFile } from "../../src/platform/git/command.ts";
 import { Host, Worktree } from "../../src/platform/platform.ts";
+import { RecordDamaged } from "../../src/records/record-errors.ts";
 import { Records } from "../../src/records/records.ts";
 import { finalize } from "../../src/report/filing.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
-import { readable, sealedFile } from "../../src/seal/content.ts";
+import {
+  NotInSeal,
+  readable,
+  sealedFile,
+  Withheld,
+} from "../../src/seal/content.ts";
 import { BackgroundWrite, Lockdown, ToolCall } from "../../src/seal/door.ts";
 import {
   currentFingerprint,
   FreshnessUnchecked,
 } from "../../src/seal/freshness.ts";
+import { InvalidTarget } from "../../src/seal/resolved-ends.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { changesSinceSeal } from "../../src/seal/seal.ts";
 import { ReviewDoor, sessionsBase } from "../../src/seal/sessions.ts";
@@ -36,11 +45,11 @@ import { createSeal } from "../capture-fixtures.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { initFixtureRepo } from "../git-fixture.ts";
 import { runPromise } from "../logs.ts";
+import { expectFailure } from "../machine-protocol.ts";
 import {
   MATH,
   diffFile,
   directoryLink,
-  dirs,
   g,
   join,
   lead,
@@ -50,7 +59,6 @@ import {
   local,
   makeExecutable,
   mkdirSync,
-  mkdtempSync,
   present,
   readFileSync,
   repo,
@@ -65,6 +73,13 @@ import {
   write,
   writeFileSync,
 } from "../review-support.ts";
+import { makeTestDir } from "../scratch.ts";
+
+const isMissingHistory = Schema.is(
+  Schema.TaggedStruct("MissingHistory", {
+    message: Schema.String,
+  })
+);
 
 test("freshness stays pending before 20 seconds and reports its exact timeout at the deadline", async () => {
   await run(
@@ -305,14 +320,19 @@ test("auto target: without a known default branch, committed work asks for a bas
   write(dir, "package-lock.json", "{ }\n");
 
   const seal = (target: { kind: "auto" | "local" }) =>
-    run(createSeal({ mode: "default", owner: lead, repo: dir, target }));
+    createSeal({ mode: "default", owner: lead, repo: dir, target });
 
-  await assert.rejects(
-    seal({ kind: "auto" }),
+  const unknownBase = expectFailure(
+    await run(Effect.exit(seal({ kind: "auto" }))),
+    Schema.is(InvalidTarget)
+  );
+
+  assert.match(
+    unknownBase.message,
     /Cannot find the default branch.*which base.*local scope/u
   );
 
-  const localSeal = await seal({ kind: "local" });
+  const localSeal = await run(seal({ kind: "local" }));
   assert.deepEqual(
     localSeal.files.map((f) => f.path),
     ["package-lock.json"],
@@ -323,11 +343,16 @@ test("auto target: without a known default branch, committed work asks for a bas
   g(dir, "checkout", "-q", "--orphan", "main");
   g(dir, "commit", "-qm", "unrelated");
   g(dir, "checkout", "-q", "feat");
-  await assert.rejects(seal({ kind: "auto" }), /share no history/u);
+
+  const unrelated = expectFailure(
+    await run(Effect.exit(seal({ kind: "auto" }))),
+    isMissingHistory
+  );
+
+  assert.match(unrelated.message, /share no history/u);
 
   // Before the first commit, there is no branch to compare: local changes are the target.
-  const unborn = mkdtempSync(join(tmpdir(), "directorate-repo-"));
-  dirs.push(unborn);
+  const unborn = makeTestDir("directorate-repo-");
   g(unborn, "init", "-q", "-b", "trunk");
   write(unborn, "a.ts", "export const a = 1\n");
 
@@ -344,8 +369,7 @@ test("auto target: without a known default branch, committed work asks for a bas
 });
 
 test("path policy: symlinked parents withheld; secrets through symlinks, .git, and unignored live files refused", async () => {
-  const outside = mkdtempSync(join(tmpdir(), "directorate-out-"));
-  dirs.push(outside);
+  const outside = makeTestDir("directorate-out-");
   writeFileSync(join(outside, "a.ts"), "OUTSIDE-SECRET\n");
 
   const dir = repo({
@@ -387,8 +411,13 @@ test("path policy: symlinked parents withheld; secrets through symlinks, .git, a
     })
   );
 
-  await assert.rejects(
-    run(readable(c, "notes/link/x.ts")),
+  const ignored = expectFailure(
+    await run(Effect.exit(readable(c, "notes/link/x.ts"))),
+    Schema.is(NotInSeal)
+  );
+
+  assert.match(
+    ignored.message,
     /not found at the seal/u,
     "ignored non-dependency files are not readable"
   );
@@ -401,13 +430,32 @@ test("path policy: symlinked parents withheld; secrets through symlinks, .git, a
     symlinkSync("../../.env", join(dir2, hiddenLink));
   }
 
-  await assert.rejects(
-    run(readable(c, windows ? `${hiddenLink}/config` : hiddenLink)),
+  const linkedSecret = expectFailure(
+    await run(
+      Effect.exit(readable(c, windows ? `${hiddenLink}/config` : hiddenLink))
+    ),
+    Schema.is(Withheld)
+  );
+
+  assert.match(
+    linkedSecret.message,
     /withheld/u,
     "a dependency symlink to a secret is withheld"
   );
-  await assert.rejects(run(readable(c, ".git/config")), /withheld/u);
-  await assert.rejects(run(readable(c, "wip.ts")), /not found at the seal/u);
+
+  const gitConfig = expectFailure(
+    await run(Effect.exit(readable(c, ".git/config"))),
+    Schema.is(Withheld)
+  );
+
+  assert.match(gitConfig.message, /withheld/u);
+
+  const untracked = expectFailure(
+    await run(Effect.exit(readable(c, "wip.ts"))),
+    Schema.is(NotInSeal)
+  );
+
+  assert.match(untracked.message, /not found at the seal/u);
   const liveResult = await run(readable(c, "node_modules/lib/index.js"));
   assert.equal(liveResult.live, true);
   // Bun and pnpm link a workspace's packages into a store; git refuses paths beyond the link, so the target is checked.
@@ -425,15 +473,17 @@ test("path policy: symlinked parents withheld; secrets through symlinks, .git, a
     content: "module.exports = 2\n",
     live: true,
   });
-  await assert.rejects(
-    run(readable(c, "app/node_modules/pkg/missing.js")),
-    /not found/u
+
+  const missing = expectFailure(
+    await run(Effect.exit(readable(c, "app/node_modules/pkg/missing.js"))),
+    Schema.is(NotInSeal)
   );
+
+  assert.match(missing.message, /not found/u);
 });
 
 test("an installed dependency is read only when its resolved path is inside the repository, in an ignored dependency directory, and not secret-like", async () => {
-  const outside = mkdtempSync(join(tmpdir(), "directorate-out-"));
-  dirs.push(outside);
+  const outside = makeTestDir("directorate-out-");
   writeFileSync(join(outside, "index.js"), "OUTSIDE\n");
 
   const dir = repo({
@@ -470,27 +520,48 @@ test("an installed dependency is read only when its resolved path is inside the 
     join(dir, "app/node_modules/pkg")
   );
 
-  await assert.rejects(
-    run(readable(seal, "node_modules/out/index.js")),
+  const escaped = expectFailure(
+    await run(Effect.exit(readable(seal, "node_modules/out/index.js"))),
+    Schema.is(NotInSeal)
+  );
+
+  assert.match(
+    escaped.message,
     /node_modules\/out\/index\.js resolves outside the repository/u
   );
-  await assert.rejects(
-    run(readable(seal, "node_modules/notes/index.js")),
+
+  const notes = expectFailure(
+    await run(Effect.exit(readable(seal, "node_modules/notes/index.js"))),
+    Schema.is(Withheld)
+  );
+
+  assert.match(
+    notes.message,
     /node_modules\/notes\/index\.js resolves to a withheld path/u
   );
-  await assert.rejects(
-    run(
-      readable(
-        seal,
-        windows ? "node_modules/secret/link/config" : "node_modules/secret/link"
+
+  const secret = expectFailure(
+    await run(
+      Effect.exit(
+        readable(
+          seal,
+          windows
+            ? "node_modules/secret/link/config"
+            : "node_modules/secret/link"
+        )
       )
     ),
-    /resolves to a withheld path/u
+    Schema.is(Withheld)
   );
-  await assert.rejects(
-    run(readable(seal, "vendor/lib/index.js")),
-    /vendor\/lib\/index\.js not found at the seal/u
+
+  assert.match(secret.message, /resolves to a withheld path/u);
+
+  const vendor = expectFailure(
+    await run(Effect.exit(readable(seal, "vendor/lib/index.js"))),
+    Schema.is(NotInSeal)
   );
+
+  assert.match(vendor.message, /vendor\/lib\/index\.js not found at the seal/u);
   assert.deepEqual(await run(readable(seal, "app/node_modules/pkg/index.js")), {
     content: "stored\n",
     live: true,
@@ -498,8 +569,7 @@ test("an installed dependency is read only when its resolved path is inside the 
 });
 
 test("SHA-256 repositories: a first-commit-to-be and a root commit seal against their own empty tree", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "directorate-repo-"));
-  dirs.push(dir);
+  const dir = makeTestDir("directorate-repo-");
   initFixtureRepo(dir, "sha256");
   write(dir, "a.ts", "export const a = 1\n");
   const unborn = await local(dir);
@@ -545,23 +615,22 @@ test("a shallow boundary is not a root commit when sealing a commit review", asy
   const shallow = join(dir, "shallow");
   g(dir, "clone", "-q", "--depth=1", Bun.pathToFileURL(dir).href, shallow);
 
-  const reviewCommit = () =>
-    run(
-      createSeal({
-        mode: "default",
-        owner: lead,
-        repo: shallow,
-        target: { commit: "HEAD", kind: "commit" },
-      })
-    );
+  const reviewCommit = createSeal({
+    mode: "default",
+    owner: lead,
+    repo: shallow,
+    target: { commit: "HEAD", kind: "commit" },
+  });
 
-  await assert.rejects(
-    reviewCommit(),
-    /first parent is not available.*Deepen/u
+  const missingParent = expectFailure(
+    await run(Effect.exit(reviewCommit)),
+    isMissingHistory
   );
 
+  assert.match(missingParent.message, /first parent is not available.*Deepen/u);
+
   g(shallow, "fetch", "-q", "--deepen=1");
-  const seal = await reviewCommit();
+  const seal = await run(reviewCommit);
   assert.deepEqual(
     seal.files.map((f) => [f.path, f.status]),
     [["gone.txt", "deleted"]]
@@ -602,31 +671,46 @@ test("range and PR reviews in a shallow clone missing the merge base ask to deep
   const runPr = withGh(() => metadata);
 
   const seal = (target: Parameters<typeof createSeal>[0]["target"]) =>
-    runPr(createSeal({ mode: "default", owner: lead, repo: shallow, target }));
+    createSeal({ mode: "default", owner: lead, repo: shallow, target });
 
-  await assert.rejects(
-    seal({ base: "origin/main", head: "origin/feat", kind: "range" }),
+  const rangeTarget = {
+    base: "origin/main",
+    head: "origin/feat",
+    kind: "range",
+  } as const;
+
+  const prTarget = { kind: "pr", pr: "7" } as const;
+
+  const missingRangeBase = expectFailure(
+    await runPr(Effect.exit(seal(rangeTarget))),
+    isMissingHistory
+  );
+
+  assert.match(
+    missingRangeBase.message,
     /merge base of origin\/main and origin\/feat: this shallow clone.*git fetch --deepen/u
   );
-  await assert.rejects(
-    seal({ kind: "pr", pr: "7" }),
+
+  const missingPrBase = expectFailure(
+    await runPr(Effect.exit(seal(prTarget))),
+    isMissingHistory
+  );
+
+  assert.match(
+    missingPrBase.message,
     /merge base of main and feat: this shallow clone.*git fetch --unshallow/u
   );
 
   g(shallow, "fetch", "-q", "--deepen=1");
 
-  const range = await seal({
-    base: "origin/main",
-    head: "origin/feat",
-    kind: "range",
-  });
+  const range = await runPr(seal(rangeTarget));
 
   assert.deepEqual(
     range.files.map((f) => f.path),
     ["src/math.ts"],
     "only the branch's change, not main's later commit"
   );
-  const pr = await seal({ kind: "pr", pr: "7" });
+  const pr = await runPr(seal(prTarget));
   assert.deepEqual(
     pr.files.map((f) => f.path),
     ["src/math.ts"]
@@ -644,7 +728,13 @@ test("store: malformed seals and ledgers are damaged, not defaults", async () =>
   // A non-ISO deadline used to parse as NaN, which made the deadline filing report at once.
   const rejectsSeal = async (json: string) => {
     writeFileSync(file, json);
-    await assert.rejects(run(loadSeal(seal.id)), /is damaged/u);
+
+    const damaged = expectFailure(
+      await run(Effect.exit(loadSeal(seal.id))),
+      Schema.is(RecordDamaged)
+    );
+
+    assert.match(damaged.message, /is damaged/u);
   };
 
   await rejectsSeal(JSON.stringify({ ...stored, deadline: "soon" }));
@@ -656,15 +746,25 @@ test("store: malformed seals and ledgers are damaged, not defaults", async () =>
     join(state, seal.id, "ledger.json"),
     JSON.stringify({ entries: [{ id: EntryIdSchema.make("F1") }], notes: [] })
   );
-  await assert.rejects(
-    run(loadLedger(seal.id)),
-    /damaged; refusing to treat it as empty/u
+
+  const damaged = expectFailure(
+    await run(Effect.exit(loadLedger(seal.id))),
+    Schema.is(RecordDamaged)
   );
+
+  assert.match(damaged.message, /damaged; refusing to treat it as empty/u);
   unlinkSync(join(state, seal.id, "ledger.json"));
-  await assert.rejects(
-    run(Records.use((st) => st.loadLedger(seal.id, { required: true }))),
-    /ledger .* missing/u
+
+  const missing = expectFailure(
+    await run(
+      Effect.exit(
+        Records.use((st) => st.loadLedger(seal.id, { required: true }))
+      )
+    ),
+    Schema.is(RecordDamaged)
   );
+
+  assert.match(missing.message, /ledger .* missing/u);
 });
 
 test("worktree read errors fail the capture; withheld files are never read and secrets stay secrets", async () => {
@@ -676,42 +776,43 @@ test("worktree read errors fail the capture; withheld files are never read and s
 
   const failReads = Layer.effect(
     FileSystem.FileSystem,
-    FileSystem.FileSystem.pipe(
-      Effect.map((native) =>
-        FileSystem.FileSystem.of({
-          ...native,
-          readFile: (file) => {
-            const name = nodePath.basename(file);
+    Effect.gen(function* failSelectedReads() {
+      const native = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
 
-            if (name === "locked.ts" || name === ".env") {
-              attempted.push(name);
+      return FileSystem.FileSystem.of({
+        ...native,
+        readFile: (file) => {
+          const name = paths.basename(file);
 
-              return native.readFile(dir);
-            }
+          if (name === "locked.ts" || name === ".env") {
+            attempted.push(name);
 
-            return native.readFile(file);
-          },
-        })
-      )
-    )
-  ).pipe(Layer.provide(NodeFileSystem.layer));
+            return native.readFile(dir);
+          }
+
+          return native.readFile(file);
+        },
+      });
+    })
+  ).pipe(Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)));
 
   const layer = testPlatform.pipe(Layer.provide(failReads));
 
   const capture = (target: Parameters<typeof createSeal>[0]["target"]) =>
-    runPromise(
-      createSeal({ mode: "full", owner: lead, repo: dir, target }).pipe(
-        Effect.provide(layer)
-      )
+    createSeal({ mode: "full", owner: lead, repo: dir, target }).pipe(
+      Effect.provide(layer)
     );
 
-  await assert.rejects(
-    capture({ kind: "local" }),
-    /Cannot read src\/locked\.ts/u
+  const unreadable = expectFailure(
+    await runPromise(Effect.exit(capture({ kind: "local" }))),
+    Schema.is(UnreadableFile)
   );
+
+  assert.match(unreadable.message, /Cannot read src\/locked\.ts/u);
   rmSync(join(dir, "src/locked.ts"));
 
-  const paths = await capture({ kind: "paths" });
+  const paths = await runPromise(capture({ kind: "paths" }));
   assert.match(
     present(paths.files.find((f) => f.path === ".env")).excluded ?? "",
     /secret/u
@@ -721,7 +822,10 @@ test("worktree read errors fail the capture; withheld files are never read and s
 
   assert.match(report.md, /1 changed secret-like file was withheld/u);
 
-  const localSeal = await capture({ kind: "local", paths: [".env"] });
+  const localSeal = await runPromise(
+    capture({ kind: "local", paths: [".env"] })
+  );
+
   assert.match(
     present(localSeal.files.find((f) => f.path === ".env")).excluded ?? "",
     /secret/u

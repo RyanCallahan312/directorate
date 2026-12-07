@@ -1,14 +1,19 @@
 import { test } from "bun:test";
 // Reading and rendering a seal: coverage, regions, quotes, evidence, listings, and history.
 import assert from "node:assert/strict";
-import nodePath from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { isSecret } from "../../src/exclusions.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { assess } from "../../src/report/directive.ts";
-import { checkQuote, readable, sealedFile } from "../../src/seal/content.ts";
+import {
+  checkQuote,
+  NotInSeal,
+  readable,
+  sealedFile,
+  Withheld,
+} from "../../src/seal/content.ts";
 import {
   coverageSummary,
   dispose,
@@ -17,10 +22,12 @@ import {
   Shown,
 } from "../../src/seal/coverage.ts";
 import { checkEvidence, depsOf } from "../../src/seal/evidence.ts";
+import { InvalidRead } from "../../src/seal/history.ts";
 import {
   OUTPUT_MAX_BYTES,
   OUTPUT_MAX_LINES,
 } from "../../src/seal/page-budget.ts";
+import { AnchorRejected } from "../../src/seal/quote.ts";
 import { readerOf } from "../../src/seal/region.ts";
 import {
   grepSealed,
@@ -31,6 +38,7 @@ import {
 } from "../../src/seal/views.ts";
 import { createSeal } from "../capture-fixtures.ts";
 import { emptyLedger } from "../fixtures.ts";
+import { expectFailure } from "../machine-protocol.ts";
 import {
   MATH,
   at,
@@ -49,6 +57,13 @@ import {
   run,
   write,
 } from "../review-support.ts";
+
+const isEvidenceRejected = Schema.is(
+  Schema.TaggedStruct("EvidenceRejected", {
+    message: Schema.String,
+    problems: Schema.Array(Schema.String),
+  })
+);
 
 // ---------- coverage ----------
 test("coverage: size-charged chunks, per-chunk line ranges, owner reads, explicit skips win", async () => {
@@ -301,25 +316,29 @@ test("quotes: exact lines pass and snap to the real line; fragments and hallucin
   );
 
   assert.equal(lineResult.line, 10, "snapped");
-  await assert.rejects(
-    run(checkQuote(seal, at("src/math.ts", 11), "}")),
+
+  const quoteRejection = async (line: number, text: string) => {
+    const rejected = expectFailure(
+      await run(Effect.exit(checkQuote(seal, at("src/math.ts", line), text))),
+      Schema.is(AnchorRejected)
+    );
+
+    return rejected.message;
+  };
+
+  assert.match(
+    await quoteRejection(11, "}"),
     /too short/u,
     "a lone brace identifies nothing"
   );
-  await assert.rejects(
-    run(checkQuote(seal, at("src/math.ts", 10), "div(1, 0)")),
+  assert.match(await quoteRejection(10, "div(1, 0)"), /fragment/u);
+  assert.match(
+    await quoteRejection(1, "b: number) {\nreturn a /"),
     /fragment/u
   );
-  await assert.rejects(
-    run(checkQuote(seal, at("src/math.ts", 1), "b: number) {\nreturn a /")),
-    /fragment/u
-  );
-  await assert.rejects(
-    run(checkQuote(seal, at("src/math.ts", 10), "return a % b")),
-    /does not appear/u
-  );
-  await assert.rejects(
-    run(checkQuote(seal, at("src/math.ts", 1), "export const z = div(1, 0)")),
+  assert.match(await quoteRejection(10, "return a % b"), /does not appear/u);
+  assert.match(
+    await quoteRejection(1, "export const z = div(1, 0)"),
     /appears at line 10/u
   );
 
@@ -339,9 +358,15 @@ test("evidence reports the sealed side's line count when neither side fits", asy
   write(dir, "src/a.ts", "replacement\n");
   const seal = await local(dir);
 
-  await assert.rejects(run(checkEvidence(seal, ["src/a.ts:3"])), {
-    message: "Rejected evidence: src/a.ts:3: line outside file (1 lines)",
-  });
+  const rejected = expectFailure(
+    await run(Effect.exit(checkEvidence(seal, ["src/a.ts:3"]))),
+    isEvidenceRejected
+  );
+
+  assert.equal(
+    rejected.message,
+    "Rejected evidence: src/a.ts:3: line outside file (1 lines)"
+  );
 });
 
 test("evidence: sealed files, ignored dependencies, URLs; paths normalized; bad refs rejected", async () => {
@@ -372,16 +397,23 @@ test("evidence: sealed files, ignored dependencies, URLs; paths normalized; bad 
     "src/math.ts:2-1",
   ];
 
-  await assert.rejects(
-    run(checkEvidence(seal, bad)),
-    (e: Error) =>
-      bad.every((ref) => e.message.includes(`${ref}:`)) &&
-      /line outside file/u.test(e.message) &&
-      /invalid line range/u.test(e.message)
+  const rejected = expectFailure(
+    await run(Effect.exit(checkEvidence(seal, bad))),
+    isEvidenceRejected
   );
+
+  assert.ok(bad.every((ref) => rejected.message.includes(`${ref}:`)));
+  assert.match(rejected.message, /line outside file/u);
+  assert.match(rejected.message, /invalid line range/u);
+
   // Agents add side markers and notes; the rejection says what to drop.
-  await assert.rejects(
-    run(checkEvidence(seal, ["src/math.ts:1 (old)"])),
+  const sideMarker = expectFailure(
+    await run(Effect.exit(checkEvidence(seal, ["src/math.ts:1 (old)"]))),
+    isEvidenceRejected
+  );
+
+  assert.match(
+    sideMarker.message,
     /no side marker such as \(old\).*notes such as "none: searched …" go in trigger, brief, or rationale/u
   );
   // math.ts shrank to one line; its removed lines are still evidence on the base side.
@@ -448,7 +480,7 @@ test("listings: worktree seals list what was sealed; dependency directories list
   );
   assert.match(pkg, /^\.env {2}\(withheld\)$/mu);
   assert.match(pkg, /^index\.js$/mu);
-  directoryLink(nodePath.dirname(dir), join(dir, "node_modules/up"));
+  directoryLink(join(dir, ".."), join(dir, "node_modules/up"));
   assert.match(
     await run(listFiles(seal, "node_modules")),
     /^up\/ -> \(outside the repository\)$/mu,
@@ -460,12 +492,24 @@ test("listings: worktree seals list what was sealed; dependency directories list
   );
 
   assert.equal(liveResult2.live, true);
-  await assert.rejects(
-    run(listFiles(seal, "node_modules/missing")),
+
+  const missingDir = expectFailure(
+    await run(Effect.exit(listFiles(seal, "node_modules/missing"))),
+    Schema.is(NotInSeal)
+  );
+
+  assert.match(
+    missingDir.message,
     /not found \(installed dependencies: directorate_ls lists a dependency directory\)/u
   );
-  await assert.rejects(
-    run(readable(seal, "app/node_modules/pkg/nope.js")),
+
+  const missingFile = expectFailure(
+    await run(Effect.exit(readable(seal, "app/node_modules/pkg/nope.js"))),
+    Schema.is(NotInSeal)
+  );
+
+  assert.match(
+    missingFile.message,
     /directorate_ls lists a dependency directory/u
   );
 });
@@ -522,16 +566,26 @@ test("history: log, blame, show with fixed arguments; secrets and option injecti
     await run(history(seal, { kind: "show", rev: "HEAD" })),
     /second commit/u
   );
-  await assert.rejects(
-    run(
-      history(seal, { kind: "show", path: "config/master.key", rev: "HEAD" })
+
+  const withheld = expectFailure(
+    await run(
+      Effect.exit(
+        history(seal, { kind: "show", path: "config/master.key", rev: "HEAD" })
+      )
     ),
-    /withheld/u
+    Schema.is(Withheld)
   );
-  await assert.rejects(
-    run(history(seal, { kind: "show", rev: "--output=/tmp/x" })),
-    /Invalid revision/u
+
+  assert.match(withheld.message, /withheld/u);
+
+  const invalid = expectFailure(
+    await run(
+      Effect.exit(history(seal, { kind: "show", rev: "--output=/tmp/x" }))
+    ),
+    Schema.is(InvalidRead)
   );
+
+  assert.match(invalid.message, /Invalid revision/u);
 });
 
 // ---------- round 3 regressions ----------
@@ -663,14 +717,19 @@ test("history: directory paths and pathspec magic cannot reach withheld files", 
     })
   );
 
-  await assert.rejects(
-    run(history(seal, { kind: "show", path: "config", rev: "HEAD" })),
-    /not a file/u
-  );
-  await assert.rejects(
-    run(history(seal, { kind: "show", path: "config/*", rev: "HEAD" })),
-    /not a file/u
-  );
+  const rejectsPath = async (path: string) => {
+    const invalid = expectFailure(
+      await run(
+        Effect.exit(history(seal, { kind: "show", path, rev: "HEAD" }))
+      ),
+      Schema.is(InvalidRead)
+    );
+
+    assert.match(invalid.message, /not a file/u);
+  };
+
+  await rejectsPath("config");
+  await rejectsPath("config/*");
   const stat = await run(history(seal, { kind: "show", rev: "HEAD" }));
   assert.ok(!stat.includes("zzz999") && !stat.includes("abc123"));
   assert.ok(

@@ -2,7 +2,7 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import * as SessionEvent from "@opencode/schema/session-event";
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 
 import { harness, repo } from "../harness.ts";
 import { expectWarnings, verifyLogs } from "../logs.ts";
@@ -41,18 +41,24 @@ test("the Station tap leaves ignored creation and unrouted inbox payloads to the
   const outside = { agent: "build", parentID, sessionID, title: 123 };
   const inbox = { inboxID: "inb_outside", sessionID };
 
-  assert.throws(() =>
-    Schema.decodeUnknownSync(SessionEvent.Created.data.fields.title)(
-      outside.title
+  assert.ok(
+    Result.isFailure(
+      Schema.decodeUnknownResult(SessionEvent.Created.data.fields.title)(
+        outside.title
+      )
     )
   );
-  assert.throws(() =>
-    Schema.decodeSync(SessionEvent.Created.data.fields.parentID)(
-      "not-a-session"
+  assert.ok(
+    Result.isFailure(
+      Schema.decodeResult(SessionEvent.Created.data.fields.parentID)(
+        "not-a-session"
+      )
     )
   );
-  assert.throws(() =>
-    Schema.decodeSync(SessionEvent.InboxDelivered.data)(inbox)
+  assert.ok(
+    Result.isFailure(
+      Schema.decodeResult(SessionEvent.InboxDelivered.data)(inbox)
+    )
   );
 
   await h.bus.emit({ data: outside, type: "session.created" });

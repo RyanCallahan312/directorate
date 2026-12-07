@@ -1,14 +1,18 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime, Effect, Schema } from "effect";
+import { Cause, DateTime, Effect, Exit, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Actor, agentOf, budgetLine } from "../../src/agents/agent.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { StoreVersion } from "../../src/records/records.ts";
 import * as protocol from "../../src/review/protocol.ts";
-import { recheckFlag, reviewRequest } from "../../src/review/request.ts";
+import {
+  InvalidRequest,
+  recheckFlag,
+  reviewRequest,
+} from "../../src/review/request.ts";
 import { budget, Window } from "../../src/review/window.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { withBudgetFooter } from "../../src/seal/sessions.ts";
@@ -63,8 +67,22 @@ test("Review asks for mode and panel on a bare request and honors a leading scop
   assert.match(scoped, /<user_request>\naudit auth\n<\/user_request>/u);
   assert.match(scoped, /pass scope: "local"/u);
   assert.doesNotMatch(scoped, /use the question tool/u);
-  await assert.rejects(
-    runPromise(reviewRequest("--scope unknown")),
+
+  const exit = await runPromise(Effect.exit(reviewRequest("--scope unknown")));
+
+  assert.ok(Exit.isFailure(exit));
+  assert.equal(exit.cause.reasons.length, 1, Cause.pretty(exit.cause));
+  const [reason] = exit.cause.reasons;
+
+  assert.ok(
+    reason &&
+      Cause.isFailReason(reason) &&
+      Schema.is(InvalidRequest)(reason.error),
+    Cause.pretty(exit.cause)
+  );
+
+  assert.match(
+    reason.error.message,
     /Use --scope branch, --scope local, or --scope repository\./u
   );
 });

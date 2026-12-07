@@ -598,20 +598,8 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
 /** Remaining Track P2-B references. Delete each entry as its test migrates. */
 export const RATCHET_BASELINE: readonly RatchetEntry[] = [
   {
-    modules: ["node:fs", "node:os", "node:path"],
+    modules: ["node:fs"],
     path: `${tests}/git-tools/seal-fixes.test.ts`,
-  },
-  {
-    modules: ["node:os"],
-    path: `${tests}/review-capture-suite/review-capture.test.ts`,
-  },
-  {
-    modules: ["node:path"],
-    path: `${tests}/review-capture-suite/review-render.test.ts`,
-  },
-  {
-    modules: ["node:os", "node:path"],
-    path: `${tests}/review-refresh-suite/review-targets.test.ts`,
   },
 ];
 

@@ -1,19 +1,37 @@
 import { test } from "bun:test";
 // Capturing a review: settings and state roots, the command adapter, and what local, paths, and diff seals hold.
 import assert from "node:assert/strict";
-import { tmpdir } from "node:os";
 
-import { Deferred, Duration, Effect, Fiber, Layer, Schema } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Path,
+  Result,
+  Schema,
+} from "effect";
 import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { runChildCommand } from "../../src/platform/command.ts";
 import { gitLayer } from "../../src/platform/git.ts";
-import { checkQuote, readable, sealedFile } from "../../src/seal/content.ts";
+import { UnreadableFile } from "../../src/platform/git/command.ts";
+import {
+  checkQuote,
+  NotInSeal,
+  readable,
+  sealedFile,
+  Withheld,
+} from "../../src/seal/content.ts";
 import { assemble, buildRegions } from "../../src/seal/diff.ts";
 import { currentFingerprint } from "../../src/seal/freshness.ts";
 import { OUTPUT_MAX_BYTES } from "../../src/seal/page-budget.ts";
+import { AnchorRejected } from "../../src/seal/quote.ts";
 import { RawDiff } from "../../src/seal/raw-diff.ts";
+import { InvalidTarget } from "../../src/seal/resolved-ends.ts";
 import {
   grepSealed,
   history,
@@ -22,17 +40,16 @@ import {
   renderRegions,
 } from "../../src/seal/views.ts";
 import { createSeal } from "../capture-fixtures.ts";
+import { expectFailure } from "../machine-protocol.ts";
 import {
   MATH,
   at,
   diffFile,
-  dirs,
   g,
   join,
   lead,
   leadOf,
   local,
-  mkdtempSync,
   present,
   readFileSync,
   repo,
@@ -45,6 +62,7 @@ import {
   write,
   writeFileSync,
 } from "../review-support.ts";
+import { makeTestDir } from "../scratch.ts";
 
 test("the global settings file follows OpenCode configuration and the native home directory", async () => {
   const all = {
@@ -117,17 +135,31 @@ test("the command adapter keeps argv and binary output intact, and caps each out
     Uint8Array.from([0, 255, ...new TextEncoder().encode(argv)])
   );
 
-  const exceedsCap = (stream: "stdout" | "stderr") =>
-    assert.rejects(
-      run(
-        runChildCommand(
-          process.execPath,
-          ["-e", `process.${stream}.write(Buffer.alloc(33))`],
-          options
+  const exceedsCap = async (stream: "stdout" | "stderr") => {
+    const overflow = expectFailure(
+      await run(
+        Effect.exit(
+          runChildCommand(
+            process.execPath,
+            ["-e", `process.${stream}.write(Buffer.alloc(33))`],
+            options
+          )
         )
       ),
+      Schema.is(
+        Schema.TaggedStruct("ChildOutputOverflow", {
+          message: Schema.String,
+          overflow: Schema.Literals(["stdout", "stderr"]),
+        })
+      )
+    );
+
+    assert.equal(overflow.overflow, stream);
+    assert.match(
+      overflow.message,
       new RegExp(`${stream} exceeded 32 bytes`, "u")
     );
+  };
 
   await exceedsCap("stdout");
   await exceedsCap("stderr");
@@ -234,18 +266,22 @@ test("unsupported targets reject path restrictions rather than widen the review"
   const dir = repo({ "a/file.ts": "a\n", "b/file.ts": "b\n" });
 
   await Promise.all(
-    (["commit", "auto", "range", "pr"] as const).map((kind) =>
-      assert.rejects(
-        run(
-          createSeal({
-            mode: "default",
-            repo: dir,
-            target: { kind, paths: ["a"] },
-          })
+    (["commit", "auto", "range", "pr"] as const).map(async (kind) => {
+      const invalid = expectFailure(
+        await run(
+          Effect.exit(
+            createSeal({
+              mode: "default",
+              repo: dir,
+              target: { kind, paths: ["a"] },
+            })
+          )
         ),
-        /does not support paths/u
-      )
-    )
+        Schema.is(InvalidTarget)
+      );
+
+      assert.match(invalid.message, /does not support paths/u);
+    })
   );
 });
 
@@ -267,10 +303,13 @@ test("paths seal does not expose a base blob as the post-image of an absent spar
   );
   assert.ok(seal.regions.every((r) => r.file !== "hidden/file.ts"));
   assert.doesNotMatch(await run(listFiles(seal)), /hidden\/file.ts/u);
-  await assert.rejects(
-    run(readLines(seal, "hidden/file.ts", "new")),
-    /does not exist/u
+
+  const missing = expectFailure(
+    await run(Effect.exit(readLines(seal, "hidden/file.ts", "new"))),
+    Schema.is(NotInSeal)
   );
+
+  assert.match(missing.message, /does not exist/u);
 });
 
 test("paths seal serves the captured bytes of an assume-unchanged file, and later edits make it stale", async () => {
@@ -365,7 +404,13 @@ test("a staged deletion whose only working copy is ignored has no new side", asy
   );
   assert.deepEqual(seal.deleted, ["src/a.ts"]);
   assert.equal(await run(sealedFile(seal, "src/a.ts")), undefined);
-  await assert.rejects(run(readable(seal, "src/a.ts")), /does not exist/u);
+
+  const missing = expectFailure(
+    await run(Effect.exit(readable(seal, "src/a.ts"))),
+    Schema.is(NotInSeal)
+  );
+
+  assert.match(missing.message, /does not exist/u);
   assert.doesNotMatch(await run(listFiles(seal, "src")), /src\/a\.ts/u);
   assert.match(await run(listFiles(seal, "src")), /^src\/b\.ts$/mu);
   const current = await run(currentFingerprint(seal));
@@ -425,11 +470,14 @@ test("diff parsing: names from raw records, hunks and offsets from the patch, mo
       ["R3", "run.sh", 0, 0],
     ]
   );
-  assert.throws(
-    () =>
-      Schema.decodeSync(RawDiff)(
-        `:100644 100644 1 2 M\0a.ts\0:100644 100644 1 2 M\0b.ts\0\0${patch.split("diff --git a/run.sh")[0]}`
-      ),
+
+  const incomplete = Schema.decodeResult(RawDiff)(
+    `:100644 100644 1 2 M\0a.ts\0:100644 100644 1 2 M\0b.ts\0\0${patch.split("diff --git a/run.sh")[0]}`
+  );
+
+  assert.ok(Result.isFailure(incomplete), "records without their sections");
+  assert.match(
+    incomplete.failure.message,
     /git listed 2 patch sections but wrote 1/u,
     "records without their sections"
   );
@@ -486,8 +534,7 @@ test("names git quotes in patch headers (quotes, tabs, non-ASCII) seal exactly; 
 
 // ---------- sealing ----------
 test("local seal: staged+unstaged+untracked, secrets withheld, symlinks as link text, snapshot survives later edits", async () => {
-  const outside = mkdtempSync(join(tmpdir(), "directorate-out-"));
-  dirs.push(outside);
+  const outside = makeTestDir("directorate-out-");
   const target = join(outside, "outside.txt");
   writeFileSync(target, "OUTSIDE-CONTENT\n");
   const dir = repo();
@@ -515,7 +562,13 @@ test("local seal: staged+unstaged+untracked, secrets withheld, symlinks as link 
   assert.ok(!diff.includes("OUTSIDE-CONTENT"));
   write(dir, "src/math.ts", "changed\n");
   assert.match((await run(sealedFile(seal, "src/math.ts"))) ?? "", /half/u);
-  await assert.rejects(run(readLines(seal, ".env", "new")), /withheld/u);
+
+  const withheld = expectFailure(
+    await run(Effect.exit(readLines(seal, ".env", "new"))),
+    Schema.is(Withheld)
+  );
+
+  assert.match(withheld.message, /withheld/u);
 });
 
 test("seal race: an edit during capture forces a retry, so the diff and snapshot agree", async () => {
@@ -523,18 +576,31 @@ test("seal race: an edit during capture forces a retry, so the diff and snapshot
   write(dir, "src/math.ts", `${MATH}// edit one\n`);
   let edits = 0;
 
-  const seal = await run(
-    createSeal(
-      { mode: "default", owner: lead, repo: dir, target: { kind: "local" } },
-      () =>
-        Effect.sync(() => {
-          edits += 1;
+  const capture = (edit: () => string | undefined) =>
+    Effect.gen(function* captureWithEdit() {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = path.join(dir, "src/math.ts");
 
-          if (edits === 1) {
-            write(dir, "src/math.ts", `${MATH}// edit two\n`);
-          }
-        })
-    )
+      return yield* createSeal(
+        { mode: "default", owner: lead, repo: dir, target: { kind: "local" } },
+        () =>
+          Effect.suspend(() => {
+            const content = edit();
+
+            return content === undefined
+              ? Effect.void
+              : fs.writeFileString(file, content).pipe(Effect.orDie);
+          })
+      );
+    });
+
+  const seal = await run(
+    capture(() => {
+      edits += 1;
+
+      return edits === 1 ? `${MATH}// edit two\n` : undefined;
+    })
   );
 
   assert.match(
@@ -542,18 +608,17 @@ test("seal race: an edit during capture forces a retry, so the diff and snapshot
     /\+\/\/ edit two/u
   );
   assert.match((await run(sealedFile(seal, "src/math.ts"))) ?? "", /edit two/u);
-  await assert.rejects(
-    run(
-      createSeal(
-        { mode: "default", owner: lead, repo: dir, target: { kind: "local" } },
-        () =>
-          Effect.sync(() =>
-            write(dir, "src/math.ts", `${MATH}// ${(edits += 1)}\n`)
-          )
-      )
-    ),
-    /kept changing/u
+
+  const failed = expectFailure(
+    await run(Effect.exit(capture(() => `${MATH}// ${(edits += 1)}\n`))),
+    Schema.is(
+      Schema.TaggedStruct("CaptureFailed", {
+        message: Schema.String,
+      })
+    )
   );
+
+  assert.match(failed.message, /kept changing/u);
 });
 
 // ---------- path policy ----------
@@ -572,10 +637,15 @@ test("deleted and renamed-away paths have no new side; paths mode records deleti
     JSON.stringify(seal.deleted)
   );
   assert.equal(await run(sealedFile(seal, "src/old.ts")), undefined);
-  await assert.rejects(
-    run(checkQuote(seal, at("src/math.ts", 2), "return a / b")),
-    /does not exist/u
+
+  const rejected = expectFailure(
+    await run(
+      Effect.exit(checkQuote(seal, at("src/math.ts", 2), "return a / b"))
+    ),
+    Schema.is(AnchorRejected)
   );
+
+  assert.match(rejected.message, /does not exist/u);
   assert.ok(
     await run(checkQuote(seal, at("src/math.ts", 2, "old"), "return a / b"))
   );
@@ -626,10 +696,17 @@ test("reading a sealed blob fails when git fails, instead of reading as a missin
     )
   );
 
-  const read = (path: string) =>
-    run(sealedFile(seal, path).pipe(Effect.provide(failingGit)));
+  const unreadable = expectFailure(
+    await run(
+      sealedFile(seal, "src/math.ts").pipe(
+        Effect.provide(failingGit),
+        Effect.exit
+      )
+    ),
+    Schema.is(UnreadableFile)
+  );
 
-  await assert.rejects(read("src/math.ts"), /Cannot read src\/math\.ts/u);
+  assert.match(unreadable.message, /Cannot read src\/math\.ts/u);
   assert.equal(
     await run(sealedFile(seal, "nope.ts")),
     undefined,
