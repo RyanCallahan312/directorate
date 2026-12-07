@@ -1,5 +1,15 @@
 # @rc312/opencode-directorate
 
+## 0.3.0
+
+### Minor Changes
+
+- 43942bb: **Upgrade from 0.2.2.** Finish active reviews and ship workflows before upgrading, then stop every OpenCode server using the previous version and start a fresh process. Previously filed reviews remain readable and exportable.
+
+  **Removed workflows.** `/directorate-ship`, the `directorate_refresh` tool, and the `directorate_seal` resume and ship options have been removed. Reviews still enforce their deadlines. Automatic wake-up, takeover, and deadline filing have been removed. To revisit a filed review after fixes, use `/directorate-review --recheck`.
+
+  **Direct package imports.** The package root now exports only the default plugin. `platformLayer` and `Platform` have been removed from the public API. The `./rpc` entry exports only `DirectorateRpc`; derive the former `SettingsView` and `WriteResult` types from it if needed.
+
 ## 0.2.2
 
 ### Patch Changes

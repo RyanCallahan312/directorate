@@ -1,6 +1,6 @@
 {
   "name": "@rc312/opencode-directorate",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Evidence-gated code review for OpenCode",
   "license": "MIT",
   "repository": {
