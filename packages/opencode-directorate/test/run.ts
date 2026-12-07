@@ -24,6 +24,7 @@ import {
 } from "./ci/run.ts";
 import { isolatedTestEnv } from "./env.ts";
 import { inheritSync, runAsync } from "./process.ts";
+import { resolveBunCache } from "./wire/bun-cache.ts";
 
 interface ShardSpec {
   readonly ciOnly?: boolean;
@@ -746,6 +747,16 @@ if (import.meta.main) {
       "SHIP_HANDOFF_SEED",
     ] as const;
 
+    const repoRoot = path.resolve(pkg, "..", "..");
+
+    const inRepo = await Bun.file(
+      path.join(repoRoot, "oxlint.config.ts")
+    ).exists();
+
+    const bunCache =
+      process.env["BUN_INSTALL_CACHE_DIR"] ??
+      (inRepo ? resolveBunCache(pkg) : undefined);
+
     const env = isolatedTestEnv(runCache, {
       overrides: {
         ...Object.fromEntries(
@@ -755,6 +766,7 @@ if (import.meta.main) {
             return value === undefined ? [] : [[key, value] as const];
           })
         ),
+        BUN_INSTALL_CACHE_DIR: bunCache,
         DIRECTORATE_GIT_CACHE_DIR: gitCache,
         DIRECTORATE_TEMPLATE_CACHE_DIR: templateCache,
         PATH: gitPath,
@@ -763,9 +775,7 @@ if (import.meta.main) {
 
     mkdirSync(env.HOME, { recursive: true });
 
-    const repoRoot = path.resolve(pkg, "..", "..");
-
-    if (await Bun.file(path.join(repoRoot, "oxlint.config.ts")).exists()) {
+    if (inRepo) {
       await runAsync([process.execPath, "tools/process-safety.ts"], {
         cwd: repoRoot,
         timeout: 15_000,
