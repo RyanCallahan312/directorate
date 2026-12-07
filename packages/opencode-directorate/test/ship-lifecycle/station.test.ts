@@ -3,24 +3,13 @@ import { afterEach, test } from "bun:test";
 // and every tool and command refused with the holder's pid, and takes over within 15 seconds once the holder goes; a
 // server that loses its lease stops every writer at once.
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { hostname } from "node:os";
-import path from "node:path";
 
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import * as NodePath from "@effect/platform-node/NodePath";
 import { Session } from "@opencode/schema/session";
 import {
+  Clock,
   Effect,
   Exit,
   FileSystem,
-  Layer,
   Option,
   Path,
   Schema,
@@ -30,8 +19,12 @@ import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { reviewClaim } from "../../src/platform/claims.ts";
+import { ProcessIdentity } from "../../src/platform/process-identity.ts";
 import { LEASE_FILE } from "../../src/records/lease/file.ts";
+import { SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { readText, runScoped, scopedTest, writeText } from "../effect-test.ts";
+import type { TestPlatformServices } from "../effect-test.ts";
 import { isolatedEnv } from "../env.ts";
 import {
   globalSettings,
@@ -45,49 +38,58 @@ import {
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
 import { expectWarnings, runPromise } from "../logs.ts";
-import { sealJson } from "../plugin-support.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
 
 /** Every root the server lease covers in this test file: the default root, then the state root. */
-const leaseRoots = [
-  path.join(
-    isolatedEnv(state, globalSettings).XDG_STATE_HOME,
-    "opencode-directorate"
-  ),
-  state,
-];
+const leaseRoots = Path.Path.pipe(
+  Effect.map((path) => [
+    path.join(
+      isolatedEnv(state, globalSettings).XDG_STATE_HOME,
+      "opencode-directorate"
+    ),
+    state,
+  ])
+);
 
 /** A live server process on this host other than this one: the test runner that started it. */
 const holder = process.ppid;
 
-/** Places another live server's lease in every covered root, freshly heartbeaten at `at`. */
-const plantForeign = (at: number) => {
-  for (const root of leaseRoots) {
+/** Places another live server's lease in every covered root, freshly heartbeaten. */
+const plantForeign = Effect.gen(function* plantForeign() {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { host } = yield* ProcessIdentity;
+  const at = yield* TestClock.withLive(Clock.currentTimeMillis);
+
+  for (const root of yield* leaseRoots) {
     const file = path.join(root, LEASE_FILE);
 
-    mkdirSync(root, { recursive: true });
-    writeFileSync(
+    yield* fs.makeDirectory(root, { recursive: true });
+    yield* fs.writeFileString(
       file,
       JSON.stringify({
         acquiredAt: at,
-        host: hostname(),
+        host,
         pid: holder,
         token: `planted-${holder}`,
       })
     );
-    utimesSync(file, new Date(at), new Date(at));
+    yield* fs.utimes(file, new Date(at), new Date(at));
   }
-};
+});
 
 /** The other server goes: its lease files with it. */
-const removeForeign = () => {
-  for (const root of leaseRoots) {
-    rmSync(path.join(root, LEASE_FILE), { force: true });
+const removeForeign = Effect.gen(function* removeForeign() {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+
+  for (const root of yield* leaseRoots) {
+    yield* fs.remove(path.join(root, LEASE_FILE), { force: true });
   }
-};
+});
 
 // A test's foreign server goes with the test.
-afterEach(removeForeign);
+afterEach(() => runScoped(removeForeign));
 
 const elsewhere = new RegExp(
   `already running in OpenCode server process ${holder}\\b`,
@@ -99,15 +101,19 @@ const onTestClock = (
   body: (clock: {
     readonly adjust: (duration: Duration.Input) => Promise<void>;
     readonly load: (dir: string) => Promise<Harness>;
-    readonly run: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
+    readonly run: <A, E>(
+      effect: Effect.Effect<A, E, TestPlatformServices>
+    ) => Promise<A>;
   }) => Promise<void>
 ) =>
-  runPromise(
+  runScoped(
     Effect.gen(function* testClock() {
-      yield* TestClock.setTime(Date.now());
-      const context = yield* Effect.context<never>();
+      yield* TestClock.setTime(
+        yield* TestClock.withLive(Clock.currentTimeMillis)
+      );
+      const context = yield* Effect.context<TestPlatformServices>();
 
-      const run = <A, E>(effect: Effect.Effect<A, E>) =>
+      const run = <A, E>(effect: Effect.Effect<A, E, TestPlatformServices>) =>
         Effect.runPromiseWith(context)(effect);
 
       const adjust = (duration: Duration.Input) =>
@@ -153,7 +159,7 @@ const decide = async (h: Harness, agent: string, target: string) => {
 
 test("a second server's activation stands by: hooks are inert, a tool and a command name the holder, and it takes over within 15 seconds once the holder goes", () =>
   onTestClock(async ({ adjust, load, run }) => {
-    plantForeign(Date.now());
+    await run(plantForeign);
 
     const h = await load(repo());
 
@@ -186,7 +192,7 @@ test("a second server's activation stands by: hooks are inert, a tool and a comm
     await settled(adjust);
     await assert.rejects(h.call("directorate_ledger_list", {}), elsewhere);
 
-    removeForeign();
+    await run(removeForeign);
     await adjust("15 seconds");
     await settled(adjust);
 
@@ -228,7 +234,7 @@ test("a server that loses its lease stops every writer at once and stands by, na
 
     // Another server took the lease over (this one stalled past the stale bound): the next heartbeat finds it. The
     // heartbeat reads the lease file in real time, outside any actor, so wait for the fail-stop itself.
-    plantForeign(Date.now());
+    await run(plantForeign);
     await adjust("15 seconds");
     await eventually(async () => (await holderOf()) === undefined);
     await settled(adjust);
@@ -261,7 +267,7 @@ test("a server whose lease vanished stops every writer and stands by until its n
     assert.ok(await holderOf());
 
     // Someone removed this server's lease: the next heartbeat finds it gone.
-    removeForeign();
+    await run(removeForeign);
     await adjust("15 seconds");
     await eventually(async () => (await holderOf()) === undefined);
     await settled(adjust);
@@ -279,20 +285,21 @@ test("a server whose lease vanished stops every writer and stands by until its n
     assert.ok(await holderOf(), "the writer runs here again");
   }));
 
+const decodeSeal = Schema.decodeUnknownSync(SealJson);
+
 /** A seal's children as stored now: each run's call and status. */
-const childrenOf = (seal: string) =>
-  Schema.decodeSync(
-    Schema.fromJsonString(
-      Schema.Struct({
-        children: Schema.Array(
-          Schema.Struct({ call: Schema.String, status: Schema.String })
-        ),
-      })
-    )
-  )(readFileSync(path.join(state, seal, "seal.json"), "utf-8")).children;
+const childrenOf = Effect.fnUntraced(function* childrenOf(seal: string) {
+  const path = yield* Path.Path;
+
+  const record = yield* readText(path.join(state, seal, "seal.json")).pipe(
+    Effect.map(decodeSeal)
+  );
+
+  return record.children.map(({ call, status }) => ({ call, status }));
+});
 
 test("a dropped subscription resumes live delivery after 5 seconds without settling from the gap", () =>
-  onTestClock(async ({ adjust, load }) => {
+  onTestClock(async ({ adjust, load, run }) => {
     expectWarnings(/the host's event stream failed/u);
 
     const h = await load(repo());
@@ -318,16 +325,26 @@ test("a dropped subscription resumes live delivery after 5 seconds without settl
 
     // The Auditor finishes while nothing listens: the host records it; no event reaches the plugin.
     h.projectOutcome("succeeded", "a");
-    assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "running" }]);
+    assert.deepEqual(await run(childrenOf(seal)), [
+      { call: "c1", status: "running" },
+    ]);
 
     // Resubscribing does not turn a host record into live settlement evidence.
     await adjust("5 seconds");
     await settled(adjust);
-    assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "running" }]);
+    assert.deepEqual(await run(childrenOf(seal)), [
+      { call: "c1", status: "running" },
+    ]);
     await h.execution("succeeded", "a");
     // The bus acknowledges a pull; the Station's queued handler writes the record afterward.
-    await eventually(() => childrenOf(seal)[0]?.status === "completed");
-    assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "completed" }]);
+    await eventually(async () => {
+      const children = await run(childrenOf(seal));
+
+      return children[0]?.status === "completed";
+    });
+    assert.deepEqual(await run(childrenOf(seal)), [
+      { call: "c1", status: "completed" },
+    ]);
   }));
 
 /** Who holds `seal`'s review writer now, if anyone. */
@@ -366,103 +383,113 @@ const overlap = (h: Harness) => {
   );
 };
 
-test("repeating an explicit diff read or coverage disposition does not rewrite the seal", async () => {
-  const dir = repo();
-  writeFileSync(
-    path.join(dir, "src/wide.ts"),
-    `${Array.from(
-      { length: 300 },
-      (_, i) => `export const v${i} = "${"x".repeat(400)}"`
-    ).join("\n")}\n`
-  );
+test(
+  "repeating an explicit diff read or coverage disposition does not rewrite the seal",
+  scopedTest(function* countsSealWrites() {
+    const dir = repo();
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
 
-  const [fs, paths] = await runPromise(
-    Effect.all([FileSystem.FileSystem, Path.Path]).pipe(
-      Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))
-    )
-  );
-
-  let writes = 0;
-
-  const witnessed: FileSystem.FileSystem = {
-    ...fs,
-    rename: (from, to) =>
-      fs.rename(from, to).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            if (
-              paths.basename(to) === "seal.json" &&
-              paths.dirname(paths.dirname(to)) === state
-            ) {
-              writes += 1;
-            }
-          })
-        )
-      ),
-  };
-
-  const run: typeof runPromise = (effect, options) =>
-    runPromise(
-      effect.pipe(Effect.provideService(FileSystem.FileSystem, witnessed)),
-      options
+    yield* writeText(
+      paths.join(dir, "src/wide.ts"),
+      `${Array.from(
+        { length: 300 },
+        (_, i) => `export const v${i} = "${"x".repeat(400)}"`
+      ).join("\n")}\n`
     );
 
-  const h = await harness(dir, undefined, run);
+    let writes = 0;
 
-  const opened = await h.call("directorate_seal", {
-    mode: "default",
-    target: { kind: "local" },
-  });
+    const witnessed: FileSystem.FileSystem = {
+      ...fs,
+      rename: (from, to) =>
+        fs.rename(from, to).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (
+                paths.basename(to) === "seal.json" &&
+                paths.dirname(paths.dirname(to)) === state
+              ) {
+                writes += 1;
+              }
+            })
+          )
+        ),
+    };
 
-  const seal = sealOf(opened.content);
-  writes = 0;
+    const run: typeof runPromise = (effect, options) =>
+      runPromise(
+        effect.pipe(Effect.provideService(FileSystem.FileSystem, witnessed)),
+        options
+      );
 
-  const diff = { regions: ["R1"], seal };
-  await h.call("directorate_diff", diff);
-  assert.equal(writes, 1, "the first reader writes a receipt");
-  await h.call("directorate_diff", diff);
-  assert.equal(writes, 1, "an identical reader receipt writes nothing");
-  await h.call(
-    "directorate_diff",
-    diff,
-    "directorate_auditor",
-    "another-reader"
-  );
-  assert.equal(writes, 2, "a different reader writes its own receipt");
+    const h = yield* Effect.promise(() => harness(dir, undefined, run));
 
-  const coverage = {
-    disposition: "skipped",
-    note: "Out of scope",
-    regions: ["R2"],
-    seal,
-  };
+    const opened = yield* Effect.promise(() =>
+      h.call("directorate_seal", {
+        mode: "default",
+        target: { kind: "local" },
+      })
+    );
 
-  await h.call("directorate_coverage", coverage);
-  assert.equal(writes, 3, "the first disposition writes");
-  await h.call("directorate_coverage", coverage);
-  assert.equal(
-    writes,
-    3,
-    "an identical coverage disposition and note writes nothing"
-  );
-  await h.call("directorate_coverage", {
-    ...coverage,
-    note: "Deferred to another review",
-  });
-  assert.equal(writes, 4, "a changed note writes");
+    const seal = sealOf(opened.content);
+    writes = 0;
 
-  const wide = present(
-    sealJson(seal).regions.find((r) => r.file === "src/wide.ts")
-  ).id;
+    const diff = { regions: ["R1"], seal };
+    yield* Effect.promise(() => h.call("directorate_diff", diff));
+    assert.equal(writes, 1, "the first reader writes a receipt");
+    yield* Effect.promise(() => h.call("directorate_diff", diff));
+    assert.equal(writes, 1, "an identical reader receipt writes nothing");
+    yield* Effect.promise(() =>
+      h.call("directorate_diff", diff, "directorate_auditor", "another-reader")
+    );
+    assert.equal(writes, 2, "a different reader writes its own receipt");
 
-  const page = { regions: [wide], seal };
-  const first = await h.call("directorate_diff", page);
-  assert.match(first.content, /continues: /u);
-  assert.equal(writes, 5, "the first partial page writes its offset");
-  const second = await h.call("directorate_diff", page);
-  assert.match(second.content, /continued from body line/u);
-  assert.equal(writes, 6, "a changed offset writes");
-});
+    const coverage = {
+      disposition: "skipped",
+      note: "Out of scope",
+      regions: ["R2"],
+      seal,
+    };
+
+    yield* Effect.promise(() => h.call("directorate_coverage", coverage));
+    assert.equal(writes, 3, "the first disposition writes");
+    yield* Effect.promise(() => h.call("directorate_coverage", coverage));
+    assert.equal(
+      writes,
+      3,
+      "an identical coverage disposition and note writes nothing"
+    );
+    yield* Effect.promise(() =>
+      h.call("directorate_coverage", {
+        ...coverage,
+        note: "Deferred to another review",
+      })
+    );
+    assert.equal(writes, 4, "a changed note writes");
+
+    const record = yield* readText(paths.join(state, seal, "seal.json")).pipe(
+      Effect.map(decodeSeal)
+    );
+
+    const wide = present(
+      record.regions.find((r) => r.file === "src/wide.ts")
+    ).id;
+
+    const page = { regions: [wide], seal };
+    const first = yield* Effect.promise(() => h.call("directorate_diff", page));
+
+    assert.match(first.content, /continues: /u);
+    assert.equal(writes, 5, "the first partial page writes its offset");
+
+    const second = yield* Effect.promise(() =>
+      h.call("directorate_diff", page)
+    );
+
+    assert.match(second.content, /continued from body line/u);
+    assert.equal(writes, 6, "a changed offset writes");
+  })
+);
 
 test("the host's location.shutdown drains the activation: its writers stop and release their claims, and it takes no new command", async () => {
   const h = await harness(repo());
@@ -509,7 +536,9 @@ test("the successor handles live Dispatch events after the previous writer close
   await settled();
 
   assert.deepEqual(await reviewHolder(seal), currentHolder);
-  assert.deepEqual(childrenOf(seal), [{ call: "c1", status: "completed" }]);
+  assert.deepEqual(await runScoped(childrenOf(seal)), [
+    { call: "c1", status: "completed" },
+  ]);
 });
 
 test("an overlapping activation refuses a contested review without disturbing its writer", async () => {

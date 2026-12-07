@@ -294,27 +294,6 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
       "Correlates concurrent Promise hook invocations to their per-invocation Effect DiskEntry notifier.",
   },
   {
-    allowedMembers: ["readFileSync", "writeFileSync"],
-    module: "node:fs",
-    path: `${tests}/plugin-core/hook-bounds.test.ts`,
-    reason:
-      "Takes byte snapshots around hook installation and changes the settings file without yielding between fixture edits.",
-  },
-  {
-    allowedMembers: [
-      "cpSync",
-      "mkdirSync",
-      "readdirSync",
-      "readFileSync",
-      "statSync",
-      "writeFileSync",
-    ],
-    module: "node:fs",
-    path: `${tests}/plugin-core/plugin-setup.test.ts`,
-    reason:
-      "Prepares plugin entry fixtures and compares their content, permissions, and directory layout synchronously.",
-  },
-  {
     allowedMembers: [
       "appendFileSync",
       "readFileSync",
@@ -332,26 +311,6 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
     path: `${tests}/plugin-lifecycle/review-actor-handover.test.ts`,
     reason:
       "Rewrites a held review record through the synchronous handover fixture before releasing the next actor.",
-  },
-  {
-    allowedMembers: [
-      "mkdirSync",
-      "readFileSync",
-      "rmSync",
-      "utimesSync",
-      "writeFileSync",
-    ],
-    module: "node:fs",
-    path: `${tests}/plugin-lifecycle/settings-standby.test.ts`,
-    reason:
-      "Installs and removes foreign lease fixtures with pinned mtimes and checks settings bytes during standby.",
-  },
-  {
-    allowedMembers: ["hostname"],
-    module: "node:os",
-    path: `${tests}/plugin-lifecycle/settings-standby.test.ts`,
-    reason:
-      "Writes the real host identity into foreign lease fixtures the plugin reads.",
   },
   {
     allowedMembers: ["readFileSync", "statSync"],
@@ -378,13 +337,6 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
     path: `${tests}/plugin-review/session.test.ts`,
     reason:
       "Stages on-disk review and session fixtures synchronously and inspects the resulting persisted records.",
-  },
-  {
-    allowedMembers: ["mkdirSync", "readFileSync", "rmSync", "writeFileSync"],
-    module: "node:fs",
-    path: `${tests}/plugin-settings.test.ts`,
-    reason:
-      "Synchronously sets up and clears real settings files and reads exact stored JSON across activation.",
   },
   {
     allowedMembers: ["readFileSync", "writeFileSync"],
@@ -449,26 +401,6 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
     path: `${tests}/scratch.ts`,
     reason:
       "Roots synchronous test scratch directories in the OS temp directory.",
-  },
-  {
-    allowedMembers: [
-      "mkdirSync",
-      "readFileSync",
-      "rmSync",
-      "utimesSync",
-      "writeFileSync",
-    ],
-    module: "node:fs",
-    path: `${tests}/ship-lifecycle/station.test.ts`,
-    reason:
-      "Installs and removes real foreign leases with pinned timestamps and inspects state between Station transitions.",
-  },
-  {
-    allowedMembers: ["hostname"],
-    module: "node:os",
-    path: `${tests}/ship-lifecycle/station.test.ts`,
-    reason:
-      "Pins the lease witness to the real host identity used by the Station.",
   },
   {
     allowedMembers: ["ChildProcess"],

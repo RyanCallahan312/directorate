@@ -2,24 +2,18 @@ import { afterEach, test } from "bun:test";
 // The settings RPC on a server that does not hold the lease: like every tool and command, /directorate-configure's
 // read and write are refused there, naming the server that holds it, and the shared settings file is left untouched.
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { hostname } from "node:os";
-import path from "node:path";
 
 import type { Context as GuiContext } from "@opencode/plugin/gui";
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";
-import { Effect, Function } from "effect";
+import { Clock, Effect, FileSystem, Function, Path } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
 import { configureInGui } from "../../src/gui.ts";
+import { ProcessIdentity } from "../../src/platform/process-identity.ts";
 import tuiPlugin from "../../src/tui.ts";
+import { runScoped, scopedTest } from "../effect-test.ts";
+import type { TestPlatformServices } from "../effect-test.ts";
 import { isolatedEnv } from "../env.ts";
 import {
   DirectorateRpc,
@@ -31,55 +25,69 @@ import {
   state,
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
-import { runPromise, verifyLogs } from "../logs.ts";
+import { verifyLogs } from "../logs.ts";
 import { leaseFileAt } from "../process-claims.ts";
 
 afterEach(verifyLogs);
 
 /** Every root the server lease covers: the default root, then the state root. */
-const leaseRoots = [
-  path.join(
-    isolatedEnv(state, globalSettings).XDG_STATE_HOME,
-    "opencode-directorate"
-  ),
-  state,
-];
+const leaseRoots = Path.Path.pipe(
+  Effect.map((path) => [
+    path.join(
+      isolatedEnv(state, globalSettings).XDG_STATE_HOME,
+      "opencode-directorate"
+    ),
+    state,
+  ])
+);
 
 /** The server holding the lease: a live process on this host other than this one (the test runner that started it). */
 const holder = process.ppid;
 
 /** Places the holder's lease in every covered root, freshly heartbeaten. */
-const plantForeign = (at: number) => {
-  for (const root of leaseRoots) {
+const plantForeign = Effect.gen(function* plantForeign() {
+  const fs = yield* FileSystem.FileSystem;
+  const { host } = yield* ProcessIdentity;
+  const at = yield* TestClock.withLive(Clock.currentTimeMillis);
+
+  for (const root of yield* leaseRoots) {
     const file = leaseFileAt(root);
 
-    mkdirSync(root, { recursive: true });
-    writeFileSync(
+    yield* fs.makeDirectory(root, { recursive: true });
+    yield* fs.writeFileString(
       file,
       JSON.stringify({
         acquiredAt: at,
-        host: hostname(),
+        host,
         pid: holder,
         token: `planted-${holder}`,
       })
     );
-    utimesSync(file, new Date(at), new Date(at));
-  }
-};
-
-afterEach(() => {
-  for (const root of leaseRoots) {
-    rmSync(leaseFileAt(root), { force: true });
+    yield* fs.utimes(file, new Date(at), new Date(at));
   }
 });
 
+afterEach(
+  scopedTest(function* removeForeign() {
+    const fs = yield* FileSystem.FileSystem;
+
+    for (const root of yield* leaseRoots) {
+      yield* fs.remove(leaseFileAt(root), { force: true });
+    }
+  })
+);
+
 /** Runs `body` on a test clock, with a loader that boots the plugin and settles it. */
-const onTestClock = (
-  body: (load: (dir: string) => Promise<Harness>) => Promise<void>
+const onTestClock = <BodyError>(
+  body: (
+    load: (dir: string) => Promise<Harness>
+  ) => Effect.Effect<void, BodyError, TestPlatformServices>
 ) =>
-  runPromise(
+  runScoped(
     Effect.gen(function* testClock() {
-      yield* TestClock.setTime(Date.now());
+      yield* TestClock.setTime(
+        yield* TestClock.withLive(Clock.currentTimeMillis)
+      );
       const context = yield* Effect.context<never>();
 
       const run = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -88,14 +96,12 @@ const onTestClock = (
       const adjust = (duration: Duration.Input) =>
         run(TestClock.adjust(duration));
 
-      yield* Effect.promise(() =>
-        body(async (dir) => {
-          const loaded = await harness(dir, undefined, run);
-          await settled(adjust);
+      yield* body(async (dir) => {
+        const loaded = await harness(dir, undefined, run);
+        await settled(adjust);
 
-          return loaded;
-        })
-      );
+        return loaded;
+      });
     }).pipe(Effect.provide(TestClock.layer()))
   );
 
@@ -105,105 +111,119 @@ const elsewhere = new RegExp(
 );
 
 test("[case:standby-settings-rpc] a standby server's settings RPC refuses to read or write, naming the lease holder, and leaves the file untouched", () =>
-  onTestClock(async (load) => {
-    mkdirSync(path.dirname(globalSettings), { recursive: true });
-    writeFileSync(globalSettings, '{\n  "mode": "full"\n}\n');
-    const before = readFileSync(globalSettings, "utf-8");
+  onTestClock(
+    Effect.fnUntraced(function* refusesSettingsRpc(load) {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.makeDirectory(path.dirname(globalSettings), {
+        recursive: true,
+      });
+      yield* fs.writeFileString(globalSettings, '{\n  "mode": "full"\n}\n');
+      const before = yield* fs.readFileString(globalSettings);
 
-    plantForeign(Date.now());
+      yield* plantForeign;
 
-    const standby = await load(repo());
-    const rpc = standby.client.rpc(DirectorateRpc);
+      const standby = yield* Effect.promise(() => load(repo()));
+      const rpc = standby.client.rpc(DirectorateRpc);
 
-    const [write] = await Promise.allSettled([
-      present(rpc["write"])({
-        previous: { mode: "full" },
-        scope: "global",
-        settings: { mode: "code-quality" },
-      }),
-    ]);
+      const [write] = yield* Effect.promise(() =>
+        Promise.allSettled([
+          present(rpc["write"])({
+            previous: { mode: "full" },
+            scope: "global",
+            settings: { mode: "code-quality" },
+          }),
+        ])
+      );
 
-    assert.equal(
-      write.status,
-      "rejected",
-      "[assert:standby-settings-write-refused] a standby server's settings RPC refuses to save, naming the holder"
-    );
-    assert.throws(
-      () => {
-        throw write.reason;
-      },
-      { message: elsewhere, type: "rejected" }
-    );
-    await assert.rejects(present(rpc["settings"])(Function.constUndefined()), {
-      message: elsewhere,
-      type: "rejected",
-    });
+      assert.equal(
+        write.status,
+        "rejected",
+        "[assert:standby-settings-write-refused] a standby server's settings RPC refuses to save, naming the holder"
+      );
+      assert.throws(
+        () => {
+          throw write.reason;
+        },
+        { message: elsewhere, type: "rejected" }
+      );
+      yield* Effect.promise(() =>
+        assert.rejects(present(rpc["settings"])(Function.constUndefined()), {
+          message: elsewhere,
+          type: "rejected",
+        })
+      );
 
-    assert.equal(
-      readFileSync(globalSettings, "utf-8"),
-      before,
-      "the standby server did not write the shared settings"
-    );
-  }));
+      assert.equal(
+        yield* fs.readFileString(globalSettings),
+        before,
+        "the standby server did not write the shared settings"
+      );
+    })
+  ));
 
 test("on a standby server, /directorate-configure tells the user which server holds the lease, in the TUI and in Desktop", () =>
-  onTestClock(async (load) => {
-    plantForeign(Date.now());
+  onTestClock(
+    Effect.fnUntraced(function* showsLeaseHolder(load) {
+      yield* plantForeign;
 
-    const standby = await load(repo());
-    const dir = repo();
-    const shown: string[] = [];
-    const commands: { readonly run: () => Promise<void> }[] = [];
+      const standby = yield* Effect.promise(() => load(repo()));
+      const dir = repo();
+      const shown: string[] = [];
+      const commands: { readonly run: () => Promise<void> }[] = [];
 
-    // The TUI runs the walk from the command its keymap layer registers.
-    // SAFETY: the TUI part reaches only the client, the location, the keymap, and the alert dialog here.
-    tuiPlugin.setup(
-      Object.assign(Object.create(null) as TuiPlugin.Context, {
-        client: standby.client,
-        keymap: {
-          layer: (factory: () => { readonly commands: typeof commands }) => {
-            commands.push(...factory().commands);
-          },
-        },
-        location: { directory: dir },
-        ui: {
-          dialog: {
-            alert: ({ message }: { readonly message: string }) => {
-              shown.push(`tui: ${message}`);
-
-              return Promise.resolve();
+      // The TUI runs the walk from the command its keymap layer registers.
+      // SAFETY: the TUI part reaches only the client, the location, the keymap, and the alert dialog here.
+      tuiPlugin.setup(
+        Object.assign(Object.create(null) as TuiPlugin.Context, {
+          client: standby.client,
+          keymap: {
+            layer: (factory: () => { readonly commands: typeof commands }) => {
+              commands.push(...factory().commands);
             },
           },
-          format: { path: (p: string) => p },
-        },
-      })
-    );
-    await present(commands[0]).run();
+          location: { directory: dir },
+          ui: {
+            dialog: {
+              alert: ({ message }: { readonly message: string }) => {
+                shown.push(`tui: ${message}`);
 
-    // Desktop runs the same walk on the open session's server.
-    // SAFETY: the GUI part reaches only the session's server client, the alert dialog, and the signal here.
-    await configureInGui(
-      Object.assign(Object.create(null) as GuiContext, {
-        dialogs: {
-          alert: ({ description }: { readonly description: string }) => {
-            shown.push(`gui: ${description}`);
-
-            return Promise.resolve();
+                return Promise.resolve();
+              },
+            },
+            format: { path: (p: string) => p },
           },
-        },
-        sessions: {
-          current: () => ({
-            location: { directory: dir },
-            server: { client: standby.client },
-          }),
-        },
-        signal: new AbortController().signal,
-      })
-    );
+        })
+      );
+      yield* Effect.promise(() => present(commands[0]).run());
 
-    assert.equal(shown.length, 2, "each app showed one alert");
-    assert.match(present(shown[0]), /^tui: /u);
-    assert.match(present(shown[0]), elsewhere);
-    assert.match(present(shown[1]), /^gui: /u);
-    assert.match(present(shown[1]), elsewhere);
-  }));
+      // Desktop runs the same walk on the open session's server.
+      // SAFETY: the GUI part reaches only the session's server client, the alert dialog, and the signal here.
+      yield* Effect.promise(() =>
+        configureInGui(
+          Object.assign(Object.create(null) as GuiContext, {
+            dialogs: {
+              alert: ({ description }: { readonly description: string }) => {
+                shown.push(`gui: ${description}`);
+
+                return Promise.resolve();
+              },
+            },
+            sessions: {
+              current: () => ({
+                location: { directory: dir },
+                server: { client: standby.client },
+              }),
+            },
+            signal: new AbortController().signal,
+          })
+        )
+      );
+
+      assert.equal(shown.length, 2, "each app showed one alert");
+      assert.match(present(shown[0]), /^tui: /u);
+      assert.match(present(shown[0]), elsewhere);
+      assert.match(present(shown[1]), /^gui: /u);
+      assert.match(present(shown[1]), elsewhere);
+    })
+  ));

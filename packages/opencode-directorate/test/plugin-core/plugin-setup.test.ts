@@ -1,19 +1,10 @@
 import { test } from "bun:test";
 // The plugin as it loads: its tools, hooks, agents, and skill, the review scope defaults, and the export and review commands.
 import assert from "node:assert/strict";
-import {
-  cpSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import path from "node:path";
 
 import { Agent, Skill } from "@opencode/plugin/effect";
 import { Session } from "@opencode/schema/session";
-import { DateTime, Effect, Schema, Stream } from "effect";
+import { DateTime, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import type { Types } from "effect";
 import { Yaml, Zip } from "effect/encoding";
 
@@ -23,11 +14,11 @@ import { PAGE_SIZE as EXPORT_PAGE_SIZE } from "../../src/records/export-list.ts"
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { fakeCommandLayer } from "../cached-git-spawner.ts";
+import { readText, runScoped, scopedTest, writeText } from "../effect-test.ts";
 import { fixtureGit } from "../git-fixture.ts";
 import {
   globalSettings,
   harness,
-  home,
   present,
   repo,
   runEach,
@@ -36,10 +27,13 @@ import {
 } from "../harness.ts";
 import { runPromise } from "../logs.ts";
 
-const sealJson = (id: string) =>
-  Schema.decodeSync(SealJson)(
-    readFileSync(path.join(state, id, "seal.json"), "utf-8")
+const sealJson = Effect.fnUntraced(function* sealJson(id: string) {
+  const path = yield* Path.Path;
+
+  return yield* readText(path.join(state, id, "seal.json")).pipe(
+    Effect.flatMap(Schema.decodeEffect(SealJson))
   );
+});
 
 const openCodeFixture = fakeCommandLayer("opencode", (args) => {
   const [command, action, value = ""] = args;
@@ -71,20 +65,21 @@ const openCodeFixture = fakeCommandLayer("opencode", (args) => {
 const exportHarness = (dir: string) =>
   harness(dir, undefined, undefined, undefined, undefined, openCodeFixture);
 
-const readArchive = (archive: string) =>
-  runPromise(
-    Stream.make(readFileSync(archive)).pipe(
-      Stream.pipeThroughChannel(Zip.decode()),
-      Stream.filter((entry) => entry.header.type === "File"),
-      Stream.mapEffect((entry) =>
-        Stream.mkString(Stream.decodeText(entry.body)).pipe(
-          Effect.map((content) => [entry.header.path, content] as const)
-        )
-      ),
-      Stream.runCollect,
-      Effect.map((files) => new Map(files))
-    )
+const readArchive = Effect.fnUntraced(function* readArchive(archive: string) {
+  const fs = yield* FileSystem.FileSystem;
+
+  return yield* Stream.fromEffect(fs.readFile(archive)).pipe(
+    Stream.pipeThroughChannel(Zip.decode()),
+    Stream.filter((entry) => entry.header.type === "File"),
+    Stream.mapEffect((entry) =>
+      Stream.mkString(Stream.decodeText(entry.body)).pipe(
+        Effect.map((content) => [entry.header.path, content] as const)
+      )
+    ),
+    Stream.runCollect,
+    Effect.map((files) => new Map(files))
   );
+});
 
 test("registers review, export, and settings tools, four hooks, and the settings RPC; tools assert permission; auto target", async () => {
   const { tools, hooks, call, asserted, commands, rpcs } =
@@ -143,497 +138,565 @@ test("registers review, export, and settings tools, four hooks, and the settings
   assert.deepEqual(asserted, ["directorate_liaison:directorate_seal"]);
 });
 
-test("review scope falls back from explicit input to project, global, and branch defaults", async () => {
-  const dir = repo();
-  const git = (...args: string[]) => fixtureGit(dir, args);
-  git("switch", "-qc", "feature");
-  git("add", "src/a.ts");
-  git("commit", "-qm", "branch change");
-  const { call } = await harness(dir);
+test(
+  "review scope falls back from explicit input to project, global, and branch defaults",
+  scopedTest(function* resolvesReviewScope() {
+    const dir = repo();
+    const git = (...args: string[]) => fixtureGit(dir, args);
+    git("switch", "-qc", "feature");
+    git("add", "src/a.ts");
+    git("commit", "-qm", "branch change");
+    const { call } = yield* Effect.promise(() => harness(dir));
 
-  const seal = async (session: string, input = {}) => {
-    const result = await call(
-      "directorate_seal",
-      { mode: "full", ...input },
-      "directorate_liaison",
-      session
-    );
+    const seal = Effect.fnUntraced(function* seal(session: string, input = {}) {
+      const result = yield* Effect.promise(() =>
+        call(
+          "directorate_seal",
+          { mode: "full", ...input },
+          "directorate_liaison",
+          session
+        )
+      );
 
-    return sealJson(sealOf(result.content));
-  };
-
-  const branch = await seal("branch");
-  assert.match(
-    branch.description,
-    /branch 1 commit ahead of main plus local changes/u
-  );
-  assert.deepEqual(
-    branch.files.map((file: { path: string }) => file.path),
-    ["src/a.ts", "src/b.ts"]
-  );
-
-  mkdirSync(path.join(home, ".opencode"), { recursive: true });
-  writeFileSync(globalSettings, JSON.stringify({ default_scope: "local" }));
-  const local = await seal("global");
-  assert.deepEqual(
-    local.files.map((file: { path: string }) => file.path),
-    ["src/b.ts"]
-  );
-
-  await call(
-    "directorate_configure",
-    {
-      action: "write",
-      scope: "project",
-      settings: { default_scope: "repository" },
-    },
-    "build"
-  );
-  const targetResult = await seal("project");
-  assert.equal(targetResult.target.kind, "paths");
-  const baseShaResult = await seal("explicit", { scope: "local" });
-  assert.equal(baseShaResult.baseSha, local.baseSha);
-  const targetResult2 = await seal("target", { target: { kind: "commit" } });
-  assert.equal(targetResult2.target.kind, "commit");
-  await assert.rejects(
-    seal("ambiguous", { scope: "branch", target: { kind: "local" } }),
-    /Pass either scope or target/u
-  );
-});
-
-test("the plugin registers bundled review agents and skill without discovery files", async () => {
-  const { agents, skills, tools } = await harness(repo());
-
-  for (const [id, mode, hidden] of [
-    ["directorate_liaison", "all", false],
-    ["directorate_auditor", "subagent", true],
-    ["directorate_seat", "subagent", true],
-    ["directorate_compliance", "subagent", true],
-  ] as const) {
-    const agent = present(agents.get(id));
-    assert.equal(agent.mode, mode, id);
-    assert.equal(agent.hidden, hidden, id);
-    assert.ok(agent.system?.startsWith("# "), id);
-  }
-
-  const skill = skills.get("directorate-lenses");
-  assert.ok(skill);
-  assert.equal(skill.autoinvoke, false);
-  assert.match(skill.content, /^# Directorate lenses/u);
-  assert.ok(
-    statSync(path.join(skill.path, "../references/triage.md")).isFile()
-  );
-
-  // Verify bundled skill conforms to agentskills.io constraints and stays in sync with LENSES.
-  const rawSkill = readFileSync(skill.path, "utf-8");
-  const lines = rawSkill.split(/\r?\n/u);
-  assert.ok(lines.length < 500, `SKILL.md is ${lines.length} lines (<500)`);
-  const fmMatch = /^---\r?\n(?<yaml>[\s\S]*?)\r?\n---\r?\n/u.exec(rawSkill);
-  assert.ok(fmMatch?.groups?.["yaml"], "SKILL.md has YAML frontmatter");
-
-  const PortableFrontmatter = Schema.Struct({
-    "allowed-tools": Schema.optionalKey(Schema.String),
-    compatibility: Schema.optionalKey(Schema.String),
-    description: Schema.String,
-    license: Schema.optionalKey(Schema.String),
-    metadata: Schema.optionalKey(
-      Schema.Record(
-        Schema.String,
-        Schema.Union([Schema.String, Schema.Boolean])
-      )
-    ),
-    name: Schema.String,
-  });
-
-  const fm = Schema.decodeUnknownSync(PortableFrontmatter)(
-    Yaml.parse(fmMatch.groups["yaml"]),
-    { onExcessProperty: "error" }
-  );
-
-  assert.equal(fm.name, path.basename(path.dirname(skill.path)));
-  assert.ok(fm.description.length >= 1 && fm.description.length <= 1024);
-  assert.doesNotMatch(fm.description, /[<>]/u);
-
-  const refDir = path.join(path.dirname(skill.path), "references");
-
-  const refFiles = readdirSync(refDir)
-    .filter((f) => f.endsWith(".md"))
-    .toSorted();
-
-  const ledgerAdd = present(tools.get("directorate_ledger_add"));
-  const { schema: toolInput } = Schema.toJsonSchemaDocument(ledgerAdd.input);
-
-  const { properties } = Schema.decodeUnknownSync(
-    Schema.Struct({
-      properties: Schema.Struct({
-        lens: Schema.Struct({ enum: Schema.Array(Schema.String) }),
-      }),
-    })
-  )(toolInput);
-
-  const expectedRefs = [...properties.lens.enum, "triage"]
-    .map((n) => `${n}.md`)
-    .toSorted();
-
-  assert.deepEqual(
-    refFiles,
-    expectedRefs,
-    "references cover the tool's advertised lenses and triage"
-  );
-
-  for (const file of refFiles) {
-    assert.ok(
-      skill.content.includes(`references/${file}`),
-      `SKILL.md links references/${file}`
-    );
-  }
-});
-
-test("bundled registration preserves existing agent and skill overrides", async () => {
-  const dir = repo();
-
-  const agent: Types.DeepMutable<Agent.Info> = {
-    ...Agent.Info.default(Agent.ID.make("directorate_liaison")),
-    system: "Custom review instructions",
-  };
-
-  const skill = Skill.Info.make({
-    autoinvoke: true,
-    content: "Custom lens instructions",
-    id: Skill.ID.make("directorate-lenses"),
-    name: Skill.Name.make("Custom lenses"),
-    path: Skill.Info.fields.path.make(path.join(dir, "SKILL.md")),
-  });
-
-  const { agents, skills } = await harness(
-    dir,
-    undefined,
-    undefined,
-    undefined,
-    {
-      agent,
-      skill,
-    }
-  );
-
-  assert.deepEqual(agents.get(agent.id), agent);
-  assert.deepEqual(skills.get(skill.id), skill);
-  assert.deepEqual([...agents.keys()].toSorted(), [
-    "directorate_auditor",
-    "directorate_compliance",
-    "directorate_liaison",
-    "directorate_seat",
-  ]);
-});
-
-test("directorate_export archives every generation and available session trace for one seal", async () => {
-  const dir = repo();
-  const { call, prompts, requests, S } = await exportHarness(dir);
-
-  const { content } = await call("directorate_seal", {
-    target: { kind: "local" },
-  });
-
-  const id = sealOf(content);
-  const reviewDir = path.join(state, id);
-  const oldOwner = SessionIdSchema.make(S("old-lead"));
-  // A legacy review can still contain artifacts from several generations.
-  cpSync(
-    path.join(reviewDir, "diff.patch"),
-    path.join(reviewDir, "diff.g1.patch")
-  );
-  cpSync(
-    path.join(reviewDir, "snapshot"),
-    path.join(reviewDir, "snapshot.g1"),
-    { recursive: true }
-  );
-  writeFileSync(
-    path.join(reviewDir, "snapshot.g1", "src/a.ts"),
-    "export const a = 3\n"
-  );
-  const child = S("seat");
-  const absent = S("missing");
-  const s = sealJson(id);
-
-  const run = {
-    agent: "directorate_seat",
-    call: CallIdSchema.make("call-1"),
-    prompt: "private prompt",
-    startedAt: s.createdAt,
-  } as const;
-
-  writeFileSync(
-    path.join(reviewDir, "seal.json"),
-    Schema.encodeSync(SealJson)(
-      Seal.make({
-        ...s,
-        children: [
-          new Dispatch({ ...run, session: child, status: "completed" }),
-          new Dispatch({
-            ...run,
-            call: CallIdSchema.make("call-2"),
-            session: child,
-            status: "completed",
-          }),
-          new Dispatch({
-            ...run,
-            call: CallIdSchema.make("call-3"),
-            session: absent,
-            status: "completed",
-          }),
-        ],
-        gen: 1,
-        previousOwnerSessions: [oldOwner],
-        reportedAt: s.createdAt,
-      })
-    )
-  );
-  writeFileSync(path.join(reviewDir, "report.md"), "# Saved Directive\n");
-  writeFileSync(
-    path.join(reviewDir, ".directorate-write-orphan"),
-    "not a review artifact"
-  );
-
-  const invoke = (seal: string) =>
-    call("directorate_export", { seal }, "build", "requester");
-
-  await assert.rejects(invoke("directorate-../outside"), /Unknown seal id/u);
-  const exported = await invoke(id);
-  assert.deepEqual(requests.at(-1), {
-    action: "directorate_export",
-    resources: [id],
-  });
-
-  const output = path.join(state, "exports");
-  const archives = readdirSync(output);
-  assert.equal(archives.length, 1, "staging directory is cleaned up");
-  const archive = path.join(output, present(archives[0]));
-
-  const files = await readArchive(archive);
-  const unzip = (name: string) => present(files.get(name));
-
-  if (process.platform !== "win32") {
-    assert.equal(statSync(archive).mode % 0o1000, 0o600);
-  }
-
-  const manifest = JSON.parse(unzip("manifest.json"));
-  assert.equal(manifest.seal, id);
-  assert.deepEqual(manifest.missingArtifacts, []);
-  assert.deepEqual(
-    manifest.sessions.map((session: { id: string }) => session.id),
-    [S("lead"), oldOwner, child, absent]
-  );
-  assert.match(
-    manifest.sessions.at(-1).error,
-    /Could not export transcript or event log/u
-  );
-  assert.deepEqual(manifest.artifacts, [
-    "seal/diff.g1.patch",
-    "seal/diff.patch",
-    "seal/ledger.json",
-    "seal/report.md",
-    "seal/seal.json",
-    "seal/snapshot",
-    "seal/snapshot.g1",
-  ]);
-  assert.equal(unzip("seal/report.md"), "# Saved Directive\n");
-  assert.match(unzip("seal/snapshot/src/a.ts"), /a = 2/u);
-  assert.match(unzip("seal/snapshot.g1/src/a.ts"), /a = 3/u);
-  assert.match(unzip(`sessions/${child}.json`), /private transcript/u);
-  assert.match(unzip(`sessions/${child}.sse`), /session\.created/u);
-  assert.match(exported.content, /unredacted.*Nothing was uploaded/u);
-  assert.equal(prompts.length, 0);
-});
-
-test("/directorate-export forwards the request and the agent can list review dates across linked worktrees", async () => {
-  const dir = repo();
-  const linked = path.join(dir, "linked workspace");
-  fixtureGit(dir, ["worktree", "add", "-q", "--detach", linked]);
-
-  const { call, commands, prompts, S } = await harness(dir);
-
-  const { content } = await call("directorate_seal", {
-    target: { kind: "local" },
-  });
-
-  const first = sealOf(content);
-  const template = sealJson(first);
-
-  const seed = (suffix: string, location: string, daysAgo: number) => {
-    const id = SealIdSchema.make(`directorate-20261025000000-${suffix}`);
-    const directory = path.join(state, id);
-
-    const createdAt = DateTime.subtract(DateTime.nowUnsafe(), {
-      days: daysAgo,
+      return yield* sealJson(sealOf(result.content));
     });
 
-    mkdirSync(directory);
-    writeFileSync(
-      path.join(directory, "seal.json"),
-      Schema.encodeSync(SealJson)(
+    const branch = yield* seal("branch");
+    assert.match(
+      branch.description,
+      /branch 1 commit ahead of main plus local changes/u
+    );
+    assert.deepEqual(
+      branch.files.map((file: { path: string }) => file.path),
+      ["src/a.ts", "src/b.ts"]
+    );
+
+    yield* writeText(
+      globalSettings,
+      JSON.stringify({ default_scope: "local" })
+    );
+    const local = yield* seal("global");
+    assert.deepEqual(
+      local.files.map((file: { path: string }) => file.path),
+      ["src/b.ts"]
+    );
+
+    yield* Effect.promise(() =>
+      call(
+        "directorate_configure",
+        {
+          action: "write",
+          scope: "project",
+          settings: { default_scope: "repository" },
+        },
+        "build"
+      )
+    );
+    const targetResult = yield* seal("project");
+    assert.equal(targetResult.target.kind, "paths");
+    const baseShaResult = yield* seal("explicit", { scope: "local" });
+    assert.equal(baseShaResult.baseSha, local.baseSha);
+    const targetResult2 = yield* seal("target", { target: { kind: "commit" } });
+    assert.equal(targetResult2.target.kind, "commit");
+
+    yield* Effect.promise(() =>
+      assert.rejects(
+        runScoped(
+          seal("ambiguous", { scope: "branch", target: { kind: "local" } })
+        ),
+        /Pass either scope or target/u
+      )
+    );
+  })
+);
+
+test(
+  "the plugin registers bundled review agents and skill without discovery files",
+  scopedTest(function* registersBundledAssets() {
+    const path = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+
+    const { agents, skills, tools } = yield* Effect.promise(() =>
+      harness(repo())
+    );
+
+    for (const [id, mode, hidden] of [
+      ["directorate_liaison", "all", false],
+      ["directorate_auditor", "subagent", true],
+      ["directorate_seat", "subagent", true],
+      ["directorate_compliance", "subagent", true],
+    ] as const) {
+      const agent = present(agents.get(id));
+      assert.equal(agent.mode, mode, id);
+      assert.equal(agent.hidden, hidden, id);
+      assert.ok(agent.system?.startsWith("# "), id);
+    }
+
+    const skill = skills.get("directorate-lenses");
+    assert.ok(skill);
+    assert.equal(skill.autoinvoke, false);
+    assert.match(skill.content, /^# Directorate lenses/u);
+    assert.ok(
+      (yield* fs.stat(path.join(skill.path, "../references/triage.md")))
+        .type === "File"
+    );
+
+    // Verify bundled skill conforms to agentskills.io constraints and stays in sync with LENSES.
+    const rawSkill = yield* fs.readFileString(skill.path);
+    const lines = rawSkill.split(/\r?\n/u);
+    assert.ok(lines.length < 500, `SKILL.md is ${lines.length} lines (<500)`);
+    const fmMatch = /^---\r?\n(?<yaml>[\s\S]*?)\r?\n---\r?\n/u.exec(rawSkill);
+    assert.ok(fmMatch?.groups?.["yaml"], "SKILL.md has YAML frontmatter");
+
+    const PortableFrontmatter = Schema.Struct({
+      "allowed-tools": Schema.optionalKey(Schema.String),
+      compatibility: Schema.optionalKey(Schema.String),
+      description: Schema.String,
+      license: Schema.optionalKey(Schema.String),
+      metadata: Schema.optionalKey(
+        Schema.Record(
+          Schema.String,
+          Schema.Union([Schema.String, Schema.Boolean])
+        )
+      ),
+      name: Schema.String,
+    });
+
+    const fm = Schema.decodeUnknownSync(PortableFrontmatter)(
+      Yaml.parse(fmMatch.groups["yaml"]),
+      { onExcessProperty: "error" }
+    );
+
+    assert.equal(fm.name, path.basename(path.dirname(skill.path)));
+    assert.ok(fm.description.length >= 1 && fm.description.length <= 1024);
+    assert.doesNotMatch(fm.description, /[<>]/u);
+
+    const refDir = path.join(path.dirname(skill.path), "references");
+
+    const refFiles = (yield* fs.readDirectory(refDir))
+      .filter((f) => f.endsWith(".md"))
+      .toSorted();
+
+    const ledgerAdd = present(tools.get("directorate_ledger_add"));
+    const { schema: toolInput } = Schema.toJsonSchemaDocument(ledgerAdd.input);
+
+    const { properties } = Schema.decodeUnknownSync(
+      Schema.Struct({
+        properties: Schema.Struct({
+          lens: Schema.Struct({ enum: Schema.Array(Schema.String) }),
+        }),
+      })
+    )(toolInput);
+
+    const expectedRefs = [...properties.lens.enum, "triage"]
+      .map((n) => `${n}.md`)
+      .toSorted();
+
+    assert.deepEqual(
+      refFiles,
+      expectedRefs,
+      "references cover the tool's advertised lenses and triage"
+    );
+
+    for (const file of refFiles) {
+      assert.ok(
+        skill.content.includes(`references/${file}`),
+        `SKILL.md links references/${file}`
+      );
+    }
+  })
+);
+
+test(
+  "bundled registration preserves existing agent and skill overrides",
+  scopedTest(function* preservesBundledOverrides() {
+    const path = yield* Path.Path;
+    const dir = repo();
+
+    const agent: Types.DeepMutable<Agent.Info> = {
+      ...Agent.Info.default(Agent.ID.make("directorate_liaison")),
+      system: "Custom review instructions",
+    };
+
+    const skill = Skill.Info.make({
+      autoinvoke: true,
+      content: "Custom lens instructions",
+      id: Skill.ID.make("directorate-lenses"),
+      name: Skill.Name.make("Custom lenses"),
+      path: Skill.Info.fields.path.make(path.join(dir, "SKILL.md")),
+    });
+
+    const { agents, skills } = yield* Effect.promise(() =>
+      harness(dir, undefined, undefined, undefined, {
+        agent,
+        skill,
+      })
+    );
+
+    assert.deepEqual(agents.get(agent.id), agent);
+    assert.deepEqual(skills.get(skill.id), skill);
+    assert.deepEqual([...agents.keys()].toSorted(), [
+      "directorate_auditor",
+      "directorate_compliance",
+      "directorate_liaison",
+      "directorate_seat",
+    ]);
+  })
+);
+
+test(
+  "directorate_export archives every generation and available session trace for one seal",
+  scopedTest(function* archivesGenerations() {
+    const path = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+    const dir = repo();
+
+    const { call, prompts, requests, S } = yield* Effect.promise(() =>
+      exportHarness(dir)
+    );
+
+    const { content } = yield* Effect.promise(() =>
+      call("directorate_seal", {
+        target: { kind: "local" },
+      })
+    );
+
+    const id = sealOf(content);
+    const reviewDir = path.join(state, id);
+    const oldOwner = SessionIdSchema.make(S("old-lead"));
+    // A legacy review can still contain artifacts from several generations.
+    yield* fs.copy(
+      path.join(reviewDir, "diff.patch"),
+      path.join(reviewDir, "diff.g1.patch")
+    );
+    yield* fs.copy(
+      path.join(reviewDir, "snapshot"),
+      path.join(reviewDir, "snapshot.g1")
+    );
+    yield* fs.writeFileString(
+      path.join(reviewDir, "snapshot.g1", "src/a.ts"),
+      "export const a = 3\n"
+    );
+    const child = S("seat");
+    const absent = S("missing");
+    const s = yield* sealJson(id);
+
+    const run = {
+      agent: "directorate_seat",
+      call: CallIdSchema.make("call-1"),
+      prompt: "private prompt",
+      startedAt: s.createdAt,
+    } as const;
+
+    yield* fs.writeFileString(
+      path.join(reviewDir, "seal.json"),
+      yield* Schema.encodeEffect(SealJson)(
         Seal.make({
-          ...template,
-          createdAt,
-          id,
-          ownerSession: undefined,
-          repo: fixtureGit(location, ["rev-parse", "--show-toplevel"]).trim(),
+          ...s,
+          children: [
+            new Dispatch({ ...run, session: child, status: "completed" }),
+            new Dispatch({
+              ...run,
+              call: CallIdSchema.make("call-2"),
+              session: child,
+              status: "completed",
+            }),
+            new Dispatch({
+              ...run,
+              call: CallIdSchema.make("call-3"),
+              session: absent,
+              status: "completed",
+            }),
+          ],
+          gen: 1,
+          previousOwnerSessions: [oldOwner],
+          reportedAt: s.createdAt,
         })
       )
     );
-    writeFileSync(path.join(directory, "diff.patch"), `patch for ${id}`);
+    yield* fs.writeFileString(
+      path.join(reviewDir, "report.md"),
+      "# Saved Directive\n"
+    );
+    yield* fs.writeFileString(
+      path.join(reviewDir, ".directorate-write-orphan"),
+      "not a review artifact"
+    );
 
-    return id;
-  };
+    const invoke = (seal: string) =>
+      call("directorate_export", { seal }, "build", "requester");
 
-  const recent = seed("000001", dir, 24);
-  const worktree = seed("000002", linked, 5);
-  const old = seed("000003", dir, 40);
-  const unrelated = seed("000004", repo(), 5);
-  writeFileSync(
-    path.join(state, first, "seal.json"),
-    Schema.encodeSync(SealJson)(
-      Seal.make({ ...template, ownerSession: undefined })
-    )
-  );
+    yield* Effect.promise(() =>
+      assert.rejects(invoke("directorate-../outside"), /Unknown seal id/u)
+    );
+    const exported = yield* Effect.promise(() => invoke(id));
+    assert.deepEqual(requests.at(-1), {
+      action: "directorate_export",
+      resources: [id],
+    });
 
-  const exportCommand = present(commands.get("directorate-export"));
+    const output = path.join(state, "exports");
+    const archives = yield* fs.readDirectory(output);
+    assert.equal(archives.length, 1, "staging directory is cleaned up");
+    const archive = path.join(output, present(archives[0]));
 
-  const invoke = (text: string) =>
-    runPromise(
+    const files = yield* readArchive(archive);
+    const unzip = (name: string) => present(files.get(name));
+
+    if (process.platform !== "win32") {
+      assert.equal((yield* fs.stat(archive)).mode % 0o1000, 0o600);
+    }
+
+    const manifest = JSON.parse(unzip("manifest.json"));
+    assert.equal(manifest.seal, id);
+    assert.deepEqual(manifest.missingArtifacts, []);
+    assert.deepEqual(
+      manifest.sessions.map((session: { id: string }) => session.id),
+      [S("lead"), oldOwner, child, absent]
+    );
+    assert.match(
+      manifest.sessions.at(-1).error,
+      /Could not export transcript or event log/u
+    );
+    assert.deepEqual(manifest.artifacts, [
+      "seal/diff.g1.patch",
+      "seal/diff.patch",
+      "seal/ledger.json",
+      "seal/report.md",
+      "seal/seal.json",
+      "seal/snapshot",
+      "seal/snapshot.g1",
+    ]);
+    assert.equal(unzip("seal/report.md"), "# Saved Directive\n");
+    assert.match(unzip("seal/snapshot/src/a.ts"), /a = 2/u);
+    assert.match(unzip("seal/snapshot.g1/src/a.ts"), /a = 3/u);
+    assert.match(unzip(`sessions/${child}.json`), /private transcript/u);
+    assert.match(unzip(`sessions/${child}.sse`), /session\.created/u);
+    assert.match(exported.content, /unredacted.*Nothing was uploaded/u);
+    assert.equal(prompts.length, 0);
+  })
+);
+
+test(
+  "/directorate-export forwards the request and the agent can list review dates across linked worktrees",
+  scopedTest(function* listsLinkedWorktrees() {
+    const path = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+    const dir = repo();
+    const linked = path.join(dir, "linked workspace");
+    fixtureGit(dir, ["worktree", "add", "-q", "--detach", linked]);
+
+    const { call, commands, prompts, S } = yield* Effect.promise(() =>
+      harness(dir)
+    );
+
+    const { content } = yield* Effect.promise(() =>
+      call("directorate_seal", {
+        target: { kind: "local" },
+      })
+    );
+
+    const first = sealOf(content);
+    const template = yield* sealJson(first);
+
+    const now = yield* DateTime.now;
+
+    const seed = Effect.fnUntraced(function* seed(
+      suffix: string,
+      location: string,
+      daysAgo: number
+    ) {
+      const id = SealIdSchema.make(`directorate-20261025000000-${suffix}`);
+      const directory = path.join(state, id);
+
+      const createdAt = DateTime.subtract(now, {
+        days: daysAgo,
+      });
+
+      yield* fs.makeDirectory(directory);
+      yield* fs.writeFileString(
+        path.join(directory, "seal.json"),
+        yield* Schema.encodeEffect(SealJson)(
+          Seal.make({
+            ...template,
+            createdAt,
+            id,
+            ownerSession: undefined,
+            repo: fixtureGit(location, ["rev-parse", "--show-toplevel"]).trim(),
+          })
+        )
+      );
+      yield* fs.writeFileString(
+        path.join(directory, "diff.patch"),
+        `patch for ${id}`
+      );
+
+      return id;
+    });
+
+    const recent = yield* seed("000001", dir, 24);
+    const worktree = yield* seed("000002", linked, 5);
+    const old = yield* seed("000003", dir, 40);
+    const unrelated = yield* seed("000004", repo(), 5);
+    yield* fs.writeFileString(
+      path.join(state, first, "seal.json"),
+      yield* Schema.encodeEffect(SealJson)(
+        Seal.make({ ...template, ownerSession: undefined })
+      )
+    );
+
+    const exportCommand = present(commands.get("directorate-export"));
+
+    const invoke = (text: string) =>
       exportCommand.execute({
         delivery: "queue",
         prompt: { text },
         sessionID: Session.ID.make(S("requester")),
+      });
+
+    const request = "everything in this project in the last month";
+    yield* invoke(request);
+    assert.equal(prompts.length, 1);
+    const submitted = present(prompts[0]);
+    assert.ok(
+      submitted.text.endsWith(`<user_request>\n${request}\n</user_request>`)
+    );
+    assert.match(submitted.text, /more than 3 reviews.*confirm/u);
+    assert.match(
+      submitted.text,
+      /directorate_export once per matching seal ID/u
+    );
+    assert.match(submitted.text, /Do not open, attach, or upload/u);
+
+    const list = async (before?: string) => {
+      const result = await call(
+        "directorate_export_list",
+        before ? { before } : {},
+        "build",
+        "requester"
+      );
+
+      return JSON.parse(result.content);
+    };
+
+    const page = yield* Effect.promise(() => list());
+    const ids = page.reviews.map((review: { seal: string }) => review.seal);
+    assert.deepEqual(new Set(ids), new Set([first, recent, worktree, old]));
+    assert.ok(!ids.includes(unrelated));
+    assert.ok(
+      page.reviews.every((review: { createdAt: string }) =>
+        Number.isFinite(Date.parse(review.createdAt))
+      )
+    );
+    const earlier = yield* Effect.promise(() => list(worktree));
+
+    assert.deepEqual(
+      earlier.reviews.map((review: { seal: string }) => review.seal),
+      [recent]
+    );
+  })
+);
+
+test(
+  "directorate_export lists the owner's reads under its session, not as a missing session",
+  scopedTest(function* archivesOwnerReads() {
+    const path = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+    const dir = repo();
+    const { call, S } = yield* Effect.promise(() => exportHarness(dir));
+
+    const { content } = yield* Effect.promise(() =>
+      call("directorate_seal", {
+        target: { kind: "local" },
       })
     );
 
-  const request = "everything in this project in the last month";
-  await invoke(request);
-  assert.equal(prompts.length, 1);
-  const submitted = present(prompts[0]);
-  assert.ok(
-    submitted.text.endsWith(`<user_request>\n${request}\n</user_request>`)
-  );
-  assert.match(submitted.text, /more than 3 reviews.*confirm/u);
-  assert.match(submitted.text, /directorate_export once per matching seal ID/u);
-  assert.match(submitted.text, /Do not open, attach, or upload/u);
-
-  const list = async (before?: string) => {
-    const result = await call(
-      "directorate_export_list",
-      before ? { before } : {},
-      "build",
-      "requester"
+    const id = sealOf(content);
+    yield* Effect.promise(() => call("directorate_diff", { seal: id }));
+    assert.ok(
+      (yield* sealJson(id)).regions.some((r) => r.readBy.includes("owner"))
     );
 
-    return JSON.parse(result.content);
-  };
-
-  const page = await list();
-  const ids = page.reviews.map((review: { seal: string }) => review.seal);
-  assert.deepEqual(new Set(ids), new Set([first, recent, worktree, old]));
-  assert.ok(!ids.includes(unrelated));
-  assert.ok(
-    page.reviews.every((review: { createdAt: string }) =>
-      Number.isFinite(Date.parse(review.createdAt))
-    )
-  );
-  const earlier = await list(worktree);
-
-  assert.deepEqual(
-    earlier.reviews.map((review: { seal: string }) => review.seal),
-    [recent]
-  );
-});
-
-test("directorate_export lists the owner's reads under its session, not as a missing session", async () => {
-  const dir = repo();
-  const { call, S } = await exportHarness(dir);
-
-  const { content } = await call("directorate_seal", {
-    target: { kind: "local" },
-  });
-
-  const id = sealOf(content);
-  await call("directorate_diff", { seal: id });
-  assert.ok(sealJson(id).regions.some((r) => r.readBy.includes("owner")));
-
-  const exported = await call(
-    "directorate_export",
-    { seal: id },
-    "build",
-    "requester"
-  );
-
-  const output = path.join(state, "exports");
-
-  const archive = path.join(
-    output,
-    present(readdirSync(output).find((name) => name.startsWith(`${id}-`)))
-  );
-
-  const files = await readArchive(archive);
-  const manifest = JSON.parse(present(files.get("manifest.json")));
-
-  assert.deepEqual(manifest.sessions, [
-    {
-      id: S("lead"),
-      log: `sessions/${S("lead")}.sse`,
-      transcript: `sessions/${S("lead")}.json`,
-    },
-  ]);
-  assert.doesNotMatch(exported.content, /unavailable/u);
-});
-
-test("directorate_export_list pages by nextBefore through every review once, newest first", async () => {
-  const dir = repo();
-  const { call } = await harness(dir);
-
-  const { content } = await call("directorate_seal", {
-    target: { kind: "local" },
-  });
-
-  const first = sealOf(content);
-  const template = sealJson(first);
-
-  const seeded = Array.from({ length: EXPORT_PAGE_SIZE + 2 }, (_, n) => {
-    const id = SealIdSchema.make(
-      `directorate-20261026000000-e${n.toString(16).padStart(5, "0")}`
+    const exported = yield* Effect.promise(() =>
+      call("directorate_export", { seal: id }, "build", "requester")
     );
 
-    mkdirSync(path.join(state, id));
-    writeFileSync(
-      path.join(state, id, "seal.json"),
-      Schema.encodeSync(SealJson)(
-        Seal.make({ ...template, id, ownerSession: undefined })
+    const output = path.join(state, "exports");
+    const archives = yield* fs.readDirectory(output);
+
+    const archive = path.join(
+      output,
+      present(archives.find((name) => name.startsWith(`${id}-`)))
+    );
+
+    const files = yield* readArchive(archive);
+    const manifest = JSON.parse(present(files.get("manifest.json")));
+
+    assert.deepEqual(manifest.sessions, [
+      {
+        id: S("lead"),
+        log: `sessions/${S("lead")}.sse`,
+        transcript: `sessions/${S("lead")}.json`,
+      },
+    ]);
+    assert.doesNotMatch(exported.content, /unavailable/u);
+  })
+);
+
+test(
+  "directorate_export_list pages by nextBefore through every review once, newest first",
+  scopedTest(function* pagesRetainedHistory() {
+    const path = yield* Path.Path;
+    const dir = repo();
+    const { call } = yield* Effect.promise(() => harness(dir));
+
+    const { content } = yield* Effect.promise(() =>
+      call("directorate_seal", {
+        target: { kind: "local" },
+      })
+    );
+
+    const first = sealOf(content);
+    const template = yield* sealJson(first);
+
+    const seeded = Array.from({ length: EXPORT_PAGE_SIZE + 2 }, (_, n) =>
+      SealIdSchema.make(
+        `directorate-20261026000000-e${n.toString(16).padStart(5, "0")}`
       )
     );
 
-    return id;
-  });
+    for (const id of seeded) {
+      yield* writeText(
+        path.join(state, id, "seal.json"),
+        yield* Schema.encodeEffect(SealJson)(
+          Seal.make({ ...template, id, ownerSession: undefined })
+        )
+      );
+    }
 
-  // Each page needs the previous page's cursor, so walk them one at a time.
-  const walk = async (before?: string): Promise<string[][]> => {
-    const result = await call(
-      "directorate_export_list",
-      before ? { before } : {},
-      "build",
-      "requester"
-    );
+    // Each page needs the previous page's cursor, so walk them one at a time.
+    const walk = async (before?: string): Promise<string[][]> => {
+      const result = await call(
+        "directorate_export_list",
+        before ? { before } : {},
+        "build",
+        "requester"
+      );
 
-    const page = JSON.parse(result.content);
-    const ids = page.reviews.map((review: { seal: string }) => review.seal);
+      const page = JSON.parse(result.content);
+      const ids = page.reviews.map((review: { seal: string }) => review.seal);
 
-    return page.nextBefore === undefined
-      ? [ids]
-      : [ids, ...(await walk(page.nextBefore))];
-  };
+      return page.nextBefore === undefined
+        ? [ids]
+        : [ids, ...(await walk(page.nextBefore))];
+    };
 
-  const pages = await walk();
+    const pages = yield* Effect.promise(() => walk());
 
-  assert.ok(pages.length > 1, "the retained history needs a continuation");
-  assert.deepEqual(pages.flat(), [first, ...seeded].toSorted().toReversed());
-});
+    assert.ok(pages.length > 1, "the retained history needs a continuation");
+    assert.deepEqual(pages.flat(), [first, ...seeded].toSorted().toReversed());
+  })
+);
 
 test("/directorate-review forwards free-form requests and only offers setup questions for a bare command", async () => {
   const { commands, prompts, S } = await harness(repo());
