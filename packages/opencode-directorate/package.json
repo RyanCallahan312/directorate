@@ -36,7 +36,7 @@
     "test": "bun test/run.ts",
     "test:all": "bun test/run.ts --all",
     "test:changed": "bun test/changed.ts --run",
-    "test:file": "bun test --timeout 60000",
+    "test:file": "bun test/run.ts --file",
     "typecheck": "effect-tsgo tsc --noEmit",
     "verify": "bun run --cwd ../.. ci"
   },

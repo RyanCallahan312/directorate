@@ -446,6 +446,20 @@ const packageTests = (
     testBin,
   });
 
+export const ciPackageSuites = [
+  {
+    name: "Product — package tests (native Git)",
+    nativeGit: true,
+    suite: "product",
+  },
+  {
+    name: "Compatibility — stored formats, overlap, package contract, and host conformance",
+    suite: "compatibility",
+  },
+  { name: "Harness — package fixtures and infrastructure", suite: "harness" },
+  { name: "Engineering policy — package tests", suite: "policy" },
+] as const;
+
 const all = <R>(
   tasks: readonly Effect.Effect<void, StageError, R>[],
   concurrency: number
@@ -465,26 +479,14 @@ const ci = all(
       Effect.flatMap((config) =>
         all(
           [
-            packageTests(
-              "Product — package tests (native Git)",
-              config,
-              ["--suite", "product"],
-              true
+            ...ciPackageSuites.map((suite) =>
+              packageTests(
+                suite.name,
+                config,
+                ["--suite", suite.suite],
+                "nativeGit" in suite && suite.nativeGit
+              )
             ),
-            packageTests(
-              "Compatibility — stored formats, overlap, package contract, and host conformance",
-              config,
-              ["--suite", "compatibility"]
-            ),
-            packageTests(
-              "Harness — package fixtures and infrastructure",
-              config,
-              ["--suite", "harness"]
-            ),
-            packageTests("Engineering policy — package tests", config, [
-              "--suite",
-              "policy",
-            ]),
             stage("Harness — mutation controls", {
               args: ["test/controls/run.ts", "--ci", "--jobs", "12"],
               command: "bun",

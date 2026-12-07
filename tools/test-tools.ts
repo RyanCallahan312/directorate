@@ -1,5 +1,4 @@
-// Runs tools, CI/controls harness, skill, and oxlint-rule tests: everything runs on `bun test`
-// except `tools/oxlint/directorate/**/*.test.ts` (oxlint's `RuleTester` explicitly throws on non-Node runtimes).
+// oxlint's RuleTester requires Node; the other tools suites use the strict Bun runner.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
@@ -8,66 +7,72 @@ import { Effect } from "effect";
 
 import { testPath } from "../packages/opencode-directorate/test/ci/git-path.ts";
 import {
+  ciPackageSuites,
   platform,
   runBunTests,
 } from "../packages/opencode-directorate/test/ci/run.ts";
+import { planRun } from "../packages/opencode-directorate/test/run.ts";
+import {
+  packageTestMembershipIssues,
+  unassignedToolTests,
+} from "../packages/opencode-directorate/test/test-membership.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 
 interface Job {
   readonly args: readonly string[];
-  readonly command: string;
+  readonly command: "bun" | "node";
   readonly cwd?: string;
   readonly files: readonly string[];
   readonly label: string;
 }
 
-const jobs: readonly Job[] = [
+const planToolTestJobs = (directory: string): readonly Job[] => [
   {
     args: ["--timeout", "60000"],
-    command: process.execPath,
+    command: "bun",
     files: ["tools/revision.test.ts"],
     label: "tools/revision.test.ts",
   },
   {
     args: ["--max-concurrency=2", "--timeout", "60000"],
-    command: process.execPath,
+    command: "bun",
     files: ["packages/opencode-directorate/test/controls/harness.test.ts"],
     label: "controls/harness.test.ts",
   },
   {
     args: ["--max-concurrency=3", "--timeout", "60000"],
-    command: process.execPath,
+    command: "bun",
     files: ["packages/opencode-directorate/test/ci/run.test.ts"],
     label: "CI runner",
   },
   {
     args: ["--timeout", "60000"],
-    command: process.execPath,
+    command: "bun",
     files: ["tools/ci-reporters.test.ts"],
     label: "CI reporters",
   },
   {
     args: ["--timeout", "60000"],
-    command: process.execPath,
+    command: "bun",
     files: ["tools/effect-tsgo.test.ts"],
     label: "tools/effect-tsgo.test.ts",
   },
   {
     args: ["--timeout", "60000"],
-    command: process.execPath,
+    command: "bun",
     files: ["tools/oxlint-sentinels.test.ts"],
     label: "oxlint external rule sentinels",
   },
   {
     args: ["--timeout", "60000"],
-    command: process.execPath,
+    command: "bun",
     files: ["tools/doc-contract.test.ts"],
     label: "doc contracts",
   },
   {
     args: ["--timeout", "60000"],
-    command: process.execPath,
+    command: "bun",
     cwd: ".agents/skills/model-based-testing/scripts",
     files: ["coverage-branches.test.mjs", "parity-check.test.mjs"],
     label: "skill scripts",
@@ -80,32 +85,75 @@ const jobs: readonly Job[] = [
       "--test-timeout=60000",
     ],
     command: "node",
-    files: ["tools/oxlint/directorate/**/*.test.ts"],
+    files: [
+      ...new Bun.Glob("tools/oxlint/directorate/**/*.test.ts").scanSync({
+        cwd: directory,
+        dot: true,
+      }),
+    ].toSorted(),
     label: "oxlint rules",
   },
 ];
 
-export const validateToolTestCoverage = (directory: string) => {
-  const covered = new Set(
+const toolTestEntrypoints = (jobs: readonly Job[]) => {
+  const files = (command: Job["command"]) =>
     jobs.flatMap((job) =>
-      job.files.map((file) => path.resolve(directory, job.cwd ?? ".", file))
-    )
-  );
+      job.command === command
+        ? job.files.map((file) =>
+            path.posix.join(job.cwd ?? ".", file.replaceAll(path.sep, "/"))
+          )
+        : []
+    );
 
-  const missing = [
-    "tools/*.test.ts",
-    ".agents/skills/model-based-testing/scripts/*.test.*",
-  ]
-    .flatMap((pattern) => [
-      ...new Bun.Glob(pattern).scanSync({ cwd: directory, dot: true }),
-    ])
-    .filter((file) => !covered.has(path.resolve(directory, file)))
-    .toSorted();
+  return { bun: files("bun"), node: files("node") };
+};
+
+export const validateToolTestCoverage = (
+  directory: string,
+  jobs = planToolTestJobs(directory)
+) => {
+  const missing = unassignedToolTests(directory, toolTestEntrypoints(jobs));
 
   if (missing.length > 0) {
     throw new Error(
       `tools/test-tools.ts has no jobs for: ${missing.join(", ")}`
     );
+  }
+};
+
+const verifyMembership = (jobs: readonly Job[]) => {
+  validateToolTestCoverage(root, jobs);
+
+  const entries = toolTestEntrypoints(jobs);
+  const ci = ciPackageSuites.map(({ suite }) => planRun(["--suite", suite]));
+
+  for (const [label, plans] of [
+    ["CI package suites", ci],
+    ["test:all", [planRun(["--all"])]],
+  ] as const) {
+    const files = plans.flatMap(({ jobs: packageJobs }) =>
+      packageJobs.flatMap(({ job }) =>
+        job.namePattern === undefined
+          ? job.files.map((file) => `packages/opencode-directorate/${file}`)
+          : []
+      )
+    );
+
+    const splitWrappers = new Map(
+      plans.flatMap((plan) => [...plan.splitWrappers])
+    );
+
+    const issues = packageTestMembershipIssues(
+      root,
+      { ...entries, bun: [...entries.bun, ...files] },
+      splitWrappers
+    );
+
+    if (issues.length > 0) {
+      throw new Error(
+        `Test membership failed for ${label}:\n${issues.join("\n")}`
+      );
+    }
   }
 };
 
@@ -154,7 +202,11 @@ export const validateNodeTest = (
   }
 };
 
-const runJobs = async (gitPath: string, scratch: string) => {
+const runJobs = async (
+  jobs: readonly Job[],
+  gitPath: string,
+  scratch: string
+) => {
   const env = {
     ...process.env,
     DIRECTORATE_SYSTEM_TMPDIR: tmpdir(),
@@ -167,17 +219,21 @@ const runJobs = async (gitPath: string, scratch: string) => {
   };
 
   const runJob = async (job: Job) => {
-    const cwdArgs = job.cwd === undefined ? [] : ["--cwd", job.cwd];
-    const args = [...cwdArgs, ...job.args, ...job.files];
+    if (job.files.length === 0) {
+      throw new Error(`${job.label}: no test files selected`);
+    }
 
-    if (job.command === process.execPath) {
-      const result = await runBunTests(args, { cwd: root, env });
+    const cwd = path.resolve(root, job.cwd ?? ".");
+    const args = [...job.args, ...job.files.map((file) => `./${file}`)];
+
+    if (job.command === "bun") {
+      const result = await runBunTests(args, { cwd, env });
 
       return { ...result, label: job.label };
     }
 
     const proc = Bun.spawn([job.command, ...args], {
-      cwd: root,
+      cwd,
       env,
       stderr: "pipe",
       stdin: "ignore",
@@ -233,25 +289,31 @@ const runJobs = async (gitPath: string, scratch: string) => {
 };
 
 if (import.meta.main) {
-  validateToolTestCoverage(root);
+  const jobs = planToolTestJobs(root);
 
-  // On macOS, launching Bun from fixtures under the per-user system temp
-  // directory contends in the kernel. Give each run a private workspace here.
-  const cache = path.join(root, ".cache");
-  mkdirSync(cache, { recursive: true });
-  const scratch = mkdtempSync(path.join(cache, "test-tools-"));
+  if (process.argv[2] === "--verify-membership") {
+    verifyMembership(jobs);
+  } else {
+    validateToolTestCoverage(root, jobs);
 
-  try {
-    await Effect.runPromise(
-      testPath.pipe(
-        Effect.flatMap((gitPath) =>
-          Effect.promise(() => runJobs(gitPath, scratch))
-        ),
-        Effect.scoped,
-        Effect.provide(platform)
-      )
-    );
-  } finally {
-    rmSync(scratch, { force: true, recursive: true });
+    // On macOS, launching Bun from fixtures under the per-user system temp
+    // directory contends in the kernel. Give each run a private workspace here.
+    const cache = path.join(root, ".cache");
+    mkdirSync(cache, { recursive: true });
+    const scratch = mkdtempSync(path.join(cache, "test-tools-"));
+
+    try {
+      await Effect.runPromise(
+        testPath.pipe(
+          Effect.flatMap((gitPath) =>
+            Effect.promise(() => runJobs(jobs, gitPath, scratch))
+          ),
+          Effect.scoped,
+          Effect.provide(platform)
+        )
+      );
+    } finally {
+      rmSync(scratch, { force: true, recursive: true });
+    }
   }
 }

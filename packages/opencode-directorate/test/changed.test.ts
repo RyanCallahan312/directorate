@@ -11,6 +11,8 @@ import {
 import { devNull } from "node:os";
 import path from "node:path";
 
+import { Effect, Path } from "effect";
+
 import {
   changedFiles,
   controlsFallback,
@@ -22,9 +24,15 @@ import {
   selectTests,
   splitTestWrapper,
 } from "./changed.ts";
+import { runBunTests } from "./ci/run.ts";
+import { makeScratchDir, scopedTest, writeTree } from "./effect-test.ts";
 import { runSync } from "./process.ts";
 import { planRun } from "./run.ts";
 import { makeTestDir } from "./scratch.ts";
+import {
+  packageTestMembershipIssues,
+  unassignedToolTests,
+} from "./test-membership.ts";
 
 const pick = (...files: string[]) => selectTests(new Set(files));
 const controlReason = (file: string) => controlsFallback(new Set([file]));
@@ -35,7 +43,6 @@ test("changed discovery and deferrals match the runner's package plan", () => {
 
   const toolAndControlRoots = [
     "test/ci/run.test.ts",
-    "test/controls/fixtures/boundaries.test.ts",
     "test/controls/harness.test.ts",
   ];
 
@@ -60,6 +67,108 @@ test("changed discovery and deferrals match the runner's package plan", () => {
     deferred.toSorted()
   );
 });
+
+test("test membership covers the real CI package suites and tools jobs", () => {
+  const repo = path.resolve(packageRoot, "../..");
+
+  runSync([process.execPath, "tools/test-tools.ts", "--verify-membership"], {
+    cwd: repo,
+  });
+});
+
+test(
+  "test membership distinguishes runtime wrapper markers from omissions and unsupported placement",
+  scopedTest(function* membershipMarkers() {
+    const root = yield* makeScratchDir("directorate-test-membership-", {
+      realPath: true,
+    });
+
+    const paths = yield* Path.Path;
+    const pkg = paths.join(root, "packages/opencode-directorate");
+    const wrapper = "test/wrapper.test.ts";
+
+    const passing =
+      'import { test } from "bun:test";\ntest("leaf marker", () => {});\n';
+
+    yield* writeTree(pkg, {
+      [wrapper]: `
+import { test } from "bun:test";
+import "./wrapper/bare.ts";
+import "./wrapper/runtime.test.js";
+import type { Marker } from "./wrapper/type-only.test.ts";
+import { type Marker as NamedMarker } from "./wrapper/named-type-only.test.ts";
+test("wrapper marker", () => {});
+export type Markers = Marker | NamedMarker;
+`,
+      "test/wrapper/bare.ts": passing,
+      "test/wrapper/runtime.test.js": passing,
+      "test/wrapper/omitted.test.ts": passing,
+      "test/wrapper/type-only.test.ts": `${passing}export type Marker = string;`,
+      "test/wrapper/named-type-only.test.ts": `${passing}export type Marker = string;`,
+      "src/placed-here.test.ts": passing,
+      "test/controls/fixtures/boundaries.test.ts": passing,
+      "test/split.test.ts":
+        'import "./split/first.ts";\nimport "./split/second.ts";\n',
+      "test/split/first.ts": passing,
+      "test/split/second.ts": passing,
+    });
+    yield* writeTree(root, {
+      "tools/nested/omitted.test.js": passing,
+      "tools/oxlint/anti-slop/nested/vendored.test.ts": passing,
+    });
+
+    const result = yield* Effect.promise(() =>
+      runBunTests([`./${wrapper}`], { cwd: pkg })
+    );
+
+    assert.equal(result.failure, undefined, result.stderr);
+    assert.equal(result.passed, 3);
+
+    const entries = {
+      bun: [
+        `packages/opencode-directorate/${wrapper}`,
+        "packages/opencode-directorate/test/split/first.ts",
+        "packages/opencode-directorate/test/split/second.ts",
+      ],
+      node: [],
+    };
+
+    const split = new Map([
+      ["test/split.test.ts", ["test/split/first.ts", "test/split/second.ts"]],
+    ]);
+
+    const advice =
+      "Add a runtime import in test/wrapper.test.ts (or its executed wrapper), or move it to a top-level test/*.test.ts suite entry in test/run.ts.";
+
+    const expected = [
+      "src/placed-here.test.ts is outside the package test tree. Move it under test/ and register it in a runnable suite or wrapper in test/run.ts.",
+      `test/wrapper/named-type-only.test.ts is not executed by the package or tools test jobs. ${advice}`,
+      `test/wrapper/omitted.test.ts is not executed by the package or tools test jobs. ${advice}`,
+      `test/wrapper/type-only.test.ts is not executed by the package or tools test jobs. ${advice}`,
+    ];
+
+    assert.deepEqual(
+      packageTestMembershipIssues(root, entries, split),
+      expected
+    );
+    assert.deepEqual(
+      packageTestMembershipIssues(
+        root,
+        { ...entries, bun: entries.bun.slice(0, -1) },
+        split
+      ),
+      [
+        expected[0],
+        "test/split.test.ts has unexecuted split shards: test/split/second.ts. Register the missing shards in the package jobs in test/run.ts.",
+        ...expected.slice(1),
+      ]
+    );
+
+    assert.deepEqual(unassignedToolTests(root, entries), [
+      "tools/nested/omitted.test.js",
+    ]);
+  })
+);
 
 test("a moved port and renamed fixture fall back, and an updated alias reaches its new target", () => {
   const root = makeTestDir("directorate-alias-");

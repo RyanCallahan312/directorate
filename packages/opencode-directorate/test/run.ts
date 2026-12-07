@@ -9,12 +9,20 @@ import { Effect } from "effect";
 
 import {
   deferredTests,
+  needsGuiBuild,
   packageTestFiles,
   splitTestWrapper,
+  TEST_TIMEOUT_MS,
 } from "./changed.ts";
 import { testPath } from "./ci/git-path.ts";
 import type { AllowedSkip } from "./ci/run.ts";
-import { platform, runBunTests, scheduleJobs } from "./ci/run.ts";
+import {
+  ciPackageSuites,
+  platform,
+  runBunTests,
+  scheduleJobs,
+} from "./ci/run.ts";
+import { inheritSync } from "./process.ts";
 
 interface ShardSpec {
   readonly ciOnly?: boolean;
@@ -23,7 +31,7 @@ interface ShardSpec {
   readonly env?: Record<string, string>;
   readonly files: readonly string[];
   readonly includeSelectedLeaves?: true;
-  readonly namePattern?: string;
+  readonly namePattern?: string | undefined;
   readonly preload?: string;
 }
 
@@ -239,22 +247,16 @@ const priorityOrder = new Map(
   ].map((file, index) => [file, index])
 );
 
-const expandSuite = (file: string) => {
-  if (!splitSuites.has(file)) {
-    return [file];
-  }
-
-  const children = splitTestWrapper(file);
-
-  return children.length === 0 ? [file] : children;
-};
-
 const planJobs = (
   allFiles: readonly string[],
+  splitWrappers: ReadonlyMap<string, readonly string[]>,
   isolated: boolean,
   includeCiOnly: boolean
 ): readonly ShardSpec[] => {
-  const expanded = new Set(allFiles.flatMap(expandSuite));
+  const expanded = new Set(
+    allFiles.flatMap((file) => splitWrappers.get(file) ?? [file])
+  );
+
   const grouped = new Set<string>();
   const jobs: ShardSpec[] = [];
 
@@ -329,7 +331,7 @@ const runJob = (
   runBunTests(
     [
       "--timeout",
-      "60000",
+      String(TEST_TIMEOUT_MS),
       ...(job.preload === undefined ? [] : ["--preload", job.preload]),
       ...(job.concurrent ? ["--concurrent"] : []),
       ...(job.namePattern === undefined ? [] : ["-t", job.namePattern]),
@@ -360,7 +362,7 @@ if (process.platform === "win32") {
   });
 }
 
-const suiteNames = ["product", "compatibility", "harness", "policy"] as const;
+const suiteNames = ciPackageSuites.map(({ suite }) => suite);
 
 const suiteFor = (file: string): (typeof suiteNames)[number] => {
   switch (file) {
@@ -460,22 +462,80 @@ const replay = (
 };
 
 const runUnsharded = async (
+  fileOnly: boolean,
   args: string[],
   env: Record<string, string | undefined>
 ) => {
-  const result = await runBunTests(["--timeout", "60000", ...args], {
-    allowedSkips,
-    cwd: pkg,
-    env,
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    args,
+    options: {
+      "only-failures": { type: "boolean" },
+      "test-name-pattern": { short: "t", type: "string" },
+    },
   });
 
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
+  const files = positionals.map((file) =>
+    path.normalize(file).replaceAll(path.sep, "/")
+  );
 
-  if (result.failure !== undefined) {
-    console.error(result.failure);
-    process.exitCode = 1;
+  const [file] = files;
+  const namePattern = values["test-name-pattern"];
+
+  if (
+    files.length > 1 ||
+    (file === undefined && (fileOnly || namePattern === undefined))
+  ) {
+    throw new Error('Pass one test file, optionally with -t "<title>".');
   }
+
+  if (
+    file !== undefined &&
+    !(await Bun.file(path.resolve(pkg, file)).exists())
+  ) {
+    throw new Error(`Test file does not exist: ${file}`);
+  }
+
+  // A direct `-t` invocation without a path searches the package entry points.
+  const selected = file === undefined ? packageTestFiles(pkg) : files;
+
+  if (selected.length === 0) {
+    throw new Error("No package test files found.");
+  }
+
+  const relative = selected.map((entry) =>
+    path.isAbsolute(entry)
+      ? path.relative(pkg, entry).replaceAll(path.sep, "/")
+      : entry
+  );
+
+  const shard = bunShardGroups.find(
+    (entry) =>
+      entry.preload !== undefined &&
+      selected.length === 1 &&
+      relative.some((target) => entry.files.includes(target))
+  );
+
+  console.log(
+    `Partial package test run: ${file ?? "package entry points"}${namePattern === undefined ? "" : ` (-t ${JSON.stringify(namePattern)})`}`
+  );
+
+  if (needsGuiBuild(new Set(), relative)) {
+    const build = inheritSync([process.execPath, "run", "--silent", "build"], {
+      cwd: pkg,
+      env,
+    });
+
+    if (build !== 0) {
+      process.exitCode = build;
+
+      return;
+    }
+  }
+
+  const job = { ...shard, files: selected, namePattern };
+  const result = await runJob(job, pkg, env);
+  reportResults([{ index: 0, job, result }], undefined);
 };
 
 export const planRun = (args: string[]) => {
@@ -493,6 +553,8 @@ export const planRun = (args: string[]) => {
   const selecting = mode === "--selected";
   const selected = selecting ? args.slice(1) : stress?.files;
 
+  const splitWrappers = new Map<string, readonly string[]>();
+
   const allFiles = (
     selected !== undefined && (selecting || selected.length > 0)
       ? [
@@ -503,16 +565,32 @@ export const planRun = (args: string[]) => {
           ),
         ]
       : packageTestFiles(pkg)
-          .flatMap((file) =>
-            suite !== undefined && file === machineChecks
-              ? machineSuiteLeaves(pkg)
-              : [file]
-          )
+          .flatMap((file) => {
+            if (suite !== undefined && file === machineChecks) {
+              const leaves = machineSuiteLeaves(pkg);
+              splitWrappers.set(file, leaves);
+
+              return leaves;
+            }
+
+            return [file];
+          })
           .filter((file) => suite === undefined || suiteFor(file) === suite)
   ).toSorted();
 
+  for (const file of allFiles) {
+    if (splitSuites.has(file)) {
+      const children = splitTestWrapper(file);
+
+      if (children.length > 0) {
+        splitWrappers.set(file, children);
+      }
+    }
+  }
+
   const jobs = planJobs(
     allFiles,
+    splitWrappers,
     stress !== undefined && selected !== undefined && selected.length > 0,
     mode !== undefined
   )
@@ -525,7 +603,7 @@ export const planRun = (args: string[]) => {
     throw new Error(`No test jobs selected (shard ${stress?.shard ?? "all"})`);
   }
 
-  return { files: allFiles, jobs, stress };
+  return { files: allFiles, jobs, splitWrappers, stress };
 };
 
 const runShards = async (
@@ -533,6 +611,25 @@ const runShards = async (
   env: Record<string, string | undefined>
 ) => {
   const { jobs, stress } = planRun(args);
+  const [mode, suite] = args;
+
+  if (mode === undefined) {
+    console.log(
+      "Fast package tests. Deferred: compatibility (cross-release wire and restart upgrade), policy (compiler checks)."
+    );
+  } else if (mode === "--all") {
+    console.log(
+      "Complete package tests, including deferred compatibility and policy checks."
+    );
+  } else if (mode === "--suite") {
+    console.log(`Package test suite: ${suite}.`);
+  }
+
+  if (mode === undefined || mode === "--all") {
+    console.log(
+      "Separate checks: tools tests, mutation controls, release qualification, and stress."
+    );
+  }
 
   const concurrency =
     stress?.concurrency ?? Math.min(availableParallelism(), 8);
@@ -649,11 +746,23 @@ if (import.meta.main) {
     const args = process.argv.slice(2);
     const [mode] = args;
 
+    if (mode === "--all" && args.length !== 1) {
+      throw new Error(
+        "--all does not accept file or name filters; use test:file for a partial run."
+      );
+    }
+
     const sharded =
       mode === undefined ||
       ["--all", "--stress-seed", "--suite", "--selected"].includes(mode);
 
-    await (sharded ? runShards(args, env) : runUnsharded(args, env));
+    await (sharded
+      ? runShards(args, env)
+      : runUnsharded(
+          mode === "--file",
+          mode === "--file" ? args.slice(1) : args,
+          env
+        ));
   } finally {
     rmSync(runCache, { force: true, recursive: true });
   }

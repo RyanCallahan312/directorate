@@ -452,6 +452,43 @@ const importAt = (tokens: readonly Token[], index: number) => {
     : { specifier: sideEffect, registersTests: false };
 };
 
+const runtimeImportsScanner = new Bun.Transpiler({ loader: "ts" });
+
+/** Membership follows eager value imports, unlike the change dependency graph. */
+export const runtimeTestSource = (file: string) => {
+  const source = statSync(file, { throwIfNoEntry: false })?.isFile()
+    ? readFileSync(file, "utf-8")
+    : "";
+
+  const imports = runtimeImportsScanner
+    .scanImports(source)
+    .values()
+    .filter(
+      ({ kind, path: specifier }) =>
+        kind === "import-statement" && /^\.\.?\//u.test(specifier)
+    )
+    .map(({ path: specifier }) => specifier)
+    .toArray();
+
+  const { tokens } = tokenize(source);
+
+  const registersTests = tokens.some((token, index) => {
+    if (
+      token.kind !== "code" ||
+      token.text !== "import" ||
+      codeAt(tokens, index - 1, ".")
+    ) {
+      return false;
+    }
+
+    const binding = importAt(tokens, index);
+
+    return binding?.specifier === "bun:test" && binding.registersTests;
+  });
+
+  return { imports, registersTests };
+};
+
 const fileUrlAt = (tokens: readonly Token[], index: number) => {
   if (
     codeAt(tokens, index + 1, "URL", "(") &&
@@ -602,6 +639,11 @@ const releaseChecks = new Map([
 ]);
 
 export const deferredTests = new Map([...compilerChecks, ...releaseChecks]);
+
+// Catalog guards run this file with individual title filters in mutation controls.
+export const controlOnlyTests = new Set([
+  "test/controls/fixtures/boundaries.test.ts",
+]);
 
 const pluginSettings = "test/plugin-settings.test.ts";
 const guiEntry = "src/gui.ts";
@@ -799,7 +841,7 @@ export const controlsFallback = (changed: ReadonlySet<string>) => {
 };
 
 export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
-  const roots = entries();
+  const roots = entries().filter(({ file }) => !controlOnlyTests.has(file));
   const hits = new Set<string>();
   const deferred = new Set<string>();
 
@@ -915,7 +957,7 @@ export const needsGuiBuild = (
   changed: ReadonlySet<string>,
   tests: readonly string[]
 ) =>
-  tests.some((test) => guiTests.includes(test)) ||
+  tests.some((test) => guiTests.some((file) => reachedFrom(test).has(file))) ||
   [...reachedFrom(guiEntry)].some((file) => changed.has(file));
 
 export const selectChanged = (ref: string) => selectTests(changedFiles(ref));
@@ -932,12 +974,31 @@ if (import.meta.main) {
   );
 
   process.stderr.write(
-    `${tests.length} test file(s) selected since ${ref}${reason === undefined ? "" : `; full suite (${reason})`}\n`
+    `${tests.length} test file(s) selected since ${ref}${reason === undefined ? "" : `; full changed-test fallback (${reason})`}\n`
   );
 
   if (deferred.length > 0) {
-    process.stderr.write(`Deferred to --all: ${deferred.join(", ")}\n`);
+    const describe = (checks: ReadonlyMap<string, string>) =>
+      [...checks.values()]
+        .filter((label) => deferred.includes(label))
+        .join(", ");
+
+    const compatibility = describe(releaseChecks);
+    const policy = describe(compilerChecks);
+
+    const groups = [
+      ...(compatibility === "" ? [] : [`compatibility (${compatibility})`]),
+      ...(policy === "" ? [] : [`policy (${policy})`]),
+    ];
+
+    process.stderr.write(
+      `Deferred package checks (include affected checks with --all): ${groups.join("; ")}\n`
+    );
   }
+
+  process.stderr.write(
+    "Separate checks: repository tools tests, mutation controls, release qualification, and stress.\n"
+  );
 
   if (!args.includes("--run")) {
     process.stdout.write(tests.map((test) => `${test}\n`).join(""));

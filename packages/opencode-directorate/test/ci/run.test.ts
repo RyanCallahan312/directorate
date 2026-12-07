@@ -277,6 +277,79 @@ if (isolate === undefined) {
       assert.deepEqual(filesFor(["--selected", ...files.toReversed()]), files);
     });
 
+    test("test:file preserves a name filter through the strict runner and labels the run partial", () =>
+      withScratch("directorate-test-file-", async (scratch) => {
+        const { scripts } = JSON.parse(
+          readFileSync(path.join(pkg, "package.json"), "utf-8")
+        );
+
+        const file = "test/plugin-settings.test.ts";
+        const pattern = "^marker with spaces$";
+
+        installRunner(scratch);
+
+        const sources = {
+          "package.json": JSON.stringify({
+            scripts: {
+              build: "bun build-marker.ts",
+              "test:file": scripts["test:file"],
+            },
+          }),
+          "build-marker.ts":
+            'const marker = Bun.file("build-marker"); await Bun.write(marker, (await marker.exists() ? await marker.text() : "") + "built\\n");',
+          "test/bun-harness-preload.mjs":
+            'process.env.FIXTURE_PRELOAD = "loaded";',
+          [file]: `
+import { expect, test } from "bun:test";
+test("marker with spaces", async () => {
+  expect(process.env.DIRECTORATE_BUN_PRELOAD).toBe("1");
+  expect(process.env.FIXTURE_PRELOAD).toBe("loaded");
+  expect(await Bun.file("build-marker").exists()).toBe(true);
+});
+test("unmatched marker", () => { throw new Error("the unmatched test ran"); });
+`,
+        };
+
+        for (const [name, source] of Object.entries(sources)) {
+          writeFileSync(path.join(scratch, name), source);
+        }
+
+        const launch = async (spelling: string) => {
+          const result = await run(
+            ["run", "--silent", "test:file", spelling, "-t", pattern],
+            { cwd: scratch }
+          );
+
+          assert.equal(result.status, 0, result.stdout + result.stderr);
+          assert.equal(result.stderr, "");
+          assert.match(
+            result.stdout,
+            /^Partial package test run: test\/plugin-settings\.test\.ts \(-t "\^marker with spaces\$"\)/u
+          );
+          assert.match(result.stdout, /\b1 tests passed\b/u);
+        };
+
+        await launch(`./${file}`);
+        await launch(file);
+
+        assert.equal(
+          readFileSync(path.join(scratch, "build-marker"), "utf-8"),
+          "built\nbuilt\n"
+        );
+
+        const unfiltered = await run(["run", "--silent", "test:file", file], {
+          cwd: scratch,
+        });
+
+        assert.equal(
+          unfiltered.status,
+          1,
+          unfiltered.stdout + unfiltered.stderr
+        );
+        assert.match(unfiltered.stdout, /^Partial package test run:/u);
+        assert.match(unfiltered.stderr, /the unmatched test ran/u);
+      }));
+
     test("wrapper tests and imported bare leaves run in each package lane", () =>
       Effect.runPromise(
         Effect.gen(function* wrapperCoverage() {
@@ -799,11 +872,9 @@ test("the caller's Git ignore does not apply inside the worker", () => {
 
         assert.ok(!readdirSync(home).some((name) => name.startsWith("suite-")));
         assert.equal(result.status, 0, result.stdout + result.stderr);
-        assert.match(result.stdout, /^bun test v/u);
-        assert.match(
-          result.stderr,
-          /^\n 1 pass\n 0 fail\nRan 1 test across 1 file\. \[[^\]]+\]\n$/u
-        );
+        assert.match(result.stdout, /^Partial package test run:/u);
+        assert.match(result.stdout, /\b1 tests passed\b/u);
+        assert.equal(result.stderr, "");
       }),
     60_000
   );
@@ -813,7 +884,7 @@ test("the caller's Git ignore does not apply inside the worker", () => {
     testPath.pipe(
       Effect.flatMap((testBin) =>
         execute({
-          args: ["test/run.ts", "--only-failures", ignoreProbe],
+          args: ["test/run.ts", "--file", ignoreProbe],
           command: process.execPath,
           cwd: isolate,
           isolateTemp: isolate,
