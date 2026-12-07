@@ -24,14 +24,17 @@ const sourceAnchor = (find: string) => {
   return new RegExp(first + continuation, "u");
 };
 
-/** A test that guards the rule, by file (relative to the package) and registration. */
+/**
+ * A test that guards the rule, by package-relative file and registration.
+ * Use caseId and assertionId for new or updated runtime contract guards.
+ */
 export type Guard = {
   readonly file: string;
   /** Human-readable title, also the exact registration for legacy guards. */
   readonly title: string;
 } & (
   | {
-      /** Distinguishing text from the expected failure, independent of source location. */
+      /** Legacy pin: distinguishing text from the expected failure. */
       readonly failure: string;
       readonly caseId?: never;
       readonly assertionId?: never;

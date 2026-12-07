@@ -75,7 +75,8 @@ export const records = [
     ],
     guards: [
       {
-        failure: "open refuses a mixed-generation pair after retry exhaustion",
+        assertionId: "mixed-generation-pair-refused",
+        caseId: "open-retry-exhaustion",
         file: "test/records-store/records-journal.test.ts",
         title:
           "open fails with RecordChanged after 3 attempts when writes land between seal and ledger reads on every attempt",
@@ -96,8 +97,8 @@ export const records = [
     ],
     guards: [
       {
-        failure:
-          "open stops at exactly 3 attempts without retrying past the bound",
+        assertionId: "open-attempt-bound",
+        caseId: "open-retry-exhaustion",
         file: "test/records-store/records-journal.test.ts",
         title:
           "open fails with RecordChanged after 3 attempts when writes land between seal and ledger reads on every attempt",

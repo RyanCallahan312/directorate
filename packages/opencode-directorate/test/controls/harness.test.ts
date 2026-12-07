@@ -278,7 +278,7 @@ test.concurrent("duplicate control IDs are rejected even outside the selection",
   }
 }, 35_000);
 
-test.concurrent("stable guard IDs distinguish the intended assertion, watchdog, unrelated assertion and stuck teardown", async () => {
+test.concurrent("stable IDs survive title and assertion reflow and reject false kills", async () => {
   const { catalogFile, pkg, run } = makeFixture();
   const file = "test/stable.test.ts";
 
@@ -307,14 +307,17 @@ test.concurrent("stable guard IDs distinguish the intended assertion, watchdog, 
     afterAll(() => {
       if (mode === "teardown") return new Promise(() => setInterval(() => {}, 1000));
     });
-    test("[case:fixture-case] renamed human title", async () => {
+    test("[case:fixture-case] renamed human\\ntitle", async () => {
       if (mode === "watchdog") {
         await Effect.runPromise(checkpoints.pipe(
           Effect.flatMap((sync) => sync.watchdog("fixture checkpoint", Effect.never, { duration: "5 millis" }))
         ));
       }
-      if (mode === "unrelated") assert.fail("[assert:different] different human assertion");
-      if (mode !== "clean") assert.fail("[assert:fixture-assertion] updated human assertion");
+      if (mode === "unrelated") assert.fail("[assert:different] updated human assertion");
+      if (mode !== "clean") assert.fail(
+        "[assert:fixture-assertion] updated human assertion" +
+        "\\nwith more detail"
+      );
     });
   `
   );
@@ -324,7 +327,7 @@ test.concurrent("stable guard IDs distinguish the intended assertion, watchdog, 
   assert.match(result.stderr, /4 controls, 3 failing, baseline green/u);
   assert.match(
     result.stdout,
-    /A30 \| .*\*\*caught\*\* \| \[assert:fixture-assertion\] updated human assertion/u
+    /A30 \| .*\[case:fixture-case\].*\[assert:fixture-assertion\].*\*\*caught\*\* \| \[assert:fixture-assertion\] updated human assertion/u
   );
   assert.match(
     result.stdout,
@@ -332,12 +335,49 @@ test.concurrent("stable guard IDs distinguish the intended assertion, watchdog, 
   );
   assert.match(
     result.stdout,
-    /A32 \| .*\*\*harness failure\*\* \| .*expected assertion \[assert:fixture-assertion\].*different human assertion/u
+    /A32 \| .*\*\*harness failure\*\* \| .*expected assertion \[assert:fixture-assertion\].*\[assert:different\] updated human assertion/u
   );
   assert.match(
     result.stdout,
     /A33 \| .*\*\*harness failure\*\* \| .*matched the assertion but teardown ran past/u
   );
+}, 35_000);
+
+test.concurrent("applies rejects ambiguous stable registrations for all and only their controls", async () => {
+  const { catalogFile, pkg, run } = makeFixture();
+  const file = "test/stable.test.ts";
+
+  const guard = (caseId: string, assertionId: string, title: string) =>
+    JSON.stringify({ assertionId, caseId, file, title });
+
+  addControls(
+    catalogFile,
+    `
+    control("A34", "failure", [${guard("shared-case", "first-assertion", "old title")}]),
+    control("A35", "failure", [${guard("shared-case", "second-assertion", "another old title")}]),
+    control("A36", "failure", [${guard("unique-case", "first-assertion", "old title")}])
+  `
+  );
+  writeFileSync(
+    path.join(pkg, file),
+    `
+    import { describe, test } from "bun:test";
+    test("[case:shared-case] first registration", () => {});
+    describe("nested suite", () => {
+      test("[case:shared-case] different registration", () => {});
+      test("[case:unique-case] unique registration", () => {});
+    });
+  `
+  );
+
+  const result = await run("--applies", "--only", "A34,A35,A36");
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /3 controls checked, 2 failing/u);
+  assert.match(
+    result.stderr,
+    /^A34, A35 test\/stable\.test\.ts: "old title" duplicate: 2 results for \[case:shared-case\]$/mu
+  );
+  assert.doesNotMatch(result.stderr, /A36/u);
 }, 35_000);
 
 const assertAbsentGuards = (stdout: string) => {

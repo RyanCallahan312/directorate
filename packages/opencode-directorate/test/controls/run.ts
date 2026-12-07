@@ -584,7 +584,7 @@ const matchesTitle = (guard: Guard, title: string) =>
 const titlePattern = (guard: Guard) =>
   guard.caseId === undefined
     ? escapeRegExp(guard.title)
-    : String.raw`(?:.* )?\[case:${escapeRegExp(guard.caseId)}\] .*`;
+    : String.raw`(?:[\s\S]* )?\[case:${escapeRegExp(guard.caseId)}\] [\s\S]*`;
 
 const runGuards = (
   pkg: string,
@@ -771,6 +771,7 @@ interface Result {
 }
 
 interface Evidence extends Pick<Guard, "file" | "title"> {
+  readonly caseId: string | undefined;
   readonly status: Reported["status"] | "missing" | "duplicate";
   readonly detail: string;
   readonly replay?: string | undefined;
@@ -820,13 +821,22 @@ const judge = (
       : undefined);
 
   const evidence = guards.map((guard): Evidence => {
+    const registration = {
+      caseId: guard.caseId,
+      file: guard.file,
+      title: guard.title,
+    };
+
     const matching = run.tests.filter((test) => matchesGuard(guard, test));
     const [test] = matching;
 
     if (matching.length > 1) {
       return {
-        ...guard,
-        detail: `${matching.length} results for this title`,
+        ...registration,
+        detail:
+          guard.caseId === undefined
+            ? `${matching.length} results for this title`
+            : `${matching.length} results for [case:${guard.caseId}]`,
         status: "duplicate",
       };
     }
@@ -840,26 +850,25 @@ const judge = (
 
         return {
           ...test,
+          ...registration,
           detail: `expected ${expected}; got ${test.detail}`,
-          file: guard.file,
           status: "invalid",
-          title: guard.title,
         };
       }
 
-      return { ...test, file: guard.file, title: guard.title };
+      return { ...test, ...registration };
     }
 
     if (run.timedOut) {
       return {
-        ...guard,
+        ...registration,
         detail: `no result within ${timeoutMs / 1000} s`,
         status: "timeout",
       };
     }
 
     return {
-      ...guard,
+      ...registration,
       detail: `no result: ${run.output.slice(-400)}`,
       status: "missing",
     };
@@ -1084,9 +1093,12 @@ const runControl = Effect.fnUntraced(function* controlRun(
 interface BaselineFile {
   readonly file: string;
   readonly guards: Guard[];
-  readonly idsByTitle: Map<string, string[]>;
+  readonly idsByRegistration: Map<string, string[]>;
   readonly env: Readonly<Record<string, string>>;
 }
+
+const registrationKey = (caseId: string | undefined, title: string) =>
+  caseId === undefined ? `title:${title}` : `case:${caseId}`;
 
 /** Runs every selected guard on one unmutated copy: each must pass. */
 const runBaseline = Effect.fnUntraced(function* baselineRun(
@@ -1111,20 +1123,19 @@ const runBaseline = Effect.fnUntraced(function* baselineRun(
         env,
         file: guard.file,
         guards: [],
-        idsByTitle: new Map(),
+        idsByRegistration: new Map(),
       };
 
-      if (
-        !entry.guards.some(
-          (g) => (g.caseId ?? g.title) === (guard.caseId ?? guard.title)
-        )
-      ) {
+      const registration = registrationKey(guard.caseId, guard.title);
+      const controlIds = entry.idsByRegistration.get(registration);
+
+      if (controlIds === undefined) {
         entry.guards.push(guard);
+        entry.idsByRegistration.set(registration, [c.id]);
+      } else {
+        controlIds.push(c.id);
       }
 
-      const controlIds = entry.idsByTitle.get(guard.title) ?? [];
-      controlIds.push(c.id);
-      entry.idsByTitle.set(guard.title, controlIds);
       files.set(key, entry);
     }
   }
@@ -1135,7 +1146,7 @@ const runBaseline = Effect.fnUntraced(function* baselineRun(
       env,
       file,
       guards,
-      idsByTitle,
+      idsByRegistration,
     }) {
       const run = yield* runGuards(pkg, file, guards, DEFAULT_TIMEOUT_MS, env);
       const { evidence, hung, issue } = judge(guards, run, DEFAULT_TIMEOUT_MS);
@@ -1148,7 +1159,7 @@ const runBaseline = Effect.fnUntraced(function* baselineRun(
           ? []
           : [
               {
-                controlIds: [...idsByTitle.values()].flat(),
+                controlIds: [...idsByRegistration.values()].flat(),
                 detail: processFailure,
                 file,
                 title: "Test process",
@@ -1158,7 +1169,10 @@ const runBaseline = Effect.fnUntraced(function* baselineRun(
           .filter(({ status }) => status !== "passed")
           .map((guard) => ({
             ...guard,
-            controlIds: idsByTitle.get(guard.title) ?? [],
+            controlIds:
+              idsByRegistration.get(
+                registrationKey(guard.caseId, guard.title)
+              ) ?? [],
             detail: `${guard.status}: ${guard.detail}`,
           })),
       ];
@@ -1190,7 +1204,11 @@ const mutatedFiles = (c: Control) =>
 const guardList = (c: Control) =>
   c.compile === undefined
     ? c.guards
-        .map((guard) => `\`${guard.file}\`: "${cell(guard.title)}"`)
+        .map(({ assertionId, caseId, file, title }) =>
+          caseId === undefined
+            ? `\`${file}\`: "${cell(title)}"`
+            : `\`${file}\`: "${cell(title)}" \`[case:${caseId}]\` \`[assert:${assertionId}]\``
+        )
         .join("<br>")
     : `\`${c.compile.positive}\`: clean<br>\`${c.compile.negative}\`: TS${c.compile.code} at "${cell(c.compile.operation)}"`;
 

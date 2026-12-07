@@ -872,7 +872,7 @@ test(
 );
 
 test(
-  "open fails with RecordChanged after 3 attempts when writes land between seal and ledger reads on every attempt",
+  "[case:open-retry-exhaustion] open fails with RecordChanged after 3 attempts when writes land between seal and ledger reads on every attempt",
   scopedTest(function* exhaustReadRetries() {
     const { review, withRecords } = yield* fresh;
     const { join } = yield* Path.Path;
@@ -936,7 +936,7 @@ test(
 
         assert.ok(
           Result.isFailure(outcome),
-          "open refuses a mixed-generation pair after retry exhaustion"
+          "[assert:mixed-generation-pair-refused] open refuses a mixed-generation pair after retry exhaustion"
         );
         assert.ok(
           outcome.failure instanceof RecordChanged,
@@ -947,7 +947,7 @@ test(
         assert.equal(
           commits,
           3,
-          "open stops at exactly 3 attempts without retrying past the bound"
+          "[assert:open-attempt-bound] open stops at exactly 3 attempts without retrying past the bound"
         );
 
         // The failure is retryable once concurrent writes stop.

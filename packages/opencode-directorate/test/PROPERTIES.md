@@ -15,6 +15,8 @@ Use `bun test/run.ts --suite <name>` from this package to run a complete group. 
 
 A mutation control demonstrates sensitivity to its named defect. Use `bun run controls --tier contract` for durable product and compatibility promises or `bun run controls --tier regression` for narrower defects and internal checks. Strict CI runs both.
 
+Default new and updated runtime contract controls to a stable `caseId` and `assertionId`. Prefix the witness title with `[case:<id>] ` and the expected assertion message with `[assert:<id>] `, keeping the human wording after each marker. Register each case ID once per test file. Multiple controls can share a case and name different assertions. A rename or reflow should preserve the pin; an ambiguous registration, wrong assertion, or stuck teardown fails the harness.
+
 ### Changing a supported release
 
 Before changing a pin or expected output, state the affected input and the independently expected results:
@@ -34,11 +36,21 @@ Record the following with each suite so another reviewer can reproduce its resul
 
 | Row | Positive run | Negative run |
 | --- | --- | --- |
-| Property ID, checked file and test title | Exact command, tested revision, seed or fixed schedule, and number of completed cases | The same check and inputs, the control ID or exact single-site edit, and the assertion or observable that failed |
+| Property ID, checked file and case ID or test title | Exact command, tested revision, seed or fixed schedule, and number of completed cases | The same check and inputs, the control ID or exact single-site edit, and the assertion ID or observable that failed |
 
 Name a safe change that should pass and the defect that should fail before replacing a disputed check. On the negative run change only the specified behavior. A timeout, type/load error, mutation that did not apply exactly once, or exhausted generator does not demonstrate sensitivity. Keep the original seed and replay token for a shrunk failure.
 
 For a structural check, use a valid and an invalid candidate fixture. If the check uses resolved types, first establish that the fixture compiles; for a compile-time control, record the expected diagnostic code and location and the compiling positive twin. The [oracle sensitivity report](https://github.com/RyanCallahan312/directorate/blob/da1eacf69be7f70badfbeb05e6c3621982aa50f2/refactor/oracle-sensitivity.md) lists the controls the comparator could not catch alongside their actual guarding tests.
+
+### Handing off verification
+
+Use the stage results in the release receipt for artifact-bound claims. For other verification, give one row per claim or omitted stage:
+
+```text
+claim | tree/ref | command (+ host/version) | completed/omitted/failed + reason
+```
+
+Give the exact tested commit or tree (including any uncommitted inputs), exact command and selection flags, and the host/runtime versions that matter. Mark omitted checks explicitly and say why they were omitted; for failures, give the failing stage and reason. A completed check establishes its claim only on the recorded tree. Rerun it after integration to make the claim for the integrated revision.
 
 ### Preservation evidence
 
