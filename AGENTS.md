@@ -6,6 +6,8 @@ Run `bun install --frozen-lockfile` to install dependencies. Use `bun run typech
 
 From the repository root, use `bun run` for project scripts and installed tools. Do not use `bun x` or hardcode `node_modules/.bin` paths for tools already installed by the project.
 
+For Effect/Bun platform utilities and the `directorate/no-node-builtins` and `directorate/prefer-effect-platform-service` guardrails, see the [test utility guide](packages/opencode-directorate/test/README.md) and the [source platform boundaries](packages/opencode-directorate/src/AGENTS.md#platform-boundaries).
+
 ## Fast iteration and testing
 
 Work from the narrowest check outward; do not run full suites while iterating on a localized change.

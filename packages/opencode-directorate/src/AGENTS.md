@@ -190,6 +190,11 @@ Derive values when time is the source of truth (`Window.phaseAt`). Keep I/O outs
 - **Services as capability seams**: use `Context.Service` only for I/O or state (filesystem, sessions, records) with dependencies captured in the `Layer` (`R = never` on methods). Keep pure logic on schema classes or exported functions.
 - **Placement & consolidation**: new concepts belong in their owning slice ([Where new code goes](../ARCHITECTURE.md#where-new-code-goes)). Consolidating or deleting thin modules alongside a capability change or simplification is encouraged; judge file splits by how many modules a reader hops through for one operation, not by putting every invoke or substate in its own file.
 
+### Platform boundaries
+
+- **No Node built-ins in domain code.** Keep `node:*` and bare built-in imports at explicitly allowed host adapters. [`platform/process-identity.ts`](platform/process-identity.ts) defines the `ProcessIdentity` service; its live Layer, `nodeProcessIdentity`, owns the OS process ID (`pid`), hostname (`host`), and liveness probe (`isAlive`). Domain code uses the service.
+- **Use Effect platform services in Effect callbacks.** `directorate/no-node-builtins` enforces the import boundary; `directorate/prefer-effect-platform-service` catches raw Node and Bun calls where an Effect service should own the operation.
+
 ## Live machines
 
 Seven live `@xstate/effect` machines run the plugin: `stationMachine`, `activationMachine`, `pumpMachine`, `holdingMachine`, `reviewMachine`, `bindingMachine`, and `observerMachine`. Dispatch's `settlement` machine is the only other `createMachine`: it is pure and rebuilt per step. See [One server, many activations](../ARCHITECTURE.md#one-server-many-activations) for the protocol between them and `test/xstate-effect.test.ts` for the runtime contracts these rules rely on.

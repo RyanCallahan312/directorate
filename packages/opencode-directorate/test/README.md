@@ -17,6 +17,23 @@ When passing several files to one Bun invocation and any use `harness.ts`, set `
 
 Tests on the `TestClock` must not wait on the wall clock: step virtual time (`settled(adjust)` in `harness.ts`). A test that holds a read, write, admission, or event must not leave it held when an assertion fails. The fake host's read and write hooks, `holdNext`, and `duringAdmission` are released at the test's end. Wrap any other hold in `orTestEnd` or `releasable`, or release it in a finalizer.
 
+## Platform Utilities & Guardrails
+
+| Choose | When to use it |
+| --- | --- |
+| Effect-native | For behavior under test and resources owned by an Effect, use `FileSystem`, `Path`, `effect/process` (`ChildProcessSpawner`), `SecureRandom`, `Stream`, and `Scope`. |
+| Bun/Web | For runner setup and independent test oracles outside Effect callbacks, use `Bun.spawn` / `Bun.spawnSync`, `Bun.file`, `Bun.write`, `Bun.CryptoHasher`, `Bun.inspect`, `import.meta.dirname`, `Bun.fileURLToPath`, and `crypto.randomUUID()`. |
+| Named Node boundary | Reserve explicit, member-scoped import allowances for host or test contracts with no faithful Effect or Bun/Web substitute. |
+
+- [`test/scratch.ts`](scratch.ts): use `makeScratchDir` for scratch space removed when its Effect `Scope` closes. In plain `bun:test` tests, use `makeTestDir`, which registers cleanup with `onTestFinished`.
+- [`test/process.ts`](process.ts): use `runSync` for stdout or a thrown failure, `probeSync` to inspect status and output even on failure, `inheritSync` for inherited stdio and a numeric exit status, and `runAsync` for captured stdout and stderr with bounded buffering.
+- [`test/wire/lines.ts`](wire/lines.ts): use `readLines` to consume a Web byte stream incrementally as an async iterable of decoded text lines.
+- [`test/sync.ts`](sync.ts): use `checkpoints` for named checkpoints, scoped release/cancel gates, and diagnostic watchdogs; use `sleepWitness` to confirm a sleep is armed before advancing `TestClock`.
+
+Keep the default `node:assert/strict` import: its `AssertionError` preserves mutation-control pins and property shrinking, and its assertion signatures narrow TypeScript types. At typed boundaries, assert on `Effect.exit` when the cause matters (failure, defect, or interruption), `Effect.result` for typed success or failure, and `Schema.decodeUnknownResult` for synchronous decode outcomes.
+
+`directorate/no-node-builtins` denies `node:*` and bare Node built-ins by default; member-scoped allowances are in [`tools/oxlint/directorate/rules/node-builtins-policy.ts`](../../../tools/oxlint/directorate/rules/node-builtins-policy.ts). `directorate/prefer-effect-platform-service` rejects raw Node or Bun I/O inside Effect callbacks where an Effect service is available, including filesystem and subprocess calls.
+
 ## The fake OpenCode host
 
 Tests run the plugin against a shared fake OpenCode host in `test/blackbox/`: the event bus (`event-bus.ts`), the inbox and its history projection (`inbox.ts`), the session, instruction, and storage doubles (`doubles.ts`), the registration editors (`registry.ts`), the invokers (`invokers.ts`), and the admission and ship-write faults (`faults.ts`). Where two hosts need different behaviour, change the shared piece rather than copying it.
