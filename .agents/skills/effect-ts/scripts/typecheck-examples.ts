@@ -2,6 +2,7 @@
 
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -12,10 +13,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, relative, resolve } from "node:path";
+
 import { $ } from "bun";
 import * as ts from "typescript/ast";
 
-const findNodeModules = (starts: ReadonlyArray<string>, requiredPath: string) => {
+import { runBunTests } from "../../../../packages/opencode-directorate/test/ci/run.ts";
+
+const findNodeModules = (
+  starts: ReadonlyArray<string>,
+  requiredPath: string
+) => {
   for (const start of starts) {
     let dir = resolve(start);
     while (true) {
@@ -42,7 +49,7 @@ const effectModules = findNodeModules(
   "effect/package.json"
 );
 const workspaceRoot = dirname(effectModules);
-const fence = /^\s*(`{3,}|~{3,})(ts|tsx|typescript|mts)(?:\s+.*)?$/i;
+const fence = /^\s*(`{3,}|~{3,})(ts|tsx|typescript|mts)(?:\s+(.*?))?\s*$/i;
 const suppression = /@ts-(?:ignore|nocheck|expect-error)|@effect-diagnostics/;
 
 const containsSuppressionComment = (code: string) => {
@@ -79,7 +86,9 @@ const examples: Array<{
   readonly source: string;
   readonly line: number;
   readonly code: string;
-  readonly extension: ".ts" | ".tsx";
+  readonly filename: string;
+  readonly test: boolean;
+  readonly allowedUnstableApis: string[];
 }> = [];
 const extractionFailures: string[] = [];
 for (const file of markdownFiles(skillRoot)) {
@@ -115,11 +124,24 @@ for (const file of markdownFiles(skillRoot)) {
         `${relative(skillRoot, file)}:${start} suppression directive in TypeScript example`
       );
     }
+    const options = opening[3]?.split(/\s+/) ?? [];
+    const test = options.includes("test");
+    const extension = opening[2]?.toLowerCase() === "tsx" ? ".tsx" : ".ts";
+    const allowedUnstableApis = options
+      .filter((option) => option.startsWith("unstable="))
+      .flatMap((option) => option.slice("unstable=".length).split(","));
+    if (allowedUnstableApis.some((api) => api === "")) {
+      extractionFailures.push(
+        `${relative(skillRoot, file)}:${start - 1} empty unstable API permission`
+      );
+    }
     examples.push({
       source: relative(skillRoot, file),
       line: start,
       code,
-      extension: opening[2]?.toLowerCase() === "tsx" ? ".tsx" : ".ts",
+      filename: `example-${examples.length}${test ? ".test" : ""}${extension}`,
+      test,
+      allowedUnstableApis,
     });
   }
 }
@@ -139,7 +161,9 @@ const workspacePackage = await Bun.file(
   join(workspaceRoot, "package.json")
 ).json();
 const expectedEffectVersion =
-  Bun.env.EFFECT_EXPECTED_VERSION ?? workspacePackage.catalog?.effect ?? "4.1.2";
+  Bun.env.EFFECT_EXPECTED_VERSION ??
+  workspacePackage.catalog?.effect ??
+  "4.1.0";
 const installedEffectPackage = await Bun.file(
   join(effectModules, "effect/package.json")
 ).json();
@@ -149,17 +173,24 @@ if (installedEffectPackage.version !== expectedEffectVersion) {
   );
 }
 
-const directory = mkdtempSync(join(tmpdir(), "effect-skill-examples-"));
+const temporaryRoot = mkdtempSync(join(tmpdir(), "effect-skill-examples-"));
+const directory = join(temporaryRoot, "examples");
 let exitCode = 0;
 try {
+  mkdirSync(directory);
   writeFileSync(join(directory, "package.json"), '{"type":"module"}\n');
-  examples.forEach((example, index) => {
+  for (const example of examples) {
     writeFileSync(
-      join(directory, `example-${index}${example.extension}`),
+      join(directory, example.filename),
       `// ${example.source}:${example.line}\nexport {}\n${example.code}\n`
     );
-  });
-  const writeTsconfig = (path: string, files: string[]) =>
+  }
+  const writeTsconfig = (
+    path: string,
+    files: string[],
+    allowedUnstableApis: string[] = [],
+    test = false
+  ) =>
     writeFileSync(
       path,
       JSON.stringify(
@@ -189,13 +220,13 @@ try {
             noUnusedLocals: false,
             noUnusedParameters: false,
             jsx: "preserve",
-            types: [],
+            types: test ? ["bun"] : [],
             plugins: [
               {
                 name: "@effect/language-service",
                 ignoreEffectSuggestionsInTscExitCode: false,
                 namespaceImportPackages: ["effect", "@effect/*"],
-                allowedUnstableApis: ["effect/process"],
+                allowedUnstableApis,
               },
             ],
           },
@@ -207,11 +238,20 @@ try {
     );
   const sentinelConfig = join(directory, "tsconfig-sentinel.json");
   writeTsconfig(sentinelConfig, ["diagnostics-sentinel.ts"]);
+  const directoryLink = process.platform === "win32" ? "junction" : "dir";
   symlinkSync(
     effectModules,
-    join(directory, "node_modules"),
-    process.platform === "win32" ? "junction" : "dir"
+    join(temporaryRoot, "node_modules"),
+    directoryLink
   );
+  // Platform adapters are dependencies of the Directorate package, not the root.
+  const packageModules = join(
+    workspaceRoot,
+    "packages/opencode-directorate/node_modules"
+  );
+  if (existsSync(packageModules)) {
+    symlinkSync(packageModules, join(directory, "node_modules"), directoryLink);
+  }
 
   writeFileSync(
     join(directory, "diagnostics-sentinel.ts"),
@@ -234,25 +274,48 @@ try {
 
   const results = await Promise.all(
     examples.map(async (example, index) => {
-      const source = `example-${index}${example.extension}`;
       const config = join(directory, `tsconfig-${index}.json`);
-      writeTsconfig(config, [source]);
+      writeTsconfig(
+        config,
+        [example.filename],
+        example.allowedUnstableApis,
+        example.test
+      );
       return await $`bun run effect-tsgo tsc --project ${config}`
         .cwd(workspaceRoot)
-        .nothrow();
+        .nothrow()
+        .quiet();
     })
   );
   for (const result of results) {
-    if (result.exitCode !== 0) {
-      exitCode = result.exitCode;
+    process.stdout.write(result.stdout);
+    process.stderr.write(result.stderr);
+    const hasDiagnostics = result.stdout.length > 0 || result.stderr.length > 0;
+    if (result.exitCode !== 0 || hasDiagnostics) {
+      exitCode = result.exitCode || 1;
     }
   }
   if (exitCode === 0) {
     console.log(
       `typecheck-examples: ${examples.length} isolated TypeScript example(s) compile`
     );
+    const tests = examples.filter((example) => example.test);
+    if (process.argv.includes("--test") && tests.length > 0) {
+      const paths = tests.map((example) => `./${example.filename}`);
+      const { code, failure, stderr, stdout } = await runBunTests(paths, {
+        cwd: directory,
+      });
+      process.stdout.write(stdout);
+      if (failure === undefined) {
+        process.stdout.write(stderr);
+      } else {
+        process.stderr.write(stderr);
+        console.error(`typecheck-examples: ${failure}`);
+        exitCode = code || 1;
+      }
+    }
   }
 } finally {
-  rmSync(directory, { recursive: true, force: true });
+  rmSync(temporaryRoot, { recursive: true, force: true });
 }
 process.exitCode = exitCode;

@@ -18,16 +18,19 @@ const makeSkill = (files: Record<string, string>) => {
   return directory;
 };
 
-const runScript = (name: string, skillRoot: string) => {
-  const process = Bun.spawnSync(["bun", join(import.meta.dir, name)], {
-    cwd: runCwd,
-    env: { ...Bun.env, EFFECT_SKILL_ROOT: skillRoot },
-    stderr: "pipe",
-    stdout: "pipe",
-  });
+const runScript = (name: string, skillRoot: string, args: string[] = []) => {
+  const result = Bun.spawnSync(
+    [process.execPath, join(import.meta.dir, name), ...args],
+    {
+      cwd: runCwd,
+      env: { ...Bun.env, EFFECT_SKILL_ROOT: skillRoot },
+      stderr: "pipe",
+      stdout: "pipe",
+    }
+  );
   return {
-    exitCode: process.exitCode,
-    output: `${process.stdout.toString()}${process.stderr.toString()}`,
+    exitCode: result.exitCode,
+    output: `${result.stdout.toString()}${result.stderr.toString()}`,
   };
 };
 
@@ -55,6 +58,72 @@ describe("effect skill validators", () => {
 
     expect(result.exitCode).not.toBe(0);
     expect(result.output).toContain("declarationFromAnotherExample");
+  });
+
+  it("permits a named unstable API only in the fence that declares it", () => {
+    const skillRoot = makeSkill({
+      "SKILL.md": [
+        "```ts unstable=effect/process/ChildProcess#make",
+        'import { ChildProcess } from "effect/process"',
+        "export const make = ChildProcess.make",
+        "```",
+        "",
+        "```ts",
+        'import { ChildProcess } from "effect/process"',
+        "export const make = ChildProcess.make",
+        "```",
+      ].join("\n"),
+    });
+
+    const result = runScript("typecheck-examples.ts", skillRoot);
+
+    expect(result.exitCode).not.toBe(0);
+    expect(result.output).toContain("example-1.ts");
+    expect(result.output).not.toContain("example-0.ts");
+    expect(result.output).toContain("unstableApiUsage");
+  });
+
+  it("executes only marked fences on request and reports assertion failures", () => {
+    const skillRoot = makeSkill({
+      "SKILL.md": [
+        "```ts",
+        'throw new Error("unmarked fence executed")',
+        "```",
+        "```ts test",
+        'import { expect, test } from "bun:test"',
+        'test("observable output", () => expect("private").toBe("public"))',
+        "```",
+      ].join("\n"),
+    });
+
+    const compile = runScript("typecheck-examples.ts", skillRoot);
+    expect(compile.exitCode).toBe(0);
+    expect(compile.output).not.toContain("observable output");
+
+    const run = runScript("typecheck-examples.ts", skillRoot, ["--test"]);
+    expect(run.exitCode).not.toBe(0);
+    expect(run.output).toContain("observable output");
+    expect(run.output).not.toContain("unmarked fence executed");
+  }, 30_000);
+
+  it("rejects unexpected diagnostics from passing example tests", () => {
+    const skillRoot = makeSkill({
+      "SKILL.md": [
+        "```ts test",
+        'import { expect, test } from "bun:test"',
+        'test("passing assertion", () => {',
+        '  console.warn("unexpected example warning")',
+        "  expect(1).toBe(1)",
+        "})",
+        "```",
+      ].join("\n"),
+    });
+
+    const result = runScript("typecheck-examples.ts", skillRoot, ["--test"]);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain("unexpected example warning");
+    expect(result.output).toContain("1 pass");
   });
 
   it("rejects compiler suppression directives in examples", () => {
@@ -169,9 +238,9 @@ describe("effect skill validators", () => {
         'import { Config, Schema, Schedule } from "effect"',
         'import { HttpClient } from "effect/http"',
         'Config.Redacted("API_KEY")',
-        'Schema.TaggedError',
-        'Schedule.upTo({ times: 3 })',
-        'HttpClient.filterStatusOk',
+        "Schema.TaggedError",
+        "Schedule.upTo({ times: 3 })",
+        "HttpClient.filterStatusOk",
         "```",
       ].join("\n"),
     });
@@ -183,7 +252,7 @@ describe("effect skill validators", () => {
     const skillRoot = makeSkill({
       "SKILL.md": [
         "Use `Schema.TaggedErrorClass`, `Config.string`, and `Schedule.both`.",
-        'Import from `effect/unstable/http`.',
+        "Import from `effect/unstable/http`.",
       ].join("\n"),
     });
 
@@ -206,8 +275,8 @@ describe("effect skill validators", () => {
         "```ts",
         'import { Effect as Fx } from "effect"',
         'import { HttpClient } from "effect/http"',
-        'Fx.thisApiDoesNotExist()',
-        'HttpClient.thisApiDoesNotExist()',
+        "Fx.thisApiDoesNotExist()",
+        "HttpClient.thisApiDoesNotExist()",
         "```",
       ].join("\n"),
     });
@@ -237,13 +306,15 @@ describe("effect skill validators", () => {
 
   it("rejects links escaping the skill directory", () => {
     const skillRoot = makeSkill({
-      "SKILL.md": "[outside](../package.json)\n",
+      "SKILL.md": "[outside](..)\n",
     });
 
     const result = runScript("check-links.ts", skillRoot);
 
     expect(result.exitCode).not.toBe(0);
-    expect(result.output).toContain("../package.json");
+    expect(result.output.trim()).toBe(
+      "check-links: 1 broken link(s)\nSKILL.md:1 -> .."
+    );
   });
 
   it("checks platform and schema-issue API namespaces", () => {
@@ -264,5 +335,34 @@ describe("effect skill validators", () => {
 
     expect(result.exitCode).not.toBe(0);
     expect(result.output).toContain("ChildProcess.doesNotExist");
+  });
+
+  it("checks symbols in advanced schema, AI, HTTP API, and RPC namespaces", () => {
+    const skillRoot = makeSkill({
+      "SKILL.md": [
+        "```ts",
+        'import { LanguageModel } from "effect/ai"',
+        'import { OpenApi } from "effect/http-api"',
+        'import { RpcClient } from "effect/rpc"',
+        'import { VariantSchema } from "effect/schema"',
+        "LanguageModel.missing()",
+        "OpenApi.missing()",
+        "RpcClient.missing()",
+        "VariantSchema.missing()",
+        "```",
+      ].join("\n"),
+    });
+
+    const result = runScript("verify-apis.ts", skillRoot);
+
+    expect(result.exitCode).toBe(1);
+    for (const namespace of [
+      "LanguageModel",
+      "OpenApi",
+      "RpcClient",
+      "VariantSchema",
+    ]) {
+      expect(result.output).toContain(`${namespace}.missing is not exported`);
+    }
   });
 });

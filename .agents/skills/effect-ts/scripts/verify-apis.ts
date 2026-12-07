@@ -2,9 +2,13 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
+
 import * as ts from "typescript/ast";
 
-const findNodeModules = (starts: ReadonlyArray<string>, requiredPath: string) => {
+const findNodeModules = (
+  starts: ReadonlyArray<string>,
+  requiredPath: string
+) => {
   for (const start of starts) {
     let dir = resolve(start);
     while (true) {
@@ -104,14 +108,30 @@ const apiSources = {
   Struct: "Struct.ts",
   TestClock: "testing/TestClock.ts",
   Activity: "workflow/Activity.ts",
+  Chat: "ai/Chat.ts",
+  Decision: "ai/Decision.ts",
+  DecisionModel: "ai/DecisionModel.ts",
   Entity: "cluster/Entity.ts",
+  HttpApi: "http-api/HttpApi.ts",
+  HttpApiEndpoint: "http-api/HttpApiEndpoint.ts",
+  HttpApiGroup: "http-api/HttpApiGroup.ts",
+  HttpBody: "http/HttpBody.ts",
   HttpClient: "http/HttpClient.ts",
   HttpClientRequest: "http/HttpClientRequest.ts",
   HttpClientResponse: "http/HttpClientResponse.ts",
   HttpIncomingMessage: "http/HttpIncomingMessage.ts",
+  HttpServerRespondable: "http/HttpServerRespondable.ts",
+  HttpServerResponse: "http/HttpServerResponse.ts",
+  LanguageModel: "ai/LanguageModel.ts",
+  OpenApi: "http-api/OpenApi.ts",
+  Rpc: "rpc/Rpc.ts",
+  RpcClient: "rpc/RpcClient.ts",
+  RpcGroup: "rpc/RpcGroup.ts",
+  RpcServer: "rpc/RpcServer.ts",
   SqlClient: "sql/SqlClient.ts",
   SqlSchema: "sql/SqlSchema.ts",
   TestRunner: "cluster/TestRunner.ts",
+  VariantSchema: "schema/VariantSchema.ts",
   Workflow: "workflow/Workflow.ts",
   WorkflowEngine: "workflow/WorkflowEngine.ts",
   Yaml: "encoding/Yaml.ts",
