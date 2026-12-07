@@ -640,6 +640,25 @@ const releaseChecks = new Map([
 
 export const deferredTests = new Map([...compilerChecks, ...releaseChecks]);
 
+/** Copy-pasteable commands for the affected checks omitted by the selector. */
+export const deferredCheckHints = (deferred: readonly string[]) =>
+  (
+    [
+      ["compatibility", releaseChecks],
+      ["policy", compilerChecks],
+    ] as const
+  ).flatMap(([suite, checks]) => {
+    const affected = [...checks.values()].filter((label) =>
+      deferred.includes(label)
+    );
+
+    return affected.length === 0
+      ? []
+      : [
+          `  ${suite} (${affected.join(", ")}): bun run --cwd packages/opencode-directorate test/run.ts --suite ${suite}`,
+        ];
+  });
+
 // Catalog guards run this file with individual title filters in mutation controls.
 export const controlOnlyTests = new Set([
   "test/controls/fixtures/boundaries.test.ts",
@@ -669,12 +688,15 @@ const runtimeConsumers = {
   "test/overlap/restart.ts": [restartUpgrade],
   "test/package-fixtures/": [packageContract],
   "test/stored/": [contracts, wire],
+  "test/stored/ledger.json": [restartUpgrade],
+  "test/stored/seal.json": [restartUpgrade],
   "test/wire/": [wire],
   "vite.config.ts": guiTests,
 };
 
 const runtimeImports = new Map<string, readonly string[]>([
   [wire, ["test/wire/worker.ts"]],
+  [restartUpgrade, ["test/wire/worker.ts"]],
   [packageContract, ["src/index.ts", guiEntry, "src/rpc.ts", "src/tui.ts"]],
   [pluginSettings, [guiEntry]],
 ]);
@@ -845,11 +867,23 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
   const hits = new Set<string>();
   const deferred = new Set<string>();
 
-  const full = (reason: string) => ({
-    deferred: [...deferred],
-    reason,
-    tests: roots.map(({ file }) => file),
-  });
+  const include = (file: string) => {
+    const label = deferredTests.get(file);
+
+    if (!complete && label !== undefined) {
+      deferred.add(label);
+
+      return false;
+    }
+
+    return true;
+  };
+
+  const full = (reason: string) => {
+    const tests = roots.map(({ file }) => file).filter(include);
+
+    return { deferred: [...deferred].toSorted(), reason, tests };
+  };
 
   const issue = changed.size === 0 ? undefined : dependencyIssue(roots);
 
@@ -896,42 +930,11 @@ export const selectTests = (changed: ReadonlySet<string>, complete = false) => {
   // Their whole-program checks belong to the complete lane, regardless of
   // whether the changed file was in the previous static import graph.
   const sourceChanged = [...hits].some((file) => file.startsWith("src/"));
-  const compilerTests = roots.filter(({ file }) => compilerChecks.has(file));
-
-  const policyHit = [...hits].some(
-    (file) =>
-      file.startsWith("test/arbitraries/") ||
-      compilerChecks.has(file) ||
-      file === "test/typescript-project.ts" ||
-      file.startsWith("test/machines/") ||
-      (file.startsWith("test/") &&
-        compilerTests.some(({ reach }) => reach.has(file)))
-  );
-
-  const releaseHit = [...hits].some(
-    (file) =>
-      file === "test/release-pin.ts" ||
-      file === "test/overlap/restart.ts" ||
-      file.startsWith("test/wire/") ||
-      file === restartUpgrade ||
-      file === wire ||
-      (file.startsWith("test/stored/") && file !== "test/stored/surface.json")
-  );
 
   const tests = roots.flatMap((root) => {
-    const compilerCheck = compilerChecks.get(root.file);
-    const sourcePolicy = sourceChanged && compilerCheck !== undefined;
+    const sourcePolicy = sourceChanged && compilerChecks.has(root.file);
 
-    if (!sourcePolicy && !reached(root)) {
-      return [];
-    }
-
-    const deferredLabel = deferredTests.get(root.file);
-    const deferredHit = compilerCheck === undefined ? releaseHit : policyHit;
-
-    if (!complete && !deferredHit && deferredLabel !== undefined) {
-      deferred.add(deferredLabel);
-
+    if ((!sourcePolicy && !reached(root)) || !include(root.file)) {
       return [];
     }
 
@@ -967,32 +970,20 @@ if (import.meta.main) {
   const ref = args.find((arg) => !arg.startsWith("--")) ?? defaultRef();
 
   const changed = changedFiles(ref);
+  const complete = args.includes("--all");
+  const { deferred, reason, tests } = selectTests(changed, complete);
 
-  const { deferred, reason, tests } = selectTests(
-    changed,
-    args.includes("--all")
-  );
+  const fallback = complete ? "complete" : "fast";
 
   process.stderr.write(
-    `${tests.length} test file(s) selected since ${ref}${reason === undefined ? "" : `; full changed-test fallback (${reason})`}\n`
+    `${tests.length} test file(s) selected since ${ref}${reason === undefined ? "" : `; ${fallback} changed-test fallback (${reason})`}\n`
   );
 
-  if (deferred.length > 0) {
-    const describe = (checks: ReadonlyMap<string, string>) =>
-      [...checks.values()]
-        .filter((label) => deferred.includes(label))
-        .join(", ");
+  const hints = deferredCheckHints(deferred);
 
-    const compatibility = describe(releaseChecks);
-    const policy = describe(compilerChecks);
-
-    const groups = [
-      ...(compatibility === "" ? [] : [`compatibility (${compatibility})`]),
-      ...(policy === "" ? [] : [`policy (${policy})`]),
-    ];
-
+  if (hints.length > 0) {
     process.stderr.write(
-      `Deferred package checks (include affected checks with --all): ${groups.join("; ")}\n`
+      `Deferred package checks (run from the repository root, or include affected checks with --all):\n${hints.join("\n")}\n`
     );
   }
 

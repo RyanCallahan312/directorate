@@ -17,6 +17,7 @@ import {
   changedFiles,
   controlsFallback,
   defaultRef,
+  deferredCheckHints,
   deferredTests,
   needsGuiBuild,
   packageRoot,
@@ -37,9 +38,12 @@ import {
 const pick = (...files: string[]) => selectTests(new Set(files));
 const controlReason = (file: string) => controlsFallback(new Set([file]));
 
+const selectComplete = (...files: string[]) =>
+  selectTests(new Set(files), true);
+
 test("changed discovery and deferrals match the runner's package plan", () => {
   const full = planRun(["--all"]);
-  const fallback = pick("package.json").tests;
+  const fallback = selectComplete("package.json").tests;
 
   const toolAndControlRoots = [
     "test/ci/run.test.ts",
@@ -65,6 +69,10 @@ test("changed discovery and deferrals match the runner's package plan", () => {
   assert.deepEqual(
     full.jobs.flatMap(({ job }) => (job.ciOnly ? job.files : [])).toSorted(),
     deferred.toSorted()
+  );
+  assert.deepEqual(
+    pick("package.json").tests.toSorted(),
+    fallback.filter((file) => !deferredTests.has(file)).toSorted()
   );
 });
 
@@ -419,7 +427,11 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
       "test/machines/fixtures/machine-aliases.mts",
       "test/machines-inventory.test.ts",
     ],
-    ["test/wire/worker.ts", "test/wire-compatibility.test.ts"],
+    [
+      "test/wire/worker.ts",
+      "test/wire-compatibility.test.ts",
+      "test/restart-upgrade.test.ts",
+    ],
     ["test/overlap/restart.ts", "test/restart-upgrade.test.ts"],
     [
       "vite.config.ts",
@@ -429,7 +441,7 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
   ];
 
   for (const [file, ...expected] of cases) {
-    const { reason, tests } = pick(file);
+    const { reason, tests } = selectComplete(file);
     assert.equal(reason, undefined, file);
 
     for (const entry of expected) {
@@ -445,11 +457,11 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
 });
 
 test("the stuck subprocess fixture selects the worker harness without selecting restart compatibility", () => {
-  const { reason, tests } = pick("test/overlap/stuck-worker.ts");
+  const { deferred, reason, tests } = pick("test/overlap/stuck-worker.ts");
 
   assert.equal(reason, undefined);
   assert.ok(tests.includes("test/worker-lifecycle.test.ts"));
-  assert.ok(!tests.includes("test/restart-upgrade.test.ts"));
+  assert.deepEqual(deferredCheckHints(deferred), []);
 });
 
 test("computed imports and build inputs reach their callers", () => {
@@ -464,21 +476,69 @@ test("computed imports and build inputs reach their callers", () => {
   assert.ok(gui.deferred.includes("codec inventory"));
   assert.ok(gui.deferred.includes("architecture graph"));
   assert.ok(gui.deferred.includes("architecture type policy"));
-  const complete = selectTests(new Set(["src/gui.ts"]), true);
+  const complete = selectComplete("src/gui.ts");
   assert.ok(complete.tests.includes("test/machines-inventory.test.ts"));
   assert.ok(complete.tests.includes("test/arbitraries-inventory.test.ts"));
   assert.ok(complete.tests.includes("test/architecture-graph.test.ts"));
   assert.ok(complete.tests.includes("test/architecture-policy.test.ts"));
 });
 
-test("machine and port documentation edits select their compiler joins", () => {
-  assert.deepEqual(pick("ARCHITECTURE.md").tests, [
+test("machine and port documentation edits defer their compiler joins", () => {
+  assert.deepEqual(pick("ARCHITECTURE.md").deferred, [
+    "architecture type policy",
+    "machine inventory",
+  ]);
+  assert.deepEqual(selectComplete("ARCHITECTURE.md").tests, [
     "test/architecture-policy.test.ts",
     "test/machines-inventory.test.ts",
   ]);
-  assert.deepEqual(pick("src/AGENTS.md").tests, [
-    "test/machines-inventory.test.ts",
-  ]);
+  assert.deepEqual(pick("src/AGENTS.md").deferred, ["machine inventory"]);
+});
+
+test("affected machine, codec, graph and compatibility checks have runnable hints", () => {
+  const cases = [
+    [
+      "test/machines/fixtures/machine-aliases.mts",
+      "test/machines-inventory.test.ts",
+      "policy",
+    ],
+    [
+      "test/arbitraries-inventory.test.ts",
+      "test/arbitraries-inventory.test.ts",
+      "policy",
+    ],
+    ["test/architecture-graph.ts", "test/architecture-graph.test.ts", "policy"],
+    [
+      "test/stored/ledger.json",
+      "test/wire-compatibility.test.ts",
+      "compatibility",
+    ],
+    [
+      "test/overlap/restart.ts",
+      "test/restart-upgrade.test.ts",
+      "compatibility",
+    ],
+  ] as const;
+
+  for (const [file, deferredFile, suite] of cases) {
+    const { deferred, reason, tests } = pick(file);
+    const complete = selectComplete(file);
+    const command = `bun run --cwd packages/opencode-directorate test/run.ts --suite ${suite}`;
+    const hints = deferredCheckHints(deferred);
+
+    assert.equal(reason, undefined, file);
+    assert.ok(!tests.some((testFile) => deferredTests.has(testFile)), file);
+    assert.ok(complete.tests.includes(deferredFile), file);
+    assert.deepEqual(deferredCheckHints(complete.deferred), [], file);
+    assert.equal(hints.length, 1, file);
+    assert.ok(hints[0]?.endsWith(`: ${command}`), file);
+    assert.ok(planRun(["--suite", suite]).files.includes(deferredFile), file);
+  }
+
+  assert.deepEqual(
+    deferredCheckHints(pick("test/stored/surface.json").deferred),
+    []
+  );
 });
 
 test("a changed GUI bundle selects its consumers even if removed", () => {
@@ -538,7 +598,11 @@ test("missing, unknown, manifest, and root lockfile inputs explain the full fall
     assert.equal(controlReason(file), reason);
     assert.ok(tests.includes("test/pure-seal.test.ts"));
     assert.ok(tests.includes("test/package-contract.test.ts"));
-    assert.ok(tests.includes("test/restart-upgrade.test.ts"));
+    assert.ok(!tests.some((testFile) => deferredTests.has(testFile)));
+    assert.equal(deferredCheckHints(pick(file).deferred).length, 2);
+    assert.ok(
+      selectComplete(file).tests.includes("test/restart-upgrade.test.ts")
+    );
     assert.ok(tests.includes("test/ci/run.test.ts"));
   }
 });

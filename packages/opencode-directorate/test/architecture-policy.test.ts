@@ -3,7 +3,17 @@ import assert from "node:assert/strict";
 import path from "node:path";
 
 import { Schema } from "effect";
+import type { Node } from "typescript/ast";
+import {
+  isCallExpression,
+  isFunctionLikeDeclaration,
+  isIdentifier,
+  isPropertyAccessExpression,
+  isVariableDeclaration,
+} from "typescript/ast/is";
+import type { Project } from "typescript/async";
 
+import { locationOf, semanticFiles } from "./arbitraries/project-sources.ts";
 import { withFixtures } from "./arbitraries/source-fixtures.ts";
 import {
   externalEntryFiles,
@@ -22,17 +32,157 @@ import {
 } from "./boundary-types.ts";
 import { clientSignatureViolations } from "./client-signatures.ts";
 import {
+  isEffectApi,
   layerOutputViolations,
   portViolations,
   resolvePort,
   resolvedCalls,
   upwardPorts,
 } from "./port-policy.ts";
-import { memberType } from "./resolved-types.ts";
+import { memberType, unalias } from "./resolved-types.ts";
 import { withTypeScriptProject } from "./typescript-project.ts";
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
 const sourceRoot = path.join(packageRoot, "src");
+
+const inMailroomClose = (node: Node) => {
+  // Only the activation close drains after its caller's wait expires.
+  let { parent } = node;
+
+  while (parent !== undefined) {
+    if (isFunctionLikeDeclaration(parent)) {
+      const call = parent.parent;
+      const binding = call.parent;
+
+      return (
+        isCallExpression(call) &&
+        isVariableDeclaration(binding) &&
+        isIdentifier(binding.name) &&
+        binding.name.text === "closeActivation"
+      );
+    }
+
+    ({ parent } = parent);
+  }
+
+  return false;
+};
+
+const lifetimeGuidance = {
+  forkDetach: "Use activation-owned Mailroom work.",
+  sleep: "Use an actor delay or a deadline on the call.",
+} as const;
+
+const lifetimeViolations = async (project: Project) => {
+  const sources = await semanticFiles(project, sourceRoot);
+
+  const references = sources
+    .flatMap(({ nodes }) => nodes.filter(isCallExpression))
+    // A combinator passed to pipe is a reference, not a direct call.
+    .flatMap((call) => [call.expression, ...call.arguments])
+    .filter((node) => isIdentifier(node) || isPropertyAccessExpression(node));
+
+  const { checker } = project;
+  const symbols = await checker.getSymbolAtLocation(references);
+
+  const violations = await Promise.all(
+    references.map(async (node, index) => {
+      const symbol = symbols[index];
+
+      if (symbol === undefined) {
+        return;
+      }
+
+      const api = await unalias(checker, symbol);
+      const { name } = api;
+
+      if (
+        (name !== "sleep" && name !== "forkDetach") ||
+        !isEffectApi(api, "Effect", [name])
+      ) {
+        return;
+      }
+
+      const location = locationOf(sourceRoot, node);
+
+      if (
+        name !== "forkDetach" ||
+        location.file !== "platform/mailroom.ts" ||
+        !inMailroomClose(node)
+      ) {
+        return { ...location, api: name, reference: node.getText() } as const;
+      }
+    })
+  );
+
+  return violations.filter((violation) => violation !== undefined);
+};
+
+test("production waits and background fibers use their documented lifetime boundaries", async () => {
+  await withTypeScriptProject(packageRoot, async (project) => {
+    const violations = await lifetimeViolations(project);
+
+    assert.deepEqual(
+      violations.map(
+        ({ api, column, file, line }) =>
+          `src/${file}:${line}:${column} uses Effect.${api}. ${lifetimeGuidance[api]}`
+      ),
+      []
+    );
+  });
+});
+
+test("lifetime policy resolves real Effect references in source and allows the Mailroom close", async () => {
+  await withFixtures(
+    {
+      // The lease heartbeat used a sleep before moving to an actor delay (c5551706).
+      "records/lease/wait-fixture.ts": `
+        import { Effect } from "effect";
+        export const beat = Effect.sleep(15_000).pipe(Effect.andThen(Effect.void));
+      `,
+      // The Station's stand-down used this detached pipe combinator (faa38ea6).
+      "platform/station/detach-fixture.ts": `
+        import { Effect } from "effect";
+        import { forkDetach as daemon } from "effect/Effect";
+        export const standDown = Effect.void.pipe(Effect.uninterruptible, daemon);
+      `,
+      "platform/mailroom.ts": `
+        import { Effect } from "effect";
+        import { forkDetach as closeFork } from "effect/Effect";
+        export const closeActivation = Effect.fnUntraced(function* close() {
+          yield* Effect.void.pipe(closeFork);
+        });
+        export const unrelated = Effect.forkDetach(Effect.void);
+      `,
+      "lifetime-allowed.ts": `
+        import { Effect } from "effect";
+        const local = { sleep: () => 0, forkDetach: (effect: number) => effect };
+        declare const mailroom: { detach: typeof Effect.forkChild };
+        export const deadline = Effect.void.pipe(Effect.timeoutOption(15_000));
+        export const owned = mailroom.detach(Effect.void);
+        export const similarlyNamed = local.forkDetach(local.sleep());
+      `,
+      "../test/lifetime-fixture.ts": `
+        import { Effect } from "effect";
+        export const testing = Effect.forkDetach(Effect.sleep(1));
+      `,
+    },
+    async (project) => {
+      const violations = await lifetimeViolations(project);
+
+      assert.deepEqual(
+        violations
+          .map(({ api, file, reference }) => `${file}: ${reference} (${api})`)
+          .toSorted(),
+        [
+          "platform/mailroom.ts: Effect.forkDetach (forkDetach)",
+          "platform/station/detach-fixture.ts: daemon (forkDetach)",
+          "records/lease/wait-fixture.ts: Effect.sleep (sleep)",
+        ]
+      );
+    }
+  );
+});
 
 test("slice entry re-exports have production consumers", async () => {
   const manifest = await Bun.file(
