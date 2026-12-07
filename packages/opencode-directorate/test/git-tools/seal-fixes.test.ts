@@ -1,6 +1,6 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 
 import { Effect, Ref, Result, Schema } from "effect";
 
@@ -34,8 +34,8 @@ import { makeTestDir } from "../scratch.ts";
 const g = (dir: string, ...a: string[]) => fixtureGit(dir, a);
 
 const write = (dir: string, p: string, c: string) => {
-  fs.mkdirSync(join(dir, p, ".."), { recursive: true });
-  fs.writeFileSync(join(dir, p), c);
+  mkdirSync(join(dir, p, ".."), { recursive: true });
+  writeFileSync(join(dir, p), c);
 };
 
 const repo = (files: Record<string, string>) => {
@@ -231,7 +231,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     write(dir, "node_modules/lib/index.js", "module.exports = 1\n");
     const file = join(dir, "node_modules/lib/index.js");
     const seal = await local(dir);
-    fs.chmodSync(file, 0o000);
+    chmodSync(file, 0o000);
 
     try {
       assertPermissionDenied(
@@ -271,7 +271,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 
       assert.match(missing.message, /not found/u);
     } finally {
-      fs.chmodSync(file, 0o644);
+      chmodSync(file, 0o644);
     }
   }
 );
@@ -339,12 +339,12 @@ test("history: git refusing a blame is a rejected read in git's words, not empty
 test("an installed dependency read from disk is withheld when binary or over 4 MiB", async () => {
   const dir = repo({ ".gitignore": "node_modules/\n", "src/a.ts": "a\n" });
   write(dir, "src/a.ts", "b\n");
-  fs.mkdirSync(join(dir, "node_modules/lib"), { recursive: true });
-  fs.writeFileSync(
+  mkdirSync(join(dir, "node_modules/lib"), { recursive: true });
+  writeFileSync(
     join(dir, "node_modules/lib/addon.node"),
     Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1])
   );
-  fs.writeFileSync(
+  writeFileSync(
     join(dir, "node_modules/lib/big.js"),
     "x".repeat(4 * 1024 * 1024 + 1)
   );

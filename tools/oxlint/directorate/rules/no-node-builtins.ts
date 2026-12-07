@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { findPermanentAllowance, isRatcheted } from "./node-builtins-policy.ts";
+import { findPermanentAllowance } from "./node-builtins-policy.ts";
 import type { PermanentAllowance } from "./node-builtins-policy.ts";
 import { normalizeSeparators } from "./source-paths.ts";
 import { globalReference, nameOf, staticStringOf } from "./syntax.ts";
@@ -116,7 +116,7 @@ export const noNodeBuiltinsRule = defineRule({
 
       const canonical = canonicalNodeBuiltin(specifier);
 
-      if (canonical === undefined || isRatcheted(relativePath, canonical)) {
+      if (canonical === undefined) {
         return;
       }
 
@@ -171,7 +171,7 @@ export const noNodeBuiltinsRule = defineRule({
 
         const canonical = canonicalNodeBuiltin(specifier);
 
-        if (canonical === undefined || isRatcheted(relativePath, canonical)) {
+        if (canonical === undefined) {
           return;
         }
 

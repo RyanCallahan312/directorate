@@ -15,7 +15,6 @@ import { decodeOxlintOutput } from "../packages/opencode-directorate/test/ci/oxl
 import { canonicalNodeBuiltin } from "./oxlint/directorate/rules/no-node-builtins.ts";
 import {
   PERMANENT_ALLOWANCES,
-  RATCHET_BASELINE,
   isGlobAllowance,
   matchesAllowancePath,
 } from "./oxlint/directorate/rules/node-builtins-policy.ts";
@@ -466,40 +465,6 @@ test("node-builtins policy has no stale ratchet entries or stale permanent allow
         referencedNodeBuiltins(relativePath, content)
       );
     })
-  );
-
-  const staleRatchet: string[] = [];
-  const ratchetPaths = RATCHET_BASELINE.map((entry) => entry.path);
-  assert.deepEqual(
-    ratchetPaths,
-    [...new Set(ratchetPaths)].toSorted(),
-    "RATCHET_BASELINE must be sorted alphabetically with unique file paths"
-  );
-
-  for (const entry of RATCHET_BASELINE) {
-    assert.ok(
-      entry.modules.length > 0,
-      `RATCHET_BASELINE entry for ${entry.path} must not be empty`
-    );
-    assert.deepEqual(
-      entry.modules,
-      [...new Set(entry.modules)].toSorted(),
-      `RATCHET_BASELINE modules for ${entry.path} must be sorted and unique`
-    );
-
-    const actual = builtinsByFile.get(entry.path);
-
-    for (const mod of entry.modules) {
-      if (!actual?.has(mod)) {
-        staleRatchet.push(`${entry.path} -> ${mod}`);
-      }
-    }
-  }
-
-  assert.deepEqual(
-    staleRatchet,
-    [],
-    `Stale RATCHET_BASELINE entries (remove completed migrations): ${staleRatchet.join(", ")}`
   );
 
   const staleAllowances: string[] = [];

@@ -103,10 +103,6 @@ export default defineConfig({
       rules: { "directorate/no-target-outside-machine": "error" },
     },
     {
-      // Track P2-B owns the remaining path call in this test.
-      excludeFiles: [
-        "packages/opencode-directorate/test/review-refresh-suite/review-targets.test.ts",
-      ],
       files: ["packages/opencode-directorate/test/**/*.{ts,tsx,cts,mts}"],
       rules: { "directorate/prefer-effect-platform-service": "error" },
     },

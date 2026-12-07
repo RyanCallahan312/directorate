@@ -5,11 +5,6 @@ export interface PermanentAllowance {
   readonly reason: string;
 }
 
-export interface RatchetEntry {
-  readonly modules: readonly string[];
-  readonly path: string;
-}
-
 const tests = "packages/opencode-directorate/test";
 
 /**
@@ -206,6 +201,13 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
     path: `${tests}/git-tools/git-listing.test.ts`,
     reason:
       "Mutates filesystem mode and symlink metadata in real Git worktrees before comparing the index and worktree.",
+  },
+  {
+    allowedMembers: ["chmodSync", "mkdirSync", "writeFileSync"],
+    module: "node:fs",
+    path: `${tests}/git-tools/seal-fixes.test.ts`,
+    reason:
+      "Creates real worktree fixtures and chmod 0000 permission-denial witnesses for seal capture tests.",
   },
   {
     allowedMembers: ["runInThisContext"],
@@ -595,18 +597,6 @@ export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
   },
 ];
 
-/** Remaining Track P2-B references. Delete each entry as its test migrates. */
-export const RATCHET_BASELINE: readonly RatchetEntry[] = [
-  {
-    modules: ["node:fs"],
-    path: `${tests}/git-tools/seal-fixes.test.ts`,
-  },
-];
-
-const RATCHET_INDEX: ReadonlyMap<string, ReadonlySet<string>> = new Map(
-  RATCHET_BASELINE.map((entry) => [entry.path, new Set(entry.modules)])
-);
-
 export const isGlobAllowance = (allowance: PermanentAllowance) =>
   allowance.path.endsWith("/**");
 
@@ -627,6 +617,3 @@ export const findPermanentAllowance = (
       allowance.module === canonicalModule &&
       matchesAllowancePath(allowance.path, relativePath)
   );
-
-export const isRatcheted = (relativePath: string, canonicalModule: string) =>
-  RATCHET_INDEX.get(relativePath)?.has(canonicalModule) ?? false;

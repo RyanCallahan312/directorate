@@ -291,10 +291,10 @@ tester.run("directorate/no-node-builtins", noNodeBuiltinsRule, {
       name: "permanent named allowance in process-identity.ts",
     },
     {
-      code: 'import * as fs from "node:fs";',
+      code: 'import { chmodSync } from "node:fs";',
       filename:
         "packages/opencode-directorate/test/git-tools/seal-fixes.test.ts",
-      name: "ratcheted module in baseline file",
+      name: "permanent named fs allowance in seal-fixes.test.ts",
     },
     {
       code: 'import path from "node:path"; path.join("fixtures", "golden.json");',
