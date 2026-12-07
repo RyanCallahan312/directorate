@@ -4,7 +4,7 @@ import type { SessionId } from "#platform/host-id.ts";
 import type { SessionHints } from "#platform/platform.ts";
 import type { Seal } from "#seal/record.ts";
 import type { SealId } from "#seal/seal-id.ts";
-import { SessionRouting, takesPart } from "#seal/seal.ts";
+import { HookSessionRouting, SessionRouting, takesPart } from "#seal/seal.ts";
 import type { sessionsBase } from "#seal/seal.ts";
 
 type Base = Effect.Success<typeof sessionsBase>;
@@ -44,17 +44,24 @@ export const reviewSessionRouting = (
     return yield* base.hinted(sessionID);
   });
 
-  return SessionRouting.of({
-    active: base.active,
-    agent: base.agent,
+  const hookRouting = HookSessionRouting.of({
     directory: base.directory,
     hintSession: base.hintSession,
     hinted,
     hintedSeal: base.hintedSeal,
-    hintedSeals: base.hintedSeals,
-    info: base.info,
     interrupt: base.interrupt,
   });
+
+  return {
+    hookRouting,
+    routing: SessionRouting.of({
+      ...hookRouting,
+      active: base.active,
+      agent: base.agent,
+      hintedSeals: base.hintedSeals,
+      info: base.info,
+    }),
+  };
 };
 
 type ClearMarker = (session: SessionId, sealId: SealId) => Effect.Effect<void>;

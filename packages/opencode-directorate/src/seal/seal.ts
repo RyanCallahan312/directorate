@@ -25,6 +25,7 @@ export {
 } from "#seal/door.ts";
 
 export {
+  HookSessionRouting,
   openReview,
   ReviewDoor,
   SessionRouting,

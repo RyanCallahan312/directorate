@@ -16,12 +16,12 @@ import {
 import type { ToolCatalog } from "#platform/platform.ts";
 import { SettingsLine } from "#review/settings-line.ts";
 import type { Seal } from "#seal/record.ts";
-import { SessionRouting } from "#seal/seal.ts";
+import { HookSessionRouting } from "#seal/seal.ts";
 import { describe, SettingsStore } from "#settings/settings.ts";
 
 const liaisonSettings = (
   host: Host["Service"],
-  routing: SessionRouting["Service"],
+  routing: Pick<HookSessionRouting["Service"], "directory">,
   settings: SettingsStore["Service"],
   line: SettingsLine["Service"]
 ) => {
@@ -88,7 +88,7 @@ const liaisonSettings = (
 
 export const sessionPrefix = Effect.fnUntraced(function* sessionPrefix() {
   const host = yield* Host;
-  const routing = yield* SessionRouting;
+  const routing = yield* HookSessionRouting;
   const settings = yield* SettingsStore;
   const line = yield* SettingsLine;
   const { hook } = yield* bindHostAdapter<ToolCatalog>();

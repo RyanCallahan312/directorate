@@ -166,6 +166,13 @@ export const seal = [
         title:
           "a hook leaves an unhinted dispatch unresolved without scanning Records",
       },
+      {
+        assertionId: "missing-hints-and-markers-no-scan",
+        caseId: "prefix-hook-no-scan",
+        file: "test/plugin-core/hook-bounds.test.ts",
+        title:
+          "a dispatched session uses its parent's saved marker after restart and never scans for its review",
+      },
     ],
     id: "H3",
     mutation:

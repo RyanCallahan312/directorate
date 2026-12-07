@@ -334,6 +334,14 @@ export class SessionRouting extends Context.Service<
   SessionRoutingService
 >()("directorate/SessionRouting") {}
 
+export class HookSessionRouting extends Context.Service<
+  HookSessionRouting,
+  Pick<
+    SessionRoutingService,
+    "directory" | "hinted" | "hintedSeal" | "hintSession" | "interrupt"
+  >
+>()("directorate/HookSessionRouting") {}
+
 export const withBudgetFooter = Effect.fnUntraced(function* withBudgetFooter(
   seal: Seal,
   text: string,

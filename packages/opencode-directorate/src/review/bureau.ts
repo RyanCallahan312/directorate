@@ -54,7 +54,12 @@ import {
 } from "#review/writer-office.ts";
 import type { ReviewPorts } from "#review/writer-office.ts";
 import type { SealId } from "#seal/seal-id.ts";
-import { ReviewDoor, SessionRouting, sessionsBase } from "#seal/seal.ts";
+import {
+  HookSessionRouting,
+  ReviewDoor,
+  SessionRouting,
+  sessionsBase,
+} from "#seal/seal.ts";
 
 const localReviewRequests = (epoch: Mailroom["Service"]["epoch"]) => {
   let asked = 0;
@@ -102,6 +107,7 @@ const make = Effect.gen(function* reviewActivation() {
   const command = submitReviewCommand(office, doors, jobs, cancels);
   const local = (id: SealId) => office.peekWith(id, committedSeal);
   const views = reviewWriterViews(office);
+  const { routing, hookRouting } = reviewSessionRouting(base, hints, local);
 
   const ports = Context.make(ReviewDoor, {
     mutate: reviewMutation(base, command),
@@ -124,13 +130,14 @@ const make = Effect.gen(function* reviewActivation() {
         nextRequest
       )
     ),
-    Context.add(SessionRouting, reviewSessionRouting(base, hints, local)),
+    Context.add(SessionRouting, routing),
     Context.add(SessionMarkers, markers)
   );
 
   yield* Deferred.succeed(ready, ports);
 
   return ports.pipe(
+    Context.add(HookSessionRouting, hookRouting),
     Context.add(
       ActiveSeal,
       reviewActiveSeal(base, claims, settlement, command, (id) =>

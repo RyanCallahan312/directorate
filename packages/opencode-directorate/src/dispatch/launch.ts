@@ -31,7 +31,7 @@ import {
 } from "#platform/platform.ts";
 import { Records } from "#records/records.ts";
 import type { SealId } from "#seal/seal-id.ts";
-import { ReviewDoor, SessionRouting } from "#seal/seal.ts";
+import { HookSessionRouting, ReviewDoor } from "#seal/seal.ts";
 
 const RegistrationRaceSchema = Schema.Literals([
   "seatSelectionStarted",
@@ -84,7 +84,7 @@ const subagentOutcome = (
 };
 
 const launchPorts = Effect.gen(function* captureLaunchPorts() {
-  const routing = yield* SessionRouting;
+  const routing = yield* HookSessionRouting;
   const origins = yield* LaunchOrigins;
   const { post } = yield* ReviewDoor;
 
@@ -95,7 +95,7 @@ type LaunchPorts = Effect.Success<typeof launchPorts>;
 
 const resumeOnToolCall = Effect.fnUntraced(function* resumeOnToolCall(
   ports: LaunchPorts,
-  store: Records["Service"],
+  findSeal: Records["Service"]["find"],
   ev: ToolHooks["execute.before"]
 ) {
   const id = yield* ports.routing.hintedSeal(ev.sessionID);
@@ -104,12 +104,10 @@ const resumeOnToolCall = Effect.fnUntraced(function* resumeOnToolCall(
     return;
   }
 
-  const recordedSeal = yield* store
-    .find(id)
-    .pipe(
-      beforeHookDeadline(`the seal ${id}`),
-      pastHookDeadline(undefined, "its next tool call marks it running")
-    );
+  const recordedSeal = yield* findSeal(id).pipe(
+    beforeHookDeadline(`the seal ${id}`),
+    pastHookDeadline(undefined, "its next tool call marks it running")
+  );
 
   if (!recordedSeal || !resumed(recordedSeal, ev.sessionID)) {
     return;
@@ -194,22 +192,20 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
 });
 
 const stopUnowned = Effect.fn("Directorate.stopUnowned")(function* stopUnowned(
-  routing: SessionRouting["Service"],
-  store: Records["Service"],
+  routing: Pick<HookSessionRouting["Service"], "interrupt">,
+  findSeal: Records["Service"]["find"],
   call: CallId,
   sealId: SealId | undefined,
   session: SessionId | undefined
 ) {
   const reported = sealId
-    ? yield* store
-        .find(sealId)
-        .pipe(
-          beforeHookDeadline(`the seal ${sealId}`),
-          pastHookDeadline(
-            undefined,
-            "a child of a reported review is left running"
-          )
+    ? yield* findSeal(sealId).pipe(
+        beforeHookDeadline(`the seal ${sealId}`),
+        pastHookDeadline(
+          undefined,
+          "a child of a reported review is left running"
         )
+      )
     : undefined;
 
   const launch = reported?.reportedAt
@@ -263,7 +259,7 @@ const bindReturnedChild =
 
 const recordReturn = Effect.fnUntraced(function* recordReturn(
   ports: LaunchPorts,
-  store: Records["Service"],
+  findSeal: Records["Service"]["find"],
   ev: ToolHooks["execute.after"]
 ) {
   const { errored, result } = callResult(ev);
@@ -282,7 +278,7 @@ const recordReturn = Effect.fnUntraced(function* recordReturn(
   if (!seal || (launchedFor && launchedFor !== seal.id)) {
     return yield* stopUnowned(
       ports.routing,
-      store,
+      findSeal,
       ev.id,
       launchedFor,
       returnMetadata.sessionID
@@ -327,7 +323,7 @@ const recordReturn = Effect.fnUntraced(function* recordReturn(
 export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
   const host = yield* Host;
   const ports = yield* launchPorts;
-  const store = yield* Records;
+  const { find } = yield* Records;
   const { hook } = yield* bindHostAdapter<never>();
 
   yield* host.tool.hook(
@@ -335,7 +331,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
     hook("executeBefore", function* onExecuteBefore(ev) {
       yield* isSubagentTool(ev.tool)
         ? recordLaunch(ports, ev)
-        : resumeOnToolCall(ports, store, ev);
+        : resumeOnToolCall(ports, find, ev);
     })
   );
 
@@ -343,7 +339,7 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
     "execute.after",
     hook("executeAfter", function* onExecuteAfter(ev) {
       if (isSubagentTool(ev.tool)) {
-        yield* recordReturn(ports, store, ev);
+        yield* recordReturn(ports, find, ev);
       }
     })
   );

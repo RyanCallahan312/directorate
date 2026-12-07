@@ -788,7 +788,7 @@ const reviseSeal = Effect.fnUntraced(function* reviseSeal(
 });
 
 test(
-  "a dispatched session finds its locked review on a hook path after restart without a scan",
+  "[case:prefix-hook-no-scan] a dispatched session uses its parent's saved marker after restart and never scans for its review",
   scopedTest(function* findsLockedReview() {
     const dir = repo();
 
@@ -845,9 +845,24 @@ test(
       "the parent's saved marker routes the child back to its review"
     );
 
-    // A hint lost again (the table keeps only the newest few thousand): the hook still never scans.
+    // The child still has a parent and a stored dispatch, but neither session now has a usable hint or marker.
     yield* Effect.promise(() => forgetHints(child, seal));
+    yield* Effect.promise(() => forgetHints(reloaded.S("lead"), seal));
+    assert.equal(
+      testWorld().entries.get(reloaded.S("lead"))?.delete("directorate-seal"),
+      true,
+      "the parent's saved marker was removed"
+    );
     const lost = yield* Effect.promise(() => childRequest(reloaded));
-    assert.equal(lost.scanned, 0, "no scan of the store without the hint");
+    assert.equal(
+      lost.scanned,
+      0,
+      "[assert:missing-hints-and-markers-no-scan] the registered prefix never scans past missing hints and markers"
+    );
+    assert.equal(
+      lost.request.system.length,
+      0,
+      "the review remains unresolved"
+    );
   })
 );

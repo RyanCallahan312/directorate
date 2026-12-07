@@ -163,6 +163,28 @@ test("Dispatch wait and Report filing cannot acquire durable record writes", asy
   );
 });
 
+test("Review prefix and Dispatch hook registrations cannot acquire authoritative routing", async () => {
+  await withFixtures(
+    {
+      "hook-routing-authority.ts": `
+      import type { Effect } from "effect";
+      import type { applySessionEvent, registerDispatch } from "#dispatch/dispatch.ts";
+      import type { sessionPrefix } from "#review/review.ts";
+
+      type ActiveLookup<T> = T extends { readonly Service: infer Service }
+        ? Extract<"active", keyof Service>
+        : never;
+      type WithoutActive<Lookup extends never> = Lookup;
+
+      export type Prefix = WithoutActive<ActiveLookup<Effect.Services<ReturnType<typeof sessionPrefix>>>>;
+      export type Dispatch = WithoutActive<ActiveLookup<Effect.Services<ReturnType<typeof registerDispatch>>>>;
+      export const station: ActiveLookup<Effect.Services<ReturnType<typeof applySessionEvent>>> = "active";
+    `,
+    },
+    () => null
+  );
+});
+
 test("persisted codecs and machine contexts preserve branded readonly data", async () => {
   await withTypeScriptProject(packageRoot, async (project) => {
     const contexts = await machineContexts(
