@@ -773,6 +773,42 @@ export const verifySkillPolicyConsistency = (
   ];
 };
 
+export const verifyReleaseDocs = (repoRoot: string): readonly string[] => {
+  const readme = readFileSync(path.join(repoRoot, "README.md"), "utf-8");
+
+  const manifest = decodeRootManifest(
+    readFileSync(path.join(repoRoot, "package.json"), "utf-8")
+  );
+
+  const issues: string[] = [];
+
+  if (
+    manifest.scripts?.["prepare:release"] !== "bun tools/prepare-release.ts"
+  ) {
+    issues.push("prepare:release must invoke tools/prepare-release.ts");
+  }
+
+  if (!/^bun run prepare:release$/mu.test(readme)) {
+    issues.push(
+      "README.md must document the prepare:release qualification command"
+    );
+  }
+
+  if (!/^bun run prepare:release --publish "\$RECEIPT"$/mu.test(readme)) {
+    issues.push(
+      "README.md must document publication from the verified release receipt"
+    );
+  }
+
+  if (/^\s*(?:npm|bun(?:\s+pm)?)\s+publish\b/mu.test(readme)) {
+    issues.push(
+      "README.md must route publication through the verified release receipt"
+    );
+  }
+
+  return issues;
+};
+
 export const verifyDocContracts = (
   repoRoot = defaultRoot
 ): readonly string[] => [
@@ -780,6 +816,7 @@ export const verifyDocContracts = (
   ...verifyDocumentedScripts(repoRoot),
   ...verifyMarkdownLinks(repoRoot),
   ...verifySkillPolicyConsistency(repoRoot),
+  ...verifyReleaseDocs(repoRoot),
 ];
 
 if (import.meta.main) {

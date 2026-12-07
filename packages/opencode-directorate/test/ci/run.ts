@@ -453,7 +453,7 @@ export const ciPackageSuites = [
     suite: "product",
   },
   {
-    name: "Compatibility — stored formats, overlap, package contract, and host conformance",
+    name: "Compatibility — stored formats, restart, frozen pack, and recorded host conformance",
     suite: "compatibility",
   },
   { name: "Harness — package fixtures and infrastructure", suite: "harness" },

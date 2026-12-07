@@ -80,6 +80,12 @@ const planToolTestJobs = (directory: string): readonly Job[] => [
   {
     args: ["--timeout", "60000"],
     command: "bun",
+    files: ["tools/prepare-release.test.ts"],
+    label: "release receipt",
+  },
+  {
+    args: ["--timeout", "60000"],
+    command: "bun",
     cwd: ".agents/skills/model-based-testing/scripts",
     files: ["coverage-branches.test.mjs", "parity-check.test.mjs"],
     label: "skill scripts",

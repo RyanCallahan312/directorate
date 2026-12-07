@@ -16,6 +16,52 @@ const forbiddenPackage = (file: string) =>
 
 const clients = ["gui.ts", "tui.ts", "rpc.ts"];
 
+/** Consumer code compiled and executed from the fresh tarball installation. */
+export const artifactMigrationWitness = (name: string) => `
+import assert from "node:assert/strict";
+import type { Rpc } from "@opencode/plugin/rpc";
+import * as root from "${name}";
+import * as rpc from "${name}/rpc";
+
+export type ServerPlugin = typeof root.default;
+type Methods = typeof rpc.DirectorateRpc.methods;
+type SettingsView = Rpc.Output<Methods["settings"]["output"]>;
+type WriteResult = Rpc.Output<Methods["write"]["output"]>;
+
+const settings: SettingsView = {
+  effective: "release witness", files: {}, global: {}, models: [], project: {},
+};
+const saved: WriteResult = { effective: "release witness", path: "directorate.json", removed: false };
+assert.deepEqual(Object.keys(root), ["default"]);
+assert.equal(root.default.id, "directorate");
+assert.equal(typeof root.default.effect, "function");
+assert.deepEqual(Object.keys(rpc), ["DirectorateRpc"]);
+assert.deepEqual(await rpc.DirectorateRpc.methods.settings.output["~standard"].validate(settings), { value: settings });
+assert.deepEqual(await rpc.DirectorateRpc.methods.write.output["~standard"].validate(saved), { value: saved });
+console.log("artifact entrypoints and migrations verified");
+`;
+
+/** The client bundles are host-loadable values with no declaration exports. */
+export const artifactClientBundleWitness = (name: string) => `
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { loadDesktopBundle } from "./gui-bundle.ts";
+import tui from "${name}/tui";
+/** @typedef {typeof import("${name}/gui-experimental")} DesktopModule */
+const guiBundle = new URL(import.meta.resolve("${name}/gui-experimental"));
+const gui = await loadDesktopBundle(await readFile(guiBundle, "utf-8"));
+assert.equal(typeof tui.setup, "function");
+assert.equal(typeof gui.setup, "function");
+console.log("artifact client bundle entrypoints verified");
+`;
+
+export const retiredArtifactImports = (name: string) => [
+  `export { platformLayer } from "${name}";`,
+  `export type { Platform } from "${name}";`,
+  `export type { SettingsView } from "${name}/rpc";`,
+  `export type { WriteResult } from "${name}/rpc";`,
+];
+
 const serverSpecifier =
   /^(?:node:|xstate(?:\/|$)|@xstate\/|@effect\/platform-node|@opencode\/plugin\/effect(?:\/|$))/u;
 

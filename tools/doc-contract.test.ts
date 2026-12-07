@@ -9,6 +9,7 @@ import {
   verifyDocContracts,
   verifyDocumentedScripts,
   verifyMarkdownLinks,
+  verifyReleaseDocs,
   verifySkillPolicyConsistency,
   verifySlashCommands,
 } from "./doc-contract.ts";
@@ -38,6 +39,7 @@ const baseFixtureFiles = () =>
         scripts: {
           build: "turbo run build",
           check: "turbo run test",
+          "prepare:release": "bun tools/prepare-release.ts",
         },
         workspaces: ["packages/*"],
       }),
@@ -99,6 +101,10 @@ const baseFixtureFiles = () =>
         "",
         "Run `bun run build` and `bun run check`.",
         "See [AGENTS](AGENTS.md#fast-iteration) and `/directorate-review`.",
+        "```sh",
+        "bun run prepare:release",
+        'bun run prepare:release --publish "$RECEIPT"',
+        "```",
       ].join("\n"),
     ],
     ["AGENTS.md", "# Agents\n\n## Fast iteration\n\nUse `bun run check`.\n"],
@@ -239,6 +245,24 @@ describe("doc-contract gate", () => {
       issues.join("\n"),
       /README\.md:2 broken heading anchor "AGENTS\.md#no-such-heading"/u
     );
+  });
+
+  test("requires the release receipt path and rejects publishing around it", () => {
+    assert.deepEqual(verifyReleaseDocs(makeRepo(baseFixtureFiles())), []);
+    const files = baseFixtureFiles();
+    files.set(
+      "README.md",
+      [
+        "```sh",
+        "bun run prepare:release",
+        "npm publish candidate.tgz",
+        "```",
+      ].join("\n")
+    );
+    assert.deepEqual(verifyReleaseDocs(makeRepo(files)), [
+      "README.md must document publication from the verified release receipt",
+      "README.md must route publication through the verified release receipt",
+    ]);
   });
 
   test("rejects skill policy contradictions on # imports, LS exit codes, and catalog version", () => {

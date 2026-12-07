@@ -7,7 +7,7 @@ type PromiseName = "downgrade" | "export" | "hotOverlap" | "upgrade";
 
 type Compatibility = Record<PromiseName, true | Replacement>;
 
-/** Released layout used by wire and restart tests, not by changed-test selection. */
+/** Released layout for wire/restart checks and the committed offline host witness. */
 export const releasePin = {
   compatibility: {
     downgrade: true,

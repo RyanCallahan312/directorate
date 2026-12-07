@@ -16,6 +16,7 @@
     "check": "turbo run lint typecheck test --continue=dependencies-successful && bun run check:tools && bun run test:tools && bun run controls --applies",
     "check:tools": "effect-tsgo tsc -p tools/tsconfig.json && effect-tsgo tsc -p tools/oxlint/directorate/tsconfig.json",
     "ci": "bun tools/ci.ts",
+    "prepare:release": "bun tools/prepare-release.ts",
     "ci:stress": "bun tools/ci.ts --stress",
     "check:effect-skill": "bun tools/ci-effect-skill.ts && bun tools/ci-bun-test.ts ./.agents/skills/effect-ts/scripts/scripts.test.ts",
     "fix": "ultracite fix"

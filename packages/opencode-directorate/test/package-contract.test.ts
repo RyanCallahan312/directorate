@@ -25,8 +25,8 @@ import {
 } from "../vite.config.ts";
 import { platform } from "./ci/run.ts";
 import { loadDesktopBundle } from "./gui-bundle.ts";
+import { readArchiveTextFiles } from "./package-artifact.ts";
 import { runAsync } from "./process.ts";
-import { releasePin } from "./release-pin.ts";
 import { makeScratchDir } from "./scratch.ts";
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
@@ -287,16 +287,6 @@ const validatePackedArchive = (
   return issues;
 };
 
-const readArchiveTextFiles = async (archiveBytes: Uint8Array) => {
-  const entries = await new Bun.Archive(archiveBytes).files();
-
-  const resolved = await Promise.all(
-    [...entries].map(async ([name, file]) => [name, await file.text()] as const)
-  );
-
-  return new Map<string, string>(resolved);
-};
-
 const assertDesktopBundleLoads = async (guiSource: string) => {
   const commands: string[] = [];
 
@@ -491,109 +481,6 @@ const assertPackedTuiLoads = async (archive: Uint8Array, parent: string) => {
   );
 };
 
-const assertRealOpenCodeLoads = async (
-  archive: Uint8Array,
-  parent: string,
-  executable: string
-) => {
-  assert.ok(
-    path.isAbsolute(executable),
-    "DIRECTORATE_REAL_OPENCODE must be the absolute path to OpenCode"
-  );
-
-  const root = path.join(parent, "real-opencode");
-  await new Bun.Archive(archive).extract(root);
-
-  const packed = path.join(root, "package");
-  const project = path.join(root, "project");
-  const home = path.join(root, "home");
-  mkdirSync(project);
-  mkdirSync(home);
-
-  // The local server loads the source entry from the same tarball. OpenCode
-  // supplies the SDK and Effect; these are Directorate's pinned dependencies.
-  linkInstalledDependencies(
-    path.join(packed, "node_modules"),
-    serverDependencies
-  );
-
-  const config = JSON.stringify({ plugins: [packed] });
-  writeFileSync(path.join(project, "opencode.json"), config);
-
-  const env = {
-    DIRECTORATE_STATE_DIR: path.join(root, "state"),
-    HOME: home,
-    OPENCODE_CLI_CONFIG_CONTENT: config,
-    OPENCODE_DISABLE_AUTOUPDATE: "1",
-    OPENCODE_DISABLE_CLAUDE_CODE: "1",
-    OPENCODE_DISABLE_MODELS_FETCH: "1",
-    OPENCODE_PASSWORD: crypto.randomUUID(),
-    PATH: process.env["PATH"],
-    TERM: "xterm-256color",
-    TMPDIR: root,
-    USERPROFILE: home,
-    XDG_CACHE_HOME: path.join(home, ".cache"),
-    XDG_CONFIG_HOME: path.join(home, ".config"),
-    XDG_DATA_HOME: path.join(home, ".local/share"),
-    XDG_STATE_HOME: path.join(home, ".local/state"),
-  };
-
-  const options = { cwd: project, env, timeout: 25_000 };
-  const version = await runAsync([executable, "--version"], options);
-  assert.equal(version.stderr, "");
-  assert.equal(version.stdout.trim(), `opencode v${releasePin.opencode}`);
-
-  const driver = path.join(
-    import.meta.dirname,
-    "package-fixtures/opencode-pty.py"
-  );
-
-  const smoke = await runAsync(["python3", driver, executable], options);
-  assert.equal(smoke.stderr, "");
-  assert.equal(
-    smoke.stdout,
-    "real host registered /directorate-configure\nreal host opened Global Charter settings\n"
-  );
-
-  const command = path.join(packed, "src/review/command.ts");
-  const source = readFileSync(command, "utf-8");
-  const descriptionLiteral = JSON.stringify(reviewDescription);
-  assert.ok(source.includes(descriptionLiteral));
-  writeFileSync(
-    command,
-    `const activationIdentity = process.pid + " " + crypto.randomUUID();\n${source.replace(
-      descriptionLiteral,
-      `\`${reviewDescription} [activation \${activationIdentity}]\``
-    )}`
-  );
-
-  const serve = async (expected: string) => {
-    const { stdout, stderr } = await runAsync(
-      ["python3", driver, executable, expected],
-      { ...options, timeout: 30_000 }
-    );
-
-    assert.equal(stderr, "");
-
-    const identity =
-      /^(?<server>\d+) (?<worker>\d+) (?<activation>[a-f0-9-]+)\n$/u.exec(
-        stdout
-      )?.groups;
-
-    assert.ok(identity, stdout);
-
-    return identity;
-  };
-
-  // OpenCode 2.4.4 resolves package-private specifiers but does not track their
-  // targets for invalidation. Exercise the real server with a fresh process.
-  const before = await serve(reviewDescription);
-  editPackedReviewCommand(packed);
-  const after = await serve(changedDescription);
-  assert.notEqual(after["server"], before["server"]);
-  assert.notEqual(after["activation"], before["activation"]);
-};
-
 const stageCleanWorkspace = (stagingRoot: string) => {
   const stagedPackage = path.join(stagingRoot, "packages/opencode-directorate");
 
@@ -763,14 +650,6 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
       yield* Effect.promise(() =>
         assertPackedServerReloads(archive, stagingRoot)
       );
-
-      const realOpenCode = process.env["DIRECTORATE_REAL_OPENCODE"];
-
-      if (realOpenCode !== undefined) {
-        yield* Effect.promise(() =>
-          assertRealOpenCodeLoads(archive, stagingRoot, realOpenCode)
-        );
-      }
     }).pipe(Effect.scoped, Effect.provide(platform))
   ));
 

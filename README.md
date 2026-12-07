@@ -33,19 +33,20 @@ Use `bun run typecheck` for TypeScript and Effect language-service diagnostics (
 
 ## Publish to npm
 
-For changes that should appear in the next release, run `bun run changeset` and commit the Markdown file it creates. When preparing a release, run `bun run changeset version` from the workspace root to bump the package version and update the changelog. Match the plugin's workspace version in `bun.lock` to its new version in `package.json`, run `bun run ci`, and review the changes before packing.
+Run `bun run changeset` for user-facing changes and commit the file it creates. To cut a release, run `bun run changeset version`, update `bun.lock` for the new workspace version, and commit the reviewed version and changelog changes.
 
-Bun replaces catalog references with exact versions when it packs the plugin. The plugin's `prepack` script builds the Desktop and TUI bundles automatically.
-
-```sh
-bun install --frozen-lockfile
-bun pm --cwd packages/opencode-directorate pack --destination "$PWD"
-```
-
-Install the resulting `.tgz` in a scratch environment and verify it loads in OpenCode. With an npm account authorized to publish the package, publish that same artifact:
+From that clean commit, qualify the release on macOS or glibc Linux (arm64 or x64) with the pinned Bun and Node.js versions, Git, Python 3, and npm registry access:
 
 ```sh
-npm publish ./rc312-opencode-directorate-0.2.2.tgz --access public
+bun run prepare:release
 ```
 
-Use the tarball name that matches the version you packed.
+The command runs full local CI, packs once via `prepack`, and installs the archive with Bun in a fresh consumer outside the checkout. It checks the installed package and dependency origins, a real filesystem operation, and the supported entrypoints and migration. It also installs the pinned OpenCode host from npm and drives the TUI against a private server through discovery, settings save, RPC readback, and exit. Normal `bun run check` and `bun run ci` do not run this live release smoke.
+
+The command prints an absolute tarball path and a receipt path under `.cache/`. The receipt binds the source commit, package and dependency versions, OpenCode version, stage outcomes, and tarball SHA-256. With a publishing-authorized npm account, explicitly publish from that receipt (`RECEIPT` is the printed receipt path):
+
+```sh
+bun run prepare:release --publish "$RECEIPT"
+```
+
+Publication rechecks the clean commit, required stages, and archive digest before passing the same tarball to npm. For a local scratch install, use `bun add /absolute/path/to/the-verified.tgz`. The [OpenCode installation instructions](packages/opencode-directorate/README.md#install) are for the published npm package.

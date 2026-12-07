@@ -5,61 +5,49 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect, FileSystem, Layer, Path } from "effect";
 
 import workspace from "../../../../package.json" with { type: "json" };
-import { releasePin } from "../release-pin.ts";
-import * as Scratch from "../scratch.ts";
+import { isolatedTestEnv } from "../env.ts";
+import {
+  candidateOpenCode,
+  freshRegistryInstall,
+  releaseSandbox,
+} from "../package-fixtures/fresh-consumer.ts";
 import { witnessInputs } from "./inputs.ts";
 
 const fixture = import.meta.dirname;
 const directorate = path.resolve(fixture, "../..");
+const repo = path.resolve(directorate, "../..");
 
 const captureWitness = async (scratch: string) => {
-  await Bun.write(
-    path.join(scratch, "package.json"),
-    JSON.stringify({
-      dependencies: {
-        "@effect/platform-node": workspace.catalog["@effect/platform-node"],
-        "@opencode/core": releasePin.opencode,
-        "@opencode/plugin": releasePin.opencode,
-        "@opencode/schema": releasePin.opencode,
-        "@opencode/util": releasePin.opencode,
-        "@xstate/effect": workspace.catalog["@xstate/effect"],
-        effect: workspace.catalog.effect,
-        xstate: workspace.catalog.xstate,
-      },
-      private: true,
-    })
-  );
-
-  const install = Bun.spawnSync(
-    [
-      process.execPath,
-      "install",
-      "--ignore-scripts",
-      "--silent",
-      "--registry",
-      "https://registry.npmjs.org",
-    ],
-    { cwd: scratch, stderr: "inherit" }
-  );
-
-  if (!install.success) {
-    throw new Error("Could not install the pinned OpenCode host");
-  }
-
-  const capture = Bun.spawnSync([process.execPath, "./capture.mjs"], {
-    cwd: scratch,
-    env: {
+  const env = isolatedTestEnv(scratch, {
+    overrides: {
       DIRECTORATE_SETTINGS: path.join(scratch, "settings.json"),
       DIRECTORATE_STATE_DIR: path.join(scratch, "directorate-state"),
-      HOME: scratch,
-      PATH: process.env["PATH"],
-      XDG_CACHE_HOME: path.join(scratch, ".cache"),
-      XDG_CONFIG_HOME: path.join(scratch, ".config"),
-      XDG_DATA_HOME: path.join(scratch, ".data"),
-      XDG_STATE_HOME: path.join(scratch, ".state"),
     },
-    stderr: "inherit",
   });
+
+  await freshRegistryInstall(
+    scratch,
+    {
+      "@effect/platform-node": workspace.catalog["@effect/platform-node"],
+      "@opencode/core": candidateOpenCode,
+      "@opencode/plugin": candidateOpenCode,
+      "@opencode/schema": candidateOpenCode,
+      "@opencode/util": candidateOpenCode,
+      "@xstate/effect": workspace.catalog["@xstate/effect"],
+      effect: workspace.catalog.effect,
+      xstate: workspace.catalog.xstate,
+    },
+    env
+  );
+
+  const capture = Bun.spawnSync(
+    [process.execPath, "--no-install", "./capture.mjs"],
+    {
+      cwd: scratch,
+      env,
+      stderr: "inherit",
+    }
+  );
 
   if (!capture.success) {
     throw new Error("Could not capture the OpenCode host contract");
@@ -72,7 +60,7 @@ const captureWitness = async (scratch: string) => {
   const formatted = Bun.spawnSync(
     [process.execPath, "run", "oxfmt", "--stdin-filepath", trace],
     {
-      cwd: path.resolve(directorate, "../.."),
+      cwd: repo,
       stderr: "inherit",
       stdin: Buffer.from(
         `${JSON.stringify({ ...captured, inputs: await witnessInputs() }, null, 2)}\n`
@@ -91,7 +79,7 @@ await Effect.runPromise(
   Effect.gen(function* refreshWitness() {
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
-    const scratch = yield* Scratch.makeScratchDir("directorate-host-witness-");
+    const scratch = yield* releaseSandbox(repo);
 
     yield* Effect.forEach(
       ["capture.mjs", "probe.ts"],
