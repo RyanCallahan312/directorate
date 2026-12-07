@@ -5,7 +5,6 @@ import { controlOnlyTests, runtimeTestSource } from "./changed.ts";
 const packageDirectory = "packages/opencode-directorate";
 const packageTests = `${packageDirectory}/test`;
 const skillScripts = ".agents/skills/model-based-testing/scripts";
-const vendoredRules = "tools/oxlint/anti-slop/";
 
 const scan = (directory: string, pattern: string) =>
   [...new Bun.Glob(pattern).scanSync({ cwd: directory, dot: true })]
@@ -21,7 +20,7 @@ export interface TestEntrypoints {
 const inTestTree = (file: string) =>
   [packageTests, "tools", skillScripts].some((root) =>
     file.startsWith(`${root}/`)
-  ) && !file.startsWith(vendoredRules);
+  );
 
 const coverage = (directory: string, entries: TestEntrypoints) => {
   const sources = new Map<
@@ -98,9 +97,7 @@ export const unassignedToolTests = (
   const covered = coverage(directory, entries);
 
   return [
-    ...scan(directory, "tools/**/*.test.{ts,js,mjs}").filter(
-      (file) => !file.startsWith(vendoredRules)
-    ),
+    ...scan(directory, "tools/**/*.test.{ts,js,mjs}"),
     ...scan(directory, `${skillScripts}/*.test.*`),
   ]
     .filter((file) => !covered(file))

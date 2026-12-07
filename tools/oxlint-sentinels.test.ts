@@ -8,6 +8,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -19,12 +20,28 @@ import {
 import { API } from "typescript/async";
 
 import { decodeOxlintOutput } from "../packages/opencode-directorate/test/ci/oxlint-output.ts";
-import { canonicalNodeBuiltin } from "./oxlint/directorate/rules/no-node-builtins.ts";
 import {
   PERMANENT_ALLOWANCES,
   isGlobAllowance,
   matchesAllowancePath,
 } from "./oxlint/directorate/rules/node-builtins-policy.ts";
+
+const ignoredBuiltins = new Set(["bun", "undici", "ws"]);
+
+const canonicalNodeBuiltin = (specifier: string): string | undefined => {
+  if (
+    ignoredBuiltins.has(specifier) ||
+    (specifier.includes(":") && !specifier.startsWith("node:"))
+  ) {
+    return;
+  }
+
+  if (!isBuiltin(specifier)) {
+    return;
+  }
+
+  return specifier.startsWith("node:") ? specifier : `node:${specifier}`;
+};
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const oxlintConfig = path.join(repoRoot, "oxlint.config.ts");
@@ -286,19 +303,24 @@ const writeMirroredRootConfig = async (dir: string) => {
       `const root = ${JSON.stringify(repoRoot)};`,
       'const requireFromRoot = createRequire(path.join(root, "package.json"));',
       "",
-      "export default {",
-      "  ...rootConfig,",
-      "  jsPlugins: rootConfig.jsPlugins?.map((plugin) =>",
-      '    typeof plugin === "string"',
-      "      ? plugin",
-      "      : {",
-      "          ...plugin,",
-      '          specifier: plugin.specifier.startsWith(".")',
-      "            ? path.resolve(root, plugin.specifier)",
-      "            : requireFromRoot.resolve(plugin.specifier),",
-      "        }",
+      "const rebase = (specifier) =>",
+      '  specifier.startsWith(".")',
+      "    ? path.resolve(root, specifier)",
+      "    : requireFromRoot.resolve(specifier);",
+      "",
+      "const mirror = (config) => ({",
+      "  ...config,",
+      "  extends: config.extends?.map((entry) =>",
+      '    typeof entry === "string" ? rebase(entry) : mirror(entry)',
       "  ),",
-      "};",
+      "  jsPlugins: config.jsPlugins?.map((plugin) =>",
+      '    typeof plugin === "string"',
+      "      ? rebase(plugin)",
+      "      : { ...plugin, specifier: rebase(plugin.specifier) }",
+      "  ),",
+      "});",
+      "",
+      "export default mirror(rootConfig);",
       "",
     ].join("\n")
   );
@@ -306,12 +328,125 @@ const writeMirroredRootConfig = async (dir: string) => {
   return configPath;
 };
 
-describe("directorate/no-manual-test-process-control", () => {
+describe("shared Oxlint presets", () => {
+  const cases = [
+    {
+      content: [
+        'import { Effect, Schema } from "effect";',
+        "",
+        "class BadInput extends Schema.TaggedError<",
+        "  BadInput,",
+        "  { readonly brand: unique symbol }",
+        '>()("BadInput", { message: Schema.String }) {}',
+        "",
+        'export const run = Effect.fn("Example.run")(function* run(value: string) {',
+        '  if (value === "") {',
+        '    return yield* new BadInput({ message: "empty" });',
+        "  }",
+        "",
+        "  return value;",
+        "});",
+        "",
+      ].join("\n"),
+      expected: [],
+      file: "src/tagged-error.ts",
+    },
+    {
+      content:
+        "// oxlint-disable-next-line typescript/consistent-type-assertions\nexport const value = 1;\n",
+      expected: ["anti-slop(no-disabled-type-assertion-rules)"],
+      file: "test/disabled-type-assertion.ts",
+    },
+    {
+      content:
+        'export interface ManualTag {\n  readonly _tag: "ManualTag";\n}\n',
+      expected: [
+        "anti-slop-effect(no-manual-tagged-type)",
+        "strict(no-handwritten-object-type)",
+      ],
+      file: "src/manual-tagged-type.ts",
+    },
+    {
+      content: [
+        'import { Effect, Schema } from "effect";',
+        "",
+        'class BadInput extends Schema.TaggedError<BadInput>()("BadInput", {}) {}',
+        "",
+        "export const recover = Effect.fail(new BadInput()).pipe(",
+        '  Effect.catch((error) => Effect.succeed(error._tag === "BadInput")),',
+        ");",
+        "",
+      ].join("\n"),
+      expected: [
+        "promise(prefer-await-to-callbacks)",
+        "anti-slop-effect(no-manual-effect-error-tag)",
+        "strict(no-name-comparison)",
+      ],
+      file: "src/manual-effect-error-tag.ts",
+    },
+    {
+      content:
+        'const ExampleError = Error;\n\nexport const make = () => ExampleError("oops");\n',
+      expected: ["anti-slop-effect(throw-new-error)"],
+      file: "src/raw-error.ts",
+    },
+    {
+      content:
+        'import { Effect } from "effect";\n\nexport const run = Effect.gen(function* run() {\n  yield* Effect.void;\n  throw new Error("boom");\n});\n',
+      expected: ["anti-slop-effect(throw-in-effect-gen)"],
+      file: "src/throw-in-gen.ts",
+    },
+    {
+      content:
+        'import { Effect } from "effect";\n\nexport const load = () => Effect.promise(() => Promise.resolve(1));\n',
+      expected: ["strict(no-promise-without-catch)"],
+      file: "src/promise-without-catch.ts",
+    },
+    {
+      content:
+        'import { Effect } from "effect";\n\nexport const run = Effect.fn("run")(function* run() {\n  return yield* Effect.succeed(1);\n});\n',
+      expected: ["strict(effect-fn-naming-convention)"],
+      file: "src/bad-fn-name.ts",
+    },
+    {
+      content: "export const value = 1;\n",
+      expected: ["anti-slop-effect(no-test-code-in-src)"],
+      file: "src/misplaced.test.ts",
+    },
+    {
+      content: 'export const dependency = require("effect");\n',
+      expected: [
+        "typescript(no-require-imports)",
+        "node(global-require)",
+        "unicorn(prefer-module)",
+      ],
+      file: "src/require-import.ts",
+    },
+  ];
+
+  for (const { content, expected, file } of cases) {
+    test.concurrent(file, async () => {
+      const dir = await makeFixtureDir();
+      const config = await writeMirroredRootConfig(dir);
+
+      const result = await runOxlintFixture(
+        dir,
+        `packages/opencode-directorate/${file}`,
+        content,
+        config
+      );
+
+      validateSentinel(result, expected);
+    });
+  }
+});
+
+describe("strict/no-manual-test-process-control", () => {
   test.concurrent("rejects group signalling and allows PID liveness probes via the root config", async () => {
     const dir = await makeFixtureDir();
     const config = await writeMirroredRootConfig(dir);
 
-    const [probe, group, shell] = await Promise.all([
+    const [probe, group, shell, ownedLauncher] = await Promise.all([
       runOxlintFixture(
         dir,
         "packages/opencode-directorate/test/process-probe.ts",
@@ -330,16 +465,23 @@ describe("directorate/no-manual-test-process-control", () => {
         'export const terminate = () => Bun.spawn(["sh", "-c", "killall opencode"]);\n',
         config
       ),
+      runOxlintFixture(
+        dir,
+        "tools/process-owned-launcher.ts",
+        'import { probeSync } from "../packages/opencode-directorate/test/process.ts";\n\nexport const terminate = () => probeSync(["sh", "-c", "killall opencode"]);\n',
+        config
+      ),
     ]);
 
-    const expected = ["directorate(no-manual-test-process-control)"];
+    const expected = ["strict(no-manual-test-process-control)"];
     validateSentinel(probe, []);
     validateSentinel(group, expected);
     validateSentinel(shell, expected);
+    validateSentinel(ownedLauncher, expected);
   });
 });
 
-test.concurrent("directorate/no-node-builtins fires on .ts, .mjs, and timer-exception test files via root oxlint.config.ts", async () => {
+test.concurrent("strict/no-node-builtins fires on .ts, .mjs, and timer-exception test files via root oxlint.config.ts", async () => {
   const dir = await makeFixtureDir();
   const mirroredConfig = await writeMirroredRootConfig(dir);
 
@@ -364,7 +506,7 @@ test.concurrent("directorate/no-node-builtins fires on .ts, .mjs, and timer-exce
     mirroredConfig
   );
 
-  validateSentinel(violatingTs, ["directorate(no-node-builtins)"]);
+  validateSentinel(violatingTs, ["strict(no-node-builtins)"]);
 
   const violatingMjs = await runOxlintFixture(
     dir,
@@ -378,7 +520,7 @@ test.concurrent("directorate/no-node-builtins fires on .ts, .mjs, and timer-exce
     mirroredConfig
   );
 
-  validateSentinel(violatingMjs, ["directorate(no-node-builtins)"]);
+  validateSentinel(violatingMjs, ["strict(no-node-builtins)"]);
 
   const cleanTimerException = await runOxlintFixture(
     dir,
@@ -403,10 +545,10 @@ test.concurrent("directorate/no-node-builtins fires on .ts, .mjs, and timer-exce
     mirroredConfig
   );
 
-  validateSentinel(violatingTimerException, ["directorate(no-node-builtins)"]);
+  validateSentinel(violatingTimerException, ["strict(no-node-builtins)"]);
 });
 
-test.concurrent("local wait, slot, and platform rules cover executable test helpers", async () => {
+test.concurrent("strict wait, slot, and platform rules cover executable test helpers", async () => {
   const dir = await makeFixtureDir();
   const mirroredConfig = await writeMirroredRootConfig(dir);
   const prefix = "packages/opencode-directorate/test";
@@ -427,7 +569,7 @@ test.concurrent("local wait, slot, and platform rules cover executable test help
     [
       "mjs",
       "prefer-effect-platform-service",
-      'import { Effect } from "effect";\n\nexport const read = Effect.promise(() => Bun.file("fixture.txt").text());\n',
+      'import { Effect, Schema } from "effect";\n\nclass ReadError extends Schema.TaggedError()("ReadError", { cause: Schema.Unknown }) {}\n\nexport const read = Effect.tryPromise({\n  try: () => Bun.file("fixture.txt").text(),\n  catch: (cause) => new ReadError({ cause }),\n});\n',
       'import { Effect, FileSystem } from "effect";\n\nexport const read = Effect.gen(function* readFixture() {\n  const fs = yield* FileSystem.FileSystem;\n\n  return yield* fs.readFileString("fixture.txt");\n});\n',
     ],
   ] as const;
@@ -449,7 +591,7 @@ test.concurrent("local wait, slot, and platform rules cover executable test help
         ),
       ]);
 
-      validateSentinel(negative, [`directorate(${rule})`]);
+      validateSentinel(negative, [`strict(${rule})`]);
       validateSentinel(positive, []);
     })
   );

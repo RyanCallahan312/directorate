@@ -1,15 +1,26 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { probeSync } from "../packages/opencode-directorate/test/process.ts";
-import { unsafeProcessCommand } from "./oxlint/directorate/rules/no-manual-test-process-control.ts";
+import { additionalProcessLaunchers } from "./process-launchers.ts";
 
-const plugin = path.join(import.meta.dirname, "oxlint/directorate/index.ts");
+const requireFromHere = createRequire(import.meta.url);
+const strictPlugin = requireFromHere.resolve("@rc312/oxlint-rules/strict");
+
+const killByName =
+  /(?:^|[;&|\n(])\s*["']?(?:[\w./-]*\/)?(?:pkill|killall)["']?(?=\s|$)/u;
+
+const killGroup =
+  /(?:^|[;&|\n(])\s*(?:[\w./-]*\/)?kill\s+(?:-(?:[1-9]\d*|[A-Z]+)\s+)?(?:--\s+)?["']?(?:-(?=[\d$]|$)|0(?=["'\s;&|)]|$))/u;
+
+const unsafeProcessCommand = (command: string) =>
+  killByName.test(command) || killGroup.test(command);
 
 const targets = [
   "packages/opencode-directorate/test/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
-  "tools/**/*.{ts,js,mjs,cjs,mts,cts}",
+  "tools/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
 ];
 
 const ptyFixture =
@@ -51,7 +62,6 @@ export const assertProcessSafety = (
       .flatMap((pattern) => [
         ...new Bun.Glob(pattern).scanSync({ cwd: repoRoot }),
       ])
-      .filter((file) => !file.startsWith("tools/oxlint/anti-slop/"))
       .toSorted();
 
   if (files.length === 0) {
@@ -70,8 +80,13 @@ export const assertProcessSafety = (
       config,
       JSON.stringify({
         categories: { correctness: "off" },
-        jsPlugins: [{ name: "directorate", specifier: plugin }],
-        rules: { "directorate/no-manual-test-process-control": "error" },
+        jsPlugins: [{ name: "strict", specifier: strictPlugin }],
+        rules: {
+          "strict/no-manual-test-process-control": [
+            "error",
+            { additionalLaunchers: additionalProcessLaunchers },
+          ],
+        },
       })
     );
 

@@ -431,13 +431,3 @@ export const matchesAllowancePath = (
   allowancePath.endsWith("/**")
     ? relativePath.startsWith(allowancePath.slice(0, -2))
     : allowancePath === relativePath;
-
-export const findPermanentAllowance = (
-  relativePath: string,
-  canonicalModule: string
-): PermanentAllowance | undefined =>
-  PERMANENT_ALLOWANCES.find(
-    (allowance) =>
-      allowance.module === canonicalModule &&
-      matchesAllowancePath(allowance.path, relativePath)
-  );

@@ -19,7 +19,7 @@ Every domain concept starts as an Effect Schema: values, identifiers, enums, sta
 - **Anonymous shapes & tool inputs**: `Schema.Struct({ ... })`.
 - **Numbers**: `Schema.Finite` (not `Schema.Number`, which accepts `NaN`/`Infinity`).
 - **Time**: instants are `DateTime.Utc`; spans are `Duration`. Keep persisted ISO strings and epoch milliseconds unchanged with `Time` and `EpochMillis` in `platform/stored.ts`. Convert to raw numbers at the boundary that needs them (e.g., XState delay milliseconds), not throughout policy.
-- **No narrating prose comments in source**: prefer clear names and tests over comments explaining _what_ code does. Concise JSDoc (`/** ... */`) and `// Why:`, `// Invariant:`, `// Compat:`, or `// Safety:` comments are permitted for non-obvious ordering, concurrency, and wire-compatibility constraints (`directorate/no-comment`).
+- **No narrating prose comments in source**: prefer clear names and tests over comments explaining _what_ code does. Concise JSDoc (`/** ... */`) and `// Why:`, `// Invariant:`, `// Compat:`, or `// Safety:` comments are permitted for non-obvious ordering, concurrency, and wire-compatibility constraints (`strict/no-comment`).
 
 Why branding and re-construction matter: nominal brands block plain objects from passing as validated domain instances, and rebuilding through the class instead of spreading into a plain object (`{ ...x, field }`) keeps invariants true after every change. Small classes rebuild with `new X({ ...x, field })` or a method that does it (`Region.shown`, `Gates.remembering`). Aggregates rebuild only through their class's own methods: a `Seal` changes only through its `with<Group>` methods, called from the owning slice's transitions (see [One aggregate, one door](../ARCHITECTURE.md#one-aggregate-one-door)).
 
@@ -37,7 +37,7 @@ Why branding and re-construction matter: nominal brands block plain objects from
 - **Plain text is not a name** and may be compared directly: `""`, `"."`, `".."`, path separators, and git's literal output lines (`rel === ".."` in `seal/content.ts`, `line === "GIT binary patch"` in `seal/diff.ts`).
 - Never keep bare name constants (`REVIEWER`), `Set<string>`, or `Map<string, ...>` beside the schema that owns those names.
 - **Agent ids** never appear inside a string. Interpolate the `Agent`'s id (`` `Only ${Liaison.id} runs a Directorate review` ``). `agents/agent-ids.ts` constructs the IDs from roles; lint gets the spellings from the bundled agent filenames.
-- **Lint enforces both**: `directorate/no-name-comparison` and `directorate/no-agent-id-in-string` (in `tools/oxlint/directorate/` at the repository root) fail `bun run check` on a raw name comparison or a spelled-out agent id anywhere under `src/`.
+- **Lint enforces both**: `strict/no-name-comparison` (from `@rc312/oxlint-rules`) and `directorate/no-agent-id-in-string` (in `tools/oxlint/directorate/` at the repository root) fail `bun run check` on a raw name comparison or a spelled-out agent id anywhere under `src/`.
 
 ## 2. Derive Data Types
 
@@ -51,7 +51,7 @@ A hand-written data type means a schema is missing.
 - **Generic types** let a schema own every non-generic field and add only the generic slot: `DialogChoice<V>` is `ChoiceLabelSchema`'s type plus `{ readonly value: V }`, and the door's `Revision<A>` is `RevisedSchema`'s or `FiledSchema`'s type plus `{ readonly out: A }`.
 - **Ports** are pure function bags (`Dialogs`, `ActiveSeal`) or derived from their constructor: `Backend` is `ReturnType<typeof backend>`, and services are `Context.Service<Records, Effect.Success<typeof make>>()`.
 - **Exempt** (non-data and private helpers): `@opencode/*` host types, host seams with no `make` (`Host`), function types (including `DefineTool` and its tool spec), value-derived types (`ReturnType`, `Effect.Success`, `Layer.Success`), and **unexported intra-module `readonly` helper types** that do not cross a module, wire, tool, or machine boundary.
-- **Lint enforces this**: `directorate/no-handwritten-object-type` rejects object type literals and interfaces on **exported declarations** under `src/` except the class brand, a generic slot (a shape that names a type parameter in scope), and a pure function bag. Domain models, stored codecs, tool/RPC inputs, errors, and machine context/events/invoke I/O stay Effect Schemas even when unexported.
+- **Lint enforces this**: `strict/no-handwritten-object-type` rejects object type literals and interfaces on **exported declarations** under `src/` except the class brand, a generic slot (a shape that names a type parameter in scope), and a pure function bag. Domain models, stored codecs, tool/RPC inputs, errors, and machine context/events/invoke I/O stay Effect Schemas even when unexported.
 
 ## 3. Primitives → Factories → Composition
 
@@ -79,7 +79,7 @@ Derive values when time is the source of truth (`Window.phaseAt`). Keep I/O outs
 [`../ARCHITECTURE.md`](../ARCHITECTURE.md) is the ownership map: which slices exist, what each owns, which field group of `seal.json` each may change, and how slices may depend on each other. Read it before adding or moving a module. In short:
 
 - **Vertical slices**: each slice is a directory directly under `src/`: `review/`, `agents/`, `dispatch/`, `ledger/`, `report/`, `settings/`, `seal/`, `records/`, and `platform/`. Each slice owns its schema classes, pure logic, `Context.Service` + `Layer`, tool handlers, prompt text, and errors.
-- **Source imports**: use package-private `#` paths for imports and re-exports within `src/`, for example `#review/window.ts` or `#exclusions.ts`. `directorate/prefer-source-imports` autofixes relative module specifiers to this form.
+- **Source imports**: use package-private `#` paths for imports and re-exports within `src/`, for example `#review/window.ts` or `#exclusions.ts`. `strict/prefer-source-imports` autofixes relative module specifiers to this form.
 - **Two public surfaces**: a slice's _primitive modules_ (schemas, tagged errors, functions over them, copy, defaults; they depend only on other primitives, `effect` and its subpaths, or `@opencode/plugin/rpc`, and define no services or Layers) may be imported by anyone. Its _entry_ (`<slice>/<slice>.ts`: named re-exports of its service, Layer, registrations, and workflows) is imported only by higher bands and the composition roots. Every other module is internal to its slice.
   ```text
   src/review/
@@ -99,7 +99,7 @@ Derive values when time is the source of truth (`Window.phaseAt`). Keep I/O outs
 ### Platform boundaries
 
 - **No Node built-ins in domain code.** Keep `node:*` and bare built-in imports at explicitly allowed host adapters. [`platform/process-identity.ts`](platform/process-identity.ts) defines the `ProcessIdentity` service; its live Layer, `nodeProcessIdentity`, owns the OS process ID (`pid`), hostname (`host`), and liveness probe (`isAlive`). Domain code uses the service.
-- **Use Effect platform services in Effect callbacks.** `directorate/no-node-builtins` enforces the import boundary; `directorate/prefer-effect-platform-service` catches raw Node and Bun calls where an Effect service should own the operation.
+- **Use Effect platform services in Effect callbacks.** `strict/no-node-builtins` enforces the import boundary; `strict/prefer-effect-platform-service` catches raw Node and Bun calls where an Effect service should own the operation.
 
 ## Live machines
 

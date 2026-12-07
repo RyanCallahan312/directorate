@@ -141,12 +141,6 @@ const sliceOf = (file: string) => file.split("/")[0] ?? "";
 const isEntry = (file: string, slice: string) =>
   file === `${slice}/${slice}.ts`;
 
-export const isDeclaredSliceEntry = (file: string) => {
-  const slice = sliceOf(file);
-
-  return entryDependencies.has(slice) && isEntry(file, slice);
-};
-
 const extensionSubstitutions = new Map([
   [".cjs", [".cts", ".d.cts"]],
   [".js", [".ts", ".tsx", ".d.ts"]],
