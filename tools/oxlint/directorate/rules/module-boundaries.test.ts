@@ -360,11 +360,18 @@ export const built = L.empty;`,
       "review/type-import-server.ts",
       `export type Stats = import("node:fs").Stats;`,
     ],
+    ["review/note.mts", "export const esm = 1;"],
+    ["review/note.cts", "export const cjs = 2;"],
+    ["review/note.ts", 'export { hostname } from "node:os";'],
+    ["review/server.mts", 'export { hostname } from "node:os";'],
+    ["review/server.cts", 'export { hostname } from "node:os";'],
     [
       "tui.ts",
       `import type { Plugin } from "@opencode/plugin/tui";
 import { note } from "#review/comment-only.ts";
-export const run = (p: Plugin.Context) => ({ note, p });`,
+import { esm } from "#review/note.mjs";
+import { cjs } from "#review/note.cjs";
+export const run = (p: Plugin.Context) => ({ cjs, esm, note, p });`,
     ],
   ];
 
@@ -423,6 +430,13 @@ export const run = (p: Plugin.Context) => ({ note, p });`,
       classified.clientsReachingValue.get("review/comment-only.ts"),
       ["tui.ts"]
     );
+    assert.deepEqual(classified.clientsReachingValue.get("review/note.mts"), [
+      "tui.ts",
+    ]);
+    assert.deepEqual(classified.clientsReachingValue.get("review/note.cts"), [
+      "tui.ts",
+    ]);
+    assert.equal(classified.clientsReachingValue.has("review/note.ts"), false);
 
     const syntheticRule = createModuleBoundariesRule(() => classified);
 
@@ -453,6 +467,16 @@ export const run = (p: Plugin.Context) => ({ note, p });`,
           errors: [client],
           filename: "src/review/comment-only.ts",
         },
+        {
+          code: 'import "#review/server.mjs";',
+          errors: [{ message: /internals of "src\/review\/server\.mts"/u }],
+          filename: "src/ledger/add.ts",
+        },
+        {
+          code: 'import "#review/server.cjs";',
+          errors: [{ message: /internals of "src\/review\/server\.cts"/u }],
+          filename: "src/ledger/add.ts",
+        },
       ],
       valid: [
         {
@@ -461,6 +485,10 @@ export const run = (p: Plugin.Context) => ({ note, p });`,
         },
         {
           code: 'import "#review/shadowed-layer.ts";',
+          filename: "src/ledger/add.ts",
+        },
+        {
+          code: 'import "#review/note.mjs"; import "#review/note.cjs";',
           filename: "src/ledger/add.ts",
         },
       ],

@@ -14,7 +14,8 @@ import path from "node:path";
 
 import { Effect, FileSystem, Path, Predicate, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
-import { build as viteBuild } from "vite";
+import { Visitor, parseSync, build as viteBuild } from "vite";
+import type { ESTree } from "vite";
 
 import {
   clientBundleGuard,
@@ -70,6 +71,71 @@ const scanEmittedSpecifiers = (source: string) =>
     target: "bun",
   }).scanImports(source);
 
+const finiteTargets = (
+  expression: ESTree.Expression | ESTree.SpreadElement | undefined
+): readonly string[] | undefined => {
+  if (expression?.type === "Literal" && Predicate.isString(expression.value)) {
+    return [expression.value];
+  }
+
+  if (
+    expression?.type === "TemplateLiteral" &&
+    expression.expressions.length === 0
+  ) {
+    const value = expression.quasis[0]?.value.cooked;
+
+    return Predicate.isString(value) ? [value] : undefined;
+  }
+
+  if (expression?.type === "ConditionalExpression") {
+    const left = finiteTargets(expression.consequent);
+    const right = finiteTargets(expression.alternate);
+
+    return left && right ? [...left, ...right] : undefined;
+  }
+};
+
+const visitNativeLoaders = (
+  fileName: string,
+  source: string,
+  visit: (
+    kind: "dynamic-import" | "require-call",
+    targets: readonly string[] | undefined
+  ) => void
+) => {
+  let nativeRequire = "__directorateNativeRequire";
+
+  while (source.includes(nativeRequire)) {
+    nativeRequire += "_";
+  }
+
+  // Bun's define rewrites only the unbound require. Vite's inlined modules
+  // can call local wrappers; their arguments are not external specifiers.
+  const markedSource = new Bun.Transpiler({
+    define: { require: nativeRequire },
+    loader: "js",
+    target: "bun",
+  }).transformSync(source);
+
+  const parsed = parseSync(fileName, markedSource);
+
+  assert.deepEqual(parsed.errors, []);
+
+  new Visitor({
+    CallExpression(node) {
+      if (
+        node.callee.type === "Identifier" &&
+        node.callee.name === nativeRequire
+      ) {
+        visit("require-call", finiteTargets(node.arguments[0]));
+      }
+    },
+    ImportExpression(node) {
+      visit("dynamic-import", finiteTargets(node.source));
+    },
+  }).visit(parsed.program);
+};
+
 const validateEmittedBundle = (
   fileName: string,
   source: string,
@@ -80,19 +146,38 @@ const validateEmittedBundle = (
   const seen = new Set<string>();
   const issues: string[] = [];
 
-  for (const item of scanned) {
-    seen.add(item.path);
-
-    if (item.path.startsWith("#")) {
+  const checkExternal = (specifier: string, kind: string) => {
+    if (specifier.startsWith("#")) {
       issues.push(
-        `${fileName} contains unresolved package-private import "${item.path}" (${item.kind})`
+        `${fileName} contains unresolved package-private import "${specifier}" (${kind})`
       );
-    } else if (!allowedExternals.has(item.path)) {
+    } else if (!allowedExternals.has(specifier)) {
       issues.push(
-        `${fileName} has unapproved ${item.kind} external "${item.path}" (allowed: ${[...allowedExternals].toSorted().join(", ")})`
+        `${fileName} has unapproved ${kind} external "${specifier}" (allowed: ${[...allowedExternals].toSorted().join(", ")})`
       );
     }
+  };
+
+  for (const item of scanned) {
+    seen.add(item.path);
+    checkExternal(item.path, item.kind);
   }
+
+  visitNativeLoaders(fileName, source, (kind, targets) => {
+    if (!targets) {
+      issues.push(
+        `${fileName} has unresolved computed ${kind}; use a literal or choose among explicit allowed host modules`
+      );
+
+      return;
+    }
+
+    for (const target of targets) {
+      if (!scanned.some((item) => item.kind === kind && item.path === target)) {
+        checkExternal(target, kind);
+      }
+    }
+  });
 
   for (const expected of requiredExternals) {
     if (!seen.has(expected)) {
@@ -745,6 +830,107 @@ test("bundle inspection rejects leaked # specifiers, unapproved CJS/ESM/dynamic 
     /did not report expected external "@opencode\/plugin\/gui"/u
   );
 });
+
+test("bundle inspection rejects unresolved native loaders and checks all explicit alternatives", () => {
+  const gui = "./dist/gui-experimental.cjs";
+  const tui = "./dist/tui.js";
+  const computedRequire = 'exports.load = (name) => require("node:" + name);';
+  const computedImport = "export const load = (name) => import(name);";
+
+  assert.deepEqual(scanEmittedSpecifiers(computedRequire), []);
+  assert.deepEqual(scanEmittedSpecifiers(computedImport), []);
+  assert.deepEqual(
+    validateEmittedBundle(gui, computedRequire, GUI_ALLOWED_EXTERNALS),
+    [
+      `${gui} has unresolved computed require-call; use a literal or choose among explicit allowed host modules`,
+    ]
+  );
+  assert.deepEqual(
+    validateEmittedBundle(tui, computedImport, TUI_ALLOWED_EXTERNALS),
+    [
+      `${tui} has unresolved computed dynamic-import; use a literal or choose among explicit allowed host modules`,
+    ]
+  );
+
+  assert.deepEqual(
+    validateEmittedBundle(
+      gui,
+      'exports.load = (rpc) => require(rpc ? "@opencode/plugin/rpc" : `effect`);',
+      GUI_ALLOWED_EXTERNALS
+    ),
+    []
+  );
+  assert.deepEqual(
+    validateEmittedBundle(
+      tui,
+      'export const load = (rpc) => import(rpc ? "@opencode/plugin/rpc" : "effect");',
+      TUI_ALLOWED_EXTERNALS
+    ),
+    []
+  );
+  assert.match(
+    validateEmittedBundle(
+      tui,
+      'export const load = (rpc) => import(rpc ? "@opencode/plugin/rpc" : "node:fs");',
+      TUI_ALLOWED_EXTERNALS
+    ).join("\n"),
+    /unapproved dynamic-import external "node:fs"/u
+  );
+  assert.deepEqual(
+    validateEmittedBundle(
+      gui,
+      "exports.load = (require, name) => require(name);",
+      GUI_ALLOWED_EXTERNALS
+    ),
+    []
+  );
+});
+
+test("Vite-inlined dynamic imports pass the emitted bundle scan", () =>
+  Effect.runPromise(
+    Effect.gen(function* viteInlineWitness() {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const scratch = yield* makeScratchDir("directorate-vite-inline-");
+      const entry = paths.join(scratch, "entry.ts");
+      const local = paths.join(scratch, "local.ts");
+
+      yield* fs.writeFileString(
+        entry,
+        'export const load = () => import("./local.ts");'
+      );
+      yield* fs.writeFileString(
+        local,
+        'export const message = "directorate-vite-inline-value";'
+      );
+
+      const output = yield* Effect.promise(() =>
+        viteBuild({
+          build: {
+            lib: { entry, fileName: () => "tui.js", formats: ["es"] },
+            rolldownOptions: { output: { codeSplitting: false } },
+            write: false,
+          },
+          configFile: false,
+          logLevel: "silent",
+        })
+      );
+
+      assert.ok(Array.isArray(output));
+      const [bundle] = output;
+      const [chunk] = bundle?.output ?? [];
+      assert.ok(chunk?.type === "chunk");
+      assert.match(chunk.code, /directorate-vite-inline-value/u);
+      assert.deepEqual(
+        validateEmittedBundle(
+          chunk.fileName,
+          chunk.code,
+          TUI_ALLOWED_EXTERNALS
+        ),
+        []
+      );
+    }).pipe(Effect.scoped, Effect.provide(platform))
+  ));
 
 test("build-time client bundle guard rejects inlined server modules and unexpected extra chunks", () => {
   const allowedIds = [

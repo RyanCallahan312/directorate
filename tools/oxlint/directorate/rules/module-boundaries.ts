@@ -147,14 +147,21 @@ export const isDeclaredSliceEntry = (file: string) => {
   return entryDependencies.has(slice) && isEntry(file, slice);
 };
 
+const extensionSubstitutions = new Map([
+  [".cjs", [".cts", ".d.cts"]],
+  [".js", [".ts", ".tsx", ".d.ts"]],
+  [".jsx", [".tsx", ".d.ts"]],
+  [".mjs", [".mts", ".d.mts"]],
+]);
+
 const localTarget = (target: string, files: ReadonlySet<string>) => {
-  const tsTarget = target.replace(/\.js$/u, ".ts");
+  const extension = path.posix.extname(target);
+  const stem = target.slice(0, target.length - extension.length);
+  const substitutions = extensionSubstitutions.get(extension);
 
-  if (files.has(tsTarget)) {
-    return tsTarget;
-  }
-
-  const candidates = [`${target}.ts`, path.posix.join(target, "index.ts")];
+  const candidates = substitutions
+    ? substitutions.map((suffix) => `${stem}${suffix}`)
+    : [target, `${target}.ts`, path.posix.join(target, "index.ts")];
 
   return candidates.find((candidate) => files.has(candidate)) ?? target;
 };
@@ -163,7 +170,7 @@ const sourceFiles = () =>
   new Set(
     readdirSync(srcRoot, { recursive: true, withFileTypes: true }).flatMap(
       (entry) =>
-        entry.isFile() && entry.name.endsWith(".ts")
+        entry.isFile() && /\.(?:ts|tsx|mts|cts)$/u.test(entry.name)
           ? [
               normalizeSeparators(
                 path.relative(srcRoot, path.join(entry.parentPath, entry.name))

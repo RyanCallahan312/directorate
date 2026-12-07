@@ -1,6 +1,10 @@
 import { defineConfig } from "oxlint";
 import core from "ultracite/oxlint/core";
 
+const executableExtensions = "{ts,tsx,js,jsx,mjs,cjs,mts,cts}";
+const sourceExecutables = `packages/opencode-directorate/src/**/*.${executableExtensions}`;
+const testExecutables = `packages/opencode-directorate/test/**/*.${executableExtensions}`;
+
 export default defineConfig({
   env: core.env,
   extends: [core],
@@ -44,7 +48,6 @@ export default defineConfig({
         "anti-slop-effect/require-cause-when-narrowing": "error",
         "anti-slop-effect/throw-in-effect-gen": "error",
         "anti-slop/no-reprovide-ambient-service": "error",
-        "directorate/module-boundaries": "error",
         "directorate/no-agent-id-in-string": "error",
         "directorate/no-anonymous-table": "error",
         "directorate/no-comment": "error",
@@ -56,8 +59,6 @@ export default defineConfig({
         "directorate/no-target-outside-machine": "error",
         "directorate/no-untyped-effect-error": "error",
         "directorate/prefer-effect-fn": "error",
-        "directorate/prefer-effect-platform-service": "error",
-        "directorate/prefer-source-imports": "error",
         "strict/context-service-identifier-format": "error",
         "strict/effect-fn-naming-convention": "error",
         "strict/no-effect-runtime-as-never": "error",
@@ -103,24 +104,31 @@ export default defineConfig({
       rules: { "directorate/no-target-outside-machine": "error" },
     },
     {
-      files: ["packages/opencode-directorate/test/**/*.{ts,tsx,cts,mts}"],
+      files: [sourceExecutables],
+      rules: {
+        "directorate/module-boundaries": "error",
+        "directorate/prefer-source-imports": "error",
+      },
+    },
+    {
+      files: [sourceExecutables, testExecutables],
       rules: { "directorate/prefer-effect-platform-service": "error" },
     },
     {
-      files: [
-        "packages/opencode-directorate/test/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
-        "tools/**/*.{ts,js,mjs,cjs,mts,cts}",
-      ],
+      files: [testExecutables, `tools/**/*.${executableExtensions}`],
       rules: { "directorate/no-manual-test-process-control": "error" },
     },
     {
-      // Native waits and raw promises bypass Effect's Clock, TestClock, Deferred, Latch, and interruption semantics.
       files: [
         "packages/opencode-directorate/src/**/*.{ts,tsx,cts,mts}",
         "packages/opencode-directorate/test/**/*.{ts,tsx,cts,mts}",
       ],
+      rules: { "directorate/no-inline-machine-effect": "error" },
+    },
+    {
+      // Native waits and raw promises bypass Effect's Clock, TestClock, Deferred, Latch, and interruption semantics.
+      files: [sourceExecutables, testExecutables],
       rules: {
-        "directorate/no-inline-machine-effect": "error",
         "directorate/no-native-wait": "error",
         "directorate/no-process-storage-slot": "error",
         "eslint/no-restricted-globals": [
@@ -191,10 +199,7 @@ export default defineConfig({
     },
     {
       // Enforce the Node built-in boundary policy independently of timer overrides.
-      files: [
-        "packages/opencode-directorate/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
-        "packages/opencode-directorate/test/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
-      ],
+      files: [sourceExecutables, testExecutables],
       rules: {
         "directorate/no-node-builtins": "error",
       },

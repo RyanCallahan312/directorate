@@ -11,6 +11,13 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import {
+  isImportDeclaration,
+  isNamedImports,
+  isStringLiteral,
+} from "typescript/ast/is";
+import { API } from "typescript/async";
+
 import { decodeOxlintOutput } from "../packages/opencode-directorate/test/ci/oxlint-output.ts";
 import { canonicalNodeBuiltin } from "./oxlint/directorate/rules/no-node-builtins.ts";
 import {
@@ -41,7 +48,11 @@ const validateSentinel = (
   assert.equal(outcome.files, 1, "oxlint should lint exactly one fixture file");
 
   if (expectedCodes.length === 0) {
-    assert.equal(outcome.code, 0, "clean fixture should exit 0");
+    assert.equal(
+      outcome.code,
+      0,
+      `clean fixture should exit 0; got ${outcome.diagnostics.join(", ")}`
+    );
   } else {
     assert.notEqual(
       outcome.code,
@@ -395,28 +406,57 @@ test.concurrent("directorate/no-node-builtins fires on .ts, .mjs, and timer-exce
   validateSentinel(violatingTimerException, ["directorate(no-node-builtins)"]);
 });
 
-test.concurrent("directorate/prefer-effect-platform-service applies to an ordinary test helper", async () => {
+test.concurrent("local wait, slot, and platform rules cover executable test helpers", async () => {
   const dir = await makeFixtureDir();
   const mirroredConfig = await writeMirroredRootConfig(dir);
+  const prefix = "packages/opencode-directorate/test";
 
-  const outcome = await runOxlintFixture(
-    dir,
-    "packages/opencode-directorate/test/sentinel-platform-helper.mts",
+  const cases = [
     [
-      'import { Effect } from "effect";',
-      "",
-      'export const read = Effect.promise(() => Bun.file("fixture.txt").text());',
-      "",
-    ].join("\n"),
-    mirroredConfig
-  );
+      "jsx",
+      "no-native-wait",
+      "const runtime = Bun;\nconst { sleep } = runtime;\n\nexport const wait = () => sleep(10);\n",
+      'import { Effect } from "effect";\n\nexport const wait = () => Effect.sleep("10 millis");\n',
+    ],
+    [
+      "cjs",
+      "no-process-storage-slot",
+      'module.exports.read = () => process[Symbol.for("fixture")];\n',
+      'module.exports.read = () => new Map([[Symbol.for("fixture"), 1]]);\n',
+    ],
+    [
+      "mjs",
+      "prefer-effect-platform-service",
+      'import { Effect } from "effect";\n\nexport const read = Effect.promise(() => Bun.file("fixture.txt").text());\n',
+      'import { Effect, FileSystem } from "effect";\n\nexport const read = Effect.gen(function* readFixture() {\n  const fs = yield* FileSystem.FileSystem;\n\n  return yield* fs.readFileString("fixture.txt");\n});\n',
+    ],
+  ] as const;
 
-  validateSentinel(outcome, ["directorate(prefer-effect-platform-service)"]);
+  await Promise.all(
+    cases.map(async ([extension, rule, violating, legal]) => {
+      const [negative, positive] = await Promise.all([
+        runOxlintFixture(
+          dir,
+          `${prefix}/violating.${extension}`,
+          violating,
+          mirroredConfig
+        ),
+        runOxlintFixture(
+          dir,
+          `${prefix}/legal.${extension}`,
+          legal,
+          mirroredConfig
+        ),
+      ]);
+
+      validateSentinel(negative, [`directorate(${rule})`]);
+      validateSentinel(positive, []);
+    })
+  );
 });
 
 test("directorate/module-boundaries names the importer, resolved target, and legal entry", async () => {
   // Use a real source path so the rule resolves against the package's graph.
-  // The temporary .mts is linted by the root config and is not part of that graph.
   const review = path.join(
     repoRoot,
     "packages/opencode-directorate/src/review"
@@ -425,7 +465,7 @@ test("directorate/module-boundaries names the importer, resolved target, and leg
   const dir = await mkdtemp(path.join(review, "module-boundary-sentinel-"));
 
   try {
-    const name = "entry.mts";
+    const name = "entry.jsx";
 
     const violating = await runOxlintFixture(
       dir,
@@ -445,18 +485,26 @@ test("directorate/module-boundaries names the importer, resolved target, and leg
     const clean = await runOxlintFixture(
       dir,
       name,
-      'import { ReviewObservation } from "#dispatch/dispatch.ts";\n\nexport const observation = () => ReviewObservation;\n'
+      'import { ReviewObservation } from "#dispatch/dispatch.js";\n\nexport const observation = () => ReviewObservation;\n'
     );
 
     validateSentinel(clean, []);
+
+    const cts = await runOxlintFixture(
+      dir,
+      "entry.cts",
+      'import dependency = require("#dispatch/ports.js");\n\nexport = dependency;\n'
+    );
+
+    validateSentinel(cts, ["directorate(module-boundaries)"]);
   } finally {
     await rm(dir, { force: true, recursive: true });
   }
 });
 
-const loaderFor = (filePath: string): "js" | "ts" | "tsx" => {
-  if (filePath.endsWith(".tsx")) {
-    return "tsx";
+const loaderFor = (filePath: string): "js" | "jsx" | "ts" | "tsx" => {
+  if (filePath.endsWith(".tsx") || filePath.endsWith(".jsx")) {
+    return filePath.endsWith(".tsx") ? "tsx" : "jsx";
   }
 
   if (
@@ -491,23 +539,15 @@ const referencedNodeBuiltins = (
     }
   }
 
-  for (const match of content.matchAll(TYPE_ONLY_IMPORT_PATTERN)) {
-    const specifier = match.groups?.["specifier"];
+  for (const pattern of [
+    TYPE_ONLY_IMPORT_PATTERN,
+    DYNAMIC_OR_TYPE_BUILTIN_PATTERN,
+  ]) {
+    for (const match of content.matchAll(pattern)) {
+      const specifier = match.groups?.["specifier"];
 
-    if (specifier !== undefined) {
-      const canonical = canonicalNodeBuiltin(specifier);
-
-      if (canonical !== undefined) {
-        modules.add(canonical);
-      }
-    }
-  }
-
-  for (const match of content.matchAll(DYNAMIC_OR_TYPE_BUILTIN_PATTERN)) {
-    const specifier = match.groups?.["specifier"];
-
-    if (specifier !== undefined) {
-      const canonical = canonicalNodeBuiltin(specifier);
+      const canonical =
+        specifier === undefined ? undefined : canonicalNodeBuiltin(specifier);
 
       if (canonical !== undefined) {
         modules.add(canonical);
@@ -518,14 +558,63 @@ const referencedNodeBuiltins = (
   return modules;
 };
 
+const importedMembers = async (
+  api: API,
+  file: string,
+  content: string,
+  module: string
+): Promise<ReadonlySet<string>> => {
+  await using parsed = await api.createSourceFile(file, content);
+  const members = new Set<string>();
+
+  for (const statement of parsed.sourceFile.statements) {
+    if (
+      !isImportDeclaration(statement) ||
+      !isStringLiteral(statement.moduleSpecifier) ||
+      canonicalNodeBuiltin(statement.moduleSpecifier.text) !== module
+    ) {
+      continue;
+    }
+
+    const bindings = statement.importClause?.namedBindings;
+
+    if (bindings && isNamedImports(bindings)) {
+      for (const element of bindings.elements) {
+        members.add((element.propertyName ?? element.name).text);
+      }
+    }
+  }
+
+  return members;
+};
+
+test("named allowances count the imported member, including aliases and erased type imports", async () => {
+  await using api = new API({ cwd: repoRoot });
+
+  const actual = await importedMembers(
+    api,
+    "sentinel.ts",
+    [
+      'import { readFileSync as read } from "fs";',
+      'import type { Dirent } from "node:fs";',
+      'export { writeFileSync } from "node:fs";',
+      '// import { accessSync } from "node:fs";',
+      'import { basename as statSync } from "node:path";',
+    ].join("\n"),
+    "node:fs"
+  );
+
+  assert.deepEqual([...actual].toSorted(), ["Dirent", "readFileSync"]);
+});
+
 test("node-builtins policy has no stale ratchet entries or stale permanent allowances", async () => {
   const packageFiles = [
     ...new Bun.Glob(
-      "packages/opencode-directorate/{src,test}/**/*.{ts,tsx,mts,cts,js,mjs,cjs}"
+      "packages/opencode-directorate/{src,test}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
     ).scanSync({ cwd: repoRoot }),
   ].toSorted();
 
-  const builtinsByFile = new Map<string, ReadonlySet<string>>();
+  const sources = new Map<string, string>();
 
   await Promise.all(
     packageFiles.map(async (relativePath) => {
@@ -534,14 +623,9 @@ test("node-builtins policy has no stale ratchet entries or stale permanent allow
         "utf-8"
       );
 
-      builtinsByFile.set(
-        relativePath,
-        referencedNodeBuiltins(relativePath, content)
-      );
+      sources.set(relativePath, content);
     })
   );
-
-  const staleAllowances: string[] = [];
 
   const allowanceKeys = PERMANENT_ALLOWANCES.map(
     (entry) => `${entry.path}::${entry.module}`
@@ -553,40 +637,46 @@ test("node-builtins policy has no stale ratchet entries or stale permanent allow
     "PERMANENT_ALLOWANCES must be sorted alphabetically by (path, module) with unique entries"
   );
 
-  for (const allowance of PERMANENT_ALLOWANCES) {
-    if (isGlobAllowance(allowance)) {
-      assert.ok(
-        allowance.module === "node:assert/strict" ||
-          allowance.module === "node:path",
-        `Node built-in boundaries require an exact file: ${allowance.module}`
-      );
+  await using api = new API({ cwd: repoRoot });
 
-      const matched = packageFiles.some(
-        (file) =>
-          matchesAllowancePath(allowance.path, file) &&
-          (builtinsByFile.get(file)?.has(allowance.module) ?? false)
-      );
+  const stale = await Promise.all(
+    PERMANENT_ALLOWANCES.map(async (allowance) => {
+      const { allowedMembers, module, path: file } = allowance;
 
-      if (!matched) {
-        staleAllowances.push(`${allowance.path} -> ${allowance.module}`);
+      if (isGlobAllowance(allowance)) {
+        assert.ok(
+          module === "node:assert/strict" || module === "node:path",
+          `Node built-in boundaries require an exact file: ${module}`
+        );
+
+        const matched = [...sources].some(
+          ([relativePath, content]) =>
+            matchesAllowancePath(file, relativePath) &&
+            referencedNodeBuiltins(relativePath, content).has(module)
+        );
+
+        return matched ? [] : [`${file} -> ${module}`];
       }
 
-      continue;
-    }
+      assert.ok(
+        allowedMembers !== "default" && allowedMembers.length > 0,
+        `Exact Node built-in boundaries require named members: ${file} -> ${module}`
+      );
 
-    assert.notEqual(
-      allowance.allowedMembers,
-      "default",
-      `Exact Node built-in boundaries require named members: ${allowance.path} -> ${allowance.module}`
-    );
+      const content = sources.get(file);
 
-    const actual = builtinsByFile.get(allowance.path);
+      const actual =
+        content === undefined
+          ? undefined
+          : await importedMembers(api, file, content, module);
 
-    if (!actual?.has(allowance.module)) {
-      staleAllowances.push(`${allowance.path} -> ${allowance.module}`);
-    }
-  }
+      return allowedMembers
+        .filter((member) => !actual?.has(member))
+        .map((member) => `${file} -> ${module}#${member}`);
+    })
+  );
 
+  const staleAllowances = stale.flat();
   assert.deepEqual(
     staleAllowances,
     [],
