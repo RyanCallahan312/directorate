@@ -198,6 +198,21 @@ export const installFreshConsumer = async (
     })
   );
 
+  const installedEffect = Bun.resolveSync("effect", root);
+
+  for (const name of [
+    "@effect/platform-node",
+    "@effect/platform-node-shared",
+    "@opencode/plugin",
+    "@opencode/schema",
+  ]) {
+    assert.equal(
+      Bun.resolveSync("effect", path.join(modules, name)),
+      installedEffect,
+      `${name} must share the consumer's Effect installation`
+    );
+  }
+
   await Bun.write(
     path.join(root, "platform.mjs"),
     `import { Effect, FileSystem } from "effect";

@@ -294,6 +294,8 @@ const releaseVersions = () => {
 
   const dependencies = {
     "@effect/platform-node": workspace.catalog["@effect/platform-node"],
+    "@effect/platform-node-shared":
+      workspace.catalog["@effect/platform-node-shared"],
     "@opencode/plugin": candidateOpenCode,
     "@opencode/schema": workspace.catalog["@opencode/schema"],
     "@types/node": workspace.catalog["@types/node"],

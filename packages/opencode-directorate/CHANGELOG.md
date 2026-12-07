@@ -1,5 +1,11 @@
 # @rc312/opencode-directorate
 
+## 0.3.1
+
+### Patch Changes
+
+- Support OpenCode 2.4.5 with the host's Effect 4.1.0 runtime. Pin the shared Node platform package to keep fresh installs compatible with Effect 4.1.0.
+
 ## 0.3.0
 
 ### Minor Changes
