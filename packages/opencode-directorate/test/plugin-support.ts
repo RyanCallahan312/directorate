@@ -1,8 +1,5 @@
 // What the plugin test files share: fixtures, seal and ship helpers, and the TUI and Desktop drivers.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
-import { runInThisContext } from "node:vm";
 
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";
 import { Session } from "@opencode/schema/session";
@@ -12,39 +9,39 @@ import {
   Deferred,
   Effect,
   Exit,
+  FileSystem,
+  Path,
   Schema,
   Scope,
-  Stream,
   Tracer,
 } from "effect";
 import type { Duration } from "effect";
-import { Zip } from "effect/encoding";
 import { TestClock } from "effect/testing";
 
 import type { Seal } from "../src/seal/record.ts";
 import { SealJson } from "../src/seal/record.ts";
-import { commandFixture } from "./fixtures.ts";
-import {
-  harness,
-  present,
-  sealOf,
-  settled,
-  state,
-  storage,
-  tuiPlugin,
-} from "./harness.ts";
+import tuiPlugin from "../src/tui.ts";
+import { loadDesktopBundle } from "./gui-bundle.ts";
+import { harness, sealOf, settled, state, testWorld } from "./harness.ts";
 import type { TestRpcClient, ToolInput } from "./harness.ts";
 import { runPromise } from "./logs.ts";
 
-const decodeSeal = Schema.decodeUnknownSync(SealJson);
+export const readSealJson = Effect.fnUntraced(function* readSealJson(
+  id: string
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const text = yield* fs.readFileString(path.join(state, id, "seal.json"));
 
-export const sealJson = (id: string) =>
-  decodeSeal(readFileSync(path.join(state, id, "seal.json"), "utf-8"));
+  return yield* Schema.decodeEffect(SealJson)(text);
+});
 
 export const shipKey = (sessionID: string) => `ship:${sessionID}`;
 
 export const shipState = (sessionID: string) =>
-  Schema.decodeUnknownSync(Schema.JsonObject)(storage.get(shipKey(sessionID)));
+  Schema.decodeUnknownSync(Schema.JsonObject)(
+    testWorld().storage.get(shipKey(sessionID))
+  );
 
 export const enqueueOrdinary = async (
   h: Awaited<ReturnType<typeof harness>>,
@@ -99,7 +96,7 @@ export const fileShipFinding = async (
   h: Awaited<ReturnType<typeof harness>>
 ) => {
   const shipID = Schema.decodeUnknownSync(Schema.String)(
-    shipState(h.S("lead")).id
+    shipState(h.S("lead"))["id"]
   );
 
   const review = (tool: string, input: ToolInput, session = "reviewer") =>
@@ -114,7 +111,7 @@ export const fileShipFinding = async (
 
   const seal = sealOf(content);
   assert.deepEqual(
-    shipState(h.S("lead")).chain,
+    shipState(h.S("lead"))["chain"],
     [seal],
     "the initial seal links at creation"
   );
@@ -200,51 +197,17 @@ export const onVirtualTime = (
   );
 
 /** Rewrites a stored seal through its codec and class. */
-export const reviseSeal = (id: string, revise: (s: Seal) => Seal) => {
-  writeFileSync(
-    path.join(state, id, "seal.json"),
-    Schema.encodeSync(SealJson)(revise(sealJson(id)))
-  );
-};
+export const reviseSeal = Effect.fnUntraced(function* reviseSeal(
+  id: string,
+  revise: (s: Seal) => Seal
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const seal = yield* readSealJson(id);
+  const text = yield* Schema.encodeEffect(SealJson)(revise(seal));
 
-const openCodeFixture = commandFixture(
-  "opencode",
-  `
-const [command, action, value] = process.argv.slice(1);
-if (/^ses_missing-/u.test(value) || value.includes("/ses_missing-")) {
-  process.exit(1);
-}
-if (command === "session" && action === "export" && value.startsWith("ses")) {
-  process.stdout.write(JSON.stringify({
-    info: { id: value },
-    messages: [{ text: "private transcript" }],
-  }) + "\\n");
-} else if (command === "api" && action === "get" &&
-  /^\\/api\\/experimental\\/session\\/ses[\\w-]+\\/log\\?follow=false$/u.test(value)) {
-  process.stdout.write('data: {"type":"session.created"}\\n\\n');
-} else {
-  process.exit(2);
-}
-`
-);
-
-export const exportHarness = (dir: string) =>
-  harness(dir, undefined, undefined, undefined, undefined, openCodeFixture);
-
-export const readArchive = (archive: string) =>
-  runPromise(
-    Stream.make(readFileSync(archive)).pipe(
-      Stream.pipeThroughChannel(Zip.decode()),
-      Stream.filter((entry) => entry.header.type === "File"),
-      Stream.mapEffect((entry) =>
-        Stream.mkString(Stream.decodeText(entry.body)).pipe(
-          Effect.map((content) => [entry.header.path, content] as const)
-        )
-      ),
-      Stream.runCollect,
-      Effect.map((files) => new Map(files))
-    )
-  );
+  yield* fs.writeFileString(path.join(state, id, "seal.json"), text);
+});
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 
@@ -356,7 +319,7 @@ export const shipWithOpenReview = async (h: Harness) => {
   await h.ship("--scope local");
   await h.deliver();
   await h.createSession("reviewer", LIAISON, "lead");
-  const shipID = String(shipState(h.S("lead")).id);
+  const shipID = String(shipState(h.S("lead"))["id"]);
 
   const sealed = await h.call(
     "directorate_seal",
@@ -372,7 +335,10 @@ export const patchShip = (
   sessionID: string,
   patch: Record<string, Schema.Json>
 ) => {
-  storage.set(shipKey(sessionID), { ...shipState(sessionID), ...patch });
+  testWorld().storage.set(shipKey(sessionID), {
+    ...shipState(sessionID),
+    ...patch,
+  });
 };
 
 /** A ship whose turn settled with a background subagent still running: it waits for that subagent's notice. */
@@ -391,8 +357,8 @@ export const shipAwaitingWorker = async (h: Harness) => {
       sessionID: lead,
     },
   ]);
-  assert.equal(shipState(lead).status, "active");
-  assert.equal(shipState(lead).inbox, undefined);
+  assert.equal(shipState(lead)["status"], "active");
+  assert.equal(shipState(lead)["inbox"], undefined);
 
   return lead;
 };
@@ -476,14 +442,6 @@ interface DesktopContext {
   toast: { show: (t: ToastMessage) => void };
 }
 
-interface DesktopModule {
-  exports: {
-    default?: {
-      setup: (context: DesktopContext) => void;
-    };
-  };
-}
-
 /**
  * The TUI part against a scripted user: each select, prompt, and confirm takes the next step, which answers from the
  * dialog's options. /directorate-configure is run as the TUI runs it, through the command the plugin's keymap layer registers.
@@ -555,54 +513,20 @@ export const tui = (
   };
 };
 
-/**
- * The GUI part as OpenCode Desktop loads it: the built dist/gui-experimental.cjs (npm test builds it first), evaluated
- * as CommonJS text with the modules the app provides. Each dialog takes the next step, as in tui().
- */
+/** The public GUI bundle, evaluated with the modules OpenCode Desktop provides. */
 export const desktop = async (
   client: TestRpcClient,
   session: { location?: { directory: string } } | undefined,
   steps: DialogStep[],
   signal = new AbortController().signal
 ) => {
-  const guiModule = await import("@opencode/plugin/gui");
-  const rpcModule = await import("@opencode/plugin/rpc");
-  const effectModule = await import("effect");
+  const bundle = import.meta
+    .resolve("@rc312/opencode-directorate/gui-experimental");
 
-  const module: DesktopModule = { exports: {} };
-
-  const require = (id: string) => {
-    if (id === "@opencode/plugin/gui") {
-      return guiModule;
-    }
-
-    if (id === "@opencode/plugin/rpc") {
-      return rpcModule;
-    }
-
-    if (id === "effect") {
-      return effectModule;
-    }
-
-    return assert.fail(
-      `the GUI bundle requires ${id}, which the app does not provide`
-    );
-  };
-
-  const bundleSource = readFileSync(
-    new URL("../dist/gui-experimental.cjs", import.meta.url),
-    "utf-8"
+  const plugin = await loadDesktopBundle<DesktopContext>(
+    await Bun.file(new URL(bundle)).text()
   );
 
-  const evaluateBundle: (
-    exports: DesktopModule["exports"],
-    requireFn: typeof require,
-    mod: DesktopModule
-  ) => void = runInThisContext(
-    `(function(exports, require, module) {\n${bundleSource}\n})`
-  );
-
-  evaluateBundle(module.exports, require, module);
   const seen: SeenDialog[] = [];
   const toasts: ToastMessage[] = [];
   const alerts: AlertMessage[] = [];
@@ -640,7 +564,7 @@ export const desktop = async (
     },
   };
 
-  present(module.exports.default).setup(ctx);
+  plugin.setup(ctx);
   const [command] = commands;
   assert.ok(command);
 

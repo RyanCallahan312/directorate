@@ -1,126 +1,158 @@
-// The plugin's process-wide tables on `globalThis`, between tests: every module copy of the plugin shares them, so a test
-// that leaves something in one hands it to the next test of its file. `verifyGlobals` runs after each test (from
-// `verifyLogs`, which every test file's `afterEach` runs once its activations have closed): a table that holds what only
-// a live activation or writer may hold (a claim, a fence, a handover, a bulletin listener, a process permit, a lease
-// holding, a tapping activation, an open activation's quiescence probe) fails the test that leaked it; the tables of
-// plain data a stopped activation leaves behind by design (session and launch hints, what a stopped writer left owed,
-// the owed events, the heard event ids) are emptied, so no test sees another's.
-import assert from "node:assert/strict";
+// The plugin's shared process tables, between tests: every activation shares them, so a test that leaves something in
+// one hands it to the next test of its file. `verifyGlobals` runs after each test (from `verifyLogs`, which every test
+// file's `afterEach` runs once its activations have closed): a table that holds what only a live activation or writer
+// may hold (a claim, a fence, a bulletin listener, a process permit, a lease holding, a tapping activation, an open
+// activation's quiescence probe) fails the test that leaked it; the tables of plain data a stopped activation leaves
+// behind by design (session and launch hints, heard event ids) are emptied, so no test sees another's.
+import { bulletinTable } from "../src/platform/claims/change-bulletin.ts";
+import { claimsTable } from "../src/platform/claims/claims-table.ts";
+import { inspection } from "../src/platform/mailroom/inspect.ts";
+import { permitsTable } from "../src/platform/permits.ts";
+import { heardTable } from "../src/platform/station/heard.ts";
+import { tapsTable } from "../src/platform/station/taps.ts";
+import {
+  holdingUserCount,
+  leaseRegistry,
+} from "../src/records/lease/registry.ts";
+import { runPromise } from "./memory-log.ts";
 
-import { Predicate } from "effect";
+export const inspectionDeadLetters = () => inspection().deadLetters;
 
-/** One collection field of a table: a Map, a Set, or an array. */
-type Collection = Map<unknown, unknown> | Set<unknown> | unknown[];
-
-const isCollection = (value: unknown): value is Collection =>
-  value instanceof Map || value instanceof Set || Array.isArray(value);
-
-/**
- * The collection fields of the table a module copy installed under `@rc312/opencode-directorate/<name>`, by field name;
- * a table that is itself a Map (the bulletin) is its one field, `entries`.
- */
-const fieldsOf = (name: string): ReadonlyMap<string, Collection> => {
-  const found: unknown = Object.getOwnPropertyDescriptor(
-    globalThis,
-    Symbol.for(`@rc312/opencode-directorate/${name}`)
-  )?.value;
-
-  if (found instanceof Map) {
-    return new Map([["entries", found]]);
-  }
-
-  return new Map(
-    Predicate.isObject(found)
-      ? Object.entries(found).flatMap(([field, value]) =>
-          isCollection(value) ? [[field, value] as const] : []
-        )
-      : []
-  );
-};
-
-/** The keys a table holds now (each `<field>: <key>`), in the fields named; every own key for a plain record table. */
-const keysOf = (name: string, fields: readonly string[]) => {
-  const found = fieldsOf(name);
-
-  return fields.flatMap((field) => {
-    const value = found.get(field);
-
-    return value === undefined || Array.isArray(value)
-      ? []
-      : [...value.keys()].map((key) => `${field}: ${String(key)}`);
-  });
-};
-
-/** Empties the fields named of a table. */
-const empty = (name: string, fields: readonly string[]) => {
-  const found = fieldsOf(name);
-
-  for (const field of fields) {
-    const value = found.get(field);
-
-    if (Array.isArray(value)) {
-      value.splice(0);
-    } else {
-      value?.clear();
+export const inspectionQuiet = () => {
+  for (const probe of inspection().settled.values()) {
+    if (!probe()) {
+      return false;
     }
   }
+
+  return true;
 };
 
-/** The holdings in the lease registry, a record keyed `<pid>:<root>`. */
-const holdings = () => {
-  const found: unknown = Object.getOwnPropertyDescriptor(
-    globalThis,
-    Symbol.for("@rc312/opencode-directorate/lease@1")
-  )?.value;
+/** What only a live writer or activation may hold in the shared tables now, by table. */
+const liveEntries = () => {
+  const claims = claimsTable();
 
-  return Predicate.isObject(found) ? Object.keys(found) : [];
+  return {
+    bulletin: [...bulletinTable()].map(([id, listeners]) => ({
+      id,
+      count: listeners.size,
+    })),
+    claims: [
+      ...[...claims.holders].map(([id, owner]) => ({
+        id: `holders: ${id}`,
+        owners: [owner],
+        count: 1,
+      })),
+      ...[...claims.fenced].map((id) => ({ id: `fenced: ${id}`, count: 1 })),
+    ],
+    inspection: [...inspection().settled.keys()].map((id) => ({
+      id,
+      count: 1,
+    })),
+    lease: [...leaseRegistry()].map(([id, holding]) => ({
+      id,
+      owners: [holding.token],
+      count: holding[holdingUserCount],
+    })),
+    permits: [...permitsTable()].map(([id, permit]) => ({
+      id,
+      count: permit.users,
+    })),
+    taps: [...tapsTable()].map(([id, owners]) => ({
+      id,
+      owners: [...owners],
+      count: owners.length,
+    })),
+  };
 };
 
-const LIVE_CLAIMS = ["holders", "epochs", "yields", "yielding", "fenced"];
-
-/** What only a live writer or activation may hold in the process-wide tables now, by table. */
-const liveEntries = () => ({
-  bulletin: keysOf("bulletin@1", ["entries"]),
-  claims: keysOf("claims@1", LIVE_CLAIMS),
-  inspection: keysOf("inspect@1", ["settled"]),
-  lease: holdings(),
-  permits: keysOf("permits@1", ["tails", "users"]),
-  taps: keysOf("taps@1", ["locations"]),
-});
-
-/** Whether no writer or activation holds anything process-wide: every activation of the test has finished stopping. */
+/** Whether no writer or activation holds anything in the shared tables. This does not await lease I/O. */
 export const nothingLive = () =>
-  Object.values(liveEntries()).every((keys) => keys.length === 0);
+  bulletinTable().size === 0 &&
+  claimsTable().holders.size === 0 &&
+  claimsTable().fenced.size === 0 &&
+  inspection().settled.size === 0 &&
+  leaseRegistry().size === 0 &&
+  permitsTable().size === 0 &&
+  tapsTable().size === 0;
+
+/** Run every teardown step in order, retaining the first failure and any later ones. */
+export const runChecks = async (
+  ...checks: readonly (() => void | Promise<void>)[]
+) => {
+  const failures: unknown[] = [];
+
+  const run = async (index: number): Promise<void> => {
+    const check = checks[index];
+
+    if (check === undefined) {
+      return;
+    }
+
+    try {
+      await check();
+    } catch (error) {
+      failures.push(error);
+    }
+
+    return run(index + 1);
+  };
+
+  await run(0);
+
+  if (failures.length === 1) {
+    throw failures[0];
+  }
+
+  if (failures.length > 1) {
+    throw new AggregateError(failures, failures.map(String).join("\n"));
+  }
+};
 
 /**
- * Fails the test if it left a claim, a fence, a handover, a bulletin listener, a process permit, a lease holding, a
- * tapping activation, or an open activation's probe; then empties the hints, the owed tables, the owed events, and the
- * heard event ids, so the next test starts from none.
+ * Fails the test if it left a claim, a fence, a bulletin listener, a process permit, a lease holding, a tapping
+ * activation, or an open activation's probe; then empties the hints and heard event ids, so the next test starts clean.
  */
-export const verifyGlobals = () => {
+export const verifyGlobals = async () => {
   const left = liveEntries();
+  const claims = claimsTable();
+  const holdings = [...leaseRegistry().values()];
 
-  // A leak fails this test once, not every later one as well.
-  empty("claims@1", LIVE_CLAIMS);
-  empty("bulletin@1", ["entries"]);
-  empty("permits@1", ["tails", "users"]);
-  empty("taps@1", ["locations"]);
+  const leaks = Object.entries(left).flatMap(([family, entries]) =>
+    entries.map((entry) => `${family}: ${JSON.stringify(entry)}`)
+  );
 
-  empty("claims@1", ["seals", "parents"]);
-  empty("owed@1", ["launches", "left", "reconcile"]);
-  empty("owed-events@2", ["entries"]);
-  empty("heard@1", ["ids", "order"]);
-
-  assert.deepEqual(
-    left,
-    {
-      bulletin: [],
-      claims: [],
-      inspection: [],
-      lease: [],
-      permits: [],
-      taps: [],
+  await runChecks(
+    () => {
+      if (leaks.length > 0) {
+        throw new Error(
+          `The test left live entries in shared tables:\n${leaks.join("\n")}`
+        );
+      }
     },
-    "the test left a live writer's or activation's entry in a process-wide table (a leak into the next test)"
+    // A leaked permit must not block the lease's release from taking its lock.
+    () => permitsTable().clear(),
+    // A holding owns an actor and possibly an on-disk lease. Give every
+    // retained user its normal release before removing the registry entries.
+    ...holdings.flatMap((holding) =>
+      Array.from(
+        { length: holding[holdingUserCount] },
+        () => () => runPromise(holding.release)
+      )
+    ),
+    () => {
+      claims.holders.clear();
+      claims.fenced.clear();
+      bulletinTable().clear();
+      inspection().settled.clear();
+      leaseRegistry().clear();
+      permitsTable().clear();
+      tapsTable().clear();
+
+      claims.seals.clear();
+      claims.parents.clear();
+      claims.launches.clear();
+      heardTable().clear();
+    }
   );
 };

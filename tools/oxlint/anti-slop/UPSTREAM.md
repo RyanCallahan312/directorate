@@ -6,7 +6,8 @@
   mode wrapper, Stylistic vendor files, and root `LICENSE`. Other rule packs
   and standalone upstream tools are not vendored.
 - Local changes: the CLI smoke test invokes Oxlint through Bun instead of pnpm.
-  The mode wrapper test covers only the vendored plugins.
+  The mode wrapper test covers only the vendored plugins. The service constructor
+  rule also checks Directorate's package-private `#` imports.
 - Retained from `dmmulroy/anti-slop@13909c9`: `no-conditional-empty-object-spread`,
   `require-readable-spacing`, their tests, and the Stylistic padding rule with
   custom statement matchers. This keeps the existing narrower spread policy and

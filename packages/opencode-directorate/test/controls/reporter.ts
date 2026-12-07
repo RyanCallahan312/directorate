@@ -1,21 +1,20 @@
-// A node:test reporter for the negative controls: one JSON line per top-level test, with the innermost failure's first
-// line, where in a test file it was thrown, and a property suite's replay token.
-import type { TestEvent } from "node:test/reporters";
-import { inspect } from "node:util";
+// Parses Bun's JUnit XML report and validates stdout/stderr for the negative controls: one Reported entry per
+// registered test, with the innermost failure's first line, where in a test file it was thrown, and a property
+// suite's replay token.
+import { Predicate, Schema } from "effect";
 
-import { Option, Predicate, Schema } from "effect";
-
-import { diagnosticLine } from "../ci/node-diagnostic.ts";
-
-/** One top-level test's result, as the reporter prints it and the runner reads it back. */
+/** One registered test's result, as parsed from Bun's JUnit report. */
 export const ReportedSchema = Schema.Struct({
+  assertionId: Schema.optional(Schema.String),
   detail: Schema.String,
+  failure: Schema.optional(Schema.String),
   file: Schema.optional(Schema.String),
   replay: Schema.optional(Schema.String),
   status: Schema.Literals([
     "passed",
     "failed",
     "timeout",
+    "watchdog",
     "skipped",
     "invalid",
   ]),
@@ -24,197 +23,330 @@ export const ReportedSchema = Schema.Struct({
 
 export type Reported = typeof ReportedSchema.Type;
 
-/** The line the reporter prints for one test. */
-export const ReportLineSchema = Schema.fromJsonString(
-  Schema.Struct({ reported: ReportedSchema })
-);
+const BANNER =
+  /^bun test v\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?(?:\+[\da-zA-Z.-]+)? \([\da-fA-F]+\)\n/u;
 
-export const reportComplete = '{"controlsReportComplete":true}';
-
-/** What node:test hands a reporter for each event this one reads. */
-const TestEventSchema = Schema.Struct({
-  data: Schema.Struct({
-    details: Schema.optional(
-      Schema.Struct({ error: Schema.optional(Schema.Unknown) })
-    ),
-    file: Schema.optional(Schema.String),
-    name: Schema.String,
-    nesting: Schema.Finite,
-    skip: Schema.optional(Schema.Union([Schema.Boolean, Schema.String])),
-    todo: Schema.optional(Schema.Union([Schema.Boolean, Schema.String])),
-  }),
-  type: Schema.String,
-});
-
-/** The parts of a thrown error the report reads: an assertion's comparison, and the cause it wraps. */
-const FailureSchema = Schema.Struct({
-  actual: Schema.optional(Schema.Unknown),
-  cause: Schema.optional(Schema.Unknown),
-  expected: Schema.optional(Schema.Unknown),
-  failureType: Schema.optional(Schema.String),
-  generatedMessage: Schema.optional(Schema.Boolean),
-  message: Schema.optional(Schema.String),
-  operator: Schema.optional(Schema.String),
-  stack: Schema.optional(Schema.String),
-});
-
-type Failure = typeof FailureSchema.Type;
-
-const decodeFailure = Schema.decodeUnknownOption(FailureSchema);
-
-const decodeEvent = Schema.decodeUnknownOption(TestEventSchema);
+const CLEAN_PASS_STDERR =
+  /^\n \d+ pass\n(?:\s+\d+ skip\n)?(?:\s+\d+ filtered out\n)? 0 fail\n(?:\s+\d+ expect\(\) calls\n)?Ran \d+ tests? across \d+ files?\. \[\d+(?:\.\d+)?m?s\]\n$/u;
 
 const REPLAY =
   /replay: check\(arbitrary, property, \{ replay: (?<token>.*) \}\)/u;
 
-const FRAME = /\/test\/(?<file>[\w.-]+\.ts):(?<line>\d+)/u;
+export const stableId = /^[a-z][a-z0-9-]*$/u;
 
-/** The failure and every cause under it, outermost first. */
-const chain = (failure: Failure): Failure[] =>
-  Option.match(decodeFailure(failure.cause), {
-    onNone: () => [failure],
-    onSome: (cause) => [failure, ...chain(cause)],
-  });
+const caseMarker = /(?:^| )\[case:(?<id>[a-z][a-z0-9-]*)\] /u;
+const assertionMarker = /^\[assert:(?<id>[a-z][a-z0-9-]*)\] /u;
 
-const shown = (value: Failure["actual"]) =>
-  inspect(value, { breakLength: Infinity, depth: 2 });
+export const caseIdOf = (title: string) =>
+  caseMarker.exec(title)?.groups?.["id"];
 
-/** The first line of the innermost failure's message; a generated assertion message says what it compared. */
-const messageOf = (failure: Failure) => {
-  if (failure.generatedMessage === true) {
-    return `${failure.operator ?? "assert"}: actual ${shown(failure.actual)}, expected ${shown(failure.expected)}`;
-  }
+export const assertionIdOf = (message: string) =>
+  assertionMarker.exec(message)?.groups?.["id"];
 
-  const lines = (failure.message ?? "").split("\n");
+/** Bun prints a finished case immediately, even if an afterAll hook never returns. */
+export const assertionsBeforeTeardown = (stderr: string) => {
+  const completed = new Map<string, string>();
+  const reports = /(?<body>[\s\S]*?)^\(fail\) (?<title>[^\r\n]+)\r?$/gmu;
 
-  // A falsified property names what it broke on its `Failure:` line.
-  return (
-    lines.find((line) => line.startsWith("Failure: ")) ??
-    lines.find((line) => line.trim() !== "") ??
-    ""
-  );
-};
+  for (const report of stderr.matchAll(reports)) {
+    const { body = "", title = "" } = report.groups ?? {};
+    const caseId = caseIdOf(title);
 
-/** Where in a test file the innermost failure that names one was thrown. */
-const where = (failures: readonly Failure[]) => {
-  for (const failure of failures.toReversed()) {
-    const frame = FRAME.exec(failure.stack ?? "")?.groups;
+    const failure =
+      /^AssertionError(?: \[[^\]]+\])?: (?<message>[^\r\n]+)/mu.exec(body)
+        ?.groups?.["message"];
 
-    if (frame) {
-      return ` (test/${frame.file}:${frame.line})`;
+    const assertionId =
+      failure === undefined ? undefined : assertionIdOf(failure);
+
+    if (caseId !== undefined && assertionId !== undefined) {
+      completed.set(caseId, assertionId);
     }
   }
 
-  return "";
+  return completed;
 };
 
-/** A replay token, which the property report quotes as JSON when it is a string. */
-const tokenOf = (failures: readonly Failure[]) => {
-  const token = failures
-    .map((failure) => REPLAY.exec(failure.message ?? "")?.groups?.token)
-    .find(Predicate.isNotUndefined);
+const FRAME = /\btest\/(?<file>[\w./-]+\.ts):(?<line>\d+)/u;
 
-  if (token?.startsWith('"') !== true) {
-    return token;
+const XML_ENTITY = /&(?:amp|lt|gt|quot|apos|#x[\da-fA-F]+|#\d+);/gu;
+
+const unescapeXml = (text: string) =>
+  text.replaceAll(XML_ENTITY, (entity) => {
+    switch (entity) {
+      case "&amp;": {
+        return "&";
+      }
+
+      case "&lt;": {
+        return "<";
+      }
+
+      case "&gt;": {
+        return ">";
+      }
+
+      case "&quot;": {
+        return '"';
+      }
+
+      case "&apos;": {
+        return "'";
+      }
+
+      default: {
+        const code = entity.startsWith("&#x")
+          ? Number.parseInt(entity.slice(3, -1), 16)
+          : Math.trunc(Number(entity.slice(2, -1)));
+
+        return Number.isNaN(code) ? entity : String.fromCodePoint(code);
+      }
+    }
+  });
+
+const readAttr = (attrs: string, name: string): string | undefined => {
+  const match = new RegExp(`\\b${name}="(?<val>[^"]*)"`, "u").exec(attrs);
+
+  return match?.groups?.["val"] === undefined
+    ? undefined
+    : unescapeXml(match.groups["val"]);
+};
+
+const extractDetail = (message: string, body: string) => {
+  const lines = message.split("\n");
+
+  const first =
+    lines.find((line) => line.startsWith("Failure: ")) ??
+    lines.find((line) => line.trim() !== "") ??
+    "";
+
+  const frame = FRAME.exec(body)?.groups;
+  const location = frame ? ` (test/${frame["file"]}:${frame["line"]})` : "";
+
+  const tokenMatch = REPLAY.exec(`${message}\n${body}`)?.groups?.["token"];
+  let replay = tokenMatch;
+
+  if (tokenMatch?.startsWith('"') === true) {
+    const parsed: unknown = JSON.parse(tokenMatch);
+
+    if (Predicate.isString(parsed)) {
+      replay = parsed;
+    }
   }
 
-  const unquoted: unknown = JSON.parse(token);
-
-  return Predicate.isString(unquoted) ? unquoted : token;
-};
-
-const describe = (failure: Failure) => {
-  const failures = chain(failure);
-  const innermost = failures.at(-1) ?? failure;
-
   return {
-    detail: `${messageOf(innermost).slice(0, 300)}${where(failures)}`,
-    replay: tokenOf(failures),
+    detail: `${first.slice(0, 300)}${location}` || "unidentified test failure",
+    replay,
   };
 };
 
-const reportOf = (
-  event: typeof TestEventSchema.Type,
-  nestedTimeout: Failure | undefined
-) => {
-  const passed = event.type === "test:pass";
+const REGISTRATION =
+  /<testsuite\b(?<suite>[^>]*)>|<\/testsuite>|<testcase\b(?<attrs>[^>]*?)(?:\/>|>(?<body>[\s\S]*?)<\/testcase>)/gu;
 
-  if ((!passed && event.type !== "test:fail") || event.data.nesting !== 0) {
-    return Option.none<Reported>();
+const FAILURE =
+  /<failure\b(?<attrs>[^>]*?)(?:\/>|>(?<body>[\s\S]*?)<\/failure>)/u;
+
+const expectedFailureText = (type: string, message: string, body: string) => {
+  if (message === "An error occurred in Effect.tryPromise") {
+    // The first nested exception is the cause; subsequent ones may be from teardown.
+    const nested = body.replace(
+      /^Error: An error occurred in Effect\.tryPromise\n/u,
+      ""
+    );
+
+    const cause = /^(?<type>[A-Za-z]*Error): (?<message>[^\r\n]+)/mu.exec(
+      nested
+    )?.groups;
+
+    return cause?.["type"] === "AssertionError" ? cause["message"] : undefined;
   }
 
-  const directive = [event.data.skip, event.data.todo].find(
-    (value) => value !== undefined && value !== false
-  );
-
-  const error =
-    nestedTimeout ??
-    Option.getOrUndefined(decodeFailure(event.data.details?.error));
-
-  const status = (() => {
-    if (directive !== undefined) {
-      return "skipped";
-    }
-
-    if (error?.failureType === "testTimeoutFailure") {
-      return "timeout";
-    }
-
-    if (passed) {
-      return "passed";
-    }
-
-    return error?.failureType === "testCodeFailure" ? "failed" : "invalid";
-  })();
-
-  const evidence = error === undefined ? undefined : describe(error);
-
-  return Option.some(
-    ReportedSchema.make({
-      detail:
-        status === "skipped"
-          ? `skip/todo${Predicate.isString(directive) ? `: ${directive}` : ""}`
-          : evidence?.detail || (passed ? "" : "unidentified test failure"),
-      file: event.data.file,
-      replay: evidence?.replay,
-      status,
-      title: event.data.name,
-    })
-  );
+  if (type === "AssertionError" || type === "Error") {
+    return message;
+  }
 };
 
-export default async function* reporter(source: AsyncIterable<TestEvent>) {
-  let nestedTimeout: Failure | undefined;
+const reportedWatchdog = (type: string, message: string, body: string) =>
+  type === "HarnessWatchdogError"
+    ? message
+    : /^HarnessWatchdogError: (?<message>Harness watchdog \[[^\r\n]+)/mu.exec(
+        body
+      )?.groups?.["message"];
 
-  for await (const raw of source) {
-    const diagnostic = diagnosticLine(raw);
+const reportedAssertionId = (
+  type: string,
+  message: string,
+  failure: string | undefined
+) =>
+  failure !== undefined &&
+  (type === "AssertionError" ||
+    message === "An error occurred in Effect.tryPromise")
+    ? assertionIdOf(failure)
+    : undefined;
 
-    if (diagnostic !== null) {
-      yield diagnostic;
+const parseTestCase = (
+  attrs: string,
+  body: string,
+  suites: readonly string[],
+  selected: (title: string) => boolean
+): Reported | undefined => {
+  const file = readAttr(attrs, "file");
+  // The outermost suite is the file, not a describe block. Bun's -t matches the
+  // remaining suite names followed by the test name, separated by spaces.
+  const title = [...suites.slice(1), readAttr(attrs, "name") ?? ""].join(" ");
+  const skipped = /<skipped\b/u.test(body);
+
+  // Bun writes filtered-out tests as <skipped /> when `-t` is passed; only include matched guards.
+  if (skipped && !selected(title)) {
+    return;
+  }
+
+  if (skipped) {
+    return ReportedSchema.make({
+      detail: "skip/todo",
+      file,
+      status: "skipped",
+      title,
+    });
+  }
+
+  const reportedFailure = FAILURE.exec(body);
+
+  if (reportedFailure === null) {
+    return ReportedSchema.make({ detail: "", file, status: "passed", title });
+  }
+
+  const failAttrs = reportedFailure.groups?.["attrs"] ?? "";
+  const failType = readAttr(failAttrs, "type") ?? "";
+  const failMessage = readAttr(failAttrs, "message") ?? "";
+  const failBody = unescapeXml(reportedFailure.groups?.["body"] ?? "");
+
+  if (failType === "TimeoutError" || failMessage === "test timed out") {
+    return ReportedSchema.make({
+      detail: failMessage || "test timed out",
+      file,
+      status: "timeout",
+      title,
+    });
+  }
+
+  const watchdog = reportedWatchdog(failType, failMessage, failBody);
+
+  if (watchdog !== undefined) {
+    return ReportedSchema.make({
+      detail: watchdog,
+      file,
+      status: "watchdog",
+      title,
+    });
+  }
+
+  const failure = expectedFailureText(failType, failMessage, failBody);
+
+  const { detail, replay } = extractDetail(failure ?? failMessage, failBody);
+
+  const assertionId = reportedAssertionId(failType, failMessage, failure);
+
+  return ReportedSchema.make({
+    assertionId,
+    detail,
+    failure,
+    file,
+    replay,
+    status: "failed",
+    title,
+  });
+};
+
+const checkUnexpectedStderr = (
+  stderr: string,
+  hasFailures: boolean
+): string | undefined => {
+  if (!hasFailures) {
+    if (
+      !CLEAN_PASS_STDERR.test(stderr) &&
+      !/error: regex .* matched 0 tests/u.test(stderr)
+    ) {
+      return stderr;
     }
 
-    if (raw.type === "test:fail" && raw.data.nesting > 0) {
-      const failure = Option.getOrUndefined(
-        decodeFailure(raw.data.details.error)
-      );
+    return;
+  }
 
-      if (failure?.failureType === "testTimeoutFailure") {
-        // Node reports the children before their top-level test, which can fail for a different reason.
-        nestedTimeout = failure;
+  // Bun starts the failure report with a test file header. A leading newline
+  // alone is not evidence that an earlier diagnostic came from the runner.
+  const header = /\n(?:[^\r\n]*[/\\])?[\w.-]+\.[cm]?tsx?:\n/u.exec(stderr);
+
+  if (header?.index !== 0) {
+    return stderr.slice(0, header?.index);
+  }
+};
+
+export interface ParsedBunReport {
+  readonly complete: boolean;
+  readonly tests: readonly Reported[];
+  readonly unexpectedStderr: string | undefined;
+  readonly unexpectedStdout: string | undefined;
+}
+
+export const parseBunReport = ({
+  selected,
+  junit,
+  stderr,
+  stdout,
+}: {
+  readonly selected: (title: string) => boolean;
+  readonly junit: string | undefined;
+  readonly stderr: string;
+  readonly stdout: string;
+}): ParsedBunReport => {
+  const banner = BANNER.exec(stdout)?.[0];
+
+  const extraStdout =
+    banner === undefined ? stdout : stdout.slice(banner.length);
+
+  const unexpectedStdout = extraStdout === "" ? undefined : extraStdout;
+
+  const complete = junit !== undefined && junit.includes("</testsuites>");
+  const tests: Reported[] = [];
+
+  if (complete) {
+    const suites: string[] = [];
+
+    for (const match of junit.matchAll(REGISTRATION)) {
+      const { attrs, body, suite } = match.groups ?? {};
+
+      if (suite !== undefined) {
+        suites.push(readAttr(suite, "name") ?? "");
+        continue;
       }
-    }
 
-    const event = decodeEvent(raw);
+      if (attrs === undefined) {
+        suites.pop();
+        continue;
+      }
 
-    if (Option.isSome(event)) {
-      const reported = reportOf(event.value, nestedTimeout);
+      const parsed = parseTestCase(attrs, body ?? "", suites, selected);
 
-      if (Option.isSome(reported)) {
-        nestedTimeout = undefined;
-        yield `${JSON.stringify({ reported: reported.value })}\n`;
+      if (parsed !== undefined) {
+        tests.push(parsed);
       }
     }
   }
 
-  yield `${reportComplete}\n`;
-}
+  const hasFailures = tests.some(
+    ({ status }) =>
+      status === "failed" || status === "timeout" || status === "watchdog"
+  );
+
+  const unexpectedStderr = complete
+    ? checkUnexpectedStderr(stderr, hasFailures)
+    : undefined;
+
+  return {
+    complete,
+    tests,
+    unexpectedStderr,
+    unexpectedStdout,
+  };
+};

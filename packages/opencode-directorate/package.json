@@ -1,6 +1,6 @@
 {
   "name": "@rc312/opencode-directorate",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Evidence-gated code review for OpenCode",
   "license": "MIT",
   "repository": {
@@ -11,49 +11,52 @@
   "files": [
     "src",
     "!src/AGENTS.md",
-    "!src/statecharts",
     "dist/gui-experimental.cjs",
+    "dist/tui.js",
     "agents",
     "skills",
     "directorate.example.json",
     "CHANGELOG.md"
   ],
   "type": "module",
+  "imports": {
+    "#*": "./src/*"
+  },
   "exports": {
     ".": "./src/index.ts",
-    "./tui": "./src/tui.ts",
+    "./tui": "./dist/tui.js",
     "./rpc": "./src/rpc.ts",
     "./gui-experimental": "./dist/gui-experimental.cjs"
   },
   "scripts": {
-    "build": "vite build",
-    "controls": "node test/controls/run.ts",
+    "build": "vite build && vite build --mode tui",
+    "controls": "bun test/controls/run.ts",
     "prepack": "npm run build",
     "lsp": "effect-tsgo tsc --lsp --stdio",
-    "smoke:bun": "node ../../tools/ci-bun-test.ts ./test/smoke-bun.ts",
-    "test": "node --test --test-timeout=60000 test/*.test.ts",
-    "test:changed": "node test/changed.ts --run",
-    "test:file": "node --test --test-timeout=60000",
-    "typecheck": "tsc --noEmit",
+    "test": "bun test/run.ts",
+    "test:all": "bun test/run.ts --all",
+    "test:changed": "bun test/changed.ts --run",
+    "test:file": "bun test/run.ts --file",
+    "typecheck": "effect-tsgo tsc --noEmit",
     "verify": "bun run --cwd ../.. ci"
   },
   "dependencies": {
-    "@effect/platform-node": "4.1.0",
-    "@opencode/schema": "2.4.4",
-    "@xstate/effect": "1.0.0-beta.3",
-    "xstate": "6.0.0-beta.5"
+    "@effect/platform-node": "catalog:",
+    "@opencode/schema": "catalog:",
+    "@xstate/effect": "catalog:",
+    "xstate": "catalog:"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.4.4",
-    "@types/node": "24.19.2",
-    "effect": "4.1.0",
-    "solid-js": "1.9.20",
-    "typescript": "7.0.2",
-    "vite": "7.3.8",
-    "vite-plugin-solid": "2.11.17"
+    "@opencode/plugin": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "solid-js": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plugin-solid": "catalog:"
   },
   "peerDependencies": {
-    "@opencode/plugin": "2.4.4",
-    "effect": "4.1.0"
+    "@opencode/plugin": "catalog:",
+    "effect": "catalog:"
   }
 }

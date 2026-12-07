@@ -1,6 +1,6 @@
 ---
 name: effect-ts
-description: Write, refactor, and review Effect 4.1.2 TypeScript code—schemas, services, layers, domain modeling, module layout, streams, fibers, schedules, caching, config, platform I/O, HTTP, SQL, workflows, clusters, and tests—avoiding stale v3/beta APIs. Do not use for Effect v3 codebases, non-Effect TypeScript, or unrelated UI/build/linter configuration.
+description: Write, refactor, and review Effect 4 (4.1.x) TypeScript code—schemas, services, layers, domain modeling, module layout, streams, fibers, schedules, caching, config, platform I/O, HTTP, SQL, workflows, clusters, and tests—avoiding stale v3/beta APIs. Do not use for Effect v3 codebases, non-Effect TypeScript, or unrelated UI/build/linter configuration.
 license: MIT
 ---
 
@@ -19,39 +19,14 @@ Before guessing about an unfamiliar or unstable API, read in this order:
    `ai-docs/src/` examples.
 4. Source and declarations in that installed package (`src/` and `dist/`).
 
-This skill targets `effect@4.1.2`. Check the target workspace's installed
-version before changing version-sensitive code. Prefer installed source over
-public docs or upstream main. Do not reuse v3/beta APIs (such as catchAll,
-either, Layer.scoped, Context.Tag, TaggedErrorClass, Config.string,
-Schedule.both/take, or unstable subpaths—see
+This skill targets Effect `4.1.x` (this workspace's root `package.json` catalog
+pins `effect@4.1.0`; upstream skill baseline `4.1.2`). Check the target
+workspace's installed version before changing version-sensitive code. Prefer
+installed source over public docs or upstream main. Do not reuse v3/beta APIs
+(such as catchAll, either, Layer.scoped, Context.Tag, TaggedErrorClass,
+Config.string, Schedule.both/take, or unstable subpaths—see
 [Installed Version](./references/installed-version.md)) or assume optional
 `@effect/*` integrations are installed.
-
-## Branch Chooser
-
-Read only the references matching the task. Read every matching branch when a
-change crosses concerns.
-
-| Task | Reference |
-|---|---|
-| Version checks, beta-to-stable API names, package exports | [Installed Version](./references/installed-version.md) |
-| Schemas, brands, variants, errors, codecs, recursion, evolution | [Schema](./references/schema-advanced.md) |
-| Services, `make` factories, Layers, colocation, `Effect.fn`, scoped workers | [Services and Layers](./references/services-layers.md) |
-| Second module for a capability, shared models across features/clients, multi-writer records, upward/sideways imports, package layout | [Architecture](./references/architecture.md) |
-| Environment or runtime configuration, `ConfigProvider` | [Config](./references/config.md) |
-| Retry, repeat, polling, backoff, jitter, timeout policy | [Scheduling](./references/scheduling.md) |
-| TTL caches, memoization, concurrent dedupe, request batching | [Caching](./references/caching.md) |
-| Scope, resources, fibers, synchronization, bounded concurrency | [Resources and Concurrency](./references/resources-concurrency.md) |
-| Streams, event sources, pagination, backpressure, consumers | [Streams](./references/streams.md) |
-| Promises, callbacks, events, async iterables, native streams | [Foreign APIs](./references/foreign-apis.md) |
-| `FileSystem`, `Path`, child processes, encoding, platform Layers | [Platform I/O](./references/platform.md) |
-| Effect tests, virtual time, service doubles, synchronization | [Testing](./references/testing.md) |
-| Effect SQL, Postgres, or Effect-native Drizzle | [SQL](./references/sql.md) |
-| Outgoing HTTP and provider adapters | [HTTP](./references/http.md) |
-| Bun/Node entrypoints, `ManagedRuntime`, shutdown, telemetry | [Runtime and Observability](./references/runtime-observability.md) |
-| Durable workflows and activities | [Workflows](./references/workflows.md) |
-| Entities, sharding, cluster transport and storage | [Clustering](./references/clustering.md) |
-| AI, CLI, GraphQL, RPC, HTTP API, OpenAPI, other specialized modules | [Specialized Modules](./references/specialized.md) |
 
 ## Implementation Order
 
@@ -70,11 +45,38 @@ change crosses concerns.
 3. **Colocate by capability and grow in place.** Start a new capability in one
    domain-named module (owned schemas and errors -> pure functions -> `make`
    factory -> `Context.Service` + `layer`). Promote to a slice directory, then
-   to ordered bands, only when a trigger in
+   group distinct internal subdomains with sibling facades (`<subdomain>.ts` +
+   `<subdomain>/`) and ordered bands, only when a trigger in
    [Architecture](./references/architecture.md) fires in the code you are
    touching. An established repository layout wins.
 4. **Decode at ingress; don't wait for ingress to model the domain.** Boundary
    decoding and domain modeling are separate decisions.
+
+## Branch Chooser
+
+Read only the references matching the task. Read every matching branch when a
+change crosses concerns.
+
+| Task | Reference |
+|---|---|
+| Version checks, beta-to-stable API names, package exports | [Installed Version](./references/installed-version.md) |
+| Schemas, brands, variants, errors, codecs, recursion, evolution | [Schema](./references/schema-advanced.md) |
+| Services, `make` factories, Layers, colocation, `Effect.fn`, scoped workers | [Services and Layers](./references/services-layers.md) |
+| Second module for a capability, growing or flat slices, subdomain folders, shared models across features/clients, multi-writer records, upward/sideways imports, package layout | [Architecture](./references/architecture.md) |
+| Environment or runtime configuration, `ConfigProvider` | [Config](./references/config.md) |
+| Retry, repeat, polling, backoff, jitter, timeout policy | [Scheduling](./references/scheduling.md) |
+| TTL caches, memoization, concurrent dedupe, request batching | [Caching](./references/caching.md) |
+| Scope, resources, fibers, synchronization, bounded concurrency | [Resources and Concurrency](./references/resources-concurrency.md) |
+| Streams, event sources, pagination, backpressure, consumers | [Streams](./references/streams.md) |
+| Promises, callbacks, events, async iterables, native streams | [Foreign APIs](./references/foreign-apis.md) |
+| `FileSystem`, `Path`, child processes, encoding, platform Layers | [Platform I/O](./references/platform.md) |
+| Effect tests, virtual time, service doubles, synchronization | [Testing](./references/testing.md) |
+| Effect SQL, Postgres, or Effect-native Drizzle | [SQL](./references/sql.md) |
+| Outgoing HTTP and provider adapters | [HTTP](./references/http.md) |
+| Bun/Node entrypoints, `ManagedRuntime`, shutdown, telemetry | [Runtime and Observability](./references/runtime-observability.md) |
+| Durable workflows and activities | [Workflows](./references/workflows.md) |
+| Entities, sharding, cluster transport and storage | [Clustering](./references/clustering.md) |
+| AI, CLI, GraphQL, RPC, HTTP API, OpenAPI, other specialized modules | [Specialized Modules](./references/specialized.md) |
 
 ## Core Defaults
 
@@ -125,8 +127,11 @@ change crosses concerns.
 
 ## Repository Rules
 
-- Follow the package's existing relative `.ts` imports and intentional public
-  exports. Do not introduce `#` aliases or incidental barrels.
+- Follow the target package's established import convention and intentional
+  public exports: use package-private `#` imports when the package defines
+  `imports` in `package.json` (as `packages/opencode-directorate` does), and
+  otherwise keep existing relative `.ts` imports. Do not introduce unconfigured
+  `#` aliases or incidental barrels.
 - Add definition-site `Stream.withSpan` when the stream is a useful tracing boundary.
 - Inside Effect operations, use services instead of ambient globals:
   `Config` instead of `process.env`, `HttpClient` instead of global `fetch`,
@@ -185,4 +190,5 @@ change crosses concerns.
 | `Schema.make` type/runtime mismatch | Module-level `Schema.make` builds a schema from an AST; construct values with `MyClass.make(...)`, `new MyClass(...)`, or `.makeEffect(...)`. |
 | Scoped resource closes before service use | Remove inner `Effect.scoped` inside `Layer.effect`; the layer already owns the `Scope`. |
 | `TestClock` test hangs on sleep or retry | Fork the waiting effect (`Effect.forkChild`) before calling `TestClock.adjust`. |
-| Effect language-service suggestion (`schemaNumber`, `schemaClassMissingBrand`, `floatingEffect`, unstable API) | Read `tsc --noEmit` output (suggestions exit `0`), use `Schema.Finite` / brand / yield the effect, or allowlist intentional unstable subpaths in `tsconfig.json`. |
+| Effect language-service suggestion (`schemaNumber`, `schemaClassMissingBrand`, `floatingEffect`) | Read the typecheck output and fix the cause: use `Schema.Finite`, add the schema brand, or compose/yield the Effect. `ignoreEffectSuggestionsInTscExitCode: false` makes suggestions fail typecheck in this workspace. |
+| Unstable API diagnostic | Check the installed package exports and declarations. Use the current public subpath when an API graduated; if a capability is only exposed through an unstable API, use it only when the installed version exports it and repository policy already permits it. Otherwise choose a supported alternative or raise the dependency decision explicitly. Do not add allowlist entries or silence diagnostics to pass typecheck. |

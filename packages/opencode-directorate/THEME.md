@@ -15,7 +15,7 @@ Target **Dial 2.4** (balanced weird, leaning slightly toward full surreal bureau
 
 - **Brand:** **The Directorate** (never `The Board`, `Quorum`, or `pf2`).
 - **Prefix:** `directorate*` (never `dir*`).
-- **Slash commands:** `/directorate-review`, `/directorate-ship`, `/directorate-configure`, `/directorate-export`.
+- **Slash commands:** `/directorate-review`, `/directorate-configure`, `/directorate-export`.
 - **Skill:** `directorate-lenses` (kebab-case per Agent Skills spec).
 - **Config & state:** `directorate.json` (`$DIRECTORATE_SETTINGS`), `~/.local/state/opencode-directorate` (`$DIRECTORATE_STATE_DIR`), seal IDs `directorate-YYYYMMDDHHMMSS-<hex6>`.
 
@@ -52,7 +52,7 @@ Keep `evacuation` (`drain`) and `lockdown` (`locked`) distinct in headers and de
 | `drain` | `[DIRECTORATE // EVACUATION]` | No new Auditors or Seats; Compliance still allowed |
 | `locked` | `[DIRECTORATE // LOCKDOWN]` | Closing tools only; gates no longer push back |
 
-### Directive Verdicts (`src/feature/report/render.ts`)
+### Directive Verdicts (`src/report/render.ts`)
 
 - Blocking: `<Hold/Blocking — Do Not Merge>`
 - Important: `<Changes Required/Remediation Needed>`
@@ -60,7 +60,7 @@ Keep `evacuation` (`drain`) and `lockdown` (`locked`) distinct in headers and de
 - Clean (`complete`): `<Approved/Tolerated> — No Anomalies Verified`
 - Clean (`partial` / `stale`): `<Provisional/Incomplete> — No Confirmed Issues`
 
-### Settings UI (`src/feature/settings/configure-flow.ts`, `src/tui.ts`, `src/gui.ts`)
+### Settings UI (`src/settings/configure-flow.ts`, `src/tui.ts`, `src/gui.ts`)
 
 - Root / scope titles: `The Directorate // Settings`, `Global Charter`, `Local Jurisdiction (This project)`
 - Panel section: `Directorate Seats (panel models)`, `Add a Seat…`, `Seat a model on The Directorate`

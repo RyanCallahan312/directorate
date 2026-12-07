@@ -1,13 +1,13 @@
 # Architecture and Domain Design
 
-Contents: Graduation Ladder · Slice Anatomy · Primitives, Factories, and Composition · Guarded Records and Owned Field Groups · Ports Point Up and the Thin Root · Placement and Anti-Patterns · Pattern Glossary
+Contents: Graduation Ladder · Slice Anatomy · Subdomains Inside a Slice · Primitives, Factories, and Composition · Guarded Records and Owned Field Groups · Ports Point Up and the Thin Root · Placement and Anti-Patterns · Pattern Glossary
 
-Use this when adding a second module to a capability, sharing models across
-features or client bundles, coordinating multiple writers on one record,
-inverting an upward or lateral import, or laying out a multi-feature package.
-Skip this for small scripts, single-file edits, or repositories that already
-define their own layout—an established package architecture always takes
-precedence.
+Use this when adding a second module to a capability, organizing a slice that
+has grown flat across multiple subdomains, sharing models across features or
+client bundles, coordinating multiple writers on one record, inverting an upward
+or lateral import, or laying out a multi-feature package. Skip this for small
+scripts, single-file edits, or repositories that already define their own
+layout—an established package architecture always takes precedence.
 
 ## Graduation Ladder
 
@@ -17,12 +17,13 @@ Stop at the lowest rung that fits the code you are touching:
 |---|---|---|
 | 0 | One file: schemas, pure functions, run at the edge | The capability owns state or I/O that other code calls |
 | 1 | One domain-named module: schemas, errors, `make`, `Context.Service`, `layer` | Another feature or `effect`-only client bundle needs the models without pulling in services/host code, or the capability grows past one cohesive file |
-| 2 | Vertical slice directory: primitives, selective `<slice>/<slice>.ts` entry, internal modules | Two slices need each other, workflows compose multiple features, or one stored record has multiple writers |
+| 2 | Vertical slice directory: primitives, selective `<slice>/<slice>.ts` entry, internal modules (and `<subdomain>.ts` + `<subdomain>/` once the slice mixes distinct internal subdomains) | Two slices need each other, workflows compose multiple features, or one stored record has multiple writers |
 | 3 | Ordered dependency bands + thin composition root (`index.ts`) | — |
 
 Not yet:
 
 - A directory with one file is a file.
+- A flat slice with one cohesive concern needs no subdomain folders.
 - A record with one writer needs no guarded door.
 - A dependency that already points down needs no port.
 - Fewer than three slices need no dependency bands.
@@ -38,8 +39,9 @@ A slice is a directory named for one capability. Its files have three roles
   Importable from anywhere, including light client/UI bundles.
 - **Entry (`<slice>/<slice>.ts`)**: selective named re-exports of the slice's
   `Context.Service`, `Layer`, registrations, and public workflows. Never use
-  `export *` or namespace re-exports. Imported only by higher bands and the
-  composition root.
+  `export *` or namespace re-exports, and trim re-exports that no caller outside
+  the slice uses so the module surface stays deep and narrow. Imported only by
+  higher bands and the composition root.
 - **Internal modules**: implementation details imported only from inside their
   own slice.
 
@@ -56,6 +58,80 @@ src/
 
 Treat the directory tree as an illustrative shape, not a mandatory folder
 taxonomy; preserve whatever band names an existing repository uses.
+
+## Subdomains Inside a Slice
+
+When a slice accumulates multiple distinct internal subdomains (for example a
+`platform/` slice mixing Git, host adapters, claims, and actor runtime), a flat
+root becomes hard to scan. Organize the slice for **progressive disclosure**
+and **deep modules** without inventing fake slice boundaries:
+
+- **Sibling facade + folder (`<subdomain>.ts` next to `<subdomain>/`).** Pair a
+  subdomain's internal folder with a sibling `<subdomain>.ts` at the slice root
+  when that file owns real code—such as composing the subdomain's `Layer`,
+  defining its primary `Context.Service`, or declaring its lightweight seam tag
+  and gate `Context.Reference`.
+- **Keep `<slice>/<slice>.ts` unique.** Do not nest `<subdomain>/<subdomain>.ts`
+  entries inside a slice; that mimics the slice-entry convention where no
+  slice-boundary rule enforces it. Likewise, do not create a `<subdomain>.ts`
+  that only re-exports its folder—shallow pass-through wrappers add indirection
+  without hiding complexity.
+- **Nest strictly owned sub-lifecycles.** When a subsystem or state-machine
+  folder is used only by one subdomain (and imports that subdomain's internals),
+  nest it under that owner (`<subdomain>/<lifecycle>/`) rather than leaving it
+  as a peer at the slice root.
+- **Split pure vocabularies from services inside a subdomain.** If a subdomain
+  facade mixes pure schemas/key helpers with `Context.Service` or `Layer`
+  definitions, extract the pure vocabulary into a dependency-free leaf inside
+  the folder (for example `claims/claim-key.ts`). That breaks type-import cycles
+  between internal tables and the facade, and keeps downstream error or protocol
+  modules eligible as pure primitives.
+- **Keep widely imported primitives at stable, shallow paths.** Leave shared
+  cross-slice primitives (`ids.ts`, `stored.ts`, `error.ts`) at the slice root
+  instead of herding them into a `primitives/`, `shared/`, or `kernel/` bucket.
+- **Separate by lifetime and dependency set; inline single-caller micro-files.**
+  Judge file splits by how many files a reader hops through for one operation.
+  Fold trivial single-caller helpers into their sole caller, but keep modules
+  separate when they differ in **lifetime** (process-wide reload-shared state
+  vs. activation-local state) or **dependency set** (a pure primitive deadline
+  module vs. a runtime adapter; a lightweight seam + admission gate vs. tool
+  registration machinery).
+- **Name long-lived mutable tables for the table.** Give each long-lived
+  stateful registry, lock table, or process-wide `globalThis` slot its own
+  focused module named for the table, owned by the subdomain that actually uses
+  it—never hide an unrelated table inside another subdomain or merge unrelated
+  tables into a generic `globals.ts`.
+
+```text
+src/platform/
+├── platform.ts              # slice entry: selective named exports + runtime Layer
+├── ids.ts                   # shared cross-slice primitive (kept shallow)
+├── stored.ts                # shared cross-slice primitive
+├── error.ts                 # shared cross-slice primitive
+├── command.ts               # standalone capability (shared by git + export)
+├── permits.ts               # process-wide lock table, named for the table
+├── claims.ts                # sibling facade: Claims service + Layer
+├── claims/
+│   ├── claim-key.ts         # pure primitive vocabulary (breaks facade <-> table cycle)
+│   ├── claims-table.ts      # long-lived table, named for the table
+│   └── hints.ts
+├── git.ts                   # sibling facade: gitLayer composition
+├── git/
+│   ├── command.ts
+│   ├── history.ts
+│   └── worktree.ts
+├── host.ts                  # sibling facade: Host seam + admission gate reference
+├── host/
+│   ├── adapter.ts           # tools, commands, and hooks bound together
+│   ├── hook-deadline.ts     # kept separate so it remains a pure primitive
+│   └── records.ts
+├── runtime.ts               # sibling facade: actor runtime service
+└── runtime/
+    ├── activation/          # strictly owned sub-lifecycle nested under owner
+    ├── worker/              # strictly owned sub-lifecycle nested under owner
+    ├── keyed-lock.ts        # runtime-local lock (distinct lifetime from permits.ts)
+    └── request-failures.ts  # stays primitive by importing claims/claim-key.ts
+```
 
 ## Primitives, Factories, and Composition
 
@@ -289,12 +365,20 @@ export const AppLayer = Retention.layer.pipe(
 | Change to a domain record | Named transition beside the owning schema returning a new instance |
 | Per-kind policy or copy | Fields on concrete `Schema.Class` instances + one `Schema.Record(...).make` registry |
 | Stateful or effectful capability | `make` factory + `Context.Service` + `layer` in the owning slice |
+| Distinct internal subdomain inside a slice | Sibling `<subdomain>.ts` (when owning real service/Layer/seam code) + `<subdomain>/` folder |
+| Pure keys/IDs shared by a subdomain's tables and callers | Dependency-free primitive leaf inside `<subdomain>/` (for example `<subdomain>/claim-key.ts`) |
+| Long-lived mutable table or `globalThis` slot | Focused module named for the table, owned by the subdomain that uses it |
 | Fact a lower slice needs from a higher one | Port declared low, `Layer` provided high, wired in the composition root |
 
 Avoid:
 
-- Horizontal kind buckets (`types.ts`, `utils.ts`, `constants.ts`, `schemas/`,
-  `services/`, `layers/`, or fresh `domain/`/`application/`/`infra/` trees).
+- Horizontal kind buckets (`types.ts`, `utils.ts`, `constants.ts`, `globals.ts`,
+  `primitives/`, `shared/`, `kernel/`, `schemas/`, `services/`, `layers/`, or
+  fresh `domain/`/`application/`/`infra/` trees).
+- Nested `<subdomain>/<subdomain>.ts` pseudo-entries inside a slice, or shallow
+  pass-through `<subdomain>.ts` files that only re-export a folder.
+- Single-caller micro-files that add indirection without a distinct lifetime or
+  dependency boundary.
 - Pattern words in identifiers or paths (`*Aggregate`, `*Entity`,
   `*ValueObject`, `*Specification`); use domain nouns.
 - Rebuilding another slice's fields by spread instead of calling its transition.

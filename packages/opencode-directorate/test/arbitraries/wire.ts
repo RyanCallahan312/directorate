@@ -1,0 +1,45 @@
+import { Arbitrary, Schema } from "effect";
+
+import { ExportManifest } from "../../src/records/export.ts";
+import { PendingCommit } from "../../src/records/journal.ts";
+import { StoredLease } from "../../src/records/lease/file.ts";
+import { normalizeSettings } from "../../src/settings/file.ts";
+import { storedArbitraries } from "../arbitraries.ts";
+
+export const wireRoots = () => {
+  const { ledger, seal, settings } = storedArbitraries;
+
+  const journalFromText = Schema.decodeUnknownSync(PendingCommit);
+  const encodeSeal = Schema.encodeSync(seal.schema);
+  const encodeLedger = Schema.encodeSync(ledger.schema);
+
+  return {
+    exportManifest: {
+      arbitrary: Arbitrary.schema(ExportManifest),
+      schema: ExportManifest,
+    },
+    journal: {
+      arbitrary: Arbitrary.all({
+        ledger: ledger.arbitrary,
+        seal: seal.arbitrary,
+      }).pipe(
+        Arbitrary.map((pair) =>
+          journalFromText(
+            JSON.stringify({
+              ledger: encodeLedger(pair.ledger),
+              seal: encodeSeal(pair.seal),
+            })
+          )
+        )
+      ),
+      schema: PendingCommit,
+    },
+    lease: { arbitrary: Arbitrary.schema(StoredLease), schema: StoredLease },
+    ledger,
+    seal,
+    settings: {
+      arbitrary: settings.arbitrary.pipe(Arbitrary.map(normalizeSettings)),
+      schema: settings.schema,
+    },
+  };
+};

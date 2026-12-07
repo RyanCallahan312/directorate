@@ -1,12 +1,6 @@
-// The Sessions port's conformance suite: the contract of the members the live Review actor provides (`observe`, the
-// launch origins, ActiveSeal's `quiesced` and `claimed`), checked against any implementation. The live Review bureau
-// runs it in review-actor-port.test.ts.
+import { test } from "bun:test";
+// The Review port conformance suite, run against the live bureau in review-actor-port.test.ts.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { after, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
@@ -15,6 +9,7 @@ import {
   Deferred,
   Effect,
   Fiber,
+  Latch,
   Queue,
   Ref,
   Stream,
@@ -22,19 +17,38 @@ import {
 import type { Layer } from "effect";
 import { TestClock } from "effect/testing";
 
+import { LaunchOrigins, ReviewObservation } from "../src/dispatch/dispatch.ts";
 import { CallIdSchema, SessionIdSchema } from "../src/platform/host-id.ts";
-import { ActiveSeal, Records } from "../src/records/records.ts";
+import {
+  ActiveSeal,
+  RecordCommit,
+  RecordCreation,
+} from "../src/records/records.ts";
+import type { Records } from "../src/records/records.ts";
 import { Seal } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { BackgroundWrite, Sessions } from "../src/seal/seal.ts";
+import {
+  BackgroundWrite,
+  ReviewDoor,
+  SessionRouting,
+} from "../src/seal/seal.ts";
 import { bareSeal, emptyLedger } from "./fixtures.ts";
 import { runPromise } from "./logs.ts";
+import * as Scratch from "./scratch.ts";
 
-/** What an implementation of the port must provide for the suite: the port, records' view of it, and the store. */
-export type PortServices = Sessions | ActiveSeal | Records;
+/** The ports exercised together, records' view of the live review, and the store. */
+export type PortServices =
+  | ReviewDoor
+  | ReviewObservation
+  | LaunchOrigins
+  | SessionRouting
+  | ActiveSeal
+  | RecordCommit
+  | RecordCreation
+  | Records;
 
 /** Builds the implementation under test over a host and a state directory, as the plugin's composition root would. */
-export type MakePortLayer = <E>(
+export type MakePortLayer<E = never> = (
   host: Plugin.Context,
   stateDir: string
 ) => Layer.Layer<PortServices, E>;
@@ -56,11 +70,11 @@ const freshSeal = () =>
     `directorate-20260303090000-${(unique += 1).toString(16).padStart(6, "0")}`
   );
 
-/** The host as far as Sessions reaches it: session records, instruction entries, interrupts, and notices. */
+/** The host as far as the Review ports reach it: session records, instruction entries, interrupts, and notices. */
 const makeHost = () => {
   const entries = new Map<string, Map<string, string>>();
 
-  // SAFETY: Sessions touches only the session domain below, and a live review's watch where this host runs: its
+  // SAFETY: The Review ports touch only the session domain below, and a live review's watch where this host runs: its
   // sessions run elsewhere, so it wakes none of them.
   return Object.assign(Object.create(null) as Plugin.Context, {
     location: { directory: "/port-host" },
@@ -101,7 +115,8 @@ const makeHost = () => {
 /** An open review stored under the state directory: its budget runs `minutes` from `at`. */
 const storeSeal = (at: DateTime.Utc, minutes: number) =>
   Effect.gen(function* stored() {
-    const store = yield* Records;
+    const { create } = yield* RecordCreation;
+    const { commit } = yield* RecordCommit;
     const id = freshSeal();
 
     const seal = bareSeal({
@@ -112,22 +127,23 @@ const storeSeal = (at: DateTime.Utc, minutes: number) =>
       ownerSession: LEAD,
     });
 
-    yield* store.create(id, store.saveBoth(seal, emptyLedger));
+    yield* create(
+      id,
+      commit(id, { ledger: emptyLedger, out: undefined, seal })
+    );
 
     return seal;
   });
-
-/** Waits long enough of real time that the next write to a record shows a new modification time. */
-const tick = Effect.promise(() => delay(5));
 
 /**
  * Registers the suite under `name` for the implementation `makeLayer` builds. Each test builds it afresh, over a new
  * host and the suite's state directory.
  */
-export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
-  const stateDir = mkdtempSync(path.join(tmpdir(), "directorate-port-"));
-
-  after(() => rmSync(stateDir, { force: true, recursive: true }));
+export const sessionsPortSuite = <LE>(
+  name: string,
+  makeLayer: MakePortLayer<LE>
+) => {
+  const stateDir = Scratch.makeSuiteDir("directorate-port-");
 
   const run = <A, E>(body: Effect.Effect<A, E, PortServices>) =>
     runPromise(
@@ -138,11 +154,12 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
     run(
       Effect.gen(function* observed() {
         yield* TestClock.setTime(DateTime.toEpochMillis(T0));
-        const sessions = yield* Sessions;
+        const door = yield* ReviewDoor;
+        const observation = yield* ReviewObservation;
         const seal = yield* storeSeal(T0, 60);
         const seen = yield* Queue.unbounded<Seal>();
 
-        const watching = yield* sessions.observe(seal.id).pipe(
+        const watching = yield* observation.observe(seal.id).pipe(
           Stream.runForEach((o) => Queue.offer(seen, o.seal)),
           Effect.forkChild
         );
@@ -155,8 +172,7 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
 
         assert.equal(first.description, "d");
 
-        yield* tick;
-        yield* sessions.mutate(seal.id, BackgroundWrite.make({}), (review) =>
+        yield* door.mutate(seal.id, BackgroundWrite.make({}), (review) =>
           Effect.succeed({
             out: undefined,
             seal: Seal.make({ ...review.seal, description: "changed" }),
@@ -167,8 +183,7 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
 
         assert.equal(changed.description, "changed");
 
-        yield* tick;
-        yield* sessions.mutate(seal.id, BackgroundWrite.make({}), (review) =>
+        yield* door.mutate(seal.id, BackgroundWrite.make({}), (review) =>
           Effect.succeed({
             out: undefined,
             report: "# Directive",
@@ -188,12 +203,12 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
     run(
       Effect.gen(function* phases() {
         yield* TestClock.setTime(DateTime.toEpochMillis(T0));
-        const sessions = yield* Sessions;
+        const observation = yield* ReviewObservation;
         // Ten minutes: drain from minute 5, locked at minute 10.
         const seal = yield* storeSeal(T0, 10);
         const seen = yield* Queue.unbounded<string>();
 
-        yield* sessions.observe(seal.id).pipe(
+        yield* observation.observe(seal.id).pipe(
           Stream.runForEach((o) => Queue.offer(seen, o.phase)),
           Effect.forkChild
         );
@@ -215,7 +230,8 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
   test(`${name}: a launch origin is recorded per call, listed by its parent, and taken once; its seal lingers until then`, () =>
     run(
       Effect.gen(function* launches() {
-        const sessions = yield* Sessions;
+        const door = yield* ReviewDoor;
+        const origins = yield* LaunchOrigins;
         // An origin is the review's own: both seals are stored.
         const seal = (yield* storeSeal(T0, 60)).id;
         const other = (yield* storeSeal(T0, 60)).id;
@@ -225,39 +241,35 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
 
         // A launch is recorded once the registration's write ran on its review, which then runs here.
         for (const id of [seal, other]) {
-          yield* sessions.mutate(id, BackgroundWrite.make({}), () =>
+          yield* door.mutate(id, BackgroundWrite.make({}), () =>
             Effect.succeed({ out: undefined })
           );
         }
 
-        yield* sessions.launch(first, seal, parent);
-        yield* sessions.launch(second, other, parent);
+        yield* origins.launch(first, seal, parent);
+        yield* origins.launch(second, other, parent);
 
         assert.deepEqual(
-          [...(yield* sessions.launchesBy(parent))].toSorted(),
+          [...(yield* origins.launchesBy(parent))].toSorted(),
           [seal, other].toSorted()
         );
         assert.equal(
-          (yield* sessions.launchesBy(SessionIdSchema.make("ses_port-none")))
+          (yield* origins.launchesBy(SessionIdSchema.make("ses_port-none")))
             .size,
           0
         );
-        assert.equal(yield* sessions.lingering(seal), true);
-        assert.equal(yield* sessions.takeOrigin(first), seal);
-        assert.equal(
-          yield* sessions.takeOrigin(first),
-          undefined,
-          "taken once"
-        );
-        assert.equal(yield* sessions.lingering(seal), false);
-        assert.deepEqual([...(yield* sessions.launchesBy(parent))], [other]);
+        assert.equal(yield* origins.lingering(seal), true);
+        assert.equal(yield* origins.takeOrigin(first), seal);
+        assert.equal(yield* origins.takeOrigin(first), undefined, "taken once");
+        assert.equal(yield* origins.lingering(seal), false);
+        assert.deepEqual([...(yield* origins.launchesBy(parent))], [other]);
       })
     ));
 
   test(`${name}: quiesced holds the review still: a write waits for the body, and the body's failure is its own`, () =>
     run(
       Effect.gen(function* quiesced() {
-        const sessions = yield* Sessions;
+        const door = yield* ReviewDoor;
         const records = yield* ActiveSeal;
         const seal = yield* storeSeal(T0, 60);
         const inBody = yield* Deferred.make<true>();
@@ -276,7 +288,7 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
 
         yield* Deferred.await(inBody);
 
-        const writing = yield* sessions
+        const writing = yield* door
           .mutate(seal.id, BackgroundWrite.make({}), (review) =>
             Ref.set(wrote, true).pipe(
               Effect.as({
@@ -285,11 +297,16 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
               })
             )
           )
-          .pipe(Effect.forkChild);
+          .pipe(Effect.forkChild({ startImmediately: true }));
 
-        yield* Effect.promise(() => delay(120));
-        assert.equal(yield* Ref.get(wrote), false, "the write waits");
-        yield* Deferred.succeed(release, true);
+        try {
+          yield* Effect.yieldNow;
+
+          assert.equal(yield* Ref.get(wrote), false, "the write waits");
+        } finally {
+          yield* Deferred.succeed(release, true);
+        }
+
         assert.equal(
           yield* Fiber.join(copying),
           false,
@@ -306,10 +323,46 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
       })
     ));
 
+  test(`${name}: a posted write's completion waits for its callback to exit`, () =>
+    run(
+      Effect.gen(function* posted() {
+        const door = yield* ReviewDoor;
+        const seal = yield* storeSeal(T0, 60);
+        const entered = yield* Latch.make();
+        const release = yield* Latch.make();
+
+        const { afterHandled } = yield* door.post(
+          seal.id,
+          BackgroundWrite.make({}),
+          () => Effect.succeed({ out: "written" }),
+          () => entered.open.pipe(Effect.andThen(release.await))
+        );
+
+        try {
+          yield* entered.await;
+
+          const waiter = yield* Effect.forkChild(afterHandled, {
+            startImmediately: true,
+          });
+
+          assert.equal(
+            waiter.pollUnsafe(),
+            undefined,
+            "callback is still held"
+          );
+          yield* release.open;
+          assert.equal(yield* Fiber.join(waiter), "written");
+        } finally {
+          yield* release.open;
+        }
+      })
+    ));
+
   test(`${name}: a review is claimed while its writer runs or a session is bound to it, and not otherwise`, () =>
     run(
       Effect.gen(function* claimed() {
-        const sessions = yield* Sessions;
+        const door = yield* ReviewDoor;
+        const routing = yield* SessionRouting;
         const records = yield* ActiveSeal;
         const seal = yield* storeSeal(T0, 60);
         const bound = yield* storeSeal(T0, 60);
@@ -318,7 +371,7 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
 
         assert.equal(yield* records.claimed(seal.id), false);
 
-        const writing = yield* sessions
+        const writing = yield* door
           .mutate(seal.id, BackgroundWrite.make({}), () =>
             Deferred.succeed(inside, true).pipe(
               Effect.andThen(Deferred.await(release)),
@@ -338,7 +391,7 @@ export const sessionsPortSuite = (name: string, makeLayer: MakePortLayer) => {
         );
 
         assert.equal(yield* records.claimed(bound.id), false);
-        yield* sessions.bind(LEAD, bound.id);
+        yield* routing.hintSession(LEAD, bound.id);
         assert.equal(yield* records.claimed(bound.id), true);
       })
     ));

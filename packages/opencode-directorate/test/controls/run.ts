@@ -1,58 +1,81 @@
 // Negative controls: each re-introduces one defect into a throwaway copy of the package and requires the tests that
-// guard the rule to fail; once per run, those tests must pass on an unmutated copy. `node test/controls/run.ts`
-// (`bun run controls`) runs them all and writes RESULTS.md; `--ci` runs all in strict mode without writing RESULTS.md.
-// `--only <id>[,<id>…]` runs some, `--changed [<ref>]` runs
-// those whose mutated file or guarding test (or a test helper it imports) changed since `ref` (by default the
-// merge-base with v0.2.0-development), `--jobs <n>` bounds the parallelism, `--verbose` prints each mutated run's
-// output, `--keep` leaves the throwaway copies in place, and `--survey <file>[,<file>…]` runs whole test files under
-// each selected mutation and lists what fails. Exits non-zero when a control is not caught, is caught only by a test
+// guard the rule to fail; once per run, those tests must pass on an unmutated copy. `bun test/controls/run.ts`
+// (`bun run controls`) runs them all and prints a Markdown report; `--ci` runs all in strict mode.
+// `--only <id>[,<id>…]` (or `--id`) runs some, `--tier contract|regression` filters by tier,
+// `--changed [<ref>]` selects by changed inputs,
+// `--jobs <n>` bounds the parallelism, `--verbose` prints each mutated run's output, and `--keep` leaves the
+// throwaway copies in place. `--applies` checks mutation matches, pristine guard runs, and both compile twins.
+// Exits non-zero when a control is not caught, is caught only by a test
 // timing out, runs past its time limit, a mutation no longer applies, or the baseline fails.
-import { spawn } from "node:child_process";
 import {
   cpSync,
   existsSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { availableParallelism } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
+import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import {
   Cause,
-  Deferred,
+  Duration,
   Effect,
   Exit,
+  FileSystem,
+  Layer,
   Option,
-  Schema,
+  Path,
   Semaphore,
+  Stream,
 } from "effect";
+import { ChildProcess } from "effect/process";
 
 import {
   changedFiles,
+  controlsFallback,
   defaultRef,
   reachedFrom,
   TEST_TIMEOUT_MS,
 } from "../changed.ts";
+import { isolatedTestEnv } from "../env.ts";
+import { runAsync } from "../process.ts";
 import { controls } from "./catalog.ts";
-import type { Control, Edit, Guard } from "./control.ts";
-import { reportComplete, ReportLineSchema } from "./reporter.ts";
+import type { CompileGuard, Control, Guard } from "./control.ts";
+import {
+  assertionsBeforeTeardown,
+  caseIdOf,
+  parseBunReport,
+  stableId,
+} from "./reporter.ts";
 import type { Reported } from "./reporter.ts";
 
-const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
+const packageRoot = path.resolve(import.meta.dirname, "../..");
 const repoRoot = path.resolve(packageRoot, "../..");
-const resultsFile = fileURLToPath(new URL("RESULTS.md", import.meta.url));
-const reporter = fileURLToPath(new URL("reporter.ts", import.meta.url));
+const fixturesDir = "test/controls/fixtures";
+const baseConfig = "tsconfig.base.json";
 
 /** How long one guarded run may take, wall clock, before it is killed and its control reported by name. */
 const DEFAULT_TIMEOUT_MS = 90_000;
+
+const ids = new Set<string>();
+
+for (const { id } of controls) {
+  if (ids.has(id)) {
+    process.stderr.write(`duplicate control id: ${id}\n`);
+    process.exit(2);
+  }
+
+  ids.add(id);
+}
 
 // ---------- arguments ----------
 
@@ -69,9 +92,34 @@ const list = (name: string) =>
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
 
-const only = list("--only");
+const onlyFlag = process.argv.includes("--id") ? "--id" : "--only";
+const only = list(onlyFlag);
+const tier = argument("--tier");
+
+if (process.argv.includes("--only") && onlyFlag === "--id") {
+  process.stderr.write("use either --only or --id, not both\n");
+  process.exit(2);
+}
+
+if (
+  process.argv.includes(onlyFlag) &&
+  (!only?.length || argument(onlyFlag)?.startsWith("--"))
+) {
+  process.stderr.write(`${onlyFlag} requires a control id\n`);
+  process.exit(2);
+}
+
+if (
+  process.argv.includes("--tier") &&
+  tier !== "contract" &&
+  tier !== "regression"
+) {
+  process.stderr.write("--tier requires contract or regression\n");
+  process.exit(2);
+}
 
 const ci = process.argv.includes("--ci");
+const applies = process.argv.includes("--applies");
 
 const jobs = Number(
   argument("--jobs") ?? Math.max(2, availableParallelism() - 2)
@@ -88,12 +136,12 @@ if (
 
 if (
   ci &&
-  ["--only", "--changed", "--survey"].some((flag) =>
+  ["--only", "--id", "--tier", "--changed", "--applies"].some((flag) =>
     process.argv.includes(flag)
   )
 ) {
   process.stderr.write(
-    "--ci requires a full run; omit --only, --changed, and --survey\n"
+    "--ci requires a full run; omit --only, --id, --tier, --changed, and --applies\n"
   );
   process.exit(2);
 }
@@ -102,10 +150,7 @@ const keep = process.argv.includes("--keep");
 
 const verbose = process.argv.includes("--verbose");
 
-/** Test files to run whole under each selected mutation, listing what fails: how a control's guard is found. */
-const survey = list("--survey");
-
-const unknown = (only ?? []).filter((id) => !controls.some((c) => c.id === id));
+const unknown = (only ?? []).filter((id) => !ids.has(id));
 
 if (unknown.length > 0) {
   process.stderr.write(`unknown control: ${unknown.join(", ")}\n`);
@@ -129,7 +174,7 @@ const byRank = (a: Control, b: Control) => {
   const [fa, na, sa] = rank(a.id);
   const [fb, nb, sb] = rank(b.id);
 
-  return fa - fb || na - nb || sa.localeCompare(sb);
+  return fa - fb || na - nb || sa.localeCompare(sb) || a.id.localeCompare(b.id);
 };
 
 /** `--changed [<ref>]`: the ref, when the flag is given. */
@@ -148,6 +193,10 @@ const changedSince = process.argv.includes("--changed")
  */
 const touched = (control: Control, changed: ReadonlySet<string>) =>
   control.edits.some((edit) => changed.has(edit.file)) ||
+  (control.compile !== undefined &&
+    [control.compile.positive, control.compile.negative].some((entry) =>
+      [...reachedFrom(entry)].some((file) => changed.has(file))
+    )) ||
   control.guards.some((guard) =>
     [...reachedFrom(guard.file)].some(
       (file) => file.startsWith("test/") && changed.has(file)
@@ -155,15 +204,26 @@ const touched = (control: Control, changed: ReadonlySet<string>) =>
   );
 
 const chosen = (() => {
-  const all = only
-    ? controls.filter((c) => only.includes(c.id))
-    : [...controls];
+  const all = controls.filter(
+    (c) =>
+      (only === undefined || only.includes(c.id)) &&
+      (tier === undefined || tier === c.tier)
+  );
 
   if (changedSince === undefined) {
     return all;
   }
 
   const changed = changedFiles(changedSince);
+  const fallback = controlsFallback(changed);
+
+  if (fallback !== undefined) {
+    process.stderr.write(
+      `--changed ${changedSince}: running all ${all.length} selected controls (${fallback})\n`
+    );
+
+    return all;
+  }
 
   const [run, skipped] = [
     all.filter((c) => touched(c, changed)),
@@ -188,16 +248,33 @@ const copyPackage = (scratch: string, name: string) => {
 
   mkdirSync(pkg, { recursive: true });
 
-  // Everything a test reads (sources, fixtures, agents, skills, docs, a built bundle), but the dependencies and these
-  // controls themselves.
+  // Copy what guards read, but none of the runner or catalog.
+  const controlsDir = path.join(packageRoot, "test", "controls");
+  const fixtures = path.join(packageRoot, fixturesDir);
+
   for (const entry of readdirSync(packageRoot)) {
-    if (entry !== "node_modules") {
+    // Hot-overlap stages a released source tree here and removes it independently.
+    if (
+      entry !== "node_modules" &&
+      !entry.startsWith(".directorate-revision-")
+    ) {
       cpSync(path.join(packageRoot, entry), path.join(pkg, entry), {
-        filter: (source) =>
-          !source.startsWith(path.join(packageRoot, "test", "controls")),
+        filter: (source) => {
+          if (!source.startsWith(`${controlsDir}${path.sep}`)) {
+            return true;
+          }
+
+          return (
+            source === fixtures || source.startsWith(`${fixtures}${path.sep}`)
+          );
+        },
         recursive: true,
       });
     }
+  }
+
+  if (selected.some((control) => control.compile !== undefined)) {
+    cpSync(path.join(repoRoot, baseConfig), path.join(root, baseConfig));
   }
 
   symlinkSync(
@@ -252,6 +329,12 @@ const overlay = (scratch: string, pristine: string, name: string) => {
   const pkg = path.join(root, "packages", "opencode-directorate");
 
   linkTree(pristine, pkg);
+  const base = path.resolve(pristine, "../..", baseConfig);
+
+  if (existsSync(base)) {
+    linkSync(base, path.join(root, baseConfig));
+  }
+
   symlinkSync(
     path.join(packageRoot, "node_modules"),
     path.join(pkg, "node_modules")
@@ -264,28 +347,132 @@ const overlay = (scratch: string, pristine: string, name: string) => {
   return pkg;
 };
 
-/** Applies `control`'s edits in the copy at `pkg`, each matching exactly once; why one did not, if one did not. */
-const mutate = (control: Control, pkg: string) => {
-  const misfit = (edit: Edit) => {
+const isFile = (file: string) =>
+  statSync(file, { throwIfNoEntry: false })?.isFile();
+
+/** Plan sequential edits without writing, including multiple edits in the same file. */
+const planEdits = (control: Control, pkg: string) => {
+  const edits = new Map<string, string>();
+
+  if (control.edits.length === 0 && control.compile === undefined) {
+    return {
+      issue: `mutation no longer applies: ${control.id} (no edits are pinned)`,
+    };
+  }
+
+  for (const edit of control.edits) {
     const file = path.join(pkg, edit.file);
 
-    if (!existsSync(file)) {
-      return `mutation no longer applies: ${control.id} ${edit.file} (file missing)`;
+    if (!isFile(file)) {
+      return {
+        issue: `mutation no longer applies: ${control.id} ${edit.file} (file missing)`,
+      };
     }
 
-    const text = readFileSync(file, "utf-8");
+    const text = edits.get(file) ?? readFileSync(file, "utf-8");
     const found = occurrences(text, edit.find);
 
     if (found !== 1) {
-      return `mutation no longer applies: ${control.id} ${edit.file} (matched ${found} times, expected once)`;
+      return {
+        issue: `mutation no longer applies: ${control.id} ${edit.file} (matched ${found} times, expected once)`,
+      };
     }
 
-    // A new file, not a write through the hard link the pristine copy shares.
-    rmSync(file);
-    writeFileSync(file, text.replace(edit.find, edit.replace));
-  };
+    edits.set(file, text.replace(edit.find, edit.replace));
+  }
 
-  return control.edits.map(misfit).find((why) => why !== undefined);
+  return { edits };
+};
+
+const mutate = (control: Control, pkg: string) => {
+  const { edits, issue } = planEdits(control, pkg);
+
+  if (edits === undefined) {
+    return issue;
+  }
+
+  for (const [file, text] of edits) {
+    // A new file, not a write through the pristine copy's hard link.
+    rmSync(file);
+    writeFileSync(file, text);
+  }
+};
+
+const compilePinIssue = ({
+  positive,
+  negative,
+  code,
+  operation,
+}: CompileGuard) => {
+  for (const file of [positive, negative]) {
+    if (
+      path.posix.normalize(file) !== file ||
+      !file.startsWith(`${fixturesDir}/`) ||
+      !file.endsWith(".ts.txt") ||
+      !isFile(path.join(packageRoot, file))
+    ) {
+      return `invalid compile fixture: ${file} (expected a .ts.txt twin in ${fixturesDir})`;
+    }
+  }
+
+  if (positive === negative) {
+    return "compile fixtures must name distinct twins";
+  }
+
+  if (!Number.isSafeInteger(code) || code < 1) {
+    return `invalid compile diagnostic code: ${code}`;
+  }
+
+  const source = readFileSync(path.join(packageRoot, negative), "utf-8");
+  const found = operation.trim() === "" ? 0 : occurrences(source, operation);
+
+  if (found !== 1) {
+    return `invalid compile operation: ${negative} "${operation}" (matched ${found} times, expected once)`;
+  }
+};
+
+const runtimeGuardIssue = ({ guards, id }: Control, pkg: string) => {
+  if (guards.length === 0) {
+    return `no guarding test is named: ${id}`;
+  }
+
+  for (const { assertionId, caseId, failure, file, title } of guards) {
+    if (
+      path.posix.normalize(file) !== file ||
+      !file.startsWith("test/") ||
+      !isFile(path.join(pkg, file))
+    ) {
+      return `missing guard file: ${id} ${file}`;
+    }
+
+    if (!title?.trim()) {
+      return `missing guard title: ${id} ${file}`;
+    }
+
+    if (caseId !== undefined || assertionId !== undefined) {
+      if (
+        !stableId.test(caseId ?? "") ||
+        !stableId.test(assertionId ?? "") ||
+        failure !== undefined
+      ) {
+        return `invalid stable case/assertion pin: ${id} ${file} "${title}"`;
+      }
+    } else if (!failure?.trim()) {
+      return `missing expected failure: ${id} ${file} "${title}"`;
+    }
+  }
+};
+
+const pinIssue = (control: Control) => {
+  if (control.compile !== undefined) {
+    const issue = compilePinIssue(control.compile);
+
+    return issue === undefined ? undefined : `${control.id}: ${issue}`;
+  }
+
+  const { issue } = planEdits(control, packageRoot);
+
+  return issue ?? runtimeGuardIssue(control, packageRoot);
 };
 
 // ---------- running the guards ----------
@@ -299,178 +486,272 @@ interface RunOutcome {
   readonly timedOut: boolean;
   readonly tests: readonly Reported[];
   readonly output: string;
+  readonly teardownAssertions: ReadonlyMap<string, string>;
 }
 
-const decodeLine = Schema.decodeUnknownOption(ReportLineSchema);
+interface ChildOutcome {
+  readonly code: number | null;
+  readonly problem: string | undefined;
+  readonly timedOut: boolean;
+  readonly stdout: string;
+  readonly stderr: string;
+}
 
-/** Only complete reporter records belong on stdout. In-process tests write there directly. */
-const parseReport = (output: string) => {
-  const lines = output === "" ? [] : output.split("\n");
-  const terminated = lines.at(-1) === "";
+const spawnerLayer = NodeChildProcessSpawner.layer.pipe(
+  Layer.provideMerge(Layer.merge(NodeFileSystem.layer, NodePath.layer))
+);
 
-  if (terminated) {
-    lines.pop();
-  }
+/** Run a guard or compiler with Effect-managed child process lifetime and timeout. */
+const spawnChecked = (
+  pkg: string,
+  args: readonly string[],
+  timeoutMs: number,
+  env: Readonly<Record<string, string>>,
+  captureStderr?: (chunk: string) => void
+): Effect.Effect<ChildOutcome> =>
+  Effect.gen(function* runChild() {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
 
-  const complete = terminated && lines.at(-1) === reportComplete;
-  const tests: Reported[] = [];
-  let unexpected: string | undefined;
+    const root = yield* fs.makeTempDirectoryScoped({
+      directory: paths.join(pkg, "..", ".."),
+      prefix: "guard-env-",
+    });
 
-  for (const line of lines.slice(0, complete ? -1 : undefined)) {
-    const decoded = decodeLine(line);
+    const childEnv = isolatedTestEnv(root, {
+      overrides: { AGENT: "0", ...env },
+    });
 
-    if (Option.isSome(decoded)) {
-      tests.push(decoded.value.reported);
-    } else {
-      unexpected ??= line;
-    }
-  }
+    yield* fs.makeDirectory(childEnv.HOME);
 
-  return { complete, tests, unexpected };
-};
+    const child = yield* ChildProcess.make(process.execPath, args, {
+      cwd: pkg,
+      env: childEnv,
+      extendEnv: false,
+      forceKillAfter: "1 second",
+      stderr: "pipe",
+      stdin: "ignore",
+      stdout: "pipe",
+    });
 
-const abort = new AbortController();
+    const [code, stdout, stderr] = yield* Effect.all(
+      [
+        child.exitCode,
+        child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+        child.stderr.pipe(
+          Stream.decodeText(),
+          Stream.tap((chunk) => Effect.sync(() => captureStderr?.(chunk))),
+          Stream.mkString
+        ),
+      ],
+      { concurrency: 3 }
+    );
 
-/** Runs `guards` (all in one test file; every test in it when none) in the copy at `pkg`, killed past `timeoutMs`. */
-const spawnGuards = (
+    return { code, problem: undefined, stderr, stdout, timedOut: false };
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOption(Duration.millis(timeoutMs)),
+    Effect.match({
+      onFailure: (failure): ChildOutcome => ({
+        code: null,
+        problem: String(failure),
+        stderr: "",
+        stdout: "",
+        timedOut: false,
+      }),
+      onSuccess: Option.getOrElse((): ChildOutcome => ({
+        code: null,
+        problem: undefined,
+        stderr: "",
+        stdout: "",
+        timedOut: true,
+      })),
+    }),
+    Effect.provide(spawnerLayer)
+  );
+
+const childSlots = Semaphore.makeUnsafe(jobs);
+
+// Charge each launch, not each control: one control can run several files alongside the baseline.
+const runChecked = (...args: Parameters<typeof spawnChecked>) =>
+  spawnChecked(...args).pipe(childSlots.withPermit);
+
+const matchesTitle = (guard: Guard, title: string) =>
+  guard.caseId === undefined
+    ? guard.title === title
+    : guard.caseId === caseIdOf(title);
+
+const titlePattern = (guard: Guard) =>
+  guard.caseId === undefined
+    ? escapeRegExp(guard.title)
+    : String.raw`(?:[\s\S]* )?\[case:${escapeRegExp(guard.caseId)}\] [\s\S]*`;
+
+const runGuards = (
   pkg: string,
   file: string,
   guards: readonly Guard[],
   timeoutMs: number,
   env: Readonly<Record<string, string>>
 ) =>
-  Effect.callback<RunOutcome>((resume) => {
-    // An interrupted sibling can release a slot before cancellation reaches its next waiter.
-    if (abort.signal.aborted) {
-      resume(Effect.interrupt);
+  Effect.gen(function* runGuardTests() {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    const reports = paths.join(pkg, "..", "..", "reports");
+    yield* fs.makeDirectory(reports, { recursive: true });
 
-      return;
-    }
+    const reportDir = yield* fs.makeTempDirectoryScoped({
+      directory: reports,
+      prefix: "guard-",
+    });
 
-    const home = path.join(pkg, "..", "..", "home");
-    mkdirSync(home, { recursive: true });
+    const reportFile = paths.join(reportDir, "junit.xml");
 
-    const child = spawn(
-      process.execPath,
+    const pattern = `^(?:${guards.map(titlePattern).join("|")})$`;
+    const observedStderr: string[] = [];
+
+    const { code, problem, stderr, stdout, timedOut } = yield* runChecked(
+      pkg,
       [
-        "--test",
-        // In-process, so a failure keeps its causes for the reporter (a child process sends only their inspection).
-        "--test-isolation=none",
-        `--test-timeout=${TEST_TIMEOUT_MS}`,
-        `--test-reporter=${reporter}`,
-        ...guards.map(
-          (guard) => `--test-name-pattern=^${escapeRegExp(guard.title)}$`
-        ),
-        file,
+        "test",
+        "--only-failures",
+        "--reporter=junit",
+        `--reporter-outfile=${reportFile}`,
+        "--timeout",
+        String(TEST_TIMEOUT_MS),
+        "-t",
+        pattern,
+        `./${file}`,
       ],
-      {
-        cwd: pkg,
-        detached: true,
-        // The tests isolate their own state roots; these keep anything else they touch out of the real ones too.
-        env: {
-          ...process.env,
-          DIRECTORATE_STATE_DIR: path.join(home, "state"),
-          HOME: home,
-          NODE_TEST_CONTEXT: undefined,
-          XDG_CONFIG_HOME: path.join(home, ".config"),
-          XDG_STATE_HOME: path.join(home, ".local", "state"),
-          ...env,
-        },
-        stdio: ["ignore", "pipe", "pipe"],
-      }
+      timeoutMs,
+      env,
+      (chunk) => observedStderr.push(chunk)
     );
 
-    let stdout = "";
-    let stderr = "";
-    let timedOut = false;
-    let problem: string | undefined;
-    let running = true;
-    const closed = Deferred.makeUnsafe<number | null>();
+    const junit = (yield* fs.exists(reportFile))
+      ? yield* fs.readFileString(reportFile)
+      : undefined;
 
-    child.once("error", (error) => {
-      problem = error.message;
-    });
+    const capturedStderr = timedOut ? observedStderr.join("") : stderr;
 
-    child.stdout.setEncoding("utf-8").on("data", (chunk: string) => {
-      stdout += chunk;
-    });
+    const { complete, tests, unexpectedStderr, unexpectedStdout } =
+      parseBunReport({
+        junit,
+        selected: (title) => guards.some((guard) => matchesTitle(guard, title)),
+        stderr: capturedStderr,
+        stdout,
+      });
 
-    child.stderr.setEncoding("utf-8").on("data", (chunk: string) => {
-      stderr += chunk;
-    });
+    return {
+      code,
+      output: `${stdout}\n${capturedStderr}`,
+      problem:
+        problem ??
+        (unexpectedStderr === undefined
+          ? undefined
+          : `unexpected stderr: ${unexpectedStderr.trimStart().slice(0, 400)}`) ??
+        (unexpectedStdout === undefined
+          ? undefined
+          : `unexpected stdout: ${unexpectedStdout.slice(0, 400)}`) ??
+        (complete || timedOut
+          ? undefined
+          : `reporter did not finish${stderr === "" ? "" : `: ${stderr.slice(0, 400)}`}`),
+      tests,
+      teardownAssertions: timedOut
+        ? assertionsBeforeTeardown(capturedStderr)
+        : new Map(),
+      timedOut,
+    } satisfies RunOutcome;
+  }).pipe(Effect.scoped);
 
-    const killGroup = () => {
-      if (running && child.pid !== undefined) {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch (error) {
-          if (
-            !(
-              error instanceof Error &&
-              "code" in error &&
-              error.code === "ESRCH"
-            )
-          ) {
-            problem = String(error);
-          }
-        }
-      }
-    };
+const compile = Effect.fnUntraced(function* compileFixture(
+  pkg: string,
+  fixture: string,
+  control: Control
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
+  const file = fixture.slice(0, -".txt".length);
+  const project = "tsconfig.control.json";
 
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killGroup();
-    }, timeoutMs);
+  yield* fs.writeFile(
+    paths.join(pkg, file),
+    yield* fs.readFile(paths.join(pkg, fixture)),
+    {
+      flag: "wx",
+    }
+  );
+  yield* fs.writeFileString(
+    paths.join(pkg, project),
+    JSON.stringify({ extends: "./tsconfig.json", files: [file], include: [] }),
+    { flag: "wx" }
+  );
 
-    child.once("close", (code, signal) => {
-      running = false;
-      clearTimeout(timer);
-      Deferred.doneUnsafe(closed, Effect.succeed(code));
+  const bin = Bun.fileURLToPath(
+    new URL("bin/tsc", import.meta.resolve("typescript/package.json"))
+  );
 
-      const { complete, tests, unexpected } = parseReport(stdout);
+  const timeout = control.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-      resume(
-        Effect.succeed({
-          code,
-          output: `${stdout}\n${stderr}`,
-          problem:
-            problem ??
-            (signal && !timedOut ? `terminated by ${signal}` : undefined) ??
-            (stderr === ""
-              ? undefined
-              : `unexpected stderr: ${stderr.slice(0, 400)}`) ??
-            (unexpected === undefined
-              ? undefined
-              : `unexpected stdout: ${unexpected.slice(0, 400)}`) ??
-            (complete || timedOut ? undefined : "reporter did not finish"),
-          tests: tests.map((test) => ({
-            ...test,
-            file:
-              test.file === undefined
-                ? undefined
-                : path.relative(pkg, test.file),
-          })),
-          timedOut,
-        })
-      );
-    });
+  const { code, problem, stderr, stdout, timedOut } = yield* runChecked(
+    pkg,
+    [bin, "--project", project, "--noEmit", "--pretty", "false"],
+    timeout,
+    control.env ?? {}
+  );
 
-    // The error event is not terminal; Node emits close after it too.
-    return Effect.sync(killGroup).pipe(
-      Effect.andThen(Deferred.await(closed)),
-      Effect.asVoid
-    );
-  });
+  if (verbose) {
+    process.stderr.write(`--- ${control.id} ${file}\n${stdout}${stderr}`);
+  }
 
-const childSlots = Semaphore.makeUnsafe(jobs);
+  const issue =
+    problem ??
+    (timedOut ? `tsc ran past ${timeout / 1000} s` : undefined) ??
+    (stderr === "" ? undefined : `unexpected stderr: ${stderr.slice(0, 400)}`);
 
-// Charge each launch, not each control: one control can run several files alongside the baseline.
-const runGuards = (...args: Parameters<typeof spawnGuards>) =>
-  spawnGuards(...args).pipe(childSlots.withPermit);
+  return { code, file, issue, stdout };
+});
+
+const exactDiagnostic = (
+  pkg: string,
+  file: string,
+  { code, operation }: CompileGuard,
+  stdout: string
+) => {
+  const location = new RegExp(
+    String.raw`^${escapeRegExp(file)}\((?<line>\d+),(?<column>\d+)\): error TS${code}: [^\r\n]+(?:\r?\n[ \t]+[^\r\n]+)*\r?\n$`,
+    "u"
+  ).exec(stdout)?.groups;
+
+  if (location === undefined) {
+    return false;
+  }
+
+  const source = readFileSync(path.join(pkg, file), "utf-8");
+  const start = source.indexOf(operation);
+  const line = Number(location["line"]);
+  const column = Number(location["column"]);
+  const rows = source.split("\n");
+  const row = rows[line - 1];
+
+  const offset =
+    rows.slice(0, line - 1).reduce((size, text) => size + text.length + 1, 0) +
+    column -
+    1;
+
+  return (
+    start !== -1 &&
+    row !== undefined &&
+    column >= 1 &&
+    column <= row.length &&
+    offset >= start &&
+    offset < start + operation.length
+  );
+};
 
 // Keep overlay creation bounded too, but never acquire a child slot around a whole control.
-const runControls = <A>(work: (control: Control) => Effect.Effect<A>) =>
-  Effect.forEach(selected, work, { concurrency: jobs });
+const runControls = <A, E, R>(
+  work: (control: Control) => Effect.Effect<A, E, R>
+) => Effect.forEach(selected, work, { concurrency: jobs });
 
 // ---------- controls and the baseline ----------
 
@@ -486,9 +767,11 @@ interface Result {
   readonly detail: string;
   readonly replay: string | undefined;
   readonly seconds: number;
+  readonly baselineFailure?: { file: string; title: string; detail: string };
 }
 
-interface Evidence extends Guard {
+interface Evidence extends Pick<Guard, "file" | "title"> {
+  readonly caseId: string | undefined;
   readonly status: Reported["status"] | "missing" | "duplicate";
   readonly detail: string;
   readonly replay?: string | undefined;
@@ -506,7 +789,12 @@ const byFile = (guards: readonly Guard[]) => {
 };
 
 const matchesGuard = (guard: Guard, test: Reported) =>
-  guard.file === test.file && guard.title === test.title;
+  guard.file === test.file && matchesTitle(guard, test.title);
+
+const matchesFailure = (guard: Guard, test: Reported) =>
+  guard.assertionId === undefined
+    ? test.failure?.includes(guard.failure)
+    : test.assertionId === guard.assertionId;
 
 /** One result per exact named guard, plus any process-level issue that invalidates them. */
 const judge = (
@@ -533,52 +821,79 @@ const judge = (
       : undefined);
 
   const evidence = guards.map((guard): Evidence => {
+    const registration = {
+      caseId: guard.caseId,
+      file: guard.file,
+      title: guard.title,
+    };
+
     const matching = run.tests.filter((test) => matchesGuard(guard, test));
     const [test] = matching;
 
     if (matching.length > 1) {
       return {
-        ...guard,
-        detail: `${matching.length} results for this title`,
+        ...registration,
+        detail:
+          guard.caseId === undefined
+            ? `${matching.length} results for this title`
+            : `${matching.length} results for [case:${guard.caseId}]`,
         status: "duplicate",
       };
     }
 
     if (test !== undefined) {
-      return { ...test, file: guard.file };
+      if (test.status === "failed" && !matchesFailure(guard, test)) {
+        const expected =
+          guard.assertionId === undefined
+            ? `failure containing ${JSON.stringify(guard.failure)}`
+            : `assertion [assert:${guard.assertionId}]`;
+
+        return {
+          ...test,
+          ...registration,
+          detail: `expected ${expected}; got ${test.detail}`,
+          status: "invalid",
+        };
+      }
+
+      return { ...test, ...registration };
     }
 
     if (run.timedOut) {
       return {
-        ...guard,
+        ...registration,
         detail: `no result within ${timeoutMs / 1000} s`,
         status: "timeout",
       };
     }
 
     return {
-      ...guard,
+      ...registration,
       detail: `no result: ${run.output.slice(-400)}`,
       status: "missing",
     };
   });
 
-  return { evidence, hung: run.timedOut, issue };
+  const hungAfterAssertion =
+    run.timedOut &&
+    guards.some(
+      (guard) =>
+        (guard.caseId !== undefined &&
+          run.teardownAssertions.get(guard.caseId) === guard.assertionId) ||
+        run.tests.some(
+          (test) =>
+            test.status === "failed" &&
+            matchesGuard(guard, test) &&
+            matchesFailure(guard, test)
+        )
+    );
+
+  return { evidence, hung: run.timedOut, hungAfterAssertion, issue };
 };
 
-const runControl = Effect.fnUntraced(function* controlRun(
-  control: Control,
-  scratch: string,
-  pristine: string
-) {
-  const started = Date.now();
-  const timeoutMs = control.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
-  const result = (
-    outcome: Outcome,
-    detail: string,
-    replay?: string
-  ): Result => ({
+const makeResult =
+  (control: Control, started: number) =>
+  (outcome: Outcome, detail: string, replay?: string): Result => ({
     control,
     detail,
     outcome,
@@ -586,15 +901,96 @@ const runControl = Effect.fnUntraced(function* controlRun(
     seconds: Math.round((Date.now() - started) / 100) / 10,
   });
 
+const runCompileControl = Effect.fnUntraced(function* compileControlRun(
+  control: Control,
+  guard: CompileGuard,
+  scratch: string,
+  pristine: string
+) {
+  const result = makeResult(control, Date.now());
+  const invalidPin = compilePinIssue(guard);
+
+  if (invalidPin !== undefined) {
+    return result("harness failure", invalidPin);
+  }
+
+  const positive = yield* compile(
+    overlay(scratch, pristine, `${control.id}-positive`),
+    guard.positive,
+    control
+  );
+
+  if (
+    positive.issue !== undefined ||
+    positive.code !== 0 ||
+    positive.stdout !== ""
+  ) {
+    const detail =
+      positive.issue ??
+      `tsc exited ${positive.code}: ${positive.stdout.trim()}`;
+
+    return {
+      ...result(
+        "harness failure",
+        `positive twin did not compile cleanly: ${detail}`
+      ),
+      baselineFailure: {
+        detail,
+        file: guard.positive,
+        title: "Positive compile twin",
+      },
+    };
+  }
+
+  const mutant = overlay(scratch, pristine, control.id);
+  const negative = yield* compile(mutant, guard.negative, control);
+
+  if (negative.issue !== undefined) {
+    return result("harness failure", negative.issue);
+  }
+
+  const expected = `TS${guard.code} at ${negative.file}: "${guard.operation}"`;
+
+  if (negative.code === 0 && negative.stdout === "") {
+    return result("NOT CAUGHT", `negative twin compiled; expected ${expected}`);
+  }
+
+  return negative.code === 2 &&
+    exactDiagnostic(mutant, negative.file, guard, negative.stdout)
+    ? result("caught", expected)
+    : result(
+        "harness failure",
+        `expected only ${expected}; tsc exited ${negative.code}: ${negative.stdout.trim()}`
+      );
+});
+
+const runControl = Effect.fnUntraced(function* controlRun(
+  control: Control,
+  scratch: string,
+  pristine: string
+) {
+  if (control.compile !== undefined) {
+    return yield* runCompileControl(
+      control,
+      control.compile,
+      scratch,
+      pristine
+    );
+  }
+
+  const result = makeResult(control, Date.now());
+  const guardIssue = runtimeGuardIssue(control, pristine);
+
+  if (guardIssue !== undefined) {
+    return result("harness failure", guardIssue);
+  }
+
+  const timeoutMs = control.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const pkg = overlay(scratch, pristine, control.id);
   const misfit = mutate(control, pkg);
 
   if (misfit !== undefined) {
     return result("mutation no longer applies", misfit);
-  }
-
-  if (control.guards.length === 0) {
-    return result("NOT CAUGHT", "no guarding test is named");
   }
 
   const judged = yield* Effect.forEach(
@@ -645,15 +1041,37 @@ const runControl = Effect.fnUntraced(function* controlRun(
   }
 
   const hung = judged.filter((j) => j.hung).map((j) => j.file);
+
+  const stuckTeardown = judged
+    .filter((j) => j.hungAfterAssertion)
+    .map((j) => j.file);
+
   const timedOut = evidence.some(({ status }) => status === "timeout");
+  const watchdogs = evidence.filter(({ status }) => status === "watchdog");
 
-  if (hung.length > 0 || timedOut) {
-    const detail =
-      hung.length > 0
-        ? `${hung.join(", ")} ran past ${timeoutMs / 1000} s`
-        : "guard timed out instead of failing";
+  if (stuckTeardown.length > 0) {
+    return result(
+      "harness failure",
+      `${stuckTeardown.join(", ")} matched the assertion but teardown ran past ${timeoutMs / 1000} s`
+    );
+  }
 
-    return result("harness failure", detail);
+  if (hung.length > 0) {
+    return result(
+      "harness failure",
+      `${hung.join(", ")} ran past ${timeoutMs / 1000} s`
+    );
+  }
+
+  if (watchdogs.length > 0) {
+    return result(
+      "harness failure",
+      watchdogs.map(({ title, detail }) => `"${title}": ${detail}`).join("; ")
+    );
+  }
+
+  if (timedOut) {
+    return result("harness failure", "guard timed out instead of failing");
   }
 
   const passes = evidence.filter(({ status }) => status === "passed");
@@ -672,6 +1090,16 @@ const runControl = Effect.fnUntraced(function* controlRun(
   );
 });
 
+interface BaselineFile {
+  readonly file: string;
+  readonly guards: Guard[];
+  readonly idsByRegistration: Map<string, string[]>;
+  readonly env: Readonly<Record<string, string>>;
+}
+
+const registrationKey = (caseId: string | undefined, title: string) =>
+  caseId === undefined ? `title:${title}` : `case:${caseId}`;
+
 /** Runs every selected guard on one unmutated copy: each must pass. */
 const runBaseline = Effect.fnUntraced(function* baselineRun(
   selection: readonly Control[],
@@ -679,24 +1107,33 @@ const runBaseline = Effect.fnUntraced(function* baselineRun(
 ) {
   const pkg = pristine;
 
-  const files = new Map<
-    string,
-    { file: string; guards: Guard[]; env: Readonly<Record<string, string>> }
-  >();
+  const files = new Map<string, BaselineFile>();
 
   for (const c of selection) {
+    if (c.compile !== undefined || runtimeGuardIssue(c, pkg) !== undefined) {
+      // Invalid pins are reported separately, not passed to Bun's name filter.
+      continue;
+    }
+
     for (const guard of c.guards) {
       const env = c.env ?? {};
       const key = `${guard.file}\u0000${JSON.stringify(Object.entries(env).toSorted())}`;
 
-      const entry = files.get(key) ?? {
+      const entry: BaselineFile = files.get(key) ?? {
         env,
         file: guard.file,
         guards: [],
+        idsByRegistration: new Map(),
       };
 
-      if (!entry.guards.some((g) => g.title === guard.title)) {
+      const registration = registrationKey(guard.caseId, guard.title);
+      const controlIds = entry.idsByRegistration.get(registration);
+
+      if (controlIds === undefined) {
         entry.guards.push(guard);
+        entry.idsByRegistration.set(registration, [c.id]);
+      } else {
+        controlIds.push(c.id);
       }
 
       files.set(key, entry);
@@ -705,7 +1142,12 @@ const runBaseline = Effect.fnUntraced(function* baselineRun(
 
   const failures = yield* Effect.forEach(
     files.values(),
-    Effect.fnUntraced(function* judgeBaselineFile({ env, file, guards }) {
+    Effect.fnUntraced(function* judgeBaselineFile({
+      env,
+      file,
+      guards,
+      idsByRegistration,
+    }) {
       const run = yield* runGuards(pkg, file, guards, DEFAULT_TIMEOUT_MS, env);
       const { evidence, hung, issue } = judge(guards, run, DEFAULT_TIMEOUT_MS);
 
@@ -715,11 +1157,22 @@ const runBaseline = Effect.fnUntraced(function* baselineRun(
       return [
         ...(processFailure === undefined
           ? []
-          : [{ detail: processFailure, file, title: "Test process" }]),
+          : [
+              {
+                controlIds: [...idsByRegistration.values()].flat(),
+                detail: processFailure,
+                file,
+                title: "Test process",
+              },
+            ]),
         ...evidence
           .filter(({ status }) => status !== "passed")
           .map((guard) => ({
             ...guard,
+            controlIds:
+              idsByRegistration.get(
+                registrationKey(guard.caseId, guard.title)
+              ) ?? [],
             detail: `${guard.status}: ${guard.detail}`,
           })),
       ];
@@ -744,23 +1197,39 @@ const cell = (text: string) =>
     .replaceAll("\n", " ");
 
 const mutatedFiles = (c: Control) =>
-  [...new Set(c.edits.map((edit) => `\`${edit.file}\``))].join(", ");
+  c.compile === undefined
+    ? [...new Set(c.edits.map((edit) => `\`${edit.file}\``))].join(", ")
+    : `\`${c.compile.negative}\``;
 
 const guardList = (c: Control) =>
-  c.guards
-    .map((guard) => `\`${guard.file}\`: "${cell(guard.title)}"`)
-    .join("<br>");
+  c.compile === undefined
+    ? c.guards
+        .map(({ assertionId, caseId, file, title }) =>
+          caseId === undefined
+            ? `\`${file}\`: "${cell(title)}"`
+            : `\`${file}\`: "${cell(title)}" \`[case:${caseId}]\` \`[assert:${assertionId}]\``
+        )
+        .join("<br>")
+    : `\`${c.compile.positive}\`: clean<br>\`${c.compile.negative}\`: TS${c.compile.code} at "${cell(c.compile.operation)}"`;
 
 const table = (results: readonly Result[]) => [
-  "| Control | Safety rule | Mutation | Guarding test | Outcome | First failure | Replay token |",
-  "| --- | --- | --- | --- | --- | --- | --- |",
+  "| Control | Tier | Safety rule | Mutation | Guarding test | Outcome | First failure | Replay token |",
+  "| --- | --- | --- | --- | --- | --- | --- | --- |",
   ...results.map(
     (r) =>
-      `| ${r.control.id} | ${cell(r.control.rule)} | ${mutatedFiles(r.control)}: ${cell(r.control.mutation)} | ${guardList(r.control)} | **${r.outcome}** | ${cell(r.detail)} | ${r.replay ? `\`${cell(r.replay)}\`` : ""} |`
+      `| ${r.control.id} | ${r.control.tier} | ${cell(r.control.rule)} | ${mutatedFiles(r.control)}: ${cell(r.control.mutation)} | ${guardList(r.control)} | **${r.outcome}** | ${cell(r.detail)} | ${r.replay ? `\`${cell(r.replay)}\`` : ""} |`
   ),
 ];
 
-type Baseline = Effect.Success<ReturnType<typeof runBaseline>>;
+type Baseline = readonly { file: string; title: string; detail: string }[];
+
+const tierSummary = (selection: readonly Control[]) => {
+  const contracts = selection.filter(
+    (control) => control.tier === "contract"
+  ).length;
+
+  return `Tiers: ${contracts} contract, ${selection.length - contracts} regression.`;
+};
 
 const report = (results: readonly Result[], baseline: Baseline) => {
   const enforced = results.filter((r) => r.control.knownGap === undefined);
@@ -775,7 +1244,9 @@ const report = (results: readonly Result[], baseline: Baseline) => {
     "# Negative controls",
     "",
     // One line per paragraph, as the formatter keeps Markdown.
-    "Generated by `node test/controls/run.ts` (`bun run controls`); do not edit by hand. Each control applies one mutation to a throwaway copy of the package and runs only its guarding tests, which must fail; the same tests pass on an unmutated copy (the baseline). A mutation must match exactly once, so a refactor that moves the code it targets makes the control fail as `mutation no longer applies` instead of passing vacuously.",
+    "Generated by `bun test/controls/run.ts` (`bun run controls`); do not edit by hand. Each control applies one mutation to a throwaway copy and runs its named guards. Each guard must produce its declared failure and pass on the unmutated baseline. A mutation must match exactly once; a stale edit fails as `mutation no longer applies`.",
+    "",
+    tierSummary(results.map(({ control }) => control)),
     "",
     ...(ci
       ? [
@@ -821,71 +1292,80 @@ const failed = (r: Result) =>
       r.outcome === "harness failure" ||
       (!r.control.knownGap && r.outcome === "NOT CAUGHT");
 
-// ---------- survey ----------
-
-/** Runs `files` whole under `control`'s mutation: the tests that fail under it, by file. */
-const surveyControl = Effect.fnUntraced(function* controlSurvey(
-  control: Control,
-  files: readonly string[],
-  scratch: string,
-  pristine: string
-) {
-  const pkg = overlay(scratch, pristine, `${control.id}-survey`);
-  const misfit = mutate(control, pkg);
-
-  if (misfit !== undefined) {
-    return misfit;
-  }
-
-  const lines = yield* Effect.forEach(
-    files,
-    Effect.fnUntraced(function* surveyFile(file) {
-      const run = yield* runGuards(
-        pkg,
-        file,
-        [],
-        control.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-        control.env ?? {}
-      );
-
-      const nonpassing = run.tests.filter(({ status }) => status !== "passed");
-      const failures = nonpassing.filter(({ status }) => status !== "skipped");
-
-      return [
-        `${control.id} ${file}: ${run.timedOut ? "timed out; " : ""}${failures.length}/${run.tests.length} fail`,
-        ...(run.problem === undefined ? [] : [`  ${run.problem}`]),
-        ...nonpassing.map((test) =>
-          test.status === "failed"
-            ? `  ✖ "${test.title}": ${test.detail}`
-            : `  ${test.status}: "${test.title}": ${test.detail}`
-        ),
-      ];
-    }),
-    { concurrency: "unbounded" }
-  );
-
-  return lines.flat().join("\n");
-});
-
 // ---------- main ----------
 
 const started = Date.now();
 
+const checkApplies = Effect.fnUntraced(function* checkPins(scratch: string) {
+  const failures = new Set<string>();
+
+  const runnable = selected.filter((control) => {
+    const issue = pinIssue(control);
+
+    if (issue === undefined) {
+      return true;
+    }
+
+    failures.add(control.id);
+    process.stderr.write(`${issue}\n`);
+
+    return false;
+  });
+
+  if (runnable.length > 0) {
+    const pristine = copyPackage(scratch, "pristine");
+
+    const [baseline, compiled] = yield* Effect.all(
+      [
+        runBaseline(runnable, pristine),
+        Effect.forEach(
+          runnable.flatMap((control) =>
+            control.compile === undefined
+              ? []
+              : [{ control, guard: control.compile }]
+          ),
+          ({ control, guard }) =>
+            runCompileControl(control, guard, scratch, pristine),
+          { concurrency: jobs }
+        ),
+      ],
+      { concurrency: "unbounded" }
+    );
+
+    for (const { control, detail, outcome } of compiled) {
+      if (outcome !== "caught") {
+        failures.add(control.id);
+        process.stderr.write(`${control.id}: ${detail}\n`);
+      }
+    }
+
+    for (const { controlIds, detail, file, title } of baseline) {
+      for (const id of controlIds) {
+        failures.add(id);
+      }
+
+      process.stderr.write(
+        `${[...new Set(controlIds)].join(", ")} ${file}: "${title}" ${detail}\n`
+      );
+    }
+  }
+
+  process.stdout.write(
+    `${selected.length} controls checked, ${failures.size} failing\n${tierSummary(selected)}\n`
+  );
+
+  return failures.size === 0 ? 0 : 1;
+});
+
 const main = Effect.fnUntraced(function* runSuite(scratch: string) {
+  if (applies) {
+    return yield* checkApplies(scratch);
+  }
+
   // The one full copy; each mutant links its files.
   const pristine = copyPackage(scratch, "pristine");
 
-  if (survey) {
-    const texts = yield* runControls((c) =>
-      surveyControl(c, survey, scratch, pristine)
-    );
-
-    process.stdout.write(`${texts.join("\n")}\n`);
-
-    return 0;
-  }
-
-  const [baseline, results] = yield* Effect.all(
+  const [runtimeBaseline, results] = yield* Effect.all(
     [
       runBaseline(selected, pristine),
       runControls(
@@ -900,12 +1380,14 @@ const main = Effect.fnUntraced(function* runSuite(scratch: string) {
     { concurrency: "unbounded" }
   );
 
-  const text = report(results, baseline);
+  const baseline = [
+    ...runtimeBaseline,
+    ...results.flatMap(({ baselineFailure }) =>
+      baselineFailure === undefined ? [] : [baselineFailure]
+    ),
+  ];
 
-  // CI and partial runs leave the committed record alone.
-  if (!ci && only === undefined && changedSince === undefined) {
-    writeFileSync(resultsFile, text);
-  }
+  const text = report(results, baseline);
 
   for (const r of results) {
     if (r.control.knownGap && r.outcome.startsWith("caught")) {
@@ -931,6 +1413,18 @@ const main = Effect.fnUntraced(function* runSuite(scratch: string) {
   return bad.length > 0 || baselineRed ? 1 : 0;
 });
 
+const program = Effect.gen(function* runWithScratch() {
+  const fs = yield* FileSystem.FileSystem;
+
+  return yield* Effect.acquireUseRelease(
+    fs.makeTempDirectory({ prefix: "directorate-controls-" }),
+    (scratch) => fs.realPath(scratch).pipe(Effect.flatMap(main)),
+    (scratch) =>
+      keep ? Effect.void : fs.remove(scratch, { force: true, recursive: true })
+  );
+}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)));
+
+const abort = new AbortController();
 let signalExit: number | undefined;
 
 const interrupt = (signal: NodeJS.Signals) => {
@@ -943,19 +1437,12 @@ process.on("SIGINT", interrupt);
 process.on("SIGTERM", interrupt);
 
 try {
-  const program = Effect.acquireUseRelease(
-    Effect.sync(() =>
-      realpathSync(mkdtempSync(path.join(tmpdir(), "directorate-controls-")))
-    ),
-    main,
-    (scratch) =>
-      Effect.sync(() => {
-        if (!keep || abort.signal.aborted) {
-          rmSync(scratch, { force: true, recursive: true });
-        }
-      })
-  );
+  await runAsync([process.execPath, "tools/process-safety.ts"], {
+    cwd: repoRoot,
+    timeout: 15_000,
+  });
 
+  // Interrupt the runner so scoped child processes close before scratch is removed.
   const exit = await Effect.runPromiseExit(program, { signal: abort.signal });
 
   if (Exit.isSuccess(exit)) {

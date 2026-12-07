@@ -2,13 +2,13 @@
 
 An evidence-gated code review plugin for [OpenCode](https://opencode.ai).
 
-Instead of trusting a single model's unverified pass, The Directorate enforces coverage, independent verification, and clean fix loops before findings reach you:
+Instead of trusting a single model's unverified pass, The Directorate enforces coverage, independent verification, and targeted re-checks before findings reach you:
 
-- **Pinned snapshot & full coverage:** seals the diff or target files at start so agents review a fixed snapshot, requires every region in scope to be read (or explicitly skipped), and flags mid-review edits as stale.
+- **Pinned snapshot & full coverage:** seals the diff or target files at start so agents review a fixed snapshot, requires every region in scope to be read (or explicitly skimmed/skipped), and flags mid-review edits as stale.
 - **Independent verification:** candidate findings only reach the final report (**Directive**) after a different session verifies them against the sealed code.
 - **Multi-model panels (Directorate Seats):** optionally runs several models in blind isolation, deduplicates overlapping findings, and routes everything through the same verification path.
-- **Automated fix loops (`/directorate-ship`):** reviews, fixes verified findings, and re-checks the diff until a clean Directive comes back—without committing, pushing, approving, or merging.
-- **Built-in guardrails:** automatically withholds secret-like files (`.env`, keys, credentials) and enforces a time budget on every review.
+- **Targeted re-checks (`--recheck`):** after fixes, re-seals the same target, carries forward read receipts for unchanged regions and prior findings, verifies whether each finding is resolved, and checks changed code for regressions.
+- **Built-in guardrails:** automatically withholds secret-like files (`.env`, keys, credentials), keeps review agents read-only without shell access, and enforces a time budget on every review.
 
 ## Install
 
@@ -26,7 +26,7 @@ This installs the plugin and adds it to your global OpenCode config. Next, set `
 }
 ```
 
-Restart OpenCode (or run `/reload`) to load the plugin's commands, agents, and review lenses, then run `/directorate-review` in any Git repository. It uses your existing OpenCode model out of the box—no extra API keys or config required.
+Load the plugin's commands, agents, and review lenses in a fresh OpenCode process, then run `/directorate-review` in any Git repository. It uses your existing OpenCode model out of the box—no extra API keys or config required. Use a fresh process when upgrading between Directorate versions.
 
 > **One OpenCode server at a time:** Only one OpenCode server runs The Directorate actively; in additional servers, the plugin stands by (commands point to the active server) until that server exits.
 
@@ -50,28 +50,11 @@ After fixing findings, re-check the review:
 /directorate-review --recheck
 ```
 
-Pass a specific seal ID (`--recheck <seal-id>`, shown at the top of a Directive) to target an earlier review. Re-checks reuse the earlier target and mode on a single model (without a panel) and revisit changed code, unreviewed regions, and affected findings.
-
-### `/directorate-ship` — Review, fix, and re-check automatically
-
-Run `/directorate-ship` from the session that should edit your code:
-
-```text
-/directorate-ship --scope local focus on migration safety
-```
-
-The Directorate reviews the change, your agent fixes every verified finding, and the review re-checks until a clean Directive with full coverage comes back. Ship performs no Git or PR writes itself and instructs your agent not to commit, push, approve, or merge. Sending a normal prompt pauses the loop and hands control back to you.
-
-| Command | Effect |
-| --- | --- |
-| `/directorate-ship status` | Show current progress, latest seal ID, and why it stopped. |
-| `/directorate-ship pause` | Pause automatic continuations. |
-| `/directorate-ship resume` | Reassess from the saved Directive and continue. |
-| `/directorate-ship stop` | End the loop; existing edits and filed reviews remain. |
+Pass a specific seal ID (`--recheck <seal-id>`, shown at the top of a Directive) to target an earlier review, optionally followed by a focus note. Re-checks reuse the earlier target and mode on a single model (without a panel) and revisit changed code, unreviewed regions, and affected findings.
 
 ### `/directorate-configure` — Configure defaults
 
-Run `/directorate-configure` in the TUI or OpenCode Desktop (or pick **Configure The Directorate** from the command palette) to edit defaults interactively without starting an agent turn:
+Run `/directorate-configure` in the TUI or OpenCode Desktop (or pick **Configure The Directorate** from the command palette) to edit defaults interactively without starting an agent turn (you can also ask an agent in chat to inspect or update settings via `directorate_configure`):
 
 - **Scope & mode:** default scope (`branch`, `local`, `repository`) and mode (`default`, `code-quality`, `full`)
 - **Panel (Directorate Seats):** multi-model panel on/off, seat models, and thinking levels
@@ -105,8 +88,8 @@ stateDiagram-v2
 
     Reviewing --> Gates: ready to report
     Gates --> Reviewing: coverage, panel, drift, or verification gaps
-    Gates --> Directive: gates pass, partial/stale filing, or budget expires
-    Directive --> Sealed: fix & --recheck / ship
+    Gates --> Directive: gates pass, partial/stale filing, or lockdown
+    Directive --> Sealed: fix & --recheck
     Directive --> [*]
 ```
 
@@ -123,11 +106,11 @@ Requires Git, Node.js, and Bun. From the repository root (run `mise install` for
 
 ```sh
 bun install --frozen-lockfile
-bun run check   # lint, format check, build, typecheck, and tests
+bun run check   # lint, format check, build, typecheck, and fast tests
+bun run ci      # full local verification gate before merge
 ```
 
-To test a local checkout in OpenCode, launch `opencode` from the repository root (its `opencode.jsonc` already loads the plugin), or add `<repo>/packages/opencode-directorate` to `plugins` in `~/.config/opencode/opencode.jsonc` to test against other repositories. Run `/reload` after edits (re-run `bun run build` first after Desktop settings UI edits).
+To test a local checkout in OpenCode, run `bun run build`, add `<repo>/packages/opencode-directorate` to `plugins` in `~/.config/opencode/opencode.jsonc` (or a local `opencode.jsonc`), and ensure `experimental.subagent_depth` is at least `2` (`3` recommended). `/reload` requests an OpenCode reload; local source edits are not guaranteed to load in a running process. Rebuild after TUI or Desktop settings UI edits and use a fresh OpenCode process to verify the result.
 
-- [ARCHITECTURE.md](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/ARCHITECTURE.md) — vertical slices, state machines, and module boundaries
-- [src/statecharts/README.md](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/src/statecharts/README.md) — full statechart atlas
+- [ARCHITECTURE.md](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/ARCHITECTURE.md) — vertical slices, live machines, and module boundaries
 - [THEME.md](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/THEME.md) — Directorate naming and voice guide

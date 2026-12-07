@@ -1,23 +1,25 @@
-// Records: where review records live, how long they stay, and how they leave. The slice's entry: the repository, the
-// state root, the single-server lease, the ActiveSeal port, and the export ZIP with its tools and command.
-export { ActiveSeal, SealUnavailable } from "./active-seal.ts";
+export { ActiveSeal, SealUnavailable } from "#records/active-seal.ts";
 
-export { exportCommand, exportTools } from "./export-tools.ts";
+export { CaptureArtifacts } from "#records/artifacts.ts";
 
-export {
-  Granted,
-  HeldElsewhere,
-  LeaseOutcomeSchema,
-  ServerLease,
-} from "./lease.ts";
+export { gcAtBoot, RecordDiscovery } from "#records/discovery.ts";
+
+export { exportCommand, exportTools } from "#records/export-tools.ts";
+
+export { ServerLease, stationLease } from "#records/lease.ts";
+
+export { ReportReader } from "#records/publication.ts";
 
 export {
   emptyLedger,
+  RecordCommit,
+  RecordCreation,
   Records,
+  RecordSettlement,
   replacer,
   sameVersion,
   sealIdOf,
   StoreVersion,
-} from "./repository.ts";
+} from "#records/repository.ts";
 
-export { StateRoot } from "./state-root.ts";
+export { StateRoot } from "#records/state-root.ts";

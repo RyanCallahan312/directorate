@@ -1,5 +1,6 @@
 import {
   ByteSize,
+  Duration,
   Effect,
   FileSystem,
   Option,
@@ -10,9 +11,9 @@ import {
 import { Zip } from "effect/encoding";
 import type { PlatformError } from "effect/PlatformError";
 
-import { isDirectory, isFile } from "../platform/platform.ts";
+import { isDirectory, isFile } from "#platform/platform.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
-/** A review could not be exported: an artifact that is not a regular file or directory, or an archive that failed. */
 export class ExportFailed extends Schema.TaggedError<
   ExportFailed,
   { readonly brand: unique symbol }
@@ -20,8 +21,23 @@ export class ExportFailed extends Schema.TaggedError<
 
 type ArchiveEntry = Zip.ContentEntry | Zip.Entry<PlatformError>;
 
-export const writeArchive = Effect.fn("Directorate.writeArchive")(
-  function* writeArchive(
+export const lstatRegularFileOrDirectory = (
+  fs: FileSystem.FileSystem,
+  source: string,
+  label: string
+) =>
+  fs.lstat(source).pipe(
+    Effect.filterOrFail(
+      (info) => isDirectory(info.type) || isFile(info.type),
+      () =>
+        new ExportFailed({ message: `Not a regular export artifact: ${label}` })
+    )
+  );
+
+const zipDeadline = Duration.minutes(2);
+
+export const zipRegularFileTree = Effect.fn("Directorate.writeArchive")(
+  function* zipRegularFileTree(
     root: string,
     destination: string,
     entries: readonly string[]
@@ -29,13 +45,13 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
 
-    const entry = (
+    const archiveRegularFileOrDirectory = (
       name: string
     ): Stream.Stream<ArchiveEntry, PlatformError | ExportFailed> =>
       Stream.unwrap(
-        Effect.gen(function* readEntry() {
+        Effect.gen(function* readArchiveEntryWithoutFollowingLinks() {
           const source = paths.join(root, name);
-          const info = yield* fs.lstat(source);
+          const info = yield* lstatRegularFileOrDirectory(fs, source, name);
           const mtime = Option.getOrUndefined(info.mtime);
 
           if (isDirectory(info.type)) {
@@ -44,16 +60,12 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
             return Stream.make(Zip.directory(name, { mtime })).pipe(
               Stream.concat(
                 Stream.fromIterable(children.toSorted()).pipe(
-                  Stream.flatMap((child) => entry(`${name}/${child}`))
+                  Stream.flatMap((child) =>
+                    archiveRegularFileOrDirectory(`${name}/${child}`)
+                  )
                 )
               )
             );
-          }
-
-          if (!isFile(info.type)) {
-            return yield* new ExportFailed({
-              message: `Not a regular export artifact: ${name}`,
-            });
           }
 
           return Stream.make(
@@ -66,7 +78,7 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
       );
 
     return yield* Stream.fromIterable(entries).pipe(
-      Stream.flatMap(entry),
+      Stream.flatMap(archiveRegularFileOrDirectory),
       Stream.pipeThroughChannel(
         Zip.encode<PlatformError | ExportFailed, unknown, ArchiveEntry>()
       ),
@@ -82,7 +94,7 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
     );
   },
   Effect.timeoutOrElse({
-    duration: "2 minutes",
+    duration: zipDeadline,
     orElse: () =>
       Effect.fail(
         new ExportFailed({
@@ -90,4 +102,30 @@ export const writeArchive = Effect.fn("Directorate.writeArchive")(
         })
       ),
   })
+);
+
+export const publishFinishedArchive = Effect.fnUntraced(
+  function* publishFinishedArchive(
+    id: SealId,
+    output: string,
+    staging: string
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    const zip = paths.join(staging, "archive.zip");
+    yield* zipRegularFileTree(staging, zip, [
+      "manifest.json",
+      "seal",
+      "sessions",
+    ]);
+
+    const archive = paths.join(
+      output,
+      `${id}-${paths.basename(staging).slice(".export-".length)}.zip`
+    );
+
+    yield* fs.link(zip, archive);
+
+    return archive;
+  }
 );

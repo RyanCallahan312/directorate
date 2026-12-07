@@ -9,31 +9,157 @@
     "declarationMap": false,
     "target": "ESNext",
     "lib": ["ESNext"],
+    "jsx": "preserve",
     "allowImportingTsExtensions": true,
-    "types": ["node"],
+    "rewriteRelativeImportExtensions": false,
+    "types": ["node", "bun"],
     "noEmit": true,
     "plugins": [
       {
         "name": "@effect/language-service",
         "ignoreEffectSuggestionsInTscExitCode": false,
-        "allowedExperimentalApis": ["effect/encoding/Zip"],
+        "diagnosticSeverity": {
+          "globalErrorInEffectCatch": "error",
+          "globalErrorInEffectFailure": "error",
+          "layerMergeAllWithDependencies": "error",
+          "leakingRequirements": "error",
+          "promiseAllInEffect": "error",
+          "promiseInEffectSuccess": "error",
+          "promiseRaceInEffect": "error",
+          "schemaClassMissingBrand": "error",
+          "schemaNumber": "error",
+          "unknownInEffectCatch": "error",
+          "unsafeEffectTypeAssertion": "error"
+        },
+        "overrides": [
+          {
+            "include": [
+              "src/**/*.ts",
+              "src/**/*.tsx",
+              "src/**/*.mts",
+              "src/**/*.cts"
+            ],
+            "options": {
+              "diagnosticSeverity": {
+                "abortControllerInEffect": "error",
+                "anyUnknownInErrorContext": "error",
+                "cryptoRandomUUIDInEffect": "error",
+                "effectTryWithoutCatch": "error",
+                "extendsNativeError": "error",
+                "globalDateInEffect": "error",
+                "globalFetchInEffect": "error",
+                "globalJsonInEffect": "error",
+                "globalRandomInEffect": "error",
+                "globalTimersInEffect": "error",
+                "missingConcurrencyOption": "error",
+                "newPromise": "error",
+                "processEnvInEffect": "error",
+                "serviceNotAsClass": "error"
+              }
+            }
+          },
+          {
+            "include": [
+              "src/records/archive.ts",
+              "test/plugin-core/plugin-setup.test.ts",
+              "test/wire/archive.ts",
+              "test/wire/suite.ts"
+            ],
+            "options": {
+              "allowedExperimentalApis": ["effect/encoding/Zip"]
+            }
+          },
+          {
+            "include": [
+              "src/platform/command.ts",
+              "src/platform/git/command.ts",
+              "src/platform/git/github.ts"
+            ],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/ByteSize#toNumber",
+                "effect/Bytes",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/PlatformError",
+                "effect/encoding/Yaml",
+                "effect/process"
+              ]
+            }
+          },
+          {
+            "include": [
+              "src/platform/git/worktree.ts",
+              "src/platform/hash.ts",
+              "src/platform/mailroom/activation-runtime.ts",
+              "src/review/lifecycle/capture.ts"
+            ],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/ByteSize#toNumber",
+                "effect/Bytes",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/PlatformError",
+                "effect/encoding/Yaml",
+                "effect/crypto"
+              ]
+            }
+          },
+          {
+            "include": ["src/platform/platform.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/ByteSize#toNumber",
+                "effect/Bytes",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/PlatformError",
+                "effect/encoding/Yaml",
+                "effect/process",
+                "@effect/platform-node/NodeFileSystem",
+                "@effect/platform-node/NodePath",
+                "@effect/platform-node-shared/NodeChildProcessSpawner",
+                "@effect/platform-node-shared/NodeCrypto"
+              ]
+            }
+          },
+          {
+            "include": [
+              "test/**/*.ts",
+              "test/**/*.tsx",
+              "test/**/*.mts",
+              "test/**/*.cts"
+            ],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/Arbitrary",
+                "effect/ByteSize#toNumber",
+                "effect/Bytes",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/PlatformError",
+                "effect/encoding/Yaml",
+                "effect/crypto",
+                "effect/process",
+                "@effect/platform-node/NodeFileSystem",
+                "@effect/platform-node/NodePath",
+                "@effect/platform-node-shared/NodeChildProcessSpawner",
+                "@effect/platform-node-shared/NodeCrypto"
+              ]
+            }
+          }
+        ],
         "allowedUnstableApis": [
-          "effect/Arbitrary",
           "effect/ByteSize#toNumber",
           "effect/Bytes",
           "effect/FileSystem",
           "effect/Path",
-          "effect/crypto",
           "effect/PlatformError",
-          "effect/encoding/Yaml",
-          "effect/process",
-          "@effect/platform-node/NodeFileSystem",
-          "@effect/platform-node/NodePath",
-          "@effect/platform-node-shared/NodeChildProcessSpawner",
-          "@effect/platform-node-shared/NodeCrypto"
+          "effect/encoding/Yaml"
         ]
       }
     ]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "vite.config.ts"]
+  "include": ["src/**/*", "test/**/*", "vite.config.ts"]
 }

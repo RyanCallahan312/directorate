@@ -1,0 +1,10 @@
+import { bindingMachine } from "../../src/review/binding/machine.ts";
+import { offeredOnlyIdle } from "./rules.ts";
+import type { LiveMachine } from "./rules.ts";
+
+export const binding = {
+  excluded: [offeredOnlyIdle(["START"])],
+  exported: "bindingMachine",
+  machine: bindingMachine,
+  name: "Binding",
+} satisfies LiveMachine;

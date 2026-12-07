@@ -1,0 +1,9 @@
+import "./harness.ts";
+import "./plugin-lifecycle/git-fixture.test.ts";
+import "./plugin-lifecycle/plugin-root-lifecycle.test.ts";
+import "./plugin-lifecycle/plugin-root.test.ts";
+import "./plugin-lifecycle/review-actor-handover.test.ts";
+import "./plugin-lifecycle/review-closing.test.ts";
+import "./plugin-lifecycle/review-filing.test.ts";
+import "./plugin-lifecycle/review-reads.test.ts";
+import "./plugin-lifecycle/settings-standby.test.ts";

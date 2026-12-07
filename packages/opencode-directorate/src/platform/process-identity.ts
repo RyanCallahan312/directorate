@@ -1,18 +1,26 @@
+import { hostname } from "node:os";
+
 import { Context, Effect, Layer, Predicate, Schema } from "effect";
 
-/** Node's error code when no process has the PID. */
 const isNoSuchProcess = Schema.is(Schema.Literal("ESRCH"));
 
-// Node can probe a PID outside the child-process handles managed by Effect.
+const isDefiniteProcessDisappearance = (cause: unknown) =>
+  Predicate.hasProperty(cause, "code") && isNoSuchProcess(cause.code);
+
+class ProcessProbeFailed extends Schema.TaggedError<
+  ProcessProbeFailed,
+  { readonly brand: unique symbol }
+>()("ProcessProbeFailed", { cause: Schema.Defect() }) {}
+
 const make = () => ({
+  host: hostname(),
   isAlive: (pid: number) =>
-    Effect.try(() => process.kill(pid, 0)).pipe(
+    Effect.try({
+      catch: (cause) => new ProcessProbeFailed({ cause }),
+      try: () => process.kill(pid, 0),
+    }).pipe(
       Effect.match({
-        // EPERM and unrecognized failures leave the holder in place.
-        onFailure: ({ cause }) =>
-          !(
-            Predicate.hasProperty(cause, "code") && isNoSuchProcess(cause.code)
-          ),
+        onFailure: ({ cause }) => !isDefiniteProcessDisappearance(cause),
         onSuccess: () => true,
       })
     ),

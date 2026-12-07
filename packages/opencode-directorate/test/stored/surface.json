@@ -75,8 +75,8 @@
       "color": "#2f8f5b",
       "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: default, code-quality, full. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
       "system": {
-        "length": 17684,
-        "sha256": "437fc23a3da87750e969a4520ebf536478c3b3b921e3069a4253abd41ecd8a55"
+        "length": 17471,
+        "sha256": "abb4fae7154137801dd1bdae52a8bfed2f279514a45225eeb131f66b3cd0ec6f"
       }
     },
     {
@@ -343,15 +343,9 @@
     {
       "description": "Start a Directorate review [request, --scope branch|local|repository, or --recheck <seal>]",
       "name": "directorate-review"
-    },
-    {
-      "description": "Review, fix, and re-check until the Directive is clean [request, --scope branch|local|repository] | status | pause | resume | stop | forget <pending-id>",
-      "name": "directorate-ship"
     }
   ],
   "hooks": [
-    "session.experimental.idle",
-    "session.context",
     "tool.execute.before",
     "tool.execute.after",
     "session.context",
@@ -836,7 +830,7 @@
       }
     },
     {
-      "description": "Show dossier (ledger) entries (optionally by status or ids; brief = one line each), with the seal's SHAs, coverage, and budget. Without a seal, lists recent seals for this repository so an interrupted review can be resumed (directorate_seal resume) or reported.",
+      "description": "Show dossier (ledger) entries (optionally by status or ids; brief = one line each), with the seal's SHAs, coverage, and budget. Without a seal, lists recent seals for this repository and their status (reported, abandoned, open, expired, or interrupted), so you can inspect evidence or start a re-check.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1097,7 +1091,7 @@
       }
     },
     {
-      "description": "Start a Directorate review: pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). target.kind auto = local changes plus any commits on this branch beyond the default branch. Also: local, commit, range (base may be @default), pr, paths (no paths = whole repository). Returns the seal id every other directorate_* tool needs. resume takes over an interrupted review. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
+      "description": "Start a Directorate review: pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). target.kind auto = local changes plus any commits on this branch beyond the default branch. Also: local, commit, range (base may be @default), pr, paths (no paths = whole repository). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1144,10 +1138,6 @@
               "type": "string",
               "description": "Repository directory; defaults to the session's directory."
             },
-            "resume": {
-              "type": "string",
-              "description": "Seal id of an unreported review to take over instead of sealing a new one."
-            },
             "scope": {
               "type": "string",
               "enum": [
@@ -1155,10 +1145,6 @@
                 "local",
                 "repository"
               ]
-            },
-            "ship": {
-              "type": "string",
-              "description": "Only for an initial /directorate-ship review: copy the ship ID from the calling session. Omit on other reviews and re-checks."
             },
             "target": {
               "type": "object",
@@ -1205,29 +1191,6 @@
         "definitions": {}
       },
       "name": "directorate_seal",
-      "options": {
-        "codemode": false
-      }
-    },
-    {
-      "description": "After directorate_report's freshness gate (Containment Drift): re-pin the target once and re-capture it (diff, snapshot, regions); regions whose content is unchanged keep their read receipts, and entries whose anchor or evidence changed reopen for re-verification.",
-      "input": {
-        "dialect": "draft-2020-12",
-        "schema": {
-          "type": "object",
-          "properties": {
-            "seal": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "seal"
-          ],
-          "additionalProperties": true
-        },
-        "definitions": {}
-      },
-      "name": "directorate_refresh",
       "options": {
         "codemode": false
       }

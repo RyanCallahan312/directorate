@@ -1,0 +1,12 @@
+import { createEffectActor } from "@xstate/effect";
+import { Effect } from "effect";
+
+import { extracted, NoteEvidence } from "./nested-requirements.ts";
+
+const start = createEffectActor(extracted).pipe(
+  Effect.provideService(NoteEvidence, { note: () => Effect.void }),
+  Effect.scoped
+);
+
+type NoRequirements<Services extends never> = Services;
+export type Checked = NoRequirements<Effect.Services<typeof start>>;

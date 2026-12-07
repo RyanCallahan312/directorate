@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import { inspect } from "node:util";
 
 import { Arbitrary, Effect, Match } from "effect";
 
-import { isDispatchPair } from "./ci/dispatch.ts";
-
 /** Checks `property`; anything but `Passed` fails with the shrunk input and the token that replays it. */
-const sequential = <A, E>(
+export const check = <A, E>(
   arbitrary: Arbitrary.Arbitrary<A>,
   property: (value: A) => boolean | Effect.Effect<boolean, E>,
   options?: Arbitrary.CheckOptions
@@ -19,7 +16,7 @@ const sequential = <A, E>(
           assert.fail(
             [
               Arbitrary.formatCheckFailure(falsified),
-              `minimized: ${inspect(falsified.shrunkInput, { depth: 8 })}`,
+              `minimized: ${Bun.inspect(falsified.shrunkInput, { depth: 8 })}`,
               `replay: check(arbitrary, property, { replay: ${JSON.stringify(falsified.replay)} })`,
             ].join("\n")
           )
@@ -31,10 +28,4 @@ const sequential = <A, E>(
     )
   );
 
-export type Check = typeof sequential;
-
-const dispatch = isDispatchPair()
-  ? await import("./property-dispatch-pair.ts")
-  : undefined;
-
-export const check = dispatch?.pair(sequential) ?? sequential;
+export type Check = typeof check;

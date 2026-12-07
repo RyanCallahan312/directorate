@@ -1,0 +1,40 @@
+// Installed as bindings.ts only beside the source from release-pin.ts. Drop this adapter when that layout expires.
+import { Arbitrary, Schema, Struct } from "effect";
+import { LedgerJson } from "../../src/feature/ledger/entry.ts";
+import { SettingsJson, SettingsSchema } from "../../src/feature/settings/file.ts";
+import { SealJson } from "../../src/seal/record.ts";
+
+export { LedgerJson, SealJson };
+export { SettingsStore } from "../../src/feature/settings/settings.ts";
+export { platformLayer } from "../../src/index.ts";
+export { ProcessIdentity } from "../../src/platform/process-identity.ts";
+export { Host } from "../../src/platform/platform.ts";
+export { Granted, HeldElsewhere, LEASE_FILE, ServerLease } from "../../src/records/lease.ts";
+export {
+  ActiveSeal,
+  Records,
+  Records as RecordCommit,
+  Records as RecordCreation,
+  Records as RecordSettlement,
+  Records as ReportReader,
+  StateRoot,
+} from "../../src/records/records.ts";
+export { exportReview } from "../../src/records/export.ts";
+
+// Model strings are filtered by the release codec; give its generator valid inputs.
+const settings = Arbitrary.all({
+  fields: Arbitrary.schema(SettingsSchema.mapFields(Struct.omit(["panel"]))),
+  panel: Arbitrary.schema(Schema.Literals(["omit", "disabled", "panel"])),
+}).pipe(Arbitrary.map(({ fields, panel }) => {
+  if (panel === "omit") return SettingsSchema.make(fields);
+  return SettingsSchema.make({
+    ...fields,
+    panel: { enabled: panel !== "disabled", models: [{ model: "openai/gpt-6.2-sol" }] },
+  });
+}));
+
+export const storedArbitraries = {
+  ledger: { arbitrary: Arbitrary.schema(LedgerJson), schema: LedgerJson },
+  seal: { arbitrary: Arbitrary.schema(SealJson), schema: SealJson },
+  settings: { arbitrary: settings, schema: SettingsJson },
+};

@@ -7,32 +7,49 @@
   "type": "module",
   "scripts": {
     "build": "turbo run build",
-    "dev": "turbo run dev",
     "lint": "ultracite check --max-warnings 0",
     "format": "ultracite fix",
-    "typecheck": "turbo run typecheck",
-    "test": "turbo run test",
-    "check": "turbo run lint typecheck test --continue=dependencies-successful",
-    "ci": "env -u NODE_OPTIONS node tools/ci.ts",
-    "ci:stress": "env -u NODE_OPTIONS node tools/ci.ts --stress",
-    "check:effect-skill": "node tools/ci-effect-skill.ts && node tools/ci-bun-test.ts ./.agents/skills/effect-ts/scripts/scripts.test.ts",
-    "fix": "ultracite fix",
-    "prepare": "effect-tsgo patch --typescript"
+    "typecheck": "turbo run typecheck && bun run check:tools",
+    "test": "turbo run test //#test:tools",
+    "test:tools": "bun tools/test-tools.ts",
+    "controls": "bun run --cwd packages/opencode-directorate controls",
+    "check": "turbo run lint typecheck test --continue=dependencies-successful && bun run check:tools && bun run test:tools && bun run controls --applies",
+    "check:tools": "effect-tsgo tsc -p tools/tsconfig.json && effect-tsgo tsc -p tools/oxlint/directorate/tsconfig.json",
+    "ci": "bun tools/ci.ts",
+    "prepare:release": "bun tools/prepare-release.ts",
+    "ci:stress": "bun tools/ci.ts --stress",
+    "check:effect-skill": "bun tools/ci-effect-skill.ts && bun tools/ci-bun-test.ts ./.agents/skills/effect-ts/scripts/scripts.test.ts",
+    "fix": "ultracite fix"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.0.3",
-    "@effect/tsgo": "0.67.5",
-    "@oxlint/plugins": "1.88.0",
-    "@types/node": "^26.6.5",
-    "effect": "4.1.2",
-    "oxfmt": "^0.73.0",
-    "oxlint": "1.88.0",
-    "turbo": "^2.11.8",
-    "typescript": "7.0.2",
-    "ultracite": "8.0.1"
+    "@changesets/cli": "^3.1.0",
+    "@effect/tsgo": "0.74.4",
+    "@oxlint/plugins": "1.96.0",
+    "@rc312/oxlint-rules": "0.2.0",
+    "@types/bun": "1.4.5",
+    "@types/node": "^26.6.11",
+    "effect": "catalog:",
+    "oxfmt": "^0.81.0",
+    "oxlint": "1.96.0",
+    "turbo": "^2.11.13",
+    "typescript": "catalog:",
+    "ultracite": "8.3.2"
   },
   "engines": {
     "node": ">=22.19.0"
   },
-  "packageManager": "bun@1.3.14"
+  "packageManager": "bun@1.4.5",
+  "catalog": {
+    "@effect/platform-node": "4.1.0",
+    "@opencode/plugin": "2.4.4",
+    "@opencode/schema": "2.4.4",
+    "@types/node": "24.19.4",
+    "@xstate/effect": "1.0.0-beta.3",
+    "effect": "4.1.0",
+    "solid-js": "1.9.20",
+    "typescript": "7.1.0-beta",
+    "vite": "8.4.1",
+    "vite-plugin-solid": "2.11.17",
+    "xstate": "6.0.0-beta.5"
+  }
 }

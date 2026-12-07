@@ -1,0 +1,12 @@
+{
+  "extends": "../packages/opencode-directorate/tsconfig.json",
+  "compilerOptions": { "rootDir": ".." },
+  "include": [
+    "./**/*.ts",
+    "./**/*.tsx",
+    "./**/*.mts",
+    "./**/*.cts",
+    "../oxlint.config.ts"
+  ],
+  "exclude": ["./oxlint/anti-slop", "./oxlint/directorate"]
+}

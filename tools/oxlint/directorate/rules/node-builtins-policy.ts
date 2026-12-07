@@ -1,0 +1,443 @@
+export interface PermanentAllowance {
+  readonly allowedMembers: "default" | readonly string[];
+  readonly module: string;
+  readonly path: string;
+  readonly reason: string;
+}
+
+const tests = "packages/opencode-directorate/test";
+
+/**
+ * Narrow, member-scoped permanent Node built-in boundaries where no faithful
+ * Effect or Bun/Web substitute exists. Kept sorted alphabetically by
+ * `(path, module)`.
+ */
+export const PERMANENT_ALLOWANCES: readonly PermanentAllowance[] = [
+  {
+    allowedMembers: ["hostname"],
+    module: "node:os",
+    path: "packages/opencode-directorate/src/platform/process-identity.ts",
+    reason:
+      "Live host identity adapter (Effect NodeServices provides no OS hostname).",
+  },
+  {
+    allowedMembers: "default",
+    module: "node:assert/strict",
+    path: `${tests}/**`,
+    reason:
+      "Test assertion protocol (controls reporter AssertionError pins, property shrinking, and TypeScript asserts narrowing).",
+  },
+  {
+    allowedMembers: "default",
+    module: "node:path",
+    path: `${tests}/**`,
+    reason:
+      "Native synchronous path operations for test tooling, runner entry points, and fixture setup; Effect callbacks require Path.Path.",
+  },
+  {
+    allowedMembers: [
+      "accessSync",
+      "BigIntStats",
+      "constants",
+      "Dirent",
+      "lstatSync",
+      "mkdirSync",
+      "readdirSync",
+      "readFileSync",
+      "realpathSync",
+      "renameSync",
+      "rmSync",
+      "statSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/cached-git-spawner.ts`,
+    reason:
+      "Synchronous cache validation and publication use exact file identity, including bigint ctimeNs, access checks, and directory entry types.",
+  },
+  {
+    allowedMembers: ["devNull"],
+    module: "node:os",
+    path: `${tests}/cached-git-spawner.ts`,
+    reason:
+      "Passes the native null device to Git for neutral system configuration.",
+  },
+  {
+    allowedMembers: [
+      "copyFileSync",
+      "existsSync",
+      "mkdirSync",
+      "renameSync",
+      "rmSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/changed.test.ts`,
+    reason:
+      "Prepares and mutates the on-disk TypeScript source graph and Git worktree synchronously between discovery calls.",
+  },
+  {
+    allowedMembers: ["devNull"],
+    module: "node:os",
+    path: `${tests}/changed.test.ts`,
+    reason: "Suppresses external Git config in the worktree fixture.",
+  },
+  {
+    allowedMembers: ["readdirSync", "readFileSync", "statSync"],
+    module: "node:fs",
+    path: `${tests}/changed.ts`,
+    reason:
+      "Synchronous test selection scans source text, directory entries, and present file paths before worker launch.",
+  },
+  {
+    allowedMembers: [
+      "copyFileSync",
+      "mkdirSync",
+      "readdirSync",
+      "readFileSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/ci/run.test.ts`,
+    reason:
+      "Prepares and inspects synchronous fixture files in isolated runner trees.",
+  },
+  {
+    allowedMembers: ["mkdtempSync", "readFileSync", "rmSync", "statSync"],
+    module: "node:fs",
+    path: `${tests}/ci/run.ts`,
+    reason:
+      "Synchronous runner validates the JUnit report and fixture filesystem before removing its shared scratch tree.",
+  },
+  {
+    allowedMembers: ["devNull", "tmpdir"],
+    module: "node:os",
+    path: `${tests}/ci/run.ts`,
+    reason:
+      "Uses the native null device for Git and the OS temp root for a runner-owned JUnit directory.",
+  },
+  {
+    allowedMembers: ["readFileSync"],
+    module: "node:fs",
+    path: `${tests}/contracts.test.ts`,
+    reason:
+      "Reads the golden corpus as text inside synchronous codec and schema coverage tests.",
+  },
+  {
+    allowedMembers: [
+      "copyFileSync",
+      "existsSync",
+      "mkdirSync",
+      "mkdtempSync",
+      "readdirSync",
+      "readFileSync",
+      "rmSync",
+      "symlinkSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/controls/harness.test.ts`,
+    reason:
+      "Builds synchronous subprocess fixture trees and inspects or removes them after their child processes exit.",
+  },
+  {
+    allowedMembers: ["tmpdir"],
+    module: "node:os",
+    path: `${tests}/controls/harness.test.ts`,
+    reason:
+      "Roots subprocess fixtures whose lifetime extends through the suite's pending-child teardown.",
+  },
+  {
+    allowedMembers: [
+      "cpSync",
+      "existsSync",
+      "linkSync",
+      "mkdirSync",
+      "readdirSync",
+      "readFileSync",
+      "rmSync",
+      "statSync",
+      "symlinkSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/controls/run.ts`,
+    reason:
+      "Builds synchronous mutation overlays and compiler input trees with copied files, hard links, and preserved symlinks.",
+  },
+  {
+    allowedMembers: ["availableParallelism"],
+    module: "node:os",
+    path: `${tests}/controls/run.ts`,
+    reason:
+      "Sizes the control worker pool to the CPUs available to the process.",
+  },
+  {
+    allowedMembers: [
+      "appendFileSync",
+      "cpSync",
+      "existsSync",
+      "lstatSync",
+      "mkdtempSync",
+      "readFileSync",
+      "renameSync",
+      "rmSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/git-fixture.ts`,
+    reason:
+      "Builds and atomically publishes synchronous Git templates, preserving verbatim symlink targets and rejecting non-regular config entries.",
+  },
+  {
+    allowedMembers: ["runInThisContext"],
+    module: "node:vm",
+    path: `${tests}/gui-bundle.ts`,
+    reason:
+      "Evaluates the packed CommonJS GUI bundle with an injected host-module require allowlist.",
+  },
+  {
+    allowedMembers: [
+      "chmodSync",
+      "mkdirSync",
+      "mkdtempSync",
+      "readFileSync",
+      "readdirSync",
+      "realpathSync",
+      "rmSync",
+      "statSync",
+      "symlinkSync",
+      "utimesSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/harness.test.ts`,
+    reason:
+      "Compares real Git and cached Git with synchronous worktree mutations and native inode, mode, and timestamp witnesses.",
+  },
+  {
+    allowedMembers: ["devNull"],
+    module: "node:os",
+    path: `${tests}/harness.test.ts`,
+    reason:
+      "Pins the Git cache's handling of configuration supplied through the native null device.",
+  },
+  {
+    allowedMembers: [
+      "existsSync",
+      "mkdirSync",
+      "mkdtempSync",
+      "realpathSync",
+      "rmSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/harness.ts`,
+    reason:
+      "Owns shared synchronous state and worktree templates from module load through process teardown.",
+  },
+  {
+    allowedMembers: ["tmpdir"],
+    module: "node:os",
+    path: `${tests}/harness.ts`,
+    reason:
+      "Roots runner-owned shared state and Git template copies in the native temp directory.",
+  },
+  {
+    allowedMembers: ["chmodSync", "readFileSync", "writeFileSync"],
+    module: "node:fs",
+    path: `${tests}/native-compiler-lifecycle.test.ts`,
+    reason:
+      "Builds an executable compiler wrapper and reads the PID witness synchronously when observing child startup.",
+  },
+  {
+    allowedMembers: ["mkdirSync", "writeFileSync"],
+    module: "node:fs",
+    path: `${tests}/overlap/restart.ts`,
+    reason:
+      "Seeds fixed on-disk records synchronously before running the historical and candidate workers.",
+  },
+  {
+    allowedMembers: ["tmpdir"],
+    module: "node:os",
+    path: `${tests}/overlap/stuck-worker.ts`,
+    reason:
+      "Asserts that the real worker's OS temp directory resolves inside its isolated root.",
+  },
+  {
+    allowedMembers: [
+      "cpSync",
+      "existsSync",
+      "mkdirSync",
+      "readdirSync",
+      "readFileSync",
+      "renameSync",
+      "symlinkSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/package-contract.test.ts`,
+    reason:
+      "Builds and inspects synchronous pack staging trees while preserving filesystem layout and dependency links.",
+  },
+  {
+    allowedMembers: ["isBuiltin"],
+    module: "node:module",
+    path: `${tests}/package-fixtures/tui-resolver.mjs`,
+    reason:
+      "Exact Node built-in module classifier inside the simulated Bun.plugin resolver hook.",
+  },
+  {
+    allowedMembers: ["AsyncLocalStorage"],
+    module: "node:async_hooks",
+    path: `${tests}/plugin-core/hook-bounds.test.ts`,
+    reason:
+      "Correlates concurrent Promise hook invocations to their per-invocation Effect DiskEntry notifier.",
+  },
+  {
+    allowedMembers: [
+      "appendFileSync",
+      "readFileSync",
+      "statSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/plugin-lifecycle/git-fixture.test.ts`,
+    reason:
+      "Verifies inode independence and exact bytes as synchronous Git fixture copies are edited.",
+  },
+  {
+    allowedMembers: [
+      "chmodSync",
+      "mkdirSync",
+      "mkdtempSync",
+      "realpathSync",
+      "rmSync",
+      "symlinkSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/review-support.ts`,
+    reason:
+      "Owns synchronous review Git templates, worktree fixture mutations, and process-exit cleanup.",
+  },
+  {
+    allowedMembers: ["tmpdir"],
+    module: "node:os",
+    path: `${tests}/review-support.ts`,
+    reason:
+      "Roots shared review state and synchronous Git templates until process exit.",
+  },
+  {
+    allowedMembers: ["mkdirSync", "mkdtempSync", "readFileSync", "rmSync"],
+    module: "node:fs",
+    path: `${tests}/run.ts`,
+    reason:
+      "Plans and dispatches tests from synchronous source scans and owns the per-run fixture cache.",
+  },
+  {
+    allowedMembers: ["availableParallelism", "tmpdir"],
+    module: "node:os",
+    path: `${tests}/run.ts`,
+    reason: "Sizes the test shard pool and creates the runner's scratch root.",
+  },
+  {
+    allowedMembers: ["parseArgs"],
+    module: "node:util",
+    path: `${tests}/run.ts`,
+    reason:
+      "Parses the synchronous CLI's flags, positional arguments, and tokens.",
+  },
+  {
+    allowedMembers: ["mkdtempSync", "realpathSync", "rmSync"],
+    module: "node:fs",
+    path: `${tests}/scratch.ts`,
+    reason:
+      "Synchronous test- and suite-owned scratch directories with registered recursive cleanup.",
+  },
+  {
+    allowedMembers: ["tmpdir"],
+    module: "node:os",
+    path: `${tests}/scratch.ts`,
+    reason:
+      "Roots synchronous test scratch directories in the OS temp directory.",
+  },
+  {
+    allowedMembers: ["ChildProcess"],
+    module: "node:child_process",
+    path: `${tests}/typescript-project.ts`,
+    reason:
+      "Identifies the third-party TypeScript API's private spawned ChildProcess instance.",
+  },
+  {
+    allowedMembers: ["once"],
+    module: "node:events",
+    path: `${tests}/typescript-project.ts`,
+    reason:
+      "Awaits private TypeScript API child-process exit because API.close() resolves before exit.",
+  },
+  {
+    allowedMembers: ["readFileSync"],
+    module: "node:fs",
+    path: `${tests}/wire/cases.ts`,
+    reason:
+      "Exposes the frozen corpus as synchronous fixture text for cross-release wire requests.",
+  },
+  {
+    allowedMembers: ["hostname"],
+    module: "node:os",
+    path: `${tests}/wire/lease.ts`,
+    reason:
+      "Matches the real machine hostname written by the frozen historical v0.2.2 lease worker.",
+  },
+  {
+    allowedMembers: [
+      "copyFileSync",
+      "existsSync",
+      "mkdirSync",
+      "mkdtempSync",
+      "readFileSync",
+      "renameSync",
+      "rmSync",
+      "writeFileSync",
+    ],
+    module: "node:fs",
+    path: `${tests}/wire/revisions.ts`,
+    reason:
+      "Publishes the shared revision cache atomically and copies the historical worker adapter before spawning it.",
+  },
+  {
+    allowedMembers: ["tmpdir"],
+    module: "node:os",
+    path: `${tests}/wire/revisions.ts`,
+    reason:
+      "Keeps the shared cross-release revision cache under the native temp root.",
+  },
+  {
+    allowedMembers: ["mkdirSync", "readFileSync", "writeFileSync"],
+    module: "node:fs",
+    path: `${tests}/wire/suite.ts`,
+    reason:
+      "Builds real directory and malformed ZIP fixtures through synchronous byte manipulation.",
+  },
+];
+
+export const isGlobAllowance = (allowance: PermanentAllowance) =>
+  allowance.path.endsWith("/**");
+
+export const matchesAllowancePath = (
+  allowancePath: string,
+  relativePath: string
+) =>
+  allowancePath.endsWith("/**")
+    ? relativePath.startsWith(allowancePath.slice(0, -2))
+    : allowancePath === relativePath;
+
+export const findPermanentAllowance = (
+  relativePath: string,
+  canonicalModule: string
+): PermanentAllowance | undefined =>
+  PERMANENT_ALLOWANCES.find(
+    (allowance) =>
+      allowance.module === canonicalModule &&
+      matchesAllowancePath(allowance.path, relativePath)
+  );

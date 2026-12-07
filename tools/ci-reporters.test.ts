@@ -1,198 +1,131 @@
+import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
-import {
-  captureSatelliteOutput,
-  cleanSatelliteTap,
-  dispatchFile,
-  dispatchPairMarker,
-  dispatchTitle,
-} from "../packages/opencode-directorate/test/ci/dispatch.ts";
-import { allBunTestsPassed, cleanBunOutput } from "./ci-bun-test.ts";
+import { validateBunTest } from "../packages/opencode-directorate/test/ci/run.ts";
+import { validateNodeTest, validateToolTestCoverage } from "./test-tools.ts";
 
-test("the Node CI reporter hides only its footer and fails on real diagnostics", (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), "directorate-test-reporter-"));
-  t.after(() => rmSync(dir, { recursive: true }));
+const banner = "bun test v1.4.0-canary.1+build (abcdef12)\n";
 
-  const file = path.join(dir, "probe.mjs");
-  const reporter = fileURLToPath(new URL("ci-reporter.ts", import.meta.url));
+const run = async (command: string[], cwd: string, env = process.env) => {
+  const child = Bun.spawn(command, {
+    cwd,
+    env,
+    stderr: "pipe",
+    stdin: "ignore",
+    stdout: "pipe",
+    timeout: 30_000,
+  });
 
-  const run = (body: string, ...args: string[]) => {
+  const [status, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+
+  return { status, stdout, stderr };
+};
+
+test.concurrent("tool test coverage rejects unassigned siblings in both directories", () => {
+  const directory = mkdtempSync(
+    path.join(tmpdir(), "directorate-tool-coverage-")
+  );
+
+  const scripts = ".agents/skills/model-based-testing/scripts";
+
+  try {
+    mkdirSync(path.join(directory, "tools"));
+    mkdirSync(path.join(directory, scripts), { recursive: true });
+    writeFileSync(path.join(directory, "tools/revision.test.ts"), "");
     writeFileSync(
-      file,
-      `import { test } from "node:test";\ntest("probe", (t) => { ${body} });\n`
+      path.join(directory, scripts, "coverage-branches.test.mjs"),
+      ""
     );
+    validateToolTestCoverage(directory);
 
-    return spawnSync(
-      process.execPath,
-      ["--test", `--test-reporter=${reporter}`, ...args, file],
-      {
-        encoding: "utf-8",
-        env: { ...process.env, NODE_TEST_CONTEXT: undefined },
-        timeout: 10_000,
-      }
-    );
-  };
-
-  const clean = run("");
-  assert.equal(clean.status, 0, clean.stderr);
-  assert.equal(
-    clean.stdout,
-    "1 tests: 1 passed, 0 failed, 0 cancelled, 0 skipped, 0 todo\n"
-  );
-
-  for (const body of [
-    't.diagnostic("unexpected report")',
-    'process.stdout.write("unexpected report\\n")',
-    'process.stderr.write("unexpected report\\n")',
-  ]) {
-    const dirty = run(body);
-    assert.equal(dirty.status, 1, dirty.stderr);
-    assert.match(dirty.stdout, /probe\.mjs: unexpected report/u);
+    writeFileSync(path.join(directory, "tools/new.test.ts"), "");
+    writeFileSync(path.join(directory, scripts, "new.test.mjs"), "");
+    assert.throws(() => validateToolTestCoverage(directory), {
+      message: `tools/test-tools.ts has no jobs for: ${scripts}/new.test.mjs, tools/new.test.ts`,
+    });
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
   }
-
-  const global = run(
-    'setImmediate(() => { throw new Error("late report"); })',
-    "--test-isolation=none"
-  );
-
-  assert.equal(global.status, 1, global.stderr);
-  assert.match(global.stdout, /node:test: Error: Test .* late report/u);
 });
 
-test("CI requires Bun's suite report to prove nonzero tests and zero failures or skips", () => {
-  assert.ok(
-    allBunTestsPassed('<testsuites tests="2" failures="0" skipped="0">')
-  );
-  assert.ok(
-    !allBunTestsPassed('<testsuites tests="0" failures="0" skipped="0">')
-  );
-  assert.ok(
-    !allBunTestsPassed('<testsuites tests="2" failures="1" skipped="0">')
-  );
-  assert.ok(
-    !allBunTestsPassed('<testsuites tests="2" failures="0" skipped="1">')
-  );
-  assert.ok(
-    allBunTestsPassed(
-      '<testsuites tests="2" failures="0" skipped="0" errors="0">'
-    )
-  );
-  assert.ok(
-    !allBunTestsPassed(
-      '<testsuites tests="2" failures="0" skipped="0" errors="1">'
-    )
-  );
-  assert.ok(!allBunTestsPassed("2 pass"));
-});
-
-test("Bun output accepts version and timer variations but no extra bytes", () => {
-  const stdout = "bun test v1.4.0-canary.1+build (abcdef12)\n";
-  const totals = { assertions: "1", tests: "1" };
+test.concurrent("Bun output accepts version and timer variations but no extra bytes", () => {
+  const junit =
+    '<testsuites tests="1" assertions="1" failures="0" skipped="0">';
 
   for (const time of ["9.125ms", "1.25s"]) {
     const stderr = `\n 1 pass\n 0 fail\n 1 expect() calls\nRan 1 test across 1 file. [${time}]\n`;
 
-    assert.ok(cleanBunOutput(stdout, stderr, totals));
-    assert.ok(!cleanBunOutput(`${stdout}\n`, stderr, totals));
-    assert.ok(!cleanBunOutput(stdout, `${stderr}\n`, totals));
-    assert.ok(!cleanBunOutput(stdout, stderr, { ...totals, assertions: "2" }));
+    assert.deepEqual(validateBunTest(banner, stderr, junit, false), {
+      failure: undefined,
+      passed: 1,
+    });
+    assert.ok(validateBunTest(`${banner}\n`, stderr, junit, false).failure);
+    assert.ok(validateBunTest(banner, `${stderr}\n`, junit, false).failure);
+    assert.ok(
+      validateBunTest(
+        banner,
+        stderr,
+        junit.replace('assertions="1"', 'assertions="2"'),
+        false
+      ).failure
+    );
+    assert.ok(
+      validateBunTest(
+        banner,
+        stderr,
+        junit.replace('failures="0"', 'failures="1"'),
+        false
+      ).failure
+    );
+    assert.ok(
+      validateBunTest(banner, stderr, junit.replace(">", ' errors="1">'), false)
+        .failure
+    );
   }
 });
 
-test("the Bun CI CLI accepts only a passing suite with clean runner output", (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), "directorate-bun-reporter-"));
-  t.after(() => rmSync(dir, { recursive: true }));
-  const cli = fileURLToPath(new URL("ci-bun-test.ts", import.meta.url));
+test.concurrent("Bun accepts only explicitly filtered or named platform skips", () => {
+  const junit = `<testsuites tests="2" assertions="0" failures="0" skipped="1">
+    <testcase name="platform skip" file="/suite.test.ts" assertions="0">
+      <skipped />
+    </testcase>`;
 
-  const run = (...bodies: string[]) => {
-    const files = bodies.map((body, index) => {
-      const file = path.join(dir, `probe-${index}.test.ts`);
+  const filtered =
+    "\n 1 pass\n 1 filtered out\n 0 fail\nRan 1 test across 1 file. [1ms]\n";
 
-      writeFileSync(
-        file,
-        `import { expect, test } from "bun:test";\n${body}\n`
-      );
+  const skipped =
+    "\n 1 pass\n 1 skip\n 0 fail\nRan 2 tests across 1 file. [1ms]\n";
 
-      return file;
-    });
+  const allowance = { files: ["/suite.test.ts"], name: "platform skip" };
 
-    return spawnSync(process.execPath, [cli, ...files], {
-      cwd: dir,
-      encoding: "utf-8",
-      // Bun agent mode already hides passing progress, masking regressions here.
-      env: {
-        ...process.env,
-        AGENT: "0",
-        CI: "1",
-        FORCE_COLOR: "1",
-        NO_COLOR: "1",
-      },
-      timeout: 10_000,
-    });
-  };
-
-  const clean = run('test("clean", () => {});');
-  assert.equal(clean.status, 0, clean.stderr);
-  assert.match(clean.stdout, /^bun test v/u);
-  assert.match(clean.stderr, /\nRan 1 test across 1 file\. \[/u);
-
-  const singleAssertion = run(
-    'test("one assertion", () => expect(1).toBe(1));'
+  assert.equal(validateBunTest(banner, filtered, junit, true).passed, 1);
+  assert.ok(validateBunTest(banner, filtered, junit, false).failure);
+  assert.ok(validateBunTest(banner, skipped, junit, true).failure);
+  assert.equal(
+    validateBunTest(banner, skipped, junit, false, [allowance]).passed,
+    1
   );
-
-  assert.equal(singleAssertion.status, 0, singleAssertion.stderr);
-  assert.match(singleAssertion.stderr, /\n 1 expect\(\) calls\n/u);
-
-  const many = run(
-    'for (let i = 0; i < 13; i++) test("pass " + i, () => expect(i).toBe(i));',
-    'test("another file", () => {});'
+  assert.ok(
+    validateBunTest(banner, skipped, junit, false, [
+      { ...allowance, files: ["/other.test.ts"] },
+    ]).failure
   );
-
-  assert.equal(many.status, 0, many.stderr);
-  assert.match(
-    many.stderr,
-    /\n 13 expect\(\) calls\nRan 14 tests across 2 files\. \[\d+(?:\.\d+)?m?s\]\n$/u
-  );
-
-  for (const [body, stream] of [
-    ['console.warn("unexpected smoke diagnostic")', "stderr"],
-    ['console.log("unexpected smoke diagnostic")', "stdout"],
-  ] as const) {
-    const dirty = run(`test("dirty", () => ${body});`);
-    assert.equal(dirty.status, 1, dirty.stderr);
-    assert.match(dirty[stream], /unexpected smoke diagnostic/u);
-    assert.match(dirty.stderr, /Bun emitted unexpected stdout or stderr/u);
-  }
-
-  const skipped = run('test.skip("skip", () => {});');
-  assert.equal(skipped.status, 1, skipped.stderr);
-  assert.match(skipped.stderr, /skipped="1"/u);
-
-  const failed = run(
-    'test("fails", () => { throw new Error("test failure"); });'
-  );
-
-  assert.equal(failed.status, 1, failed.stderr);
-  assert.match(failed.stderr, /^error: test failure$/mu);
-
-  const empty = run("");
-  assert.equal(empty.status, 1, empty.stderr);
-  assert.match(empty.stderr, /did not report any passing tests/u);
 });
 
-test("the dispatch satellite must report one complete test without diagnostics", () => {
-  const passed = `TAP version 13
-# Subtest: ${dispatchTitle}
-ok 1 - ${dispatchTitle}
+describe("validateNodeTest", () => {
+  const tap = `TAP version 13
+# Subtest: pass
+ok 1 - pass
   ---
-  duration_ms: 2.5
+  duration_ms: 0.12
   type: 'test'
   ...
 1..1
@@ -203,87 +136,168 @@ ok 1 - ${dispatchTitle}
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 3
+# duration_ms 5
 `;
 
-  assert.ok(cleanSatelliteTap(passed));
-  assert.ok(!cleanSatelliteTap(`${passed}unexpected output\n`));
-  assert.ok(!cleanSatelliteTap(passed.replace("# fail 0", "# fail 1")));
-  assert.ok(!cleanSatelliteTap(passed.replace("# pass 1", "# pass 0")));
-  assert.ok(!cleanSatelliteTap(passed.split("1..1")[0] ?? ""));
-});
+  const badSummary = "Node suite did not report a clean, non-empty pass.";
+  const badOutput = "Node emitted unexpected TAP output.";
 
-test("satellite output retains its bounded prefix and flags excess bytes", () => {
-  const output = captureSatelliteOutput();
-  const prefix = "a".repeat(32 * 1024);
+  const noTests = `TAP version 13
+1..0
+# tests 0
+# suites 0
+# pass 0
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5
+`;
 
-  output.append(Buffer.from(prefix));
-  assert.deepEqual(output.read(), { overflow: false, text: prefix });
-  output.append(Buffer.from("excess output"));
-  assert.deepEqual(output.read(), { overflow: true, text: prefix });
-});
-
-test("a second check in the generated dispatch test still checks odd slots", (t) => {
-  const marker = path.join(
-    mkdtempSync(path.join(tmpdir(), "directorate-test-pair-")),
-    dispatchPairMarker
-  );
-
-  t.after(() => rmSync(path.dirname(marker), { recursive: true }));
-  writeFileSync(marker, "");
-
-  const effect = pathToFileURL(createRequire(dispatchFile).resolve("effect"));
-
-  // Wrap the check import without changing the protected test or running its full case budget.
-  const setup = `
-    import {registerHooks} from "node:module";
-    registerHooks({resolve(specifier, context, next) {
-      const found = next(specifier, context);
-      if (specifier !== "./property.ts" || context.parentURL !== ${JSON.stringify(dispatchFile.href)}) return found;
-      const code = \`
-        import {check as original} from "\${found.url}";
-        import {Effect} from ${JSON.stringify(effect.href)};
-        export const check = (arbitrary, predicate, options) => {
-          const first = original(arbitrary, predicate, {...options, runs: 2});
-          if (process.send) return first;
-          return first.pipe(Effect.flatMap(() => {
-            let index = 0;
-            return original(arbitrary, () => {
-              if (index++ === 1) throw new Error("second check reached the odd slot");
-              return true;
-            }, {...options, runs: 2});
-          }));
-        };
-      \`;
-      return {shortCircuit:true, url: "data:text/javascript," + encodeURIComponent(code)};
-    }});
-  `;
-
-  const result = spawnSync(
-    process.execPath,
+  for (const [name, code, stdout, stderr, expected] of [
+    ["one passing test", 0, tap, "", undefined],
+    ["nonzero exit", 1, "", "", "exit 1"],
     [
-      `--env-file=${marker}`,
-      "--test",
-      "--test-reporter=tap",
-      "--test-timeout=60000",
-      `--test-name-pattern=^${dispatchTitle}$`,
-      fileURLToPath(dispatchFile),
+      "stderr",
+      0,
+      tap,
+      "unexpected diagnostic\n",
+      "Node emitted unexpected stderr.",
     ],
-    {
-      encoding: "utf-8",
-      env: {
-        ...process.env,
-        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(setup)}`,
-        NODE_TEST_CONTEXT: undefined,
-      },
-      timeout: 10_000,
-    }
-  );
-
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(
-    result.stdout,
-    /^ {2}error: 'second check reached the odd slot'$/mu
-  );
-  assert.doesNotMatch(result.stdout, /Dispatch pair evidence/u);
+    ["empty output", 0, "", "", badSummary],
+    ["zero tests", 0, noTests, "", badSummary],
+    ["failure", 0, tap.replace("# fail 0", "# fail 1"), "", badSummary],
+    [
+      "cancellation",
+      0,
+      tap.replace("# cancelled 0", "# cancelled 1"),
+      "",
+      badSummary,
+    ],
+    ["skip", 0, tap.replace("# skipped 0", "# skipped 1"), "", badSummary],
+    ["todo", 0, tap.replace("# todo 0", "# todo 1"), "", badSummary],
+    ["bad banner", 0, tap.replace("version 13", "version 12"), "", badOutput],
+    [
+      "logged diagnostic",
+      0,
+      tap.replace("# Subtest:", "# unexpected diagnostic\n# Subtest:"),
+      "",
+      badOutput,
+    ],
+    [
+      "warning",
+      0,
+      tap.replace(
+        "# Subtest:",
+        "# (node:1) Warning: unexpected diagnostic\n# Subtest:"
+      ),
+      "",
+      badOutput,
+    ],
+    ["extra line after the summary", 0, `${tap}\n`, "", badSummary],
+    [
+      "missing result",
+      0,
+      `TAP version 13\n${tap.slice(tap.indexOf("1..1"))}`,
+      "",
+      badOutput,
+    ],
+    ["incorrect test index", 0, tap.replace("ok 1", "ok 2"), "", badOutput],
+  ] as const) {
+    test(name, () => {
+      assert.equal(validateNodeTest(code, stdout, stderr), expected);
+    });
+  }
 });
+
+test.concurrent("real Node TAP passes clean output and rejects an exit-zero warning", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "directorate-node-reporter-"));
+
+  const probe = (name: string, body: string) => {
+    const file = path.join(dir, `${name}.test.mjs`);
+    writeFileSync(
+      file,
+      `import { test } from "node:test";\ntest("pass", () => {});\n${body}\n`
+    );
+
+    return run(["node", "--test", "--test-reporter=tap", file], dir);
+  };
+
+  try {
+    const [clean, warning] = await Promise.all([
+      probe("clean", ""),
+      probe("warning", 'process.emitWarning("unexpected diagnostic");'),
+    ]);
+
+    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+    assert.equal(
+      validateNodeTest(clean.status, clean.stdout, clean.stderr),
+      undefined
+    );
+    assert.equal(warning.status, 0, warning.stdout + warning.stderr);
+    assert.match(warning.stdout, /Warning: unexpected diagnostic/u);
+    assert.match(
+      validateNodeTest(warning.status, warning.stdout, warning.stderr) ?? "",
+      /unexpected TAP output/u
+    );
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}, 60_000);
+
+test.concurrent("the Bun CI CLI passes a clean multi-file suite and forwards a failing assertion", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "directorate-bun-reporter-"));
+
+  try {
+    const cli = fileURLToPath(new URL("ci-bun-test.ts", import.meta.url));
+
+    const probe = (name: string, ...bodies: string[]) => {
+      const files = bodies.map((body, index) => {
+        const file = path.join(dir, `${name}-${index}.test.ts`);
+
+        writeFileSync(
+          file,
+          `import { expect, test } from "bun:test";\n${body}\n`
+        );
+
+        return file;
+      });
+
+      // Bun agent mode already hides passing progress, masking regressions here.
+      const env = {
+        ...process.env,
+        AGENT: "0",
+        CI: "1",
+        FORCE_COLOR: "1",
+        NO_COLOR: "1",
+      };
+
+      return run([process.execPath, cli, ...files], dir, env);
+    };
+
+    const [clean, failed] = await Promise.all([
+      probe(
+        "clean",
+        'for (let i = 0; i < 13; i++) test("pass " + i, () => expect(i).toBe(i));',
+        'test("another file", () => {});'
+      ),
+      probe(
+        "failure",
+        'test("fails", () => { throw new Error("test failure"); });'
+      ),
+    ]);
+
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.match(clean.stdout, /^bun test v/u);
+    assert.match(
+      clean.stderr,
+      /\n 13 expect\(\) calls\nRan 14 tests across 2 files\. \[\d+(?:\.\d+)?m?s\]\n$/u
+    );
+
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.match(failed.stderr, /^error: test failure$/mu);
+    assert.match(failed.stderr, /bun test exit 1/u);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}, 60_000);

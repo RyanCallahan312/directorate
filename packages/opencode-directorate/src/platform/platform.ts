@@ -1,6 +1,3 @@
-// Platform: process and host capabilities with no review policy, and the OpenCode adapter. The slice's entry: the Node
-// layer, Git, Worktree, Host, ProcessIdentity, the host-record readers, the keyed lock, the process-wide Claims, the
-// Mailroom that fronts each activation's actors, the Station that runs each activation, and the tool adapter.
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -9,120 +6,34 @@ import { Effect, FileSystem, Layer, Option } from "effect";
 import type { Context } from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { nodeProcessIdentity } from "./process-identity.ts";
+import { nodeProcessIdentity } from "#platform/process-identity.ts";
 
 export {
   bindingClaim,
-  ClaimFamilySchema,
-  ClaimHolder,
-  claimKey,
-  ClaimKeySchema,
-  ClaimResultSchema,
-  Claims,
-  Fenced,
-  Granted,
-  HeldBy,
-  isGranted,
+  ChangeBulletin,
   reviewClaim,
-  shipClaim,
-} from "./claims.ts";
+  SessionHints,
+  writerCapabilities,
+  WriterClaims,
+} from "#platform/claims.ts";
 
-export type {
-  ClaimFamily,
-  ClaimKey,
-  ClaimResult,
-  YieldThunk,
-} from "./claims.ts";
-
-export { command } from "./command.ts";
+export { runChildCommand } from "#platform/command.ts";
 
 export {
   ChangeCodeSchema,
-  Git,
+  GitCommands,
+  GitHistory,
+  GitHub,
+  gitLayer,
+  GitListing,
   isDeletion,
   isRename,
   isRenameOrCopy,
   isTypechange,
   UnreadableFile,
-} from "./git.ts";
+} from "#platform/git.ts";
 
-export type { PullRequest } from "./git.ts";
-
-export { sha256 } from "./hash.ts";
-
-export { Host } from "./host.ts";
-
-export {
-  activity,
-  createdAt,
-  idleAt,
-  isFailed,
-  isIdle,
-  isInterrupted,
-  isOrphaned,
-  isRunning,
-  isShutdown,
-  isSucceeded,
-  isSynthetic,
-  isUserInput,
-  isUserStop,
-  locationKey,
-  turns,
-} from "./host-record.ts";
-
-export type { Activity } from "./host-record.ts";
-
-export { keyedLock, processLock } from "./keyed-lock.ts";
-
-export {
-  asHook,
-  AskTimedOut,
-  beforeHookDeadline,
-  ClaimContested,
-  CLOSE_DEADLINE,
-  HOOK_DEADLINE,
-  HookDeadlinePassed,
-  Mailroom,
-  MailroomClosed,
-  NotAdmitted,
-  pastHookDeadline,
-  RequestIdSchema,
-  TOOL_DEADLINE,
-  WriterStopped,
-} from "./mailroom.ts";
-
-export type { Channel, MailroomError, RequestId } from "./mailroom.ts";
-
-export { ProcessIdentity } from "./process-identity.ts";
-
-export {
-  LeaseUnavailable,
-  Leased,
-  oweEvent,
-  Refused,
-  isShipShare,
-  ServerElsewhere,
-  Station,
-  StationDuties,
-  stationDuties,
-  TappedAt,
-} from "./station.ts";
-
-export type { HostEvent } from "./station.ts";
-
-export {
-  actor,
-  adapter,
-  Gate,
-  isSubagentTool,
-  optional,
-  positiveInt,
-  str,
-  strArr,
-  ToolCatalog,
-} from "./tool.ts";
-
-export type { DefineTool } from "./tool.ts";
+export type { PullRequest } from "#platform/git.ts";
 
 export {
   IO_CONCURRENCY,
@@ -130,11 +41,69 @@ export {
   isDirectory,
   isFile,
   Worktree,
-} from "./worktree.ts";
+} from "#platform/git/worktree.ts";
 
-export type { LiveEntry } from "./worktree.ts";
+export type { LiveEntry } from "#platform/git/worktree.ts";
 
-/** The ambient `service` when one is provided, else `fallback`'s. */
+export { sha256 } from "#platform/hash.ts";
+
+export {
+  ActivationAdmission,
+  adaptHostCall,
+  Host,
+  hostCallFailed,
+  submitHostPrompt,
+} from "#platform/host.ts";
+
+export {
+  actorFromToolContext,
+  bindHostAdapter,
+  isSubagentTool,
+  optional,
+  positiveInt,
+  str,
+  strArr,
+  ToolCatalog,
+} from "#platform/host/adapter.ts";
+
+export type { DefineTool } from "#platform/host/adapter.ts";
+
+export {
+  beforeHookDeadline,
+  HOOK_DEADLINE,
+  HookDeadlinePassed,
+  pastHookDeadline,
+} from "#platform/host/hook-deadline.ts";
+
+export { isShutdown, isUserInput, isUserStop } from "#platform/host/records.ts";
+
+export { processLock } from "#platform/permits.ts";
+
+export {
+  KeyedActorFamily,
+  Mailroom,
+  WriterStopped,
+} from "#platform/mailroom.ts";
+
+export type { MailroomError } from "#platform/mailroom.ts";
+
+export { RequestIdSchema } from "#platform/mailroom/reply-channel.ts";
+
+export type { Channel, RequestId } from "#platform/mailroom/reply-channel.ts";
+
+export { ProcessIdentity } from "#platform/process-identity.ts";
+
+export {
+  Leased,
+  Refused,
+  ServerElsewhere,
+  Station,
+  StationDuties,
+  stationDuties,
+} from "#platform/station.ts";
+
+export type { HostEvent } from "#platform/station.ts";
+
 const ambientOr = <I, S, E, R>(
   service: Context.Key<I, S>,
   fallback: Layer.Layer<I, E, R>
@@ -157,7 +126,6 @@ const processLayer = ambientOr(
 
 const fileSystemLayer = ambientOr(FileSystem.FileSystem, NodeFileSystem.layer);
 
-/** Node's process, filesystem, path, and crypto services, and this process's identity. */
 export const nodeLayer = Layer.mergeAll(
   processLayer,
   NodeCrypto.layer,

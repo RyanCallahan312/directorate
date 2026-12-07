@@ -5,16 +5,16 @@
     "//#lint": {
       "outputs": []
     },
+    "//#test:tools": {
+      "dependsOn": ["@rc312/opencode-directorate#build"],
+      "outputs": []
+    },
     "//#fix": {
       "cache": false
     },
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".cache/build.tsbuildinfo"]
-    },
-    "dev": {
-      "cache": false,
-      "persistent": true
     },
     "typecheck": {
       "dependsOn": ["build"],

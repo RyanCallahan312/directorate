@@ -1,0 +1,65 @@
+import { Duration, Schema } from "effect";
+
+import { ServerElsewhere } from "#platform/platform.ts";
+import { LeaseTokenSchema } from "#records/lease/token.ts";
+
+export const leaseBeatInterval = Duration.seconds(15);
+
+export class LeaseGranted extends Schema.TaggedClass<
+  LeaseGranted,
+  { readonly brand: unique symbol }
+>()("Granted", { token: LeaseTokenSchema }) {}
+
+export class HeldElsewhere extends Schema.TaggedClass<
+  HeldElsewhere,
+  { readonly brand: unique symbol }
+>()("HeldElsewhere", {
+  host: Schema.optionalKey(Schema.String),
+  pid: Schema.Finite,
+}) {
+  get error() {
+    return this.host === undefined
+      ? new ServerElsewhere({ pid: this.pid })
+      : new ServerElsewhere({ host: this.host, pid: this.pid });
+  }
+}
+
+export const LeaseOutcomeSchema = Schema.Union([
+  LeaseGranted,
+  HeldElsewhere,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+export class LeaseUnplaced extends Schema.TaggedError<
+  LeaseUnplaced,
+  { readonly brand: unique symbol }
+>()("LeaseUnplaced", { message: Schema.String }) {}
+
+export class Placed extends Schema.TaggedClass<
+  Placed,
+  { readonly brand: unique symbol }
+>()("Placed", {}) {}
+
+export const PlacementSchema = Schema.Union([
+  Placed,
+  HeldElsewhere,
+  LeaseUnplaced,
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+export const LeaseInputSchema = Schema.Struct({
+  root: Schema.String,
+  token: LeaseTokenSchema,
+});
+
+export const HoldingContextSchema = Schema.Struct({
+  ...LeaseInputSchema.fields,
+  placement: Schema.optionalKey(Schema.toType(PlacementSchema)),
+});
+
+export const PlaceOutputSchema = Schema.toType(PlacementSchema);
+
+export const BeatOutputSchema = Schema.TaggedUnion({
+  LeaseKept: {},
+  LeaseLost: {},
+});
+
+export const VacateOutputSchema = Schema.Void;

@@ -1,47 +1,39 @@
-// Containment: the Review aggregate root, what is under review, frozen, and who has read which part of it. The slice's
-// entry: Sessions and the door, the read tools, capture and the drift check, sealed content, and repository paths.
 export {
   capture,
   changedBetween,
   changesSinceSeal,
-  repinned,
-  settled,
-} from "./capture.ts";
+  retryCaptureOnDrift,
+} from "#seal/capture.ts";
 
-export {
-  checkEvidence,
-  checkQuote,
-  depsOf,
-  inDependencyDir,
-  readable,
-} from "./content.ts";
+export { checkQuote, inDependencyDir, readable } from "#seal/content.ts";
 
-export { currentFingerprint, FreshnessUnchecked, resolveEnds } from "./ends.ts";
+export { checkEvidence, depsOf } from "#seal/evidence.ts";
 
-export type { Current } from "./ends.ts";
+export { currentFingerprint, FreshnessUnchecked } from "#seal/freshness.ts";
 
-export { RepoPath, RepoScope } from "./repo-path.ts";
+export type { Current } from "#seal/freshness.ts";
+
+export { RepoPath, RepoScope } from "#seal/repo-path.ts";
+
+export { resolveEnds } from "#seal/target-resolution.ts";
 
 export {
   BackgroundWrite,
   ProseSchema,
   ProtocolHold,
-  RecoveryWake,
-  ShipLink,
-  Takeover,
   ToolCall,
-} from "./door.ts";
+} from "#seal/door.ts";
 
 export {
-  done,
-  LaunchSchema,
-  ObservedSchema,
+  HookSessionRouting,
   openReview,
-  Sessions,
+  ReviewDoor,
+  SessionRouting,
   sessionsBase,
   takesPart,
-} from "./sessions.ts";
+  withBudgetFooter,
+} from "#seal/sessions.ts";
 
-export type { DoorReview, DoorStepError } from "./sessions.ts";
+export type { DoorReview, DoorStepError, Opened } from "#seal/sessions.ts";
 
-export { readTools } from "./tools.ts";
+export { readTools } from "#seal/tools.ts";

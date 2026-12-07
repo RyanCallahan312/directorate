@@ -1,0 +1,157 @@
+{
+  "host": {
+    "package": "@opencode/core",
+    "version": "2.4.4"
+  },
+  "observed": {
+    "activation": {
+      "activated": true,
+      "commandsWithoutSlash": true,
+      "contextHook": true,
+      "hasCommands": true,
+      "hasTools": true,
+      "permissionHook": true
+    },
+    "defaultPagination": [
+      {
+        "size": 100,
+        "hasNext": true,
+        "first": "pagination:000",
+        "last": "pagination:099"
+      },
+      {
+        "size": 1,
+        "hasNext": false,
+        "first": "pagination:100",
+        "last": "pagination:100"
+      }
+    ],
+    "enqueued": {
+      "deliveries": ["steer", "steer", "queue", "steer"],
+      "events": [
+        {
+          "type": "session.inbox.enqueued",
+          "id": "msg_first",
+          "text": "first"
+        },
+        {
+          "type": "session.inbox.enqueued",
+          "id": "msg_second",
+          "text": "second"
+        },
+        {
+          "type": "session.inbox.enqueued",
+          "id": "msg_first",
+          "text": "retried after cancellation"
+        }
+      ],
+      "history": {
+        "firstPromotion": ["msg_first"],
+        "pending": [],
+        "promoted": [
+          {
+            "id": "msg_first",
+            "text": "retried after cancellation",
+            "type": "synthetic"
+          },
+          {
+            "id": "msg_second",
+            "text": "second",
+            "type": "synthetic"
+          }
+        ]
+      },
+      "retained": "first"
+    },
+    "hooks": {
+      "permission": {
+        "message": "/first/second",
+        "sameEvent": true
+      },
+      "seen": [
+        "first:context:",
+        "second:context:first",
+        "first:permission:",
+        "second:permission:/first"
+      ],
+      "session": {
+        "sameEvent": true,
+        "system": [
+          {
+            "text": "first"
+          },
+          {
+            "text": "second"
+          }
+        ]
+      },
+      "disposed": true
+    },
+    "instructions": {
+      "after": [],
+      "before": [
+        {
+          "key": "directorate.witness",
+          "value": "replacement"
+        }
+      ],
+      "other": [
+        {
+          "key": "directorate.witness",
+          "value": "separate session"
+        }
+      ]
+    },
+    "registration": {
+      "command": "context-witness",
+      "tool": "context_witness"
+    },
+    "storage": {
+      "first": {
+        "entries": [
+          {
+            "key": "ship:a",
+            "value": {
+              "value": "first"
+            }
+          }
+        ],
+        "next": "ship:a"
+      },
+      "removed": null,
+      "second": {
+        "entries": [
+          {
+            "key": "ship:z",
+            "value": {
+              "value": "persisted"
+            }
+          }
+        ],
+        "next": null
+      },
+      "value": {
+        "value": "persisted"
+      }
+    },
+    "tool": {
+      "agent": "build",
+      "hasCallID": true,
+      "hasMessageID": true,
+      "progress": {
+        "callable": true,
+        "returnsEffect": true
+      },
+      "sessionID": "ses_witness",
+      "tool": {
+        "call": true,
+        "present": true
+      },
+      "text": "registered"
+    }
+  },
+  "inputs": {
+    "capture.mjs": "10d13b4ea8c0978f5dad3ce4aa6df8bca5a0a2eb90424363a9bd8676b808badb",
+    "probe.ts": "921b976918f9a2a5dd878401fac3e2f80dfc0e890a73e56286919967c2f0255c"
+  }
+}

@@ -31,6 +31,17 @@ new RuleTester().run(
 		invalid: [
 			{
 				filename: "src/runtime.ts",
+				code: 'import { makeIssueService } from "#issues/service.ts";',
+				errors: [
+					{
+						messageId: "serviceConstructorImport",
+						data: { name: "makeIssueService" },
+					},
+				],
+				output: null,
+			},
+			{
+				filename: "src/runtime.ts",
 				code: 'import { makeIssueService } from "./issue-service.ts";',
 				errors: [
 					{

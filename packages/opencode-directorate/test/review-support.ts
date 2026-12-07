@@ -1,34 +1,55 @@
+import { afterEach } from "bun:test";
 // What the review test files share: repositories to seal, seal and ledger builders, and the fake gh.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import * as fs from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { after, afterEach } from "node:test";
 
 import type { Plugin } from "@opencode/plugin/effect";
-import { ConfigProvider, DateTime, Effect, Layer, Schema } from "effect";
+import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
-import { Actor } from "../src/feature/agents/agent.ts";
-import { Entry, EntryIdSchema, Verdict } from "../src/feature/ledger/entry.ts";
-import { SettingsStore } from "../src/feature/settings/settings.ts";
-import { platformLayer } from "../src/index.ts";
-import type { Platform } from "../src/index.ts";
+import { Actor } from "../src/agents/agent.ts";
+import { platformLayer } from "../src/composition.ts";
+import type { Platform } from "../src/composition.ts";
+import { Entry, EntryIdSchema, Verdict } from "../src/ledger/entry.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
 import { Host } from "../src/platform/host.ts";
-import { StateRoot, Records } from "../src/records/records.ts";
+import {
+  CaptureArtifacts,
+  StateRoot,
+  Records,
+} from "../src/records/records.ts";
+import { reviewLayer } from "../src/review/bureau.ts";
+import type { Mode } from "../src/review/request.ts";
+import { SessionMarkers } from "../src/review/session-ports.ts";
 import { BackgroundWrite } from "../src/seal/door.ts";
 import { Seal } from "../src/seal/record.ts";
 import { Anchor, readerOf, Region } from "../src/seal/region.ts";
-import { RepoPath, RepoScope } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
-import { Sessions } from "../src/seal/sessions.ts";
-import type { Mode } from "../src/workflow/review/request.ts";
-import { bureauLayer } from "../src/workflow/review/review.ts";
-import { commandFixture, createSeal } from "./fixtures.ts";
-import { initFixtureRepo, repoTemplate } from "./git-fixture.ts";
+import { ReviewDoor } from "../src/seal/sessions.ts";
+import { SettingsStore } from "../src/settings/settings.ts";
+import {
+  cachedGitSpawnerLayer,
+  fakeCommandLayer,
+} from "./cached-git-spawner.ts";
+import { createSeal } from "./capture-fixtures.ts";
+import * as Test from "./effect-test.ts";
+import {
+  fixtureGit,
+  initFixtureRepo,
+  refreshFixtureIndex,
+  repoTemplate,
+} from "./git-fixture.ts";
 import { runPromise, verifyLogs } from "./logs.ts";
 
 afterEach(verifyLogs);
@@ -39,35 +60,40 @@ export const present = <T>(value: T | null | undefined): T => {
   return value;
 };
 
-export const {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync,
-} = fs;
-
 export const { join } = nodePath;
 
 export const windows = process.platform === "win32";
 
 export const state = mkdtempSync(join(tmpdir(), "directorate-state-"));
 
-const platformWithEnv = (env: Record<string, string>) =>
+const platformWithEnv = (
+  env: Record<string, string>,
+  spawner: Layer.Layer<
+    import("effect/process/ChildProcessSpawner").ChildProcessSpawner
+  > = cachedGitSpawnerLayer
+) =>
   platformLayer.pipe(
-    Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))
+    Layer.provide(
+      Layer.merge(
+        ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)),
+        spawner
+      )
+    )
   );
 
 /** The platform, with seals stored under this suite's temporary state directory. */
 export const testPlatform = platformWithEnv({ DIRECTORATE_STATE_DIR: state });
 
+export const scopedReviewTest = Test.scopedTestWith(testPlatform);
+
 export const run = <A, E>(effect: Effect.Effect<A, E, Platform>) =>
   runPromise(effect.pipe(Effect.provide(testPlatform)));
 
-export const withGh = (script: string) => {
-  const layer = testPlatform.pipe(Layer.provide(commandFixture("gh", script)));
+export const withGh = (stdout: () => string) => {
+  const layer = platformWithEnv(
+    { DIRECTORATE_STATE_DIR: state },
+    fakeCommandLayer("gh", () => ({ stdout: stdout() }))
+  );
 
   return <A, E>(effect: Effect.Effect<A, E, Platform>) =>
     runPromise(effect.pipe(Effect.provide(layer)));
@@ -77,7 +103,7 @@ export const withGh = (script: string) => {
 export const store = Effect.service(Records);
 
 export const diffFile = (s: Seal) =>
-  store.pipe(Effect.map((st) => st.diffFile(s)));
+  CaptureArtifacts.use((artifacts) => Effect.succeed(artifacts.diffFile(s)));
 
 /** The session of `lead`, the Liaison these tests seal as. */
 const LEAD_SESSION = SessionIdSchema.make("ses_lead");
@@ -116,14 +142,26 @@ export const stateRoot = (env: Record<string, string>) =>
 
 export const dirs: string[] = [state];
 
-after(() => {
+process.on("exit", () => {
   for (const d of dirs) {
     rmSync(d, { force: true, recursive: true });
   }
 });
 
-export const g = (dir: string, ...a: string[]) =>
-  execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" }).toString();
+export const g = (dir: string, ...a: string[]) => {
+  if (a[0] === "sparse-checkout") {
+    refreshFixtureIndex(dir);
+  }
+
+  return fixtureGit(dir, a, {
+    env: {
+      ...process.env,
+      GIT_AUTHOR_DATE: process.env["GIT_AUTHOR_DATE"] ?? "2026-01-01T00:00:00Z",
+      GIT_COMMITTER_DATE:
+        process.env["GIT_COMMITTER_DATE"] ?? "2026-01-01T00:00:00Z",
+    },
+  });
+};
 
 export const MATH =
   "export function div(a: number, b: number) {\n  return a / b\n}\n";
@@ -139,34 +177,76 @@ export const write = (dir: string, p: string, c: string | Buffer) => {
 };
 
 const repoDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), "directorate-repo-"));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "directorate-repo-")));
   dirs.push(dir);
 
   return dir;
 };
 
-const initRepo = (dir: string, files: Record<string, string | Buffer>) => {
-  initFixtureRepo(dir);
-
-  for (const [p, c] of Object.entries(files)) {
-    write(dir, p, c);
-  }
-
+const commitFixture = (dir: string) => {
   g(dir, "add", ".");
-  g(dir, "commit", "-qm", "init");
+  fixtureGit(dir, ["commit", "-qm", "init"], {
+    env: {
+      ...process.env,
+      GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
+      GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
+    },
+  });
 };
 
-const defaultRepo = repoTemplate(repoDir, (dir) => initRepo(dir, defaultFiles));
+export const scratchRepo = Effect.fnUntraced(function* scratchRepo(
+  files: Readonly<Record<string, string | Uint8Array>> = defaultFiles
+) {
+  const dir = yield* Test.makeScratchDir("directorate-repo-", {
+    realPath: true,
+  });
 
-export const repo = (files?: Record<string, string | Buffer>): string => {
-  if (files === undefined) {
-    return defaultRepo();
-  }
-
-  const dir = repoDir();
-  initRepo(dir, files);
+  initFixtureRepo(dir);
+  yield* Test.writeTree(dir, files);
+  commitFixture(dir);
 
   return dir;
+});
+
+const templates = new Map<string, () => string>();
+
+export const repo = (
+  files: Record<string, string | Buffer> = defaultFiles
+): string => {
+  const contents = Object.entries(files).toSorted(([a], [b]) =>
+    a < b ? -1 : Number(a !== b)
+  );
+
+  const hash = new Bun.CryptoHasher("sha256");
+
+  for (const [name, value] of contents) {
+    const bytes = Buffer.from(value);
+    hash.update(JSON.stringify([name, bytes.length]));
+    hash.update(bytes);
+  }
+
+  const key = `review-repo:${hash.digest("hex")}`;
+
+  let template = templates.get(key);
+
+  if (template === undefined) {
+    template = repoTemplate(
+      repoDir,
+      (dir) => {
+        initFixtureRepo(dir);
+
+        for (const [file, content] of Object.entries(files)) {
+          write(dir, file, content);
+        }
+
+        commitFixture(dir);
+      },
+      key
+    );
+    templates.set(key, template);
+  }
+
+  return template();
 };
 
 export const directoryLink = (target: string, link: string) =>
@@ -189,7 +269,7 @@ export const makeExecutable = (dir: string, file: string) => {
   if (windows) {
     g(dir, "update-index", "--chmod=+x", "--", file);
   } else {
-    fs.chmodSync(join(dir, file), 0o755);
+    chmodSync(join(dir, file), 0o755);
   }
 };
 
@@ -208,10 +288,11 @@ export const refuter = Actor.make({
   session: SessionIdSchema.make("ses_ref"),
 });
 
-export const local = async (dir: string, mode: Mode = "default") =>
-  await run(
-    createSeal({ mode, owner: lead, repo: dir, target: { kind: "local" } })
-  );
+export const captureLocal = (dir: string, mode: Mode = "default") =>
+  createSeal({ mode, owner: lead, repo: dir, target: { kind: "local" } });
+
+export const local = (dir: string, mode: Mode = "default") =>
+  run(captureLocal(dir, mode));
 
 /** Fixture timestamp. */
 export const T0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -243,34 +324,20 @@ export const entry = (id: string, o: Partial<Entry> = {}) =>
     ...o,
   });
 
-export const decodePath = Schema.decodeOption(RepoPath);
-
-export const decodeScope = Schema.decodeOption(RepoScope);
-
-export const duplicateOf = (of: string) =>
-  Verdict.make({
-    at: T0,
-    by: refuter,
-    evidence: ["a:1"],
-    of: EntryIdSchema.make(of),
-    rationale: "",
-    verdict: "duplicate",
-  });
-
 /** The live Review bureau over a host no write here reaches: the door's commands run on each review's actor. */
 export const withBureau = <A, E>(
-  effect: Effect.Effect<A, E, Platform | Sessions>
+  effect: Effect.Effect<A, E, Platform | ReviewDoor>
 ): Effect.Effect<A, E, Platform> =>
   effect.pipe(
-    Effect.provide(Layer.fresh(bureauLayer)),
+    Effect.provide(Layer.fresh(reviewLayer)),
     // SAFETY: a background write's door reaches the store and the clock, never the host.
     Effect.provideService(Host, Object.create(null) as Plugin.Context)
   );
 
 /** A background write through the door that runs `body` before it saves nothing. */
 export const doorWrite = <E>(sealId: SealId, body: Effect.Effect<void, E>) =>
-  Sessions.use((sessions) =>
-    sessions.mutate(sealId, BackgroundWrite.make({}), () =>
+  ReviewDoor.use((door) =>
+    door.mutate(sealId, BackgroundWrite.make({}), () =>
       body.pipe(Effect.as({ out: undefined }))
     )
   );
@@ -288,6 +355,6 @@ export const confirmedBy = (by: Actor, evidence: string[]) =>
 
 /** The seal a fresh bureau, as after a plugin reload, finds recorded on a session. */
 export const recordedBy = (sessionID: SessionId) =>
-  Sessions.use((s) => s.recordedSeal(sessionID)).pipe(
-    Effect.provide(Layer.fresh(bureauLayer))
+  SessionMarkers.use((markers) => markers.recordedMarker(sessionID)).pipe(
+    Effect.provide(Layer.fresh(reviewLayer))
   );

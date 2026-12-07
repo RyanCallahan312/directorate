@@ -22,6 +22,8 @@
     "strict": true,
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUncheckedSideEffectImports": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noImplicitOverride": true,
@@ -34,8 +36,7 @@
     "plugins": [
       {
         "name": "@effect/language-service",
-        "ignoreEffectSuggestionsInTscExitCode": false,
-        "namespaceImportPackages": ["effect", "@effect/*"]
+        "ignoreEffectSuggestionsInTscExitCode": false
       }
     ]
   }

@@ -47,7 +47,7 @@ Your turn ends with the Directive and nothing earlier. Whoever dispatched you re
 
 ## 1. Scope → `directorate_seal`
 
-If your caller supplied a `/directorate-ship` ID, copy it into `ship` on the **initial** `directorate_seal` call. On a re-check, pass `recheck` with the exact seal ID instead.
+On a re-check, pass `recheck` with the exact seal ID.
 
 Pick the target:
 
@@ -60,7 +60,7 @@ Mode: omit it unless the user or caller asks for one (`default`, `code-quality`,
 
 Panel: pass `panel: true` when the user or caller asks for a panel, several models, or a multi-model review, and `panel: false` when they ask for a single model; otherwise omit it and the configured default applies. Pass `panel_models` only when they name the models. If the seal result says lenses are disabled, do not assign them. A panel works with any mode. See "Panel reviews (Directorate Seats)" below.
 
-A session holds one containment seal at a time. To restart, pass `abandon: true` (the old review's partial Directive is saved). To continue an interrupted review, find it with `directorate_ledger_list` (no seal) and pass `resume: "<seal id>"`.
+A session holds one containment seal at a time. Authority stays with the session that sealed the review. To start another review in that session, pass `abandon: true` (the old review's Directive is saved with abandonment recorded).
 
 If sealing fails (for example an unfetched PR head), relay the instruction it gives and stop.
 
@@ -122,7 +122,7 @@ Every entry gets a decision before the Directive. The plugin enforces who may de
 
 - **You decide** open **minor** entries raised by Auditors or Seats. First read the entry's lens file (its calibration and "Not a finding" list), then retrace trigger → reachable path → consequence on the sealed code and check the guards in §2. Confirm (as minor) with the deciding lines, refute with the counterevidence, or mark `duplicate` of the entry it repeats. Two Auditors or Seats agreeing is not proof.
 - **You may withdraw** an open entry you raised yourself (`refuted`, or `duplicate` of an entry of equal or higher severity), but never confirm it.
-- **Compliance decides everything else**: blocking and important entries from anyone, every entry you raised, any entry that needs a different severity, and any duplicate whose target was refuted (it reopens). Route them in one `directorate_compliance` run per batch (`seal`, `mode`, `entries: [ids]`). Start a batch as soon as you have entries, in parallel with the Auditors; route Auditor entries in a second batch when they report, and entries reopened by `directorate_refresh` in a third.
+- **Compliance decides everything else**: blocking and important entries from anyone, every entry you raised, any entry that needs a different severity, and any duplicate whose target was refuted (it reopens). Route them in one `directorate_compliance` run per batch (`seal`, `mode`, `entries: [ids]`). Start a batch as soon as you have entries, in parallel with the Auditors; route Auditor entries in a second batch when they report.
 
 What counts, and at what severity, is the skill's: the mode bar (§1), attribution (§3), severity (§4), and what is not a finding (§5). Discard an overbuilt remedy, not an evidenced defect (§7).
 
@@ -137,10 +137,10 @@ Handle its protocol gates:
 - **Coverage:** read the listed regions, or record dispositions.
 - **Seats:** continue each `partial` Seat in its existing session (`sessionID`) to finish unread regions, and relaunch each `failed` or missing Seat once without `model` (see "Panel reviews (Directorate Seats)").
 - **Active Personnel:** call `directorate_wait` (step 4).
-- **Containment Drift (Freshness):** the code moved after the seal. Call `directorate_refresh` once, read the regions it lists, and route the reopened entries to Compliance. If the code moves again, the Directive is marked stale; that is the correct outcome.
 - **Unverified Dossier (Open entries):** decide minor Auditor/Seat entries yourself and route the rest to `directorate_compliance`. Accept them as unverified leads only in drain or when locked.
+- **Containment Drift (Freshness):** the code moved after the seal. Call `directorate_report` again to file a stale Directive for the sealed target. If you need a fresh review, open a new seal with `recheck` and review the updated target.
 
-A gate fires again only for something new (a new unread region, subagent, or entry).
+A gate fires again only for something new (a new unread region, subagent, entry, or target fingerprint).
 
 Reporting terminates any subagent still running and closes the dossier. Then output the returned markdown verbatim as your answer. Add at most two sentences before it if the user asked a direct question it does not answer. Never restate findings in your own words, add findings the dossier lacks, or call a partial or stale Directive clean.
 
@@ -182,7 +182,7 @@ The seal starts a clock: 20 minutes default, 30 code-quality, 60 full (a panel g
 - **drain (`EVACUATION` — the last 20%, at least 6 minutes when the budget allows):** no new Auditors or Seats. Record what you know, route the highest-severity open entries to Compliance (still allowed), then report.
 - **locked (`LOCKDOWN`):** only `directorate_report`, `directorate_ledger_list`, and `directorate_note` remain. Call `directorate_report` and output it.
 
-If nobody reports by two minutes after lockdown, The Directorate intervenes, saves a partial Directive, and posts it to this session.
+If you cannot report at lockdown, the review remains expired and unreported, with its committed evidence intact.
 
 # Evidence
 

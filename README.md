@@ -10,35 +10,43 @@ Install Git and run `mise install` to install the pinned Bun and Node.js version
 
 ```sh
 bun install --frozen-lockfile
-bun run check       # lint, format check, build, typecheck, and test the workspaces
-bun run build       # build the workspaces
-bun run dev         # start workspace development processes
+bun run check       # lint, format check, build, typecheck, fast tests, tools tests, and control checks
+bun run build       # build the Desktop and TUI plugin bundles
+bun run typecheck   # TypeScript and Effect language-service diagnostics
 bun run format      # apply formatting and safe lint fixes
+bun run ci          # full local verification gate before merge
 ```
+
+See [`AGENTS.md`](AGENTS.md) and [`packages/opencode-directorate/test/README.md`](packages/opencode-directorate/test/README.md) for the fast inner-loop test commands (`test:file`, `test:changed`, `controls --changed`) and test suites. See [`packages/opencode-directorate/ARCHITECTURE.md`](packages/opencode-directorate/ARCHITECTURE.md) and [`packages/opencode-directorate/src/AGENTS.md`](packages/opencode-directorate/src/AGENTS.md) for slice boundaries, live machines, and modeling rules.
 
 ## Dogfood in OpenCode
 
-After `bun run build`, launch `opencode` from the workspace root. The project config loads the local plugin, which registers its bundled agents and skill. Try: “Use The Directorate to review my local changes in default mode with one model.” Use `/directorate-configure` to change settings for this project.
+Run `bun run build`, then add `<repo>/packages/opencode-directorate` to `plugins` and set `experimental.subagent_depth` to at least `2` (`3` recommended) in `~/.config/opencode/opencode.jsonc` (or a local `opencode.jsonc`). Launch `opencode` from any Git repository (or run `/reload` after edits; re-run `bun run build` first after TUI or Desktop settings UI edits, and restart OpenCode when switching plugin versions).
+
+Try `/directorate-review --scope local` or “Use The Directorate to review my local changes in default mode with one model.” Use `/directorate-configure` to change global or project settings (this repository's project overrides live in `.opencode/directorate.json`).
+
+## Workspace conventions
 
 Add workspace packages under `packages/`. TypeScript packages can extend `tsconfig.base.json`.
 
-Install patches TypeScript for Effect diagnostics. The root Oxlint config enables the Effect-specific rules, and the [`effect-ts` agent skill](.agents/skills/effect-ts/SKILL.md) documents the installed API and conventions. Declare `effect` in each workspace package that uses it; the root dev dependency supports the skill's checks.
+Use `bun run typecheck` for TypeScript and Effect language-service diagnostics (`effect-tsgo`; suggestions also fail exit code). The root Oxlint config enables Ultracite, Effect, `@xstate/effect`, and Directorate modeling and module-boundary rules (`tools/oxlint/directorate/`), and the [`effect-ts` agent skill](.agents/skills/effect-ts/SKILL.md) documents the installed Effect 4 API and conventions. Shared dependency versions live in the root `package.json` under `catalog`. Use `"catalog:"` in each manifest that needs one, then run `bun install` after changing a catalog version.
 
 ## Publish to npm
 
-For changes that should appear in the next release, run `bun run changeset` and commit the Markdown file it creates. When preparing a release, run `bun run changeset version` from the workspace root to bump the package version and update the changelog. Match the plugin's workspace version in `bun.lock` to its new version in `package.json` and review the changes before packing.
+Run `bun run changeset` for user-facing changes and commit the file it creates. To cut a release, run `bun run changeset version`, update `bun.lock` for the new workspace version, and commit the reviewed version and changelog changes.
 
-The plugin's `prepack` script builds the Desktop bundle automatically.
-
-```sh
-bun install --frozen-lockfile
-npm pack --workspace @rc312/opencode-directorate
-```
-
-Install the resulting `.tgz` in a scratch environment and verify it loads in OpenCode. With an npm account authorized to publish the package, publish that same artifact:
+From that clean commit, qualify the release on macOS or glibc Linux (arm64 or x64) with the pinned Bun and Node.js versions, Git, Python 3, and npm registry access:
 
 ```sh
-npm publish ./rc312-opencode-directorate-0.2.2.tgz --access public
+bun run prepare:release
 ```
 
-Use the tarball name that matches the version you packed.
+The command runs full local CI, packs once via `prepack`, and installs the archive with Bun in a fresh consumer outside the checkout. It checks the installed package and dependency origins, a real filesystem operation, and the supported entrypoints and migration. It also installs the pinned OpenCode host from npm and drives the TUI against a private server through discovery, settings save, RPC readback, and exit. Normal `bun run check` and `bun run ci` do not run this live release smoke.
+
+The command prints an absolute tarball path and a receipt path under `.cache/`. The receipt binds the source commit, package and dependency versions, OpenCode version, stage outcomes, and tarball SHA-256. With a publishing-authorized npm account, explicitly publish from that receipt (`RECEIPT` is the printed receipt path):
+
+```sh
+bun run prepare:release --publish "$RECEIPT"
+```
+
+Publication rechecks the clean commit, required stages, and archive digest before passing the same tarball to npm. For a local scratch install, use `bun add /absolute/path/to/the-verified.tgz`. The [OpenCode installation instructions](packages/opencode-directorate/README.md#install) are for the published npm package.
