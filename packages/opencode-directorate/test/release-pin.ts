@@ -22,7 +22,7 @@ export const releasePin = {
     },
     upgrade: true,
   } satisfies Compatibility,
-  opencode: "2.4.5",
+  opencode: "2.4.6",
   ref: "refs/tags/v0.2.2",
 } as const;
 
