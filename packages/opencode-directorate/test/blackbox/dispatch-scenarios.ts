@@ -70,14 +70,18 @@ export const ResumeStep = Schema.TaggedStruct("Resume", {
 export const TickStep = Schema.TaggedStruct("Tick", {});
 
 /** A child's execution begins with a tool call and ends, in the same millisecond; the plugin hears the end if `told`. */
-const TurnStep = Schema.TaggedStruct("Turn", {
+export const TurnStep = Schema.TaggedStruct("Turn", {
   ending: EndingSchema,
   session: SessionNameSchema,
   told: Schema.Boolean,
 });
 
+/** The Liaison waits or files: the review settles runs the host records as finished whose end it never heard. */
+export const LookStep = Schema.TaggedStruct("Look", {});
+
 /** A host step the plugin may hear live. */
 const LiveSchema = Schema.Union([
+  LookStep,
   ReturnedStep,
   EnqueueStep,
   DeliverStep,
@@ -155,6 +159,7 @@ export const HostEnd = Schema.TaggedStruct("HostEnd", {
 });
 
 export const HostStepSchema = Schema.Union([
+  LookStep,
   ReturnedStep,
   InboxMove,
   HostEnd,
@@ -187,6 +192,7 @@ export const hostStepsOf = (cmd: Generated): readonly HostStep[] =>
       HostEnd.make({ ending, session, told: true }),
     ],
     Enqueue: () => [own("Enqueue", true)],
+    Look: (look) => [look],
     Foreign: ({ action }) => [
       InboxMove.make({ action, item: "foreign", told: true }),
     ],
@@ -255,6 +261,7 @@ const missed = Arbitrary.map(
  */
 const liveCommand = weighted<Generated>(
   [1, Arbitrary.schema(TickStep)],
+  [3, Arbitrary.schema(LookStep)],
   [2, Arbitrary.schema(ReturnedStep)],
   [1, Arbitrary.schema(EnqueueStep)],
   [1, Arbitrary.schema(DeliverStep)],

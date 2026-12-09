@@ -16,6 +16,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { settleFromHost } from "../src/dispatch/reconcile.ts";
 import { Ledger } from "../src/ledger/entry.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -30,10 +31,15 @@ import {
   hostStepsOf,
   InboxMove,
   LaunchStep,
+  LookStep,
   MAX_AFTER,
+  MissedStep,
+  ResumeStep,
   ReturnedStep,
   scenarios,
+  TickStep,
   TraceStepSchema,
+  TurnStep,
 } from "./blackbox/dispatch-scenarios.ts";
 import type {
   EndingSchema,
@@ -43,7 +49,6 @@ import type {
   InboxAction,
   ItemNameSchema,
   ReturnSchema,
-  ResumeStep,
   Scenario,
   SessionNameSchema,
   TraceStep,
@@ -346,10 +351,57 @@ const expectResume = (
     : {};
 };
 
+/**
+ * A look at the host settles a running fresh run alone in its session once the host records an execution of it,
+ * started since the run, ended strictly later as succeeded or failed; it never settles a follow-up or a shared session.
+ */
+const expectLook = (pre: Rows, model: Model, host: FakeHost): Expectation => {
+  const expectation: Expectation = {};
+
+  for (const call of CALL_NAMES) {
+    const row = pre.get(call);
+    const started = model.launched.get(call);
+
+    if (
+      row?.status !== "running" ||
+      row.session === undefined ||
+      started === undefined ||
+      CALLS[call].followUp ||
+      CALL_NAMES.some(
+        (other) => other !== call && pre.get(other)?.session === row.session
+      )
+    ) {
+      continue;
+    }
+
+    const { busy, idle, outcome, parent } = host.record(row.session);
+
+    if (
+      busy !== undefined &&
+      idle !== undefined &&
+      busy < idle &&
+      started <= busy &&
+      parent === LEAD &&
+      (outcome === "succeeded" || outcome === "failed")
+    ) {
+      expectation[call] = [withStatus(row, settledAs(outcome))];
+    }
+  }
+
+  return expectation;
+};
+
 /** What a live step may do to each run, given the saved runs before it and the evidence the plugin has heard. */
-const expectLive = (cmd: HostStep, pre: Rows, model: Model, at: number) =>
+const expectLive = (
+  cmd: HostStep,
+  pre: Rows,
+  model: Model,
+  at: number,
+  host: FakeHost
+) =>
   HostStepSchema.match(cmd, {
     HostEnd: (end) => expectEnd(end, pre, model, at),
+    Look: () => expectLook(pre, model, host),
     InboxMove: (move) => expectInbox(move, pre, model),
     Resume: (resume) => expectResume(resume, pre),
     Returned: (returned) => expectReturned(returned, pre),
@@ -628,10 +680,20 @@ const applyResume = Effect.fnUntraced(function* resumed(
 
 const tick = TestClock.adjust("1 millis").pipe(Effect.as(true));
 
+/** The look directorate_wait and directorate_report take at the host before they go on. */
+const applyLook = Effect.fnUntraced(function* look(world: World) {
+  const seal = yield* world.plugin.load(SEAL);
+
+  yield* settleFromHost(seal).pipe(world.plugin.provide);
+
+  return true;
+});
+
 /** Applies a live step to the host and the plugin; false if it does not apply in this state (then nothing happens). */
 const applyLive = (world: World, cmd: HostStep) =>
   HostStepSchema.match(cmd, {
     HostEnd: (end) => applyEnd(world, end),
+    Look: () => applyLook(world),
     InboxMove: (move) => applyInbox(world, move),
     Resume: (resume) => applyResume(world, resume),
     Returned: (returned) => applyReturned(world, returned),
@@ -669,7 +731,7 @@ const liveStep = Effect.fnUntraced(function* step(
   label: string
 ) {
   const { model, rows: pre } = world;
-  const expectation = expectLive(cmd, pre, model, yield* now);
+  const expectation = expectLive(cmd, pre, model, yield* now, world.host);
 
   if (!(yield* applyLive(world, cmd))) {
     model.trace.push(`${label} ${describe(cmd)} (does not apply: skipped)`);
@@ -789,6 +851,7 @@ const runStep = (world: World, step: TraceStep, label: string) =>
       Enqueue: live,
       Foreign: live,
       Launch: (launched) => setupStep(world, launched, label),
+      Look: live,
       Missed: live,
       Recover: ({ during }) =>
         Effect.forEach(
@@ -1045,6 +1108,58 @@ test("one execution settles every input it drained: the run in progress and the 
       assert.deepEqual(statuses(rows), {
         c1: "completed @ses_a",
         c2: "completed @ses_a inbox=msg_followup delivered",
+        c3: "running @ses_b",
+      });
+    })
+  ));
+
+test("a look at the host settles a fresh run whose end the plugin missed, but never the follow-up sharing its session", () =>
+  runPromise(
+    Effect.gen(function* missedThenLooked() {
+      // The child works a millisecond, and the plugin misses its end.
+      const missedTurn = [
+        ResumeStep.make({ session: "A" }),
+        TickStep.make({}),
+        MissedStep.make({
+          step: EndStep.make({ ending: "succeeded", session: "A" }),
+        }),
+      ];
+
+      // In one millisecond the host's record cannot tell an end from a start that follows it: no look settles it.
+      const sameMillisecond = yield* runScenario({
+        after: [],
+        before: [
+          TurnStep.make({ ending: "succeeded", session: "A", told: false }),
+          LookStep.make({}),
+        ],
+      });
+
+      assert.equal(statuses(sameMillisecond.rows)["c1"], "running @ses_a");
+
+      const alone = yield* runScenario({
+        after: [],
+        before: [...missedTurn, LookStep.make({})],
+      });
+
+      assert.deepEqual(statuses(alone.rows), {
+        c1: "completed @ses_a",
+        c2: "launching @ses_a",
+        c3: "running @ses_b",
+      });
+
+      const shared = yield* runScenario({
+        after: [
+          EnqueueStep.make({}),
+          DeliverStep.make({}),
+          ...missedTurn,
+          LookStep.make({}),
+        ],
+        before: [],
+      });
+
+      assert.deepEqual(statuses(shared.rows), {
+        c1: "running @ses_a",
+        c2: "running @ses_a inbox=msg_followup delivered",
         c3: "running @ses_b",
       });
     })

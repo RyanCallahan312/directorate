@@ -1,4 +1,5 @@
 import { dispatchAgents } from "./catalog/dispatch-agents.ts";
+import { dispatchSettlement } from "./catalog/dispatch-settlement.ts";
 import { host } from "./catalog/host.ts";
 import { mailroom } from "./catalog/mailroom.ts";
 import { p1Coverage } from "./catalog/p1-coverage.ts";
@@ -31,6 +32,7 @@ export const controls = [
   packageContract,
   ...p1Coverage,
   ...dispatchAgents,
+  ...dispatchSettlement,
   ...host,
   ...mailroom,
   ...records,

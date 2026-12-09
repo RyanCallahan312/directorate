@@ -1,5 +1,4 @@
-import { Match, Schema } from "effect";
-import type { DateTime } from "effect";
+import { DateTime, Match, Schema } from "effect";
 import { initialTransition } from "xstate";
 
 import { settlement } from "#dispatch/machine/machine.ts";
@@ -7,12 +6,14 @@ import { isRestoredLaunch, stepRun } from "#dispatch/machine/selectors.ts";
 import type { SettlementEvent } from "#dispatch/machine/selectors.ts";
 import { EndEvidenceCases, endsRun } from "#dispatch/protocol.ts";
 import type { EndEvidence } from "#dispatch/protocol.ts";
+import { isDispatchRunning } from "#dispatch/run.ts";
 import type {
   Dispatch,
   ReturnStatusSchema,
   TerminalStatus,
 } from "#dispatch/run.ts";
 import type { CallId, MessageId, SessionId } from "#platform/host-id.ts";
+import type { HostExecutionEnd } from "#platform/platform.ts";
 import type { Seal } from "#seal/record.ts";
 
 const EndMarkerSchema = Schema.Literals(["idle", "execution"]);
@@ -160,4 +161,45 @@ export const returned = (
     child: (next ?? seal).children.find((c) => c.call === call)?.session,
     seal: next,
   };
+};
+
+const sharesSession = (seal: Seal, run: Dispatch) =>
+  seal.children.some((other) => other !== run && other.session === run.session);
+
+/** Running fresh runs alone in their session: a continuation or a reused session settles only from its own events. */
+export const hostSettleable = (seal: Seal) =>
+  seal.children.filter(
+    (run) =>
+      isDispatchRunning(run) &&
+      run.session !== undefined &&
+      !run.followUp &&
+      !sharesSession(seal, run)
+  );
+
+/** Whether the host's settled execution is this run's own: a child of the review's owner, started since the run. */
+export const hostEnds = (seal: Seal, run: Dispatch, end: HostExecutionEnd) =>
+  end.parent === seal.ownerSession &&
+  DateTime.toEpochMillis(run.startedAt) <=
+    DateTime.toEpochMillis(end.startedAt);
+
+export const settledFromHost = (
+  seal: Seal,
+  call: CallId,
+  end: HostExecutionEnd
+) => {
+  const run = hostSettleable(seal).find((r) => r.call === call);
+  const session = run?.session;
+
+  if (!run || !session || !hostEnds(seal, run, end)) {
+    return;
+  }
+
+  const evidence = EndEvidenceCases.Execution.make({
+    endedAt: end.endedAt,
+    status: end.succeeded ? "completed" : "failed",
+  });
+
+  return settle(seal, (r) =>
+    r === run ? { evidence, latest: true, session, type: "end" } : undefined
+  );
 };

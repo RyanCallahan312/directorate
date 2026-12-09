@@ -1,6 +1,7 @@
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Option, Ref, Schema, Stream } from "effect";
 
 import { ReviewObservation } from "#dispatch/ports.ts";
+import { keepSettlingFromHost } from "#dispatch/reconcile.ts";
 import { outstandingDispatches } from "#dispatch/run.ts";
 import {
   finishedSince,
@@ -9,13 +10,15 @@ import {
   waitSummary,
 } from "#dispatch/wait-summary.ts";
 import { actorFromToolContext, str } from "#platform/platform.ts";
-import type { DefineTool } from "#platform/platform.ts";
+import type { DefineTool, Host } from "#platform/platform.ts";
 import { Records, ReportReader, sealIdOf } from "#records/records.ts";
 import { budget, isLocked } from "#review/window.ts";
 import { ReviewDoor, ToolCall, withBudgetFooter } from "#seal/seal.ts";
 
 export const waitTool = (
-  tool: DefineTool<ReviewDoor | ReviewObservation | Records | ReportReader>
+  tool: DefineTool<
+    Host | ReviewDoor | ReviewObservation | Records | ReportReader
+  >
 ) => {
   tool({
     description:
@@ -50,12 +53,17 @@ export const waitTool = (
         return yield* withBudgetFooter(start, LOCKED_WAIT_REPLY);
       }
 
+      const latest = yield* Ref.make(start);
+
+      const followed = observation.observe(start.id).pipe(
+        Stream.tap((seen) => Ref.set(latest, seen.seal)),
+        Stream.takeUntil((seen) => isWaitReady(waiting, phase, seen)),
+        Stream.runLast,
+        Effect.withSpan("directorate_wait.follow")
+      );
+
       const { phase: phaseNow, seal } = Option.getOrElse(
-        yield* observation.observe(start.id).pipe(
-          Stream.takeUntil((seen) => isWaitReady(waiting, phase, seen)),
-          Stream.runLast,
-          Effect.withSpan("directorate_wait.follow")
-        ),
+        yield* Effect.raceFirst(followed, keepSettlingFromHost(latest)),
         () => ({ phase, seal: start })
       );
 

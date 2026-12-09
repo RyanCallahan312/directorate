@@ -2,7 +2,7 @@ import { test } from "bun:test";
 // A review's subagent runs: who may dispatch them, how their events reach the review, and launches it stops.
 import assert from "node:assert/strict";
 
-import { Effect, FileSystem, Option, Path } from "effect";
+import { DateTime, Effect, FileSystem, Option, Path } from "effect";
 
 import { readText, runScoped, scopedTest } from "../effect-test.ts";
 import {
@@ -404,6 +404,63 @@ test("a linked child can complete after a clean plugin reload", async () => {
   await settled(undefined, testSignal());
   const completed = await runScoped(readSealJson(seal));
   assert.equal(present(completed.children[0]).status, "completed");
+});
+
+test("directorate_report settles a child the host finished before its claim linked it, so its gates do not hold on it", async () => {
+  const { S, bus, call, hooks } = await harness(repo());
+
+  const { content } = await call("directorate_seal", {
+    target: { kind: "local" },
+  });
+
+  const seal = sealOf(content);
+
+  const event: ToolBeforeEvent = {
+    agent: "directorate_liaison",
+    id: "lost",
+    input: { agent: "directorate_auditor", description: "lost", prompt: "q" },
+    sessionID: S("lead"),
+    tool: "subagent",
+  };
+
+  await present(hooks["tool.execute.before"])(event);
+
+  const started = Date.now();
+  testWorld().parents.set(S("lost"), S("lead"));
+  testWorld().sessionRecords.set(S("lost"), {
+    outcome: "succeeded",
+    time: {
+      busy: DateTime.makeUnsafe(started + 1),
+      idle: DateTime.makeUnsafe(started + 2),
+    },
+  });
+  // The child's idle arrives before its claim: no run of the review is linked to it yet.
+  await bus.emit({ data: { sessionID: S("lost") }, type: "session.idle" });
+  await bus.emit({
+    data: {
+      agent: "directorate_auditor",
+      parentID: S("lead"),
+      sessionID: S("lost"),
+      title: event.input?.description,
+    },
+    type: "session.created",
+  });
+  await settled(undefined, testSignal());
+  const claimed = await runScoped(readSealJson(seal));
+  assert.equal(present(claimed.children[0]).status, "running");
+
+  await assert.rejects(
+    call("directorate_report", { seal }),
+    /Protocol hold \(Coverage\)/u
+  );
+
+  const reconciled = await runScoped(readSealJson(seal));
+  const linked = present(reconciled.children[0]);
+  assert.equal(linked.status, "completed");
+  assert.equal(linked.session, S("lost"));
+
+  const filed = await call("directorate_report", { seal });
+  assert.doesNotMatch(filed.content, /Active Personnel|unanswered/u);
 });
 
 test("a launch the Directive was filed before it linked is stopped when its child appears", async () => {

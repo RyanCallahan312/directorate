@@ -14,7 +14,11 @@ import { Clock, ConfigProvider, Effect, Layer, Path, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../../src/composition.ts";
-import { ReviewObservation, waitTool } from "../../src/dispatch/dispatch.ts";
+import {
+  ReviewObservation,
+  settleBeforeReport,
+  waitTool,
+} from "../../src/dispatch/dispatch.ts";
 import { ledgerTools } from "../../src/ledger/ledger.ts";
 import {
   bindHostAdapter,
@@ -161,7 +165,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
         configureTool(tool);
         exportTools(tool);
         sealTools(tool);
-        report.reportTool(tool);
+        report.reportTool(tool, settleBeforeReport);
         waitTool(tool);
       });
 

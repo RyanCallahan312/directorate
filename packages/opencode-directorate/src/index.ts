@@ -9,6 +9,7 @@ import {
   applySessionEvent,
   onSessionEvent,
   registerDispatch,
+  settleBeforeReport,
   subscribeStationEvents,
   waitTool,
 } from "#dispatch/dispatch.ts";
@@ -61,7 +62,7 @@ const registerHost = function* registerHost(host: Plugin.Context) {
     configureTool(tool);
     exportTools(tool);
     seal.tools(tool);
-    report.reportTool(tool);
+    report.reportTool(tool, settleBeforeReport);
     waitTool(tool);
   });
 

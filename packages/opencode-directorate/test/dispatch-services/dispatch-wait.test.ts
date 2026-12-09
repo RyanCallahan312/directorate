@@ -1,7 +1,8 @@
 import { afterEach, test } from "bun:test";
 // directorate_wait follows the review through ReviewObservation.observe: a committed change or a budget phase move wakes it at
-// once, and it never polls the store. The port here is the live Review bureau with a stand-in observe in front that
-// counts what it shows: the committed seal first, again on each commit, and on each phase move.
+// once, and it never polls the store. It looks at the host's session records on entry and every 15 seconds, settling a run
+// the host finished whose end the review never heard. The port here is the live Review bureau with a stand-in observe in
+// front that counts what it shows: the committed seal first, again on each commit, and on each phase move.
 import assert from "node:assert/strict";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -18,6 +19,7 @@ import {
   Effect,
   Fiber,
   Layer,
+  Option,
   Path,
   Queue,
   Stream,
@@ -28,9 +30,14 @@ import { TestClock } from "effect/testing";
 import { platformLayer } from "../../src/composition.ts";
 import type { Platform } from "../../src/composition.ts";
 import { ReviewObservation, waitTool } from "../../src/dispatch/dispatch.ts";
+import { settleFromHost } from "../../src/dispatch/reconcile.ts";
 import { Dispatch } from "../../src/dispatch/run.ts";
 import { finished, returned } from "../../src/dispatch/settlement.ts";
-import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
+import {
+  CallIdSchema,
+  MessageIdSchema,
+  SessionIdSchema,
+} from "../../src/platform/host-id.ts";
 import { bindHostAdapter, Host } from "../../src/platform/platform.ts";
 import {
   RecordCommit,
@@ -45,13 +52,18 @@ import type { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
+import { SessionNotFound } from "../blackbox/doubles.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { makeScratchDir } from "../scratch.ts";
 import { stubToolContext } from "../tool-context.ts";
 import { wallSleep } from "../wall-sleep.ts";
 
-afterEach(verifyLogs);
+afterEach(() => {
+  hostRecords.clear();
+
+  return verifyLogs();
+});
 
 type ToolEditor = Parameters<
   Parameters<Plugin.Context["tool"]["transform"]>[0]
@@ -63,6 +75,8 @@ const B = SessionIdSchema.make("ses_wait-b");
 
 /** The review's clock starts here; its 10-minute budget drains from minute 5 and locks at minute 10. */
 const T0 = DateTime.makeUnsafe("2026-03-03T09:00:00.000Z");
+
+const C = SessionIdSchema.make("ses_wait-c");
 
 let unique = 0;
 
@@ -76,12 +90,40 @@ const running = (call: string, session: typeof A) =>
     status: "running",
   });
 
+/** How the host records each child session's last execution: `busy` and `idle` in minutes after T0. */
+interface HostRecord {
+  readonly busy?: number;
+  readonly idle?: number;
+  readonly outcome?: "succeeded" | "failed" | "interrupted";
+  readonly parentID?: string;
+}
+
+/** The host's session records; a session it holds no record of is not found. */
+const hostRecords = new Map<string, HostRecord>();
+
+const afterT0 = (minutes: number | undefined) =>
+  minutes === undefined ? undefined : DateTime.add(T0, { minutes });
+
+const sessionInfo = (sessionID: string, record: HostRecord) => ({
+  id: sessionID,
+  ...(record.outcome && { outcome: record.outcome }),
+  parentID: record.parentID ?? LEAD,
+  time: { busy: afterT0(record.busy), idle: afterT0(record.idle) },
+});
+
 /** The host as far as Review and the tool adapter reach it. */
 // SAFETY: Review and the adapter touch only the permission and session domains below.
 const host = Object.assign(Object.create(null) as Plugin.Context, {
   permission: { assert: () => Effect.void },
   session: {
-    get: () => Effect.undefined,
+    get: ({ sessionID }: { sessionID: string }) =>
+      Effect.suspend(() => {
+        const record = hostRecords.get(sessionID);
+
+        return record
+          ? Effect.succeed(sessionInfo(sessionID, record))
+          : Effect.fail(SessionNotFound.make({ sessionID }));
+      }),
     instructions: {
       entry: {
         list: () => Effect.succeed([]),
@@ -122,7 +164,8 @@ const phaseBoundaries = (seal: Seal) => [
  */
 const setup = Effect.fnUntraced(function* setUp(
   afterRead: (commit: Commit) => Effect.Effect<void> = () => Effect.void,
-  children = [running("call-a", A), running("call-b", B)]
+  children = [running("call-a", A), running("call-b", B)],
+  follows: "stand-in" | "review" = "stand-in"
 ) {
   yield* TestClock.setTime(
     DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
@@ -196,10 +239,10 @@ const setup = Effect.fnUntraced(function* setUp(
       Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
     );
 
-  const observation = ReviewObservation.of({
-    ...(yield* ReviewObservation),
-    observe,
-  });
+  const live = yield* ReviewObservation;
+
+  const observation =
+    follows === "review" ? live : ReviewObservation.of({ ...live, observe });
 
   const door = ReviewDoor.of({
     ...real,
@@ -436,5 +479,172 @@ test("directorate_wait observes a withdrawn launch without treating it as a fini
 
       yield* TestClock.adjust("3 minutes");
       assert.match(yield* settled(fiber), /The budget moved to drain/u);
+    })
+  ));
+
+const statusesOf = (seal: Seal) =>
+  Object.fromEntries(seal.children.map((x) => [x.call, x.status]));
+
+const session = (name: string) => SessionIdSchema.make(`ses_wait-${name}`);
+
+test("[case:host-settlement-entry] a child whose end never reached the review settles at directorate_wait's first look at the host, with the clock standing still", () =>
+  run(
+    Effect.gen(function* lostEnd() {
+      // The child ran and went idle before its claim linked it, so the review never heard it end.
+      hostRecords.set(A, { busy: 0.25, idle: 0.75, outcome: "succeeded" });
+      hostRecords.set(B, { busy: 0.25 });
+
+      const { id, store, wait } = yield* setup(
+        () => Effect.void,
+        undefined,
+        "review"
+      );
+
+      const before = yield* Clock.currentTimeMillis;
+      const fiber = yield* wait;
+
+      const joined = yield* Effect.raceFirst(
+        Fiber.join(fiber).pipe(Effect.asSome),
+        wallSleep(1000).pipe(Effect.as(Option.none<string>()))
+      );
+
+      assert.ok(
+        Option.isSome(joined),
+        "[assert:lost-end-settles-at-entry] directorate_wait returns at its first look at the host"
+      );
+
+      const out = joined.value;
+      assert.equal(yield* Clock.currentTimeMillis, before);
+      assert.match(
+        out,
+        /directorate_auditor completed \(ses_wait-a\): recorded nothing/u
+      );
+      assert.match(
+        out,
+        /Still running \(1\): directorate_auditor \(ses_wait-b\)\./u
+      );
+
+      const saved = (yield* store.load(id)).children.find(
+        (x) => x.session === A
+      );
+
+      assert.equal(saved?.status, "completed");
+      assert.deepEqual(saved?.endedAt, afterT0(0.75));
+    })
+  ));
+
+test("directorate_wait settles a child the host failed, and one whose end is lost while it waits at its next look", () =>
+  run(
+    Effect.gen(function* laterLook() {
+      hostRecords.set(A, { busy: 0.25, idle: 0.5, outcome: "failed" });
+      hostRecords.set(B, { busy: 0.25 });
+
+      const first = yield* setup(() => Effect.void, undefined, "review");
+
+      assert.match(
+        yield* settled(yield* first.wait),
+        /directorate_auditor failed \(ses_wait-a\)/u
+      );
+
+      const second = yield* setup(
+        () => Effect.void,
+        [running("call-c", C)],
+        "review"
+      );
+
+      hostRecords.set(C, { busy: 1.1 });
+      const fiber = yield* second.wait;
+      yield* TestClock.adjust("10 seconds");
+      assert.equal(fiber.pollUnsafe(), undefined);
+
+      hostRecords.set(C, { busy: 1.1, idle: 1.2, outcome: "succeeded" });
+      yield* TestClock.adjust("5 seconds");
+
+      assert.match(
+        yield* settled(fiber),
+        /directorate_auditor completed \(ses_wait-c\)/u
+      );
+    })
+  ));
+
+test("[case:host-settlement-lineage] directorate_wait never settles from the host a continuation, a reused session, or an execution that is not the run's own", () =>
+  run(
+    Effect.gen(function* notItsOwn() {
+      const finishedOnHost = {
+        busy: 0.25,
+        idle: 0.75,
+        outcome: "succeeded",
+      } as const;
+
+      const runs = [
+        // A delivered follow-up and a queued one: only their own execution events settle them.
+        new Dispatch({
+          ...running("delivered", session("delivered")),
+          followUp: { delivered: true, inbox: MessageIdSchema.make("msg_d") },
+        }),
+        new Dispatch({
+          ...running("queued", session("queued")),
+          followUp: { inbox: MessageIdSchema.make("msg_q") },
+        }),
+        // A session two runs share.
+        new Dispatch({
+          ...running("reused-done", session("reused")),
+          endedAt: afterT0(0.1),
+          status: "completed",
+        }),
+        running("reused", session("reused")),
+        // The host's last execution began before the run did.
+        new Dispatch({
+          ...running("stale", session("stale")),
+          startedAt: DateTime.add(T0, { minutes: 0.5 }),
+        }),
+        running("interrupted", session("interrupted")),
+        running("stranger", session("stranger")),
+        running("same-millisecond", session("same-millisecond")),
+        running("unknown", session("unknown")),
+      ];
+
+      for (const name of ["delivered", "queued", "reused", "stale"]) {
+        hostRecords.set(session(name), finishedOnHost);
+      }
+
+      hostRecords.set(session("interrupted"), {
+        ...finishedOnHost,
+        outcome: "interrupted",
+      });
+      hostRecords.set(session("stranger"), {
+        ...finishedOnHost,
+        parentID: "ses_someone-else",
+      });
+      hostRecords.set(session("same-millisecond"), {
+        ...finishedOnHost,
+        busy: 0.75,
+      });
+
+      const { id, store, wait } = yield* setup(
+        () => Effect.void,
+        runs,
+        "review"
+      );
+
+      const before = statusesOf(yield* store.load(id));
+
+      assert.deepEqual(
+        yield* settleFromHost(yield* store.load(id)),
+        [],
+        "[assert:host-settles-only-its-own-runs] no run settles from an execution that is not its own"
+      );
+      assert.deepEqual(statusesOf(yield* store.load(id)), before);
+
+      const fiber = yield* wait;
+
+      // Two looks at the host from the wait, and nothing settles.
+      yield* TestClock.adjust("20 seconds");
+      assert.equal(fiber.pollUnsafe(), undefined);
+      assert.deepEqual(statusesOf(yield* store.load(id)), before);
+
+      yield* TestClock.adjust("4 minutes");
+      assert.match(yield* settled(fiber), /The budget moved to drain/u);
+      assert.deepEqual(statusesOf(yield* store.load(id)), before);
     })
   ));

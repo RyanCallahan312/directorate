@@ -75,7 +75,13 @@ export {
   pastHookDeadline,
 } from "#platform/host/hook-deadline.ts";
 
-export { isShutdown, isUserInput, isUserStop } from "#platform/host/records.ts";
+export {
+  HostExecutionEnd,
+  isShutdown,
+  isUserInput,
+  isUserStop,
+  readHostExecutionEnd,
+} from "#platform/host/records.ts";
 
 export { processLock } from "#platform/permits.ts";
 
