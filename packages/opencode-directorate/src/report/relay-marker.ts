@@ -19,9 +19,21 @@ export const directiveMarkers = (text: string) =>
     .flatMap((found) => Option.toArray(asSealId(found.groups?.["seal"])))
     .toArray();
 
-/** `text` with each marker for `seal` replaced by its filed Directive, verbatim. */
-export const withDirective = (text: string, seal: SealId, directive: string) =>
-  text.replaceAll(directiveMarker(seal), () => directive);
+/**
+ * `text` with each marker whose seal `filed` holds a Directive for replaced by it, verbatim, in one pass over the
+ * original text: a relayed Directive's own text is never read as another marker.
+ */
+export const withDirectives = (
+  text: string,
+  filed: ReadonlyMap<SealId, string>
+) =>
+  text.replaceAll(MARKER, (marker, seal: string) => {
+    const directive = Option.flatMap(asSealId(seal), (id) =>
+      Option.fromUndefinedOr(filed.get(id))
+    );
+
+    return Option.getOrElse(directive, () => marker);
+  });
 
 /** What the Liaison hears once a Directive is filed: the marker to end with, then the Directive for reference. */
 export const filedDirectiveReply = (seal: SealId, directive: string) =>

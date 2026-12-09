@@ -39,8 +39,9 @@ export const directiveRelay = [
     edits: [
       {
         file: "src/report/relay-marker.ts",
-        find: "text.replaceAll(directiveMarker(seal), () => directive);",
-        replace: "text.replaceAll(directiveMarker(seal), directive);",
+        find: "return Option.getOrElse(directive, () => marker);",
+        replace:
+          "return marker.replace(marker, Option.getOrElse(directive, () => marker));",
       },
     ],
     guards: [

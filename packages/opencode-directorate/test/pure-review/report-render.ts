@@ -13,6 +13,7 @@ import {
   EntryIdSchema,
   Ledger,
   Note,
+  RiskCard,
   Verdict,
 } from "../../src/ledger/entry.ts";
 import type { VerdictKindSchema } from "../../src/ledger/entry.ts";
@@ -800,4 +801,98 @@ test("Advisory Notes: each mode caps the notes it renders and counts the rest", 
     );
     assert.match(md, /<Approved\/Tolerated> — No Anomalies Verified/u);
   }
+});
+
+const seatActor = (session: string) =>
+  Actor.make({
+    agent: "directorate_seat",
+    session: SessionIdSchema.make(session),
+  });
+
+const seatRun = (model: string, session: string) =>
+  new Dispatch({
+    agent: "directorate_seat",
+    call: CallIdSchema.make(`call_${session}`),
+    model,
+    prompt: "seal: x",
+    session: SessionIdSchema.make(session),
+    startedAt: T0,
+    status: "completed",
+  });
+
+/** The rendered Directorate Seats table, header and rows. */
+const seatTable = (md: string) =>
+  md.split("### Directorate Seats\n")[1]?.split("\n\n")[0]?.split("\n");
+
+const panelRender = (mode: Mode, entries: Entry[]) =>
+  renderReport({
+    ledger: Ledger.make({ entries, notes: [] }),
+    reasons: [],
+    seal: bareSeal({
+      children: [
+        seatRun("p/alpha", "ses_alpha"),
+        seatRun("p/beta", "ses_beta"),
+      ],
+      createdAt: T0,
+      deadline: T0,
+      mode,
+      panel: ["p/alpha", "p/beta"],
+    }),
+    status: "complete",
+  });
+
+test("Seats table: an open gate-advised note is not counted as confirmed or listed as the seat's own", () => {
+  const md = panelRender("standard", [
+    reportEntry("F1", {
+      raisedBy: seatActor("ses_alpha"),
+      status: "confirmed",
+      verdicts: [confirmedBy(compliance, ["a:1"])],
+    }),
+    reportEntry("F2", {
+      anchor: Anchor.make({
+        endLine: 3,
+        line: 3,
+        path: "src/math.ts",
+        side: "new",
+      }),
+      raisedBy: seatActor("ses_alpha"),
+      risk: RiskCard.make({
+        blastRadius: "local",
+        impact: "maintainability",
+        triggerRealism: "proven-caller",
+      }),
+    }),
+  ]);
+
+  assert.deepEqual(seatTable(md), [
+    "| Seat | Review | Raised | Confirmed | Only this seat |",
+    "|---|---|---|---|---|",
+    "| alpha | completed | 2 | 1 | #1 |",
+    "| beta | completed | 0 | 0 | — |",
+  ]);
+});
+
+test("Seats table: confirmed notes beyond the advisory cap are counted but not labelled", () => {
+  const md = panelRender(
+    "iterate",
+    ["F1", "F2", "F3", "F4"].map((id, i) =>
+      Entry.make({
+        ...advisoryEntry(id, "quality", "minor"),
+        anchor: Anchor.make({
+          endLine: i + 1,
+          line: i + 1,
+          path: "src/math.ts",
+          side: "new",
+        }),
+        raisedBy: seatActor("ses_beta"),
+      })
+    )
+  );
+
+  assert.deepEqual(seatTable(md), [
+    "| Seat | Review | Raised | Confirmed | Only this seat |",
+    "|---|---|---|---|---|",
+    "| alpha | completed | 0 | 0 | — |",
+    "| beta | completed | 4 | 4 | A1 A2 A3 |",
+  ]);
 });

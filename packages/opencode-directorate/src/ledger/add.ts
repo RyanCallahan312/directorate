@@ -1,5 +1,5 @@
 import type { Tool } from "@opencode/schema/tool";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { DateTime, Effect, Option, Result, Schema } from "effect";
 
 import { Auditor, SeatAgent } from "#agents/agent.ts";
 import { nearby } from "#ledger/decide.ts";
@@ -40,7 +40,7 @@ import {
   ToolCall,
 } from "#seal/seal.ts";
 
-class EntryRejected extends Schema.TaggedError<
+export class EntryRejected extends Schema.TaggedError<
   EntryRejected,
   { readonly brand: unique symbol }
 >()("EntryRejected", { reason: Schema.String }) {
@@ -124,15 +124,31 @@ const AddInput = Schema.Struct({
 
 const isDropped = GateDecisionSchema.isAnyOf(["Drop"]);
 
-const riskCard = (input: typeof AddInput.Type) => {
-  const { blast_radius, impact, root_cause, trigger_realism } = input;
+/** A gate decision that records the candidate: any but Drop. */
+const AdmittedSchema = Schema.Union([
+  GateDecisionSchema.cases.Advise,
+  GateDecisionSchema.cases.Merge,
+  GateDecisionSchema.cases.Verify,
+]).pipe(Schema.toTaggedUnion("_tag"));
 
-  if (!impact && !trigger_realism && !blast_radius) {
-    return Effect.succeed(Option.none<RiskCard>());
-  }
+type RiskCardInput = Pick<
+  typeof AddInput.Type,
+  "blast_radius" | "impact" | "root_cause" | "trigger_realism"
+>;
 
-  return impact && trigger_realism && blast_radius
-    ? Effect.succeedSome(
+/**
+ * The risk card a candidate's input carries: none when it passes no card field, else a card with impact,
+ * trigger_realism, and blast_radius together. A root_cause alone is a card missing those three.
+ */
+export const riskCardOf = ({
+  blast_radius,
+  impact,
+  root_cause,
+  trigger_realism,
+}: RiskCardInput) => {
+  if (impact && trigger_realism && blast_radius) {
+    return Result.succeed(
+      Option.some(
         RiskCard.make({
           blastRadius: blast_radius,
           impact,
@@ -140,27 +156,53 @@ const riskCard = (input: typeof AddInput.Type) => {
           triggerRealism: trigger_realism,
         })
       )
-    : new EntryRejected({
+    );
+  }
+
+  if (impact || trigger_realism || blast_radius) {
+    return Result.fail(
+      new EntryRejected({
         reason:
           "a risk card needs impact, trigger_realism, and blast_radius together; pass all three or none.",
-      });
+      })
+    );
+  }
+
+  return root_cause === undefined
+    ? Result.succeed(Option.none<RiskCard>())
+    : Result.fail(
+        new EntryRejected({
+          reason:
+            "root_cause belongs to a risk card: pass it with impact, trigger_realism, and blast_radius, or leave it out.",
+        })
+      );
 };
 
-const recordedLine = (
+/** What recording `entry` under `decision` tells its author, and the streamed leads it leaves, if it streams. */
+export const admission = (
+  seal: Seal,
   entry: Entry,
-  decision: typeof GateDecisionSchema.Type,
-  streamed: boolean
+  decision: typeof AdmittedSchema.Type
 ) =>
-  GateDecisionSchema.match(decision, {
-    Advise: ({ reason }) =>
-      `Recorded ${entry.id} (open, advisory: ${reason}). It renders as an Advisory Note and needs no Compliance decision.`,
-    Drop: () => "",
-    Merge: ({ of }) =>
-      `Recorded ${entry.id} as a duplicate of ${of} (same file, anchor, and root cause); deciding ${of} decides it.`,
+  AdmittedSchema.match(decision, {
+    Advise: ({ reason }) => ({
+      leads: Option.none<ReturnType<typeof streamedLead>>(),
+      receipt: `Recorded ${entry.id} (open, advisory: ${reason}). It renders as an Advisory Note and needs no Compliance decision.`,
+    }),
+    Merge: ({ of }) => ({
+      leads: Option.none<ReturnType<typeof streamedLead>>(),
+      receipt: `Recorded ${entry.id} as a duplicate of ${of} (same file, anchor, and root cause); deciding ${of} decides it.`,
+    }),
     Verify: () =>
-      streamed
-        ? `Recorded ${entry.id} (open). Streamed to Compliance as a broken-today lead: it is verified while you keep investigating.`
-        : `Recorded ${entry.id} (open).`,
+      streamsToCompliance(seal.mode, entry, decision)
+        ? {
+            leads: Option.some(streamedLead(seal, entry.id)),
+            receipt: `Recorded ${entry.id} (open). Streamed to Compliance as a broken-today lead: it is verified while you keep investigating.`,
+          }
+        : {
+            leads: Option.none<ReturnType<typeof streamedLead>>(),
+            receipt: `Recorded ${entry.id} (open).`,
+          },
   });
 
 const candidateAnchor = Effect.fnUntraced(function* candidateAnchor(
@@ -200,7 +242,10 @@ const executeLedgerAdd = function* executeLedgerAdd(
         const { seal } = review;
 
         const verifiedAnchor = yield* candidateAnchor(seal, input);
-        const risk = Option.getOrUndefined(yield* riskCard(input));
+
+        const risk = Option.getOrUndefined(
+          yield* Effect.fromResult(riskCardOf(input))
+        );
 
         const evidence = yield* checkEvidence(seal, input.evidence);
         const ledger = yield* review.ledger;
@@ -236,7 +281,7 @@ const executeLedgerAdd = function* executeLedgerAdd(
           });
         }
 
-        const streamed = streamsToCompliance(seal.mode, entry, decision);
+        const { leads, receipt } = admission(seal, entry, decision);
 
         const moved =
           verifiedAnchor.line === input.line
@@ -245,12 +290,13 @@ const executeLedgerAdd = function* executeLedgerAdd(
 
         return {
           ledger: admitCandidate(ledger, entry, decision),
-          ...(streamed && {
-            seal: seal.withLeads(streamedLead(seal, entry.id)),
+          ...Option.match(leads, {
+            onNone: () => ({}),
+            onSome: (streamed) => ({ seal: seal.withLeads(streamed) }),
           }),
           out: yield* withBudgetFooter(
             seal,
-            `${recordedLine(entry, decision, streamed)}${moved}${near.length ? ` Nearby entries: ${near.map((e) => `${e.id} "${e.title}" (${e.status})`).join("; ")}. If it is the same root cause, say so in your handoff.` : ""}`,
+            `${receipt}${moved}${near.length ? ` Nearby entries: ${near.map((e) => `${e.id} "${e.title}" (${e.status})`).join("; ")}. If it is the same root cause, say so in your handoff.` : ""}`,
             by
           ),
         };

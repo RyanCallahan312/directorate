@@ -1,10 +1,9 @@
 import { Duration, Effect, Option, Ref, Schedule } from "effect";
 
-import { isTerminal } from "#dispatch/run.ts";
 import {
   hostEnds,
   hostSettleable,
-  settledFromHost,
+  settledFromHostEnds,
 } from "#dispatch/settlement.ts";
 import { orWarn } from "#platform/error.ts";
 import {
@@ -30,12 +29,12 @@ const hostEndsOf = Effect.fnUntraced(function* hostEndsOf(
     ({ run, session }) =>
       readHostExecutionEnd(host, session).pipe(
         Effect.map(Option.filter((end) => hostEnds(seal, run, end))),
-        Effect.map(Option.map((end) => ({ call: run.call, end })))
+        Effect.map(Option.map((end) => [run.call, end] as const))
       ),
     { concurrency: IO_CONCURRENCY }
   );
 
-  return reads.flatMap((read) => Option.toArray(read));
+  return new Map(reads.flatMap(Option.toArray));
 });
 
 /**
@@ -48,32 +47,21 @@ export const settleFromHost = Effect.fn("Directorate.settleFromHost")(
     const door = yield* ReviewDoor;
     const ended = yield* hostEndsOf(host, seal);
 
-    yield* Effect.annotateCurrentSpan({ hostEnded: ended.length });
+    yield* Effect.annotateCurrentSpan({ hostEnded: ended.size });
 
-    if (!ended.length) {
+    if (!ended.size) {
       return [];
     }
 
     const settled = yield* door
       .mutate(seal.id, BackgroundWrite.make({}), ({ seal: current }) =>
         Effect.sync(() => {
-          let next: Seal | undefined;
+          const { seal: next, settled: runs } = settledFromHostEnds(
+            current,
+            ended
+          );
 
-          for (const { call, end } of ended) {
-            next = settledFromHost(next ?? current, call, end) ?? next;
-          }
-
-          return {
-            out: (next?.children ?? []).filter(
-              (run) =>
-                isTerminal(run) &&
-                ended.some(({ call }) => call === run.call) &&
-                current.children.some(
-                  (was) => was.call === run.call && !isTerminal(was)
-                )
-            ),
-            seal: next,
-          };
+          return { out: runs, seal: next };
         })
       )
       .pipe(orWarn(`could not settle finished runs in ${seal.id}`, []));

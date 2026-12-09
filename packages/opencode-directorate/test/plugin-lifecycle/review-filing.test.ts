@@ -5,7 +5,7 @@ import path from "node:path";
 import { Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { badArgument } from "effect/PlatformError";
 
-import { filedDirectiveReply } from "../../src/report/relay-marker.ts";
+import { directiveMarker } from "../../src/report/relay-marker.ts";
 import { SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { fakeCommandLayer } from "../cached-git-spawner.ts";
@@ -15,6 +15,14 @@ import { runPromise, testSignal } from "../logs.ts";
 import { following, readSealJson } from "../plugin-support.ts";
 import { archiveEntries } from "../wire/archive.ts";
 import { beginReview } from "./review-commands.ts";
+
+/**
+ * Whether `content` hands the Liaison `seal`'s marker and then `directive` verbatim: the reply's wording is pinned in
+ * the Directive marker contract (test/contracts.test.ts).
+ */
+const handsOn = (content: string, seal: string, directive: string) =>
+  content.includes(`\n\n${directiveMarker(SealIdSchema.make(seal))}\n\n`) &&
+  content.endsWith(`\n\n${directive}`);
 
 test("a report that holds leaves the review open; a later report files it", async () => {
   const { h, seal, stored } = await beginReview();
@@ -38,10 +46,7 @@ test("a report that holds leaves the review open; a later report files it", asyn
   const directive = await Bun.file(report).text();
   assert.match(directive, /Directorate Directive/u);
   assert.match(directive, /Fits\./u);
-  assert.equal(
-    content,
-    filedDirectiveReply(SealIdSchema.make(seal), directive)
-  );
+  assert.ok(handsOn(content, seal, directive));
 
   const shown = await h.call("directorate_report", { seal });
   assert.equal(shown.content, content);
@@ -61,10 +66,7 @@ test("replacing a review files its abandoned directive", async () => {
   const shown = await h.call("directorate_report", { seal });
 
   assert.match(directive, /abandoned/iu);
-  assert.equal(
-    shown.content,
-    filedDirectiveReply(SealIdSchema.make(seal), directive)
-  );
+  assert.ok(handsOn(shown.content, seal, directive));
 });
 
 test("a report its caller cancels before commit writes nothing, and the review serves the next command", async () => {
@@ -233,10 +235,7 @@ test(
     assert.match(directive, /Filed retry\./u);
     assert.notEqual(directive, staged);
     assert.ok((yield* readSealJson(seal)).reportedAt);
-    assert.equal(
-      filed.content,
-      filedDirectiveReply(SealIdSchema.make(seal), directive)
-    );
+    assert.ok(handsOn(filed.content, seal, directive));
 
     const waited = yield* Effect.promise(() => waiting);
     assert.equal(waited.content, filed.content);
@@ -267,10 +266,10 @@ test(
       reopened.call("directorate_report", { seal })
     );
 
-    assert.equal(
-      missing.content,
-      filedDirectiveReply(
-        SealIdSchema.make(seal),
+    assert.ok(
+      handsOn(
+        missing.content,
+        seal,
         `${seal} was reported, but its report file is missing.`
       )
     );

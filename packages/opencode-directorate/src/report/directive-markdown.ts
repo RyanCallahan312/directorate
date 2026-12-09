@@ -1,18 +1,15 @@
 import type { Actor } from "#agents/agent.ts";
 import { actorName, seatName } from "#dispatch/run.ts";
-import { unresolved } from "#ledger/decide.ts";
-import type { Ledger } from "#ledger/entry.ts";
 import { outsideContainment } from "#report/coverage-render.ts";
 import type { Directive } from "#report/directive.ts";
 import {
-  finding,
-  findingOrder,
+  projectDossier,
+  projectDuplicateRoots,
   renderAdvisory,
   renderCandidates,
   renderFindings,
   renderRefuted,
   renderSeats,
-  projectDuplicateRoots,
   seatsRaising,
 } from "#report/findings-render.ts";
 import type { ReportSchema } from "#report/render.ts";
@@ -23,30 +20,6 @@ export type DirectiveMarkdown = Omit<
   typeof ReportSchema.Type,
   "reasons" | "status"
 >;
-
-const projectDossier = (ledger: Ledger) => {
-  const confirmed = ledger.entries
-    .filter((e) => e.isConfirmed)
-    .map(finding)
-    .toSorted(findingOrder);
-
-  const verdict = confirmed.filter(({ e }) => !e.isAdvisory);
-
-  const advisory = [
-    ...confirmed.filter(({ e }) => e.isAdvisory),
-    ...ledger.gateAdvised.map(finding).toSorted(findingOrder),
-  ];
-
-  const leads = unresolved(ledger);
-  const refuted = ledger.entries.filter((e) => e.isRefuted);
-  const resolved = ledger.entries.filter((e) => e.isResolved);
-
-  const merged =
-    ledger.entries.filter((e) => e.isDuplicate).length -
-    leads.filter((e) => e.isDuplicate).length;
-
-  return { advisory, leads, merged, refuted, resolved, verdict };
-};
 
 const headingLines = (
   directive: Directive,
@@ -113,7 +86,7 @@ export const renderDirectiveMarkdown = (
   input: DirectiveMarkdown
 ): string => {
   const { seal, ledger } = input;
-  const dossier = projectDossier(ledger);
+  const dossier = projectDossier(seal.mode, ledger);
   const cov = coverageSummary(seal);
   const roots = projectDuplicateRoots(ledger);
   const who = (actor: Actor) => actorName(seal, actor);
@@ -124,14 +97,14 @@ export const renderDirectiveMarkdown = (
 
   const out = headingLines(directive, input, dossier, cov, panel);
 
-  const { advisory, leads, refuted, resolved, verdict } = dossier;
+  const { leads, refuted, resolved, verdict } = dossier;
 
   out.push(
     ...renderFindings(seal, who, roots, verdict, panel),
-    ...renderAdvisory(seal, who, roots, advisory, panel),
+    ...renderAdvisory(seal, who, roots, dossier, panel),
     ...renderCandidates(seal, who, resolved, leads),
     ...renderRefuted(who, refuted),
-    ...renderSeats(ledger, verdict, advisory, panel)
+    ...renderSeats(ledger, dossier, panel)
   );
 
   const nr = outsideContainment(seal, ledger, cov);

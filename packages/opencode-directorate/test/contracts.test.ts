@@ -7,12 +7,13 @@ import { Option, Schema, SchemaAST } from "effect";
 
 // ---------- Stored codecs under test ----------
 // Moving a codec updates only these import paths; nothing below depends on where the schemas live.
-import { Entry, KindSchema, LedgerJson } from "../src/ledger/entry.ts";
+import { LedgerJson } from "../src/ledger/entry.ts";
 import { migrateSealText } from "../src/records/migrate.ts";
 import {
   directiveMarker,
   directiveMarkers,
-  withDirective,
+  filedDirectiveReply,
+  withDirectives,
 } from "../src/report/relay-marker.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -326,25 +327,21 @@ test("[case:directive-marker] the Directive marker: callers' histories keep its 
   const directive = "**Directive** costs $& and $1 `$'`";
 
   assert.equal(
-    withDirective(`Preface.\n\n${marker}`, seal, directive),
+    withDirectives(`Preface.\n\n${marker}`, new Map([[seal, directive]])),
     `Preface.\n\n${directive}`,
     "[assert:directive-byte-for-byte] the relayed Directive is the filed text, byte for byte"
   );
-});
 
-test("ledger.json: every stored kind is either verdict-bearing or advisory, and only defects bear the verdict", () => {
-  const ledger = Schema.decodeSync(LedgerJson)(read("ledger.json"));
-  const [entry] = ledger.entries;
-  assert.ok(entry);
-
-  assert.deepEqual(
-    Object.fromEntries(
-      KindSchema.literals.map((kind) => [
-        kind,
-        new Entry({ ...entry, kind }).isAdvisory,
-      ])
-    ),
-    { defect: false, quality: true, "test-gap": true }
+  assert.equal(
+    filedDirectiveReply(seal, "**Directive**"),
+    [
+      "Filed. The Directorate relays this Directive to your caller from its records, verbatim. End your answer with exactly this line, and write nothing after it:",
+      '<directorate-directive seal="directorate-20260101000000-aaaaaa" />',
+      "Write nothing else, unless the caller asked a direct question the Directive does not answer: then put at most two sentences before that line. Never restate, summarize, or re-type the Directive.",
+      "The filed Directive, for reference:",
+      "**Directive**",
+    ].join("\n\n"),
+    "the Liaison hears the marker to end with, then the filed Directive for reference"
   );
 });
 

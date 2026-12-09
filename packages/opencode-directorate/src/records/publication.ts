@@ -18,6 +18,10 @@ export const reportPublicationOf = (
       Effect.uninterruptible
     );
 
+  /**
+   * The Directive filed for `id`. A report file that cannot be read reads as a notice saying so, so the wait, the
+   * filing reply, and the caller's relay each hand on a useful answer rather than a marker or nothing.
+   */
   const readReport = (id: SealId) =>
     fs
       .readFileString(file(id, "report.md"))

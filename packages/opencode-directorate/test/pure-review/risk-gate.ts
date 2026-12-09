@@ -1,15 +1,17 @@
-import { test } from "bun:test";
+import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime } from "effect";
+import { DateTime, Option, Result } from "effect";
 
 import { Actor } from "../../src/agents/agent.ts";
+import { admission, EntryRejected, riskCardOf } from "../../src/ledger/add.ts";
 import { unresolved } from "../../src/ledger/decide.ts";
 import {
   BlastRadiusSchema,
   Entry,
   EntryIdSchema,
   ImpactClassSchema,
+  KindSchema,
   Ledger,
   RiskCard,
   TriggerRealismSchema,
@@ -142,6 +144,20 @@ const EXPECTED: Record<
     },
   },
 };
+
+test("entry kinds: only a defect bears the verdict; test gaps and quality items are advisory", () => {
+  const uncarded = candidate("F1", undefined);
+
+  assert.deepEqual(
+    Object.fromEntries(
+      KindSchema.literals.map((kind) => [
+        kind,
+        new Entry({ ...uncarded, kind }).isAdvisory,
+      ])
+    ),
+    { defect: false, quality: true, "test-gap": true }
+  );
+});
 
 test("risk gate: every mode × impact × trigger realism routes to the expected bar", () => {
   for (const mode of ModeSchema.literals) {
@@ -364,4 +380,152 @@ test("risk gate: only iterate streams, and only a broken-today card bound for Co
     false,
     "a merged duplicate is settled by its root's decision, not streamed again"
   );
+});
+
+const PARTIAL = new EntryRejected({
+  reason:
+    "a risk card needs impact, trigger_realism, and blast_radius together; pass all three or none.",
+});
+
+describe("riskCardOf", () => {
+  test("no card field", () => {
+    assert.deepEqual(riskCardOf({}), Result.succeed(Option.none()));
+  });
+
+  test("impact, trigger_realism, and blast_radius", () => {
+    assert.deepEqual(
+      riskCardOf({
+        blast_radius: "module",
+        impact: "broken-today",
+        trigger_realism: "proven-caller",
+      }),
+      Result.succeed(
+        Option.some(
+          RiskCard.make({
+            blastRadius: "module",
+            impact: "broken-today",
+            rootCause: undefined,
+            triggerRealism: "proven-caller",
+          })
+        )
+      )
+    );
+  });
+
+  test("a full card with a root cause", () => {
+    assert.deepEqual(
+      riskCardOf({
+        blast_radius: "local",
+        impact: "maintainability",
+        root_cause: "Unchecked divisor",
+        trigger_realism: "hypothetical",
+      }),
+      Result.succeed(
+        Option.some(
+          RiskCard.make({
+            blastRadius: "local",
+            impact: "maintainability",
+            rootCause: "Unchecked divisor",
+            triggerRealism: "hypothetical",
+          })
+        )
+      )
+    );
+  });
+
+  test("impact alone", () => {
+    assert.deepEqual(
+      riskCardOf({ impact: "broken-today" }),
+      Result.fail(PARTIAL)
+    );
+  });
+
+  test("two of the three, with a root cause", () => {
+    assert.deepEqual(
+      riskCardOf({
+        blast_radius: "module",
+        root_cause: "Unchecked divisor",
+        trigger_realism: "proven-caller",
+      }),
+      Result.fail(PARTIAL)
+    );
+  });
+
+  test("a root cause alone", () => {
+    assert.deepEqual(
+      riskCardOf({ root_cause: "Unchecked divisor" }),
+      Result.fail(
+        new EntryRejected({
+          reason:
+            "root_cause belongs to a risk card: pass it with impact, trigger_realism, and blast_radius, or leave it out.",
+        })
+      )
+    );
+  });
+});
+
+/** A review in `mode` that has streamed F1. */
+const streaming = (mode: Mode) =>
+  bareSeal({ leads: [EntryIdSchema.make("F1")], mode });
+
+const broken = candidate("F2", card("broken-today", "proven-caller"));
+
+describe("admission", () => {
+  test("a candidate bound for Compliance", () => {
+    assert.deepEqual(
+      admission(
+        streaming("standard"),
+        broken,
+        GateDecisionSchema.cases.Verify.make({})
+      ),
+      { leads: Option.none(), receipt: "Recorded F2 (open)." }
+    );
+  });
+
+  test("a broken-today candidate iterate streams", () => {
+    assert.deepEqual(
+      admission(
+        streaming("iterate"),
+        broken,
+        GateDecisionSchema.cases.Verify.make({})
+      ),
+      {
+        leads: Option.some({ leads: ["F1", "F2"] }),
+        receipt:
+          "Recorded F2 (open). Streamed to Compliance as a broken-today lead: it is verified while you keep investigating.",
+      }
+    );
+  });
+
+  test("a candidate advised past Compliance", () => {
+    assert.deepEqual(
+      admission(
+        streaming("standard"),
+        broken,
+        GateDecisionSchema.cases.Advise.make({
+          reason: "regression risk without a proven caller",
+        })
+      ),
+      {
+        leads: Option.none(),
+        receipt:
+          "Recorded F2 (open, advisory: regression risk without a proven caller). It renders as an Advisory Note and needs no Compliance decision.",
+      }
+    );
+  });
+
+  test("a candidate merged into its twin", () => {
+    assert.deepEqual(
+      admission(
+        streaming("iterate"),
+        broken,
+        GateDecisionSchema.cases.Merge.make({ of: EntryIdSchema.make("F1") })
+      ),
+      {
+        leads: Option.none(),
+        receipt:
+          "Recorded F2 as a duplicate of F1 (same file, anchor, and root cause); deciding F1 decides it.",
+      }
+    );
+  });
 });

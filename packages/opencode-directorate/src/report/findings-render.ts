@@ -3,7 +3,12 @@ import { Schema } from "effect";
 import type { Actor } from "#agents/agent.ts";
 import { panelSeats } from "#dispatch/panel.ts";
 import { seatName } from "#dispatch/run.ts";
-import { currentSeverity, RANK, resolvedTarget } from "#ledger/decide.ts";
+import {
+  currentSeverity,
+  RANK,
+  resolvedTarget,
+  unresolved,
+} from "#ledger/decide.ts";
 import {
   isConfirming,
   isMinor,
@@ -13,6 +18,7 @@ import {
 } from "#ledger/entry.ts";
 import type { Entry, EntryId, Ledger, Verdict } from "#ledger/entry.ts";
 import { ModeSchema } from "#review/request.ts";
+import type { Mode } from "#review/request.ts";
 import type { Seal } from "#seal/record.ts";
 import { isBaseSide } from "#seal/region.ts";
 
@@ -23,7 +29,7 @@ const SEV_LABEL = Schema.Record(SeveritySchema, Schema.String).make({
 });
 
 /** Advisory Notes rendered per mode; the rest stay in the dossier. */
-export const ADVISORY_CAP = Schema.Record(ModeSchema, Schema.Finite).make({
+const ADVISORY_CAP = Schema.Record(ModeSchema, Schema.Finite).make({
   "deep-audit": 20,
   iterate: 3,
   standard: 8,
@@ -64,7 +70,7 @@ export const seatsRaising = (seal: Seal, ledger: Ledger, roots: Roots) => {
   return { raised, seatOf, seats };
 };
 
-export const findingOrder = (a: Finding, b: Finding) =>
+const findingOrder = (a: Finding, b: Finding) =>
   RANK[a.sev] - RANK[b.sev] ||
   a.e.anchor.path.localeCompare(b.e.anchor.path) ||
   a.e.anchor.line - b.e.anchor.line;
@@ -150,6 +156,51 @@ const verdictLabel = (i: number) => `#${i + 1}`;
 
 const advisoryLabel = (i: number) => `A${i + 1}`;
 
+/**
+ * The dossier as the Directive shows it: `verified` entries Compliance confirmed, the `advisory` list that adds open
+ * gate-advised notes never verified, and the label of each entry the mode's advisory cap leaves `displayed`.
+ */
+export const projectDossier = (mode: Mode, ledger: Ledger) => {
+  const verified = ledger.entries
+    .filter((e) => e.isConfirmed)
+    .map(finding)
+    .toSorted(findingOrder);
+
+  const verdict = verified.filter(({ e }) => !e.isAdvisory);
+
+  const advisory = [
+    ...verified.filter(({ e }) => e.isAdvisory),
+    ...ledger.gateAdvised.map(finding).toSorted(findingOrder),
+  ];
+
+  const shown = advisory.slice(0, ADVISORY_CAP[mode]);
+
+  const displayed = new Map<Entry, string>([
+    ...verdict.map(({ e }, i) => [e, verdictLabel(i)] as const),
+    ...shown.map(({ e }, i) => [e, advisoryLabel(i)] as const),
+  ]);
+
+  const leads = unresolved(ledger);
+
+  const merged =
+    ledger.entries.filter((e) => e.isDuplicate).length -
+    leads.filter((e) => e.isDuplicate).length;
+
+  return {
+    advisory,
+    displayed,
+    leads,
+    merged,
+    refuted: ledger.entries.filter((e) => e.isRefuted),
+    resolved: ledger.entries.filter((e) => e.isResolved),
+    shown,
+    verdict,
+    verified,
+  };
+};
+
+type Dossier = ReturnType<typeof projectDossier>;
+
 export const renderFindings = (
   seal: Seal,
   who: Who,
@@ -171,7 +222,7 @@ export const renderAdvisory = (
   seal: Seal,
   who: Who,
   roots: Roots,
-  advisory: readonly Finding[],
+  { advisory, shown }: Dossier,
   panel: Panel | undefined
 ) => {
   if (!advisory.length) {
@@ -179,7 +230,6 @@ export const renderAdvisory = (
   }
 
   const cap = ADVISORY_CAP[seal.mode];
-  const shown = advisory.slice(0, cap);
   const omitted = advisory.length - shown.length;
 
   return [
@@ -265,20 +315,15 @@ export const renderCandidates = (
   return out;
 };
 
+/** Per seat: entries it raised, verified entries it raised, and the displayed labels no other seat raised. */
 export const renderSeats = (
   ledger: Ledger,
-  verdict: readonly Finding[],
-  advisory: readonly Finding[],
+  { displayed, verified }: Dossier,
   panel: Panel | undefined
 ) => {
   const out: string[] = [];
 
   if (panel) {
-    const labelled = [
-      ...verdict.map(({ e }, i) => [e, verdictLabel(i)] as const),
-      ...advisory.map(({ e }, i) => [e, advisoryLabel(i)] as const),
-    ];
-
     out.push(
       "",
       "### Directorate Seats",
@@ -289,13 +334,18 @@ export const renderSeats = (
     for (const seat of panel.seats) {
       const mine = ledger.entries.filter((e) => panel.seatOf(e) === seat.model);
 
-      const found = labelled.filter(([e]) =>
+      const found = verified.filter(({ e }) =>
         panel.raised.get(e.id)?.has(seat.model)
       );
 
-      const only = found.filter(([e]) => panel.raised.get(e.id)?.size === 1);
+      const only = found.flatMap(({ e }) => {
+        const label = displayed.get(e);
+
+        return label && panel.raised.get(e.id)?.size === 1 ? [label] : [];
+      });
+
       out.push(
-        `| ${seatName(seat.model)} | ${seat.status} | ${mine.length} | ${found.length} | ${only.map(([, label]) => label).join(" ") || "—"} |`
+        `| ${seatName(seat.model)} | ${seat.status} | ${mine.length} | ${found.length} | ${only.join(" ") || "—"} |`
       );
     }
   }

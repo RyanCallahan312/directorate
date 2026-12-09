@@ -11,7 +11,7 @@ import {
   pastHookDeadline,
 } from "#platform/platform.ts";
 import { Records, ReportReader } from "#records/records.ts";
-import { directiveMarkers, withDirective } from "#report/relay-marker.ts";
+import { directiveMarkers, withDirectives } from "#report/relay-marker.ts";
 import type { SealId } from "#seal/seal-id.ts";
 
 const decodeRelayedResult = Schema.decodeUnknownOption(
@@ -30,13 +30,32 @@ const isTextPart = Schema.is(
   Schema.Struct({ text: Schema.String, type: Schema.Literal("text") })
 );
 
-const liaisonOf = (message: SessionContext["messages"][number]) =>
+type Message = SessionContext["messages"][number];
+
+const liaisonOf = (message: Message) =>
   Option.filter(
     decodeRelayedResult(message.metadata),
     ({ agent }) => agentNamed(agent) === Liaison
   ).pipe(Option.map(({ childID }) => childID));
 
-const relayPorts = Effect.gen(function* relayPorts() {
+/** Each Liaison result relayed into `messages`, with the Liaison and the index of its message. */
+const liaisonResults = (messages: SessionContext["messages"]) =>
+  messages.flatMap((message, index) =>
+    Option.match(liaisonOf(message), {
+      onNone: () => [],
+      onSome: (liaison) =>
+        isUserMessage(message) ? [{ index, liaison, message }] : [],
+    })
+  );
+
+const textOf = (part: Message["content"][number]) =>
+  isTextPart(part) ? part.text : "";
+
+/**
+ * Replaces, in place, each marker a Liaison's relayed result names with the Directive that Liaison filed for its seal.
+ * Each seal a Liaison's markers name is read once, and a marker with nothing filed by that Liaison stays a marker.
+ */
+export const directiveRelay = Effect.gen(function* directiveRelay() {
   const { find } = yield* Records;
   const { readReport } = yield* ReportReader;
 
@@ -53,30 +72,74 @@ const relayPorts = Effect.gen(function* relayPorts() {
     );
 
     if (!found?.reportedAt || found.ownerSession !== liaison) {
-      return Option.none<string>();
+      return Option.none<readonly [SealId, string]>();
     }
 
-    return yield* readReport(seal).pipe(
-      Effect.option,
+    const directive = yield* readReport(seal).pipe(
       beforeHookDeadline(`the Directive of ${seal}`)
     );
+
+    return Option.some([seal, directive] as const);
   });
 
-  /** `text` with each marker the Liaison's result names replaced by that seal's filed Directive. */
-  return (liaison: SessionId, text: string) =>
-    Effect.reduce(
-      directiveMarkers(text),
-      () => text,
-      (relayed, seal) =>
-        filedBy(liaison, seal).pipe(
-          Effect.map(
-            Option.match({
-              onNone: () => relayed,
-              onSome: (directive) => withDirective(relayed, seal, directive),
-            })
-          )
-        )
+  const filedFor = Effect.fnUntraced(function* filedFor(
+    liaison: SessionId,
+    texts: readonly string[]
+  ) {
+    const seals = new Set(texts.flatMap(directiveMarkers));
+
+    const filed = yield* Effect.forEach(
+      seals,
+      (seal) => filedBy(liaison, seal),
+      {
+        concurrency: 1,
+      }
     );
+
+    return new Map(filed.flatMap(Option.toArray));
+  });
+
+  return Effect.fnUntraced(function* relay(
+    messages: SessionContext["messages"]
+  ) {
+    const results = liaisonResults(messages);
+
+    const byLiaison = Map.groupBy(results, ({ liaison }) => liaison);
+
+    const filed = new Map(
+      yield* Effect.forEach(
+        byLiaison,
+        ([liaison, own]) =>
+          filedFor(
+            liaison,
+            own.flatMap(({ message }) => message.content.map(textOf))
+          ).pipe(Effect.map((directives) => [liaison, directives] as const)),
+        { concurrency: 1 }
+      )
+    );
+
+    for (const { index, liaison, message } of results) {
+      const directives = filed.get(liaison);
+
+      if (!directives?.size) {
+        continue;
+      }
+
+      const content = message.content.map((part) => {
+        if (!isTextPart(part)) {
+          return part;
+        }
+
+        const text = withDirectives(part.text, directives);
+
+        return text === part.text ? part : { ...part, text };
+      });
+
+      if (content.some((part, i) => part !== message.content[i])) {
+        messages[index] = { ...message, content };
+      }
+    }
+  });
 });
 
 /**
@@ -86,50 +149,14 @@ const relayPorts = Effect.gen(function* relayPorts() {
 export const registerDirectiveRelay = Effect.fnUntraced(
   function* registerDirectiveRelay() {
     const host = yield* Host;
-    const expanded = yield* relayPorts;
+    const relay = yield* directiveRelay;
     const { hook } = yield* bindHostAdapter<never>();
-
-    const relay = Effect.fnUntraced(function* relay(event: SessionContext) {
-      for (const [index, message] of event.messages.entries()) {
-        const liaison = liaisonOf(message);
-
-        if (Option.isNone(liaison) || !isUserMessage(message)) {
-          continue;
-        }
-
-        const texts = yield* Effect.forEach(
-          message.content,
-          (part) =>
-            isTextPart(part)
-              ? expanded(liaison.value, part.text).pipe(
-                  Effect.map((text) => (text === part.text ? undefined : text))
-                )
-              : Effect.undefined,
-          { concurrency: 1 }
-        );
-
-        if (texts.every((text) => text === undefined)) {
-          continue;
-        }
-
-        event.messages[index] = {
-          ...message,
-          content: message.content.map((part, i) => {
-            const text = texts[i];
-
-            return isTextPart(part) && text !== undefined
-              ? { ...part, text }
-              : part;
-          }),
-        };
-      }
-    });
 
     for (const kind of ["context", "compaction", "generate"] as const) {
       yield* host.session.hook(
         kind,
         hook(`${kind}DirectiveRelay`, function* relayDirectives(event) {
-          yield* relay(event).pipe(
+          yield* relay(event.messages).pipe(
             pastHookDeadline(
               undefined,
               "the caller reads the Directive's marker"
