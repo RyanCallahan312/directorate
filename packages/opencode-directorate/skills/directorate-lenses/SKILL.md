@@ -26,7 +26,7 @@ This file is the rulebook every Directorate review agent applies, whatever the l
 Who reads what:
 
 - **directorate_liaison:** this file right after sealing, then `references/triage.md`. Before deciding a minor entry, the file of that entry's lens.
-- **directorate_auditor:** this file and the file of its assigned lens.
+- **directorate_auditor:** this file and the file of its one assigned lens. Every Auditor has exactly one lens; the plugin refuses an assignment that names none, two, a disabled one, or one its mode does not permit (`iterate` permits correctness, security, performance, and impact).
 - **directorate_seat:** this file, `references/triage.md`, and the file of each lens its triage calls for.
 - **directorate_compliance:** this file and the file of each distinct lens among the entries it decides, before deciding them.
 
@@ -36,16 +36,19 @@ A lens is where you start looking, not a fence. Follow a connected defect into a
 
 Gate the claim by its kind, not by the lens that found it.
 
-| Kind | default | code-quality | full |
+**Zero findings is the baseline.** Returning `none` is the expected outcome when no claim meets the mode's risk bar. An empty dossier on a sound change is a correct review, not a missed quota: never fill a lens, a mode, or a question with weak claims to show work.
+
+| Kind | iterate | standard | deep-audit |
 | --- | --- | --- | --- |
 | **defect**: reachable wrong behavior | yes | yes | yes |
-| **test-gap**: code correct today, a plausible regression the tests would let through | yes, when the regression would itself be a defect of at least minor severity | yes | yes |
-| **quality**: a concrete benefit to simplicity, reuse, locality, or clarity | no | yes | yes |
+| **test-gap**: code correct today, a plausible regression the tests would let through | only on the bug the change fixes | yes, when the regression would itself be a defect of at least minor severity | yes |
+| **quality**: a concrete benefit to simplicity, reuse, locality, or clarity | no | yes, as an Advisory Note | yes, as an Advisory Note |
 | broader concerns: operability, documentation completeness, accessibility polish, defense in depth, cost, consistency | only as a defect | only as a defect | yes, as quality unless it is a defect |
 
 - A defect counts in every mode, whichever lens found it: a README command that now fails, a migration that locks a hot table, a form that loses input.
 - Defect or test gap: if the behavior is wrong today, it is a defect, and its fix includes the test. A test gap is code that is right but unprotected. Never file both for one problem.
-- Each lens file has a "By mode" section listing its quality and full-mode items.
+- Each lens file has a "By mode" section listing its standard and deep-audit items.
+- **Verdict Findings vs. Advisory Notes.** Only confirmed **defects** are Verdict Findings: they alone set the Directive's verdict. Confirmed **test gaps** and **quality** items render as Advisory Notes: non-blocking, capped per mode, and never part of the verdict, whatever their severity. File a problem as a defect only when the behavior is wrong today (§2); calling working code a defect to make it count is a wrong entry.
 
 ## 2. Evidence bar
 
@@ -87,6 +90,8 @@ For `paths` targets the sealed code is reviewed as it stands, and attribution do
 ## 4. Severity
 
 Severity is impact times likelihood, and does not depend on the lens. Likelihood comes from code, configuration, docs, or deployment files, never from intuition.
+
+Severity ranks a claim that already meets the mode bar (§1); it never turns a claim that does not into one. When nothing reaches **minor**, the answer is `none` (the zero-findings baseline in §1). A test gap or quality item keeps its severity in the dossier but stays an Advisory Note: it cannot raise the verdict.
 
 - **blocking:** unacceptable to merge. On a path a normal user, caller, or default configuration reaches: data loss or corruption, access across a tenant or authentication boundary, code execution, secret disclosure, an outage or failed deploy, or a core flow broken with no workaround.
 - **important:** fix before merge. Wrong behavior on a realistic but non-default path; a blocking-class impact behind an uncommon precondition you showed exists; a broken non-primary consumer or contract; a test gap on money, authorization, data writes, migrations, or the bug the change fixes.
@@ -131,6 +136,11 @@ Each lens file adds its own list. A claim on any of these lists is refuted, not 
 - `fix`: the smallest safe correction and a validation scenario: the input and the assertion that catches the regression. If the smallest safe fix is unclear, state the required outcome instead of designing a large remedy.
 - `brief` (optional): other sites, what would change the severity, open questions.
 - `kind` and `lens` as in §1 and the index above.
+- **Risk card** (`impact`, `trigger_realism`, `blast_radius`, and optionally `root_cause`): pass all three or none.
+  - `impact`: `broken-today` (wrong behavior on the sealed code), `regression-risk` (correct today, a plausible change breaks it), or `maintainability` (shape only).
+  - `trigger_realism`: `proven-caller` (you cited a caller on the sealed code that reaches it), `boundary-input` (input at a trust boundary), or `hypothetical`.
+  - `blast_radius`: `local`, `module`, or `cross-boundary`.
+  - `root_cause`: a few words naming the fix's target. The plugin's risk-budget gate runs before Compliance: it merges a candidate with the same file, anchor, and root cause into the earlier entry, records a `maintainability`, `hypothetical`, or unproven `regression-risk` claim as an Advisory Note that needs no Compliance decision, and refuses one below the mode's bar. Fill the card honestly: a card that overstates realism is a wrong entry, and Compliance refutes it.
 
 When to record: once you have the trigger and have checked the nearest guard, record immediately and keep investigating. A refuted entry costs less than one lost when time runs out. A hunch you have not checked against its nearest guard is not an entry.
 

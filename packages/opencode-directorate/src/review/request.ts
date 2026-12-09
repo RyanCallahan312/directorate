@@ -1,19 +1,48 @@
-import { Effect, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 
 import { Liaison } from "#agents/agent.ts";
 import { TargetKindSchema } from "#seal/target.ts";
 
-export const ModeSchema = Schema.Literals(["default", "code-quality", "full"]);
+/** Review modes by decision risk: a fast inner loop, the standard pre-merge review, and a full audit. */
+export const ModeSchema = Schema.Literals([
+  "iterate",
+  "standard",
+  "deep-audit",
+]);
 
 export type Mode = typeof ModeSchema.Type;
 
-export const DEFAULT_MODE = ModeSchema.make("default");
+export const isIterate = Schema.is(ModeSchema.pick(["iterate"]));
+
+export const DEFAULT_MODE = ModeSchema.make("standard");
 
 export const DEFAULT_BUDGET = Schema.Record(ModeSchema, Schema.Finite).make({
-  "code-quality": 30,
-  default: 20,
-  full: 60,
+  "deep-audit": 60,
+  iterate: 10,
+  standard: 20,
 });
+
+/** Modes written before the V2 cutover. Only the storage and settings migrators read them. */
+export const LegacyModeSchema = Schema.Literals([
+  "default",
+  "code-quality",
+  "full",
+]);
+
+export const isLegacyMode = Schema.is(LegacyModeSchema);
+
+const MIGRATED_MODE = Schema.Record(LegacyModeSchema, ModeSchema).make({
+  "code-quality": "standard",
+  default: "standard",
+  full: "deep-audit",
+});
+
+/** The V2 mode a stored legacy mode migrates to; None for anything else. */
+export const migratedMode = (stored: Schema.Json | undefined) =>
+  Option.map(
+    Schema.decodeUnknownOption(LegacyModeSchema)(stored),
+    (legacy) => MIGRATED_MODE[legacy]
+  );
 
 export const PANEL_BUDGET_FACTOR = 1.5;
 
@@ -97,7 +126,7 @@ const requestText = (request: ReviewRequest) => {
     hasBody ? `<user_request>\n${body}\n</user_request>` : "",
     scope || hasBody
       ? carryRequest(hasBody)
-      : "Start a Directorate code review. Before dispatching, use the question tool to offer the mode (configured default, default, code-quality, or full) and panel preference (configured default, single model, or Directorate Seats). If the user cancels, do not start a review.",
+      : "Start a Directorate code review. Before dispatching, use the question tool to offer the mode (configured default, iterate, standard, or deep-audit) and panel preference (configured default, single model, or Directorate Seats). If the user cancels, do not start a review.",
     `Dispatch ${Liaison.id} with the user's request and any clarified options. Leave configured defaults unset rather than guessing them. Wait for the Liaison and relay its final Directive verbatim. Do not run the review yourself.`,
     "Reviewing everything in named files or directories uses a whole-file target (kind: paths, with repository-relative paths), including unchanged files. A request for changes only is a diff review, not a whole-file review.",
     scope

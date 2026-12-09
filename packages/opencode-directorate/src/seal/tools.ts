@@ -25,6 +25,7 @@ import {
 } from "#seal/coverage.ts";
 import type { Shown } from "#seal/coverage.ts";
 import { ToolCall } from "#seal/door.ts";
+import { ChangeMaps, renderChangeMap } from "#seal/map.ts";
 import type { Seal } from "#seal/record.ts";
 import { DispositionSchema, readerOf, SideSchema } from "#seal/region.ts";
 import type { Reader } from "#seal/region.ts";
@@ -41,6 +42,7 @@ import {
 } from "#seal/views.ts";
 
 type ReadTool = DefineTool<
+  | ChangeMaps
   | ReviewDoor
   | CaptureArtifacts
   | GitCommands
@@ -96,7 +98,7 @@ const diffTail = (
 ) =>
   [
     owner
-      ? `[coverage ${cov.read}/${cov.total}${
+      ? `[coverage ${cov.read}/${cov.total}${cov.inherited.length ? ` (${cov.inherited.length} inherited)` : ""}${
           cov.unread.length
             ? ` · next unread: ${cov.unread
                 .slice(0, 8)
@@ -357,7 +359,31 @@ const coverageTool = (tool: ReadTool) => {
   });
 };
 
+const mapTool = (tool: ReadTool) => {
+  tool({
+    description:
+      "Query the sealed change's Change Map before reading a large change: every changed file ranked by risk (risk surfaces, public API, changed files that import it, size), each in exactly one cluster, with the import edges between changed files. Above a size threshold each cluster carries a summary distilled by stateless model queries outside any session; otherwise summaries are mechanical. With only the seal, returns the overview; pass cluster (C1, C2, …) for that cluster's files. It reads nothing for coverage: read the regions with directorate_diff.",
+    *execute(input, c) {
+      const seal = yield* (yield* ReviewDoor).sealFor(
+        c.sessionID,
+        yield* sealIdOf(input.seal, "lookup")
+      );
+
+      const map = yield* (yield* ChangeMaps).of(seal);
+
+      return yield* withBudgetFooter(
+        seal,
+        renderChangeMap(map, input.cluster),
+        actorFromToolContext(c)
+      );
+    },
+    input: Schema.Struct({ cluster: optional(str), seal: str }),
+    name: "directorate_map",
+  });
+};
+
 export const readTools = (tool: ReadTool) => {
+  mapTool(tool);
   diffTool(tool);
   fileTool(tool);
   filesTool(tool);

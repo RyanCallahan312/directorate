@@ -4,6 +4,8 @@ import type { Session } from "@opencode/schema/session";
 import type { SessionMessage } from "@opencode/schema/session-message";
 import { DateTime, Duration, Effect, Match, Option, Schema } from "effect";
 
+import { asSessionId, SessionIdSchema } from "#platform/host-id.ts";
+import { beforeHookDeadline } from "#platform/host/hook-deadline.ts";
 import { adaptHostCall } from "#platform/host/services.ts";
 
 export const HostLocationKeySchema = Schema.String.pipe(
@@ -20,7 +22,7 @@ export const hostLocationKey = (ref: Location.Ref) =>
 const timeOf = (time: DateTime.Utc | undefined) =>
   time && DateTime.toEpochMillis(time);
 
-export const HostActivitySchema = Schema.TaggedUnion({
+const HostActivitySchema = Schema.TaggedUnion({
   HostIdle: { end: Schema.DateTimeUtc },
   HostOrphaned: {},
   HostRunning: {},
@@ -88,7 +90,60 @@ export const readHostSessionActivity = Effect.fnUntraced(
   }
 );
 
-export type HostSessionActivity = Effect.Success<
+const HostEndOutcomeSchema = Schema.Literals(["succeeded", "failed"]);
+
+const isHostEndOutcome = Schema.is(HostEndOutcomeSchema);
+
+/** The host's record of a session's last execution: started at `startedAt`, ended at `endedAt` as `outcome`. */
+export class HostExecutionEnd extends Schema.Class<
+  HostExecutionEnd,
+  { readonly brand: unique symbol }
+>("directorate/HostExecutionEnd")({
+  endedAt: Schema.DateTimeUtc,
+  outcome: HostEndOutcomeSchema,
+  parent: Schema.optional(SessionIdSchema),
+  startedAt: Schema.DateTimeUtc,
+}) {
+  get succeeded() {
+    return isHostOutcomeSucceeded(this.outcome);
+  }
+}
+
+// Invariant: a start may share the millisecond of the previous end, so only an end strictly after the last start
+// shows the session at rest; an interrupted execution may resume after a restart and is never an end here.
+export const hostExecutionEnd = (
+  session: Pick<Session.Info, "outcome" | "parentID" | "time">
+) => {
+  const { busy, idle } = session.time;
+  const { outcome } = session;
+
+  return busy !== undefined &&
+    idle !== undefined &&
+    isHostEndOutcome(outcome) &&
+    DateTime.isLessThan(busy, idle)
+    ? Option.some(
+        HostExecutionEnd.make({
+          endedAt: idle,
+          outcome,
+          parent: Option.getOrUndefined(asSessionId(session.parentID)),
+          startedAt: busy,
+        })
+      )
+    : Option.none<HostExecutionEnd>();
+};
+
+/** The session's settled execution as the host records it, read within the hook deadline; none if unreadable. */
+export const readHostExecutionEnd = (
+  host: Plugin.Context,
+  sessionID: Session.ID
+) =>
+  readSession(host, sessionID).pipe(
+    Effect.map(hostExecutionEnd),
+    beforeHookDeadline(`the record of ${sessionID}`),
+    Effect.orElseSucceed(() => Option.none<HostExecutionEnd>())
+  );
+
+type HostSessionActivity = Effect.Success<
   ReturnType<typeof readHostSessionActivity>
 >;
 
@@ -118,22 +173,12 @@ export const hostSessionIdleAt = ({
 
 export const isHostOutcomeSucceeded = Schema.is(Schema.Literal("succeeded"));
 
-export const isHostOutcomeFailed = Schema.is(Schema.Literal("failed"));
-
-export const isHostOutcomeInterrupted = Schema.is(
-  Schema.Literal("interrupted")
-);
-
 export const isShutdown = Schema.is(Schema.Literal("shutdown"));
 
 export const isUserStop = Schema.is(Schema.Literal("user"));
 
 export const isUserInput = Schema.is(
   Schema.Struct({ type: Schema.Literal("user") })
-);
-
-export const isSynthetic = Schema.is(
-  Schema.Struct({ type: Schema.Literal("synthetic") })
 );
 
 const idleMessage = Match.type<SessionMessage.Info>().pipe(
@@ -143,6 +188,3 @@ const idleMessage = Match.type<SessionMessage.Info>().pipe(
 
 export const hostIdleMessages = (messages: readonly SessionMessage.Info[]) =>
   messages.flatMap(idleMessage);
-
-export const hostMessageCreatedAt = (message: SessionMessage.Info) =>
-  message.time.created;

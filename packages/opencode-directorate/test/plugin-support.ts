@@ -36,6 +36,12 @@ export const readSealJson = Effect.fnUntraced(function* readSealJson(
   return yield* Schema.decodeEffect(SealJson)(text);
 });
 
+export const readSealWhen = (id: string, ready: (seal: Seal) => boolean) =>
+  readSealJson(id).pipe(
+    Effect.repeat({ until: ready }),
+    Effect.timeout("3 seconds")
+  );
+
 export const shipKey = (sessionID: string) => `ship:${sessionID}`;
 
 export const shipState = (sessionID: string) =>
@@ -64,17 +70,21 @@ export const enqueueOrdinary = async (
 };
 
 interface AddFindingOverrides {
+  blast_radius?: string;
   brief?: string;
   consequence?: string;
   evidence?: string[];
+  impact?: string;
   kind?: string;
   lens?: string;
   line?: number;
   path?: string;
   quote?: string;
+  root_cause?: string;
   severity?: string;
   title?: string;
   trigger?: string;
+  trigger_realism?: string;
 }
 
 export const add = (seal: string, o: AddFindingOverrides = {}) => ({
@@ -597,7 +607,7 @@ export const openReview = async (h: Harness, session = "lead") => {
 
   const sealed = await h.call(
     "directorate_seal",
-    { mode: "default", target: { kind: "local" } },
+    { mode: "standard", target: { kind: "local" } },
     LIAISON,
     session
   );

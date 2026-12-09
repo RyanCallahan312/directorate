@@ -80,7 +80,7 @@ test("coverage: size-charged chunks, per-chunk line ranges, owner reads, explici
 
   const p = await run(
     createSeal({
-      mode: "full",
+      mode: "deep-audit",
       owner: lead,
       repo: dir,
       target: { kind: "paths", paths: ["big.ts"] },
@@ -208,7 +208,7 @@ test("renderRegions: old and new line numbers, a byte-bounded page with continua
 
   const p = await run(
     createSeal({
-      mode: "full",
+      mode: "deep-audit",
       owner: lead,
       repo: dir2,
       target: { kind: "paths", paths: ["w.ts"] },
@@ -235,7 +235,7 @@ test("renderRegions: old and new line numbers, a byte-bounded page with continua
 
   const p3 = await run(
     createSeal({
-      mode: "full",
+      mode: "deep-audit",
       owner: lead,
       repo: dir3,
       target: { kind: "paths", paths: ["one.json"] },
@@ -284,7 +284,7 @@ test("renderRegions: old and new line numbers, a byte-bounded page with continua
 
   const p4 = await run(
     createSeal({
-      mode: "full",
+      mode: "deep-audit",
       owner: lead,
       repo: dir3,
       target: { kind: "paths", paths: ["short.ts"] },
@@ -530,7 +530,7 @@ test("grepSealed: sealed head for commit targets, hides secrets, translates \\|"
 
   const seal = await run(
     createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir,
       target: { commit: "HEAD", kind: "commit" },
@@ -551,7 +551,7 @@ test("history: log, blame, show with fixed arguments; secrets and option injecti
 
   const seal = await run(
     createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir,
       target: { commit: "HEAD", kind: "commit" },
@@ -604,7 +604,7 @@ test("paths mode: unchanged committed files render, read, and anchor; '.' and no
   const checkPaths = async (paths?: string[]) => {
     const s = await run(
       createSeal({
-        mode: "full",
+        mode: "deep-audit",
         owner: lead,
         repo: dir,
         target: { kind: "paths", paths },
@@ -714,7 +714,7 @@ test("history: directory paths and pathspec magic cannot reach withheld files", 
 
   const seal = await run(
     createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir,
       target: { commit: "HEAD", kind: "commit" },
@@ -780,7 +780,7 @@ test("[case:withheld-rename-views] registered review tools withhold content rena
   const { call } = await harness(dir);
 
   const opened = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { commit: "HEAD", kind: "commit" },
   });
 

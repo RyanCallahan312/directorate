@@ -14,6 +14,7 @@ import {
 } from "#report/directive.ts";
 import type { Freshness } from "#report/directive.ts";
 import { heldBeforeFreshness, heldDrift } from "#report/gates.ts";
+import { filedDirectiveReply } from "#report/relay-marker.ts";
 import { ReportSchema } from "#report/render.ts";
 import { abandoned, AbandonRefused } from "#review/custody.ts";
 import { budget } from "#review/window.ts";
@@ -213,24 +214,35 @@ export const registerReport = Effect.fnUntraced(function* registerReport() {
   const abandon = (id: SealId, abandonedBy: SessionId) =>
     door.abandon(id, abandonedBy);
 
-  const reportTool = (tool: DefineTool<Host>) => {
+  const reportTool = <R>(
+    tool: DefineTool<Host | R>,
+    settleBeforeReport: (
+      sealId: SealId,
+      call: ToolCall
+    ) => Effect.Effect<void, never, Host | R>
+  ) => {
     tool({
       description:
-        "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become findings. Output the returned markdown verbatim.",
+        "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become Verdict Findings, and entries the risk-budget gate routed past Compliance render as capped Advisory Notes that never set the verdict. Once filed, it returns the Directive and the marker line to end your answer with; the Directorate relays the Directive to your caller in its place.",
       *execute(input, c, name) {
-        const md = yield* door.report(
-          yield* sealIdOf(input.seal, "door"),
-          ToolCall.make({
-            actor: actorFromToolContext(c),
-            callers: "owner",
-            lockdown: "exempt",
-            reported: "shown",
-            tool: name,
-          }),
-          { approach: input.approach, synthesis: input.synthesis }
-        );
+        const sealId = yield* sealIdOf(input.seal, "door");
 
-        return { content: md };
+        const call = ToolCall.make({
+          actor: actorFromToolContext(c),
+          callers: "owner",
+          lockdown: "exempt",
+          reported: "shown",
+          tool: name,
+        });
+
+        yield* settleBeforeReport(sealId, call);
+
+        const md = yield* door.report(sealId, call, {
+          approach: input.approach,
+          synthesis: input.synthesis,
+        });
+
+        return { content: filedDirectiveReply(sealId, md) };
       },
       input: Schema.Struct({
         approach: optional(

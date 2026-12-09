@@ -4,6 +4,20 @@ import assert from "node:assert/strict";
 import { Arbitrary, Effect, Option, Schema } from "effect";
 
 import { ModelRef, PanelSeat, SeatSpecSchema } from "../src/dispatch/seat.ts";
+import {
+  BlastRadiusSchema,
+  Entry,
+  EntryStatusSchema,
+  ImpactClassSchema,
+  Ledger,
+  RiskCard,
+  TriggerRealismSchema,
+} from "../src/ledger/entry.ts";
+import {
+  admitCandidate,
+  GateDecisionSchema,
+  riskGate,
+} from "../src/ledger/risk-gate.ts";
 import { pumpMachine } from "../src/platform/mailroom/pump/machine/machine.ts";
 import { stationMachine } from "../src/platform/station/machine/machine.ts";
 import { EpochMillis } from "../src/platform/stored.ts";
@@ -11,8 +25,11 @@ import { BeatOutputSchema } from "../src/records/lease/protocol.ts";
 import { bindingMachine } from "../src/review/binding/machine.ts";
 import { SealInputSchema } from "../src/review/binding/protocol.ts";
 import { reviewMachine } from "../src/review/machine/machine.ts";
+import { ModeSchema } from "../src/review/request.ts";
+import type { Mode } from "../src/review/request.ts";
 import { Window } from "../src/review/window.ts";
 import { SealJson } from "../src/seal/record.ts";
+import { Anchor } from "../src/seal/region.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
 import { SettingsJson } from "../src/settings/file.ts";
 import {
@@ -177,6 +194,114 @@ test("correlated high-filter and canonical path generators reach their real deco
   ]);
 
   assert.ok(results.every((result) => result.runs === correlatedRuns));
+});
+
+test("the risk-budget gate merges only same-root live entries, and drops or advises exactly the cards below the bar", async () => {
+  const riskCard = Arbitrary.all({
+    blastRadius: Arbitrary.schema(BlastRadiusSchema),
+    impact: Arbitrary.schema(ImpactClassSchema),
+    rootCause: Arbitrary.schema(
+      Schema.UndefinedOr(
+        Schema.Literals(["Shared root", " shared  ROOT", "other"])
+      )
+    ),
+    triggerRealism: Arbitrary.schema(TriggerRealismSchema),
+  }).pipe(Arbitrary.map((fields) => RiskCard.make(fields)));
+
+  const entry = Arbitrary.all({
+    base: Arbitrary.schema(Entry),
+    carded: Arbitrary.schema(Schema.Boolean),
+    line: Arbitrary.schema(Schema.Literals([1, 2])),
+    risk: riskCard,
+    status: Arbitrary.schema(EntryStatusSchema),
+  }).pipe(
+    Arbitrary.map(
+      ({ base, carded, line, risk, status }) =>
+        new Entry({
+          ...base,
+          anchor: Anchor.make({
+            endLine: line,
+            line,
+            path: "src/a.ts",
+            side: "new",
+          }),
+          risk: carded ? risk : undefined,
+          status,
+        })
+    )
+  );
+
+  const gated = Arbitrary.all({
+    entries: Arbitrary.array(entry, { maxLength: 6, minLength: 1 }),
+    mode: Arbitrary.schema(ModeSchema),
+  }).pipe(
+    Arbitrary.map(({ entries, mode }) => ({
+      ledger: Ledger.make({ entries, notes: [] }),
+      mode,
+    }))
+  );
+
+  const routes = new Set<string>();
+
+  const checkCandidate = (mode: Mode, ledger: Ledger, filed: Entry) => {
+    const others = ledger.withEntries(
+      ledger.entries.filter((e) => e !== filed)
+    );
+
+    // A candidate reaches the gate as a fresh open entry.
+    const candidate = new Entry({ ...filed, status: "open", verdicts: [] });
+
+    const decision = riskGate(mode, others, candidate);
+
+    const admitted = admitCandidate(others, candidate, decision);
+    const card = candidate.risk;
+
+    routes.add(
+      GateDecisionSchema.match(decision, {
+        Advise: () => {
+          assert.ok(card?.isAdvisory);
+          assert.ok(!admitted.unresolvedEntries().includes(candidate));
+
+          return "advise";
+        },
+        Drop: () => {
+          assert.ok(card?.isAdvisory);
+          assert.equal(admitted, others);
+
+          return "drop";
+        },
+        Merge: ({ of }) => {
+          const twin = others.entryById(of);
+          assert.ok(twin && card?.rootCauseKey);
+          assert.equal(twin.risk?.rootCauseKey, card.rootCauseKey);
+          assert.equal(twin.anchor.path, candidate.anchor.path);
+          assert.equal(twin.anchor.line, candidate.anchor.line);
+          assert.ok(!twin.isRefuted && !twin.isResolved && !twin.isDuplicate);
+          assert.equal(admitted.entries.at(-1)?.latestDuplicateTarget, of);
+
+          return "merge";
+        },
+        Verify: () => {
+          assert.ok(!card?.isAdvisory);
+          assert.equal(admitted.entries.at(-1), candidate);
+
+          return card ? "verify" : "verify without a card";
+        },
+      })
+    );
+  };
+
+  const result = await sampled("risk gate", gated, ({ ledger, mode }) => {
+    for (const candidate of ledger.entries) {
+      checkCandidate(mode, ledger, candidate);
+    }
+  });
+
+  assert.equal(result.runs, correlatedRuns);
+  assert.deepEqual(
+    routes,
+    new Set(["advise", "drop", "merge", "verify", "verify without a card"])
+  );
 });
 
 test("reachable Review inputs and populated Binding START use correlated producer values", async () => {

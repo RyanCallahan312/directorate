@@ -692,7 +692,13 @@ test("the subagent hooks return within 10 seconds when the host never answers", 
 
       // A launch made while the host answered, so the call's origin is the review's.
       const returned = yield* Effect.promise(() =>
-        h.launch("c1", "directorate_auditor", "question: q1", "a", "completed")
+        h.launch(
+          "c1",
+          "directorate_auditor",
+          "lens: correctness\nquestion: q1",
+          "a",
+          "completed"
+        )
       );
 
       yield* Effect.promise(() => forgetHints(lead, seal));
@@ -704,7 +710,7 @@ test("the subagent hooks return within 10 seconds when the host never answers", 
         input: {
           agent: "directorate_auditor",
           description: "as sent",
-          prompt: "question: q2",
+          prompt: "lens: correctness\nquestion: q2",
         },
         sessionID: lead,
         tool: "subagent",
@@ -741,7 +747,13 @@ test("the subagent hooks return within 10 seconds when the disk never answers: a
 
       // An Auditor whose run completed calls a tool again: its seal is read from the disk, which never answers.
       const returned = yield* Effect.promise(() =>
-        h.launch("c1", "directorate_auditor", "question: q1", "a", "completed")
+        h.launch(
+          "c1",
+          "directorate_auditor",
+          "lens: correctness\nquestion: q1",
+          "a",
+          "completed"
+        )
       );
 
       yield* Effect.promise(returned);
@@ -799,7 +811,13 @@ test(
     const child = first.S("a");
 
     const returned = yield* Effect.promise(() =>
-      first.launch("c1", "directorate_auditor", "question: q1", "a", "running")
+      first.launch(
+        "c1",
+        "directorate_auditor",
+        "lens: correctness\nquestion: q1",
+        "a",
+        "running"
+      )
     );
 
     yield* Effect.promise(returned);

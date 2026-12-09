@@ -4,6 +4,7 @@ import { Actor } from "#agents/agent.ts";
 import { ModelRef } from "#dispatch/seat.ts";
 import { SessionIdSchema } from "#platform/host-id.ts";
 import { optional, RequestIdSchema, str } from "#platform/platform.ts";
+import { StatedIntentSchema } from "#review/brief.ts";
 import { ModeSchema, ReviewScopeSchema } from "#review/request.ts";
 import { BudgetMinutesSchema } from "#review/window.ts";
 import { Seal } from "#seal/record.ts";
@@ -19,10 +20,16 @@ export const SealInputSchema = Schema.Struct({
     })
   ),
   budget_minutes: optional(BudgetMinutesSchema),
+  intent: optional(
+    StatedIntentSchema.annotate({
+      description:
+        "Only what the requester stated about their intent; omit what they did not say. Frozen into the intent brief every Auditor, Seat, and Compliance assignment receives.",
+    })
+  ),
   mode: optional(
     ModeSchema.annotate({
       description:
-        "Omit to use the configured default (directorate.json), else default.",
+        "Omit to use the configured default (directorate.json), else standard.",
     })
   ),
   panel: optional(
@@ -45,7 +52,7 @@ export const SealInputSchema = Schema.Struct({
   recheck: optional(
     str.annotate({
       description:
-        "Seal id of a reported review to re-check after fixes: seals its target as it is now, keeps what was read in unchanged regions, and carries its findings for re-decision. Takes no target, scope, mode, or panel.",
+        "Seal id of a reported review to re-check after fixes: seals its target as it is now (or the target you pass, which must seal the same kind of image in the same repository), keeps what was read in unchanged regions as inherited receipts, and carries its findings for re-decision. A review pinned to a literal commit refuses to re-check unchanged once HEAD has moved: pass target to advance it. Takes no scope, mode, or panel.",
     })
   ),
   repo: optional(

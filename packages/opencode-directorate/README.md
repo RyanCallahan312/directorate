@@ -12,7 +12,7 @@ Instead of trusting a single model's unverified pass, The Directorate enforces c
 
 ## Install
 
-Requires OpenCode 2.4.6 (matching `@opencode/plugin` `2.4.6`).
+Requires OpenCode 2.5.0 (matching `@opencode/plugin` `2.5.0`).
 
 ```sh
 opencode plugin add @rc312/opencode-directorate
@@ -34,13 +34,17 @@ Load the plugin's commands, agents, and review lenses in a fresh OpenCode proces
 
 ### `/directorate-review` — Run a review
 
-Run `/directorate-review` from your normal OpenCode session. With no arguments, it uses your configured scope (`branch` by default) and prompts for panel choice and review mode: `default` (defects and test gaps), `code-quality` (adds maintainability and design), or `full` (adds broader ops, docs, and UX polish).
+Run `/directorate-review` from your normal OpenCode session. With no arguments, it uses your configured scope (`branch` by default) and prompts for panel choice and review mode: `iterate` (fast inner loop: defects in the touched risk surfaces), `standard` (defects, test gaps, and design notes), or `deep-audit` (adds broader ops, docs, and UX polish).
+
+`iterate` includes test gaps only for the bug the change fixes. Quality items appear as non-blocking Advisory Notes.
+
+Settings and retained reviews from earlier versions migrate to these modes automatically (`default` and `code-quality` become `standard`, `full` becomes `deep-audit`).
 
 Pass plain-language instructions or start with a scope flag—`--scope branch` (commits ahead of the default branch plus uncommitted changes), `--scope local` (uncommitted changes only), or `--scope repository` (including unchanged files):
 
 ```text
 /directorate-review PR #123, focus on migration safety, use one model
-/directorate-review --scope local in code-quality mode
+/directorate-review --scope local in standard mode
 /directorate-review scope to everything in packages/
 ```
 
@@ -56,9 +60,9 @@ Pass a specific seal ID (`--recheck <seal-id>`, shown at the top of a Directive)
 
 Run `/directorate-configure` in the TUI or OpenCode Desktop (or pick **Configure The Directorate** from the command palette) to edit defaults interactively without starting an agent turn (you can also ask an agent in chat to inspect or update settings via `directorate_configure`):
 
-- **Scope & mode:** default scope (`branch`, `local`, `repository`) and mode (`default`, `code-quality`, `full`)
+- **Scope & mode:** default scope (`branch`, `local`, `repository`) and mode (`iterate`, `standard`, `deep-audit`)
 - **Panel (Directorate Seats):** multi-model panel on/off, seat models, and thinking levels
-- **Guardrails:** time budgets and disabled review lenses
+- **Guardrails:** time budgets (10 minutes for `iterate`, 20 for `standard`, 60 for `deep-audit`) and disabled review lenses
 
 Settings are stored in your OpenCode config directory (default `~/.config/opencode/directorate.json`) and `<repo>/.opencode/directorate.json` (project overrides, key by key). See [`directorate.example.json`](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/directorate.example.json) for an example.
 

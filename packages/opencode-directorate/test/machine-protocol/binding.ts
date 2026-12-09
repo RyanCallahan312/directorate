@@ -16,7 +16,7 @@ import {
 } from "../../src/records/records.ts";
 import { registerReport } from "../../src/report/filing.ts";
 import { bindings } from "../../src/review/binding.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { repo } from "../harness.ts";
 import {
   expectFailure,
@@ -114,7 +114,7 @@ for (const cut of [
             ),
         });
 
-        const bureau = reviewLayer.pipe(
+        const bureau = coldReviewLayer.pipe(
           Layer.provideMerge(
             Layer.succeedContext(
               context.pipe(

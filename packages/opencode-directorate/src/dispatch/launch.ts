@@ -6,17 +6,20 @@ import {
   Match,
   Option,
   Predicate,
+  Result,
   Schema,
 } from "effect";
 
 import { dispatchableNamed } from "#agents/agent.ts";
 import {
+  assignedLens,
   decodeAssignment,
   registeredRun,
   unassignedRun,
 } from "#dispatch/assignment.ts";
 import { LaunchOrigins } from "#dispatch/ports.ts";
 import { awaitPostedWrite, hookWrite } from "#dispatch/post.ts";
+import { PrepSessions } from "#dispatch/prep.ts";
 import { followUpPrompt, isLaunching, launchTitle } from "#dispatch/run.ts";
 import { launched, resumed, returned } from "#dispatch/settlement.ts";
 import { orWarn } from "#platform/error.ts";
@@ -26,10 +29,12 @@ import {
   beforeHookDeadline,
   bindHostAdapter,
   Host,
+  HookRefused,
   isSubagentTool,
   pastHookDeadline,
 } from "#platform/platform.ts";
 import { Records } from "#records/records.ts";
+import { withBrief } from "#review/brief.ts";
 import type { SealId } from "#seal/seal-id.ts";
 import { HookSessionRouting, ReviewDoor } from "#seal/seal.ts";
 
@@ -87,8 +92,9 @@ const launchPorts = Effect.gen(function* captureLaunchPorts() {
   const routing = yield* HookSessionRouting;
   const origins = yield* LaunchOrigins;
   const { post } = yield* ReviewDoor;
+  const prep = yield* PrepSessions;
 
-  return { origins, post, routing };
+  return { origins, post, prep, routing };
 });
 
 type LaunchPorts = Effect.Success<typeof launchPorts>;
@@ -142,6 +148,13 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
     return;
   }
 
+  const bound = assignedLens(assignment, seal);
+
+  if (Result.isFailure(bound)) {
+    return yield* new HookRefused({ message: bound.failure.message });
+  }
+
+  const lens = bound.success;
   const startedAt = yield* DateTime.now;
   const decided = yield* Deferred.make<typeof RegistrationRaceSchema.Type>();
 
@@ -156,7 +169,14 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
           RegistrationRaceSchema.make("seatSelectionStarted")
         );
 
-        const run = registeredRun(assignment, ev.id, startedAt, s, waited);
+        const run = registeredRun(
+          assignment,
+          ev.id,
+          startedAt,
+          s,
+          waited,
+          lens
+        );
 
         return { out: run, seal: launched(s, run) };
       }),
@@ -174,12 +194,30 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
     );
 
     answer = gaveUp
-      ? Option.some(unassignedRun(assignment, ev.id, startedAt))
+      ? Option.some(unassignedRun(assignment, ev.id, startedAt, lens))
       : yield* awaitPostedWrite(write);
   }
 
   const launch = Option.getOrUndefined(answer);
 
+  const seeded =
+    launch && !launch.followUp && ports.prep.seeds(launch.agent)
+      ? yield* ports.prep
+          .seed(seal, {
+            agent: launch.agent,
+            parent: ev.sessionID,
+            title: launchTitle(launch),
+          })
+          .pipe(
+            beforeHookDeadline(`seeding ${launch.agent}'s session`),
+            pastHookDeadline(
+              Option.none<SessionId>(),
+              "the specialist starts without the prep prefix"
+            )
+          )
+      : Option.none<SessionId>();
+
+  // Invariant: the brief reaches a fresh worker once: in a seeded session's prep prefix, or else in its assignment.
   if (launch && Predicate.isObject(ev.input)) {
     ev.input = launch.followUp
       ? { ...ev.input, prompt: followUpPrompt(launch) }
@@ -187,6 +225,11 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
           ...ev.input,
           description: launchTitle(launch),
           ...(launch.model && { model: launch.model }),
+          ...Option.match(seeded, {
+            onNone: () =>
+              seal.brief && { prompt: withBrief(launch.prompt, seal.brief) },
+            onSome: (sessionID) => ({ sessionID }),
+          }),
         };
   }
 });
@@ -324,11 +367,11 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
   const host = yield* Host;
   const ports = yield* launchPorts;
   const { find } = yield* Records;
-  const { hook } = yield* bindHostAdapter<never>();
+  const { hook, refusableHook } = yield* bindHostAdapter<never>();
 
   yield* host.tool.hook(
     "execute.before",
-    hook("executeBefore", function* onExecuteBefore(ev) {
+    refusableHook("executeBefore", function* onExecuteBefore(ev) {
       yield* isSubagentTool(ev.tool)
         ? recordLaunch(ports, ev)
         : resumeOnToolCall(ports, find, ev);

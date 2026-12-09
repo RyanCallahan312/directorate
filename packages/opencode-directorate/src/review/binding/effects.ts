@@ -38,7 +38,7 @@ import {
 import { DEFAULT_REVIEW_SCOPE, REVIEW_SCOPE_TARGET } from "#review/request.ts";
 import { SessionMarkers } from "#review/session-ports.ts";
 import type { Seal } from "#seal/record.ts";
-import { SessionRouting, withBudgetFooter } from "#seal/seal.ts";
+import { DistillLines, SessionRouting, withBudgetFooter } from "#seal/seal.ts";
 import { resolve } from "#settings/file.ts";
 import { SettingsStore } from "#settings/settings.ts";
 
@@ -175,6 +175,10 @@ export const validateLogic = createEffectLogic({
 
 type OpenInput = typeof OpenInputSchema.Type;
 
+/** The requester's focus, read once: the seal records it as `question`, and Stage 0 folds it into the brief. */
+const focusOf = (input: OpenInput) =>
+  input.start.request.question?.trim() || undefined;
+
 type CaptureLatch = ReturnType<BindingCancellationLatches["Service"]["latch"]>;
 
 const captureRecheck = Effect.fnUntraced(function* captureRecheck(
@@ -185,13 +189,22 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
   const { actor: a, request } = input.start;
   const capture = yield* ReviewCapture;
   const store = yield* Records;
+  const focus = focusOf(input);
 
   const { attempt, id } = yield* prepareRecheckCapture({
     budgetMinutes: request.budget_minutes,
+    intent: {
+      carried: earlier.brief,
+      // Why: a re-check keeps the earlier review's mode, which already set its bar.
+      explicitBar: true,
+      focus,
+      stated: request.intent,
+    },
     ledger: yield* store.loadLedger(earlier.id),
     owner: a,
     prior: earlier,
-    question: request.question,
+    question: focus,
+    target: request.target,
   });
 
   const r = yield* capture.capture(id, attempt, latch);
@@ -231,13 +244,20 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
     panelModels: request.panel_models,
   });
 
+  const focus = focusOf(input);
+
   const { attempt, id } = yield* prepareFreshCapture({
     budgetMinutes,
+    intent: {
+      explicitBar: request.mode !== undefined,
+      focus,
+      stated: request.intent,
+    },
     lensesOff,
     mode,
     owner: a,
     panel,
-    question: request.question,
+    question: focus,
     repo,
     target: request.target ?? {
       kind: REVIEW_SCOPE_TARGET[
@@ -247,10 +267,11 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
   });
 
   const seal = yield* capture.capture(id, attempt, latch);
+  const distillLines = yield* DistillLines;
 
   return OpenedBindingSchema.make({
     seal,
-    text: sealSummary(seal),
+    text: sealSummary(seal, distillLines),
   });
 });
 

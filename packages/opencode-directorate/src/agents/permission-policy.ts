@@ -59,6 +59,7 @@ export const mustConfirmLaunch = (
 
 export const LaunchBudgetDecisionSchema = Schema.TaggedUnion({
   LeaveToHost: {},
+  RefuseIntent: {},
   RefusePhase: { phase: PhaseSchema },
   RefuseUnconfirmed: {},
 });
@@ -66,15 +67,25 @@ export const LaunchBudgetDecisionSchema = Schema.TaggedUnion({
 export const launchBudgetDecision = (
   child: Agent | undefined,
   mustConfirm: boolean,
-  found: Option.Option<Phase | null>
+  found: Option.Option<Phase | null>,
+  awaitsIntent: boolean
 ) =>
   Option.match(found, {
     onNone: () =>
       mustConfirm
         ? LaunchBudgetDecisionSchema.cases.RefuseUnconfirmed.make({})
         : LaunchBudgetDecisionSchema.cases.LeaveToHost.make({}),
-    onSome: (phase) =>
-      phase === null || Liaison.mayLaunch(child, phase)
-        ? LaunchBudgetDecisionSchema.cases.LeaveToHost.make({})
-        : LaunchBudgetDecisionSchema.cases.RefusePhase.make({ phase }),
+    onSome: (phase) => {
+      if (phase === null) {
+        return LaunchBudgetDecisionSchema.cases.LeaveToHost.make({});
+      }
+
+      if (!Liaison.mayLaunch(child, phase)) {
+        return LaunchBudgetDecisionSchema.cases.RefusePhase.make({ phase });
+      }
+
+      return child && awaitsIntent
+        ? LaunchBudgetDecisionSchema.cases.RefuseIntent.make({})
+        : LaunchBudgetDecisionSchema.cases.LeaveToHost.make({});
+    },
   });

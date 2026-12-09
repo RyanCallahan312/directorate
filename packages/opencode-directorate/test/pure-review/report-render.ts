@@ -13,12 +13,14 @@ import {
   EntryIdSchema,
   Ledger,
   Note,
+  RiskCard,
   Verdict,
 } from "../../src/ledger/entry.ts";
 import type { VerdictKindSchema } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { assess, Directive } from "../../src/report/directive.ts";
 import { renderReport } from "../../src/report/render.ts";
+import type { Mode } from "../../src/review/request.ts";
 import {
   OUTPUT_MAX_BYTES,
   OUTPUT_MAX_LINES,
@@ -81,6 +83,60 @@ test("Outside Containment includes limits and unanswered notes but not assumptio
   );
   assert.match(md, /### Recorded Assumptions\n- an assumption/u);
   assert.doesNotMatch(md, /done question/u);
+});
+
+const fileRegion = (id: string, file: string, fields: Partial<Region> = {}) =>
+  Region.make({
+    file,
+    id,
+    newEnd: 3,
+    newStart: 1,
+    patchEnd: 4,
+    patchStart: 2,
+    readBy: [],
+    ...fields,
+  });
+
+test("Outside Containment tells inherited and context-limited regions apart from unread ones", () => {
+  const origin = SealIdSchema.make("directorate-20251231000000-eeeeee");
+
+  const md = Directive.make({ reasons: [], status: "partial" }).markdown({
+    ledger: emptyLedger,
+    seal: bareSeal({
+      recheckOf: origin,
+      regions: [
+        fileRegion("R1", "src/kept.ts", {
+          inherited: origin,
+          ownerRead: true,
+          readBy: ["owner"],
+        }),
+        fileRegion("R2", "src/kept.ts", {
+          inherited: origin,
+          ownerRead: true,
+          readBy: ["owner"],
+        }),
+        fileRegion("R3", "src/long.ts", { offsets: { owner: 40 } }),
+        fileRegion("R4", "src/new.ts"),
+        fileRegion("R5", "src/fresh.ts", {
+          ownerRead: true,
+          readBy: ["owner"],
+        }),
+      ],
+    }),
+  });
+
+  const outside = md
+    .split("### Outside Containment (Not Reviewed)\n")[1]
+    ?.split("\n\n")[0];
+
+  assert.equal(
+    outside?.trim(),
+    [
+      "- `src/new.ts` lines 1-3: not read",
+      "- `src/long.ts` lines 1-3: partially read (context-limited)",
+      `- Inherited from \`${origin}\` without re-reading (unchanged since): 2 regions in \`src/kept.ts\``,
+    ].join("\n")
+  );
 });
 
 const decided = (
@@ -649,4 +705,194 @@ test("re-check Directive: names the earlier seal, marks findings still present o
     render([Entry.make({ ...still, status: "open", verdicts: [] })], "partial"),
     new RegExp(`verified as F3 in \`${earlier}\`, not re-checked`, "u")
   );
+});
+
+const advisoryEntry = (
+  id: string,
+  kind: "test-gap" | "quality",
+  severity: "blocking" | "important" | "minor"
+) =>
+  reportEntry(id, {
+    kind,
+    lens: kind === "quality" ? "quality" : "tests",
+    severity,
+    status: "confirmed",
+    title: `advisory ${id}`,
+    verdicts: [Verdict.make({ ...confirmedBy(compliance, ["a:1"]), severity })],
+  });
+
+test("Advisory Notes: confirmed test gaps and quality items never set the verdict headline", () => {
+  const seal = bareSeal({ createdAt: T0, deadline: T0 });
+
+  const render = (entries: Entry[]) =>
+    renderReport({
+      ledger: Ledger.make({ entries, notes: [] }),
+      reasons: [],
+      seal,
+      status: "complete",
+    });
+
+  const advisoryOnly = render([
+    advisoryEntry("F1", "test-gap", "blocking"),
+    advisoryEntry("F2", "quality", "important"),
+  ]);
+
+  assert.match(
+    advisoryOnly,
+    /Directorate Directive: <Approved\/Tolerated> — No Anomalies Verified/u
+  );
+  assert.match(advisoryOnly, / 0 verified, 2 advisory, 0 refuted/u);
+  assert.doesNotMatch(advisoryOnly, /### Verdict Findings/u);
+  assert.match(
+    advisoryOnly,
+    /### Advisory Notes\n_[^\n]*never set the verdict\._\nA1\. \*\*\[Blocking\] advisory F1\*\* — `src\/math\.ts:2` · test-gap · tests$/mu
+  );
+  assert.match(advisoryOnly, /^A2\. \*\*\[Important\] advisory F2\*\*/mu);
+
+  const mixed = render([
+    advisoryEntry("F1", "test-gap", "blocking"),
+    reportEntry("F2", {
+      status: "confirmed",
+      verdicts: [
+        Verdict.make({
+          ...confirmedBy(compliance, ["a:1"]),
+          severity: "minor",
+        }),
+      ],
+    }),
+  ]);
+
+  assert.match(
+    mixed,
+    /Directorate Directive: <Minor Revisions\/Tolerated with Notes>/u
+  );
+  assert.match(
+    mixed,
+    /### Verdict Findings\n1\. \*\*\[Minor\] title F2\*\*[\s\S]*### Advisory Notes\n[^\n]*\nA1\. \*\*\[Blocking\] advisory F1\*\*/u
+  );
+});
+
+test("Advisory Notes: each mode caps the notes it renders and counts the rest", () => {
+  const entries = Array.from({ length: 25 }, (_, i) =>
+    advisoryEntry(`F${i + 1}`, "quality", "minor")
+  );
+
+  const render = (mode: Mode) =>
+    renderReport({
+      ledger: Ledger.make({ entries, notes: [] }),
+      reasons: [],
+      seal: bareSeal({ createdAt: T0, deadline: T0, mode }),
+      status: "complete",
+    });
+
+  for (const [mode, cap] of [
+    ["iterate", 3],
+    ["standard", 8],
+    ["deep-audit", 20],
+  ] as const) {
+    const md = render(mode);
+    assert.equal(md.match(/^A\d+\. /gmu)?.length, cap, mode);
+    assert.match(
+      md,
+      new RegExp(
+        `^_${25 - cap} more advisory notes beyond the ${mode} cap of ${cap} stay in the dossier`,
+        "mu"
+      )
+    );
+    assert.match(md, /<Approved\/Tolerated> — No Anomalies Verified/u);
+  }
+});
+
+const seatActor = (session: string) =>
+  Actor.make({
+    agent: "directorate_seat",
+    session: SessionIdSchema.make(session),
+  });
+
+const seatRun = (model: string, session: string) =>
+  new Dispatch({
+    agent: "directorate_seat",
+    call: CallIdSchema.make(`call_${session}`),
+    model,
+    prompt: "seal: x",
+    session: SessionIdSchema.make(session),
+    startedAt: T0,
+    status: "completed",
+  });
+
+/** The rendered Directorate Seats table, header and rows. */
+const seatTable = (md: string) =>
+  md.split("### Directorate Seats\n")[1]?.split("\n\n")[0]?.split("\n");
+
+const panelRender = (mode: Mode, entries: Entry[]) =>
+  renderReport({
+    ledger: Ledger.make({ entries, notes: [] }),
+    reasons: [],
+    seal: bareSeal({
+      children: [
+        seatRun("p/alpha", "ses_alpha"),
+        seatRun("p/beta", "ses_beta"),
+      ],
+      createdAt: T0,
+      deadline: T0,
+      mode,
+      panel: ["p/alpha", "p/beta"],
+    }),
+    status: "complete",
+  });
+
+test("Seats table: an open gate-advised note is not counted as confirmed or listed as the seat's own", () => {
+  const md = panelRender("standard", [
+    reportEntry("F1", {
+      raisedBy: seatActor("ses_alpha"),
+      status: "confirmed",
+      verdicts: [confirmedBy(compliance, ["a:1"])],
+    }),
+    reportEntry("F2", {
+      anchor: Anchor.make({
+        endLine: 3,
+        line: 3,
+        path: "src/math.ts",
+        side: "new",
+      }),
+      raisedBy: seatActor("ses_alpha"),
+      risk: RiskCard.make({
+        blastRadius: "local",
+        impact: "maintainability",
+        triggerRealism: "proven-caller",
+      }),
+    }),
+  ]);
+
+  assert.deepEqual(seatTable(md), [
+    "| Seat | Review | Raised | Confirmed | Only this seat |",
+    "|---|---|---|---|---|",
+    "| alpha | completed | 2 | 1 | #1 |",
+    "| beta | completed | 0 | 0 | — |",
+  ]);
+});
+
+test("Seats table: confirmed notes beyond the advisory cap are counted but not labelled", () => {
+  const md = panelRender(
+    "iterate",
+    ["F1", "F2", "F3", "F4"].map((id, i) =>
+      Entry.make({
+        ...advisoryEntry(id, "quality", "minor"),
+        anchor: Anchor.make({
+          endLine: i + 1,
+          line: i + 1,
+          path: "src/math.ts",
+          side: "new",
+        }),
+        raisedBy: seatActor("ses_beta"),
+      })
+    )
+  );
+
+  assert.deepEqual(seatTable(md), [
+    "| Seat | Review | Raised | Confirmed | Only this seat |",
+    "|---|---|---|---|---|",
+    "| alpha | completed | 0 | 0 | — |",
+    "| beta | completed | 4 | 4 | A1 A2 A3 |",
+  ]);
 });

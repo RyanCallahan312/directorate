@@ -23,10 +23,10 @@ import { LedgerJson } from "../../src/ledger/entry.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host, SessionHints } from "../../src/platform/platform.ts";
 import { ActiveSeal, Records } from "../../src/records/records.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { ReviewCapture } from "../../src/review/capture.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { recordFixture } from "../record-fixture.ts";
@@ -36,7 +36,7 @@ import { sessionsPortSuite } from "../sessions-port.ts";
 afterEach(verifyLogs);
 
 const reviewOver = (host: Plugin.Context, stateDir: string) =>
-  reviewLayer.pipe(
+  coldReviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, host)),
     Layer.provideMerge(platformLayer),
     Layer.provide(

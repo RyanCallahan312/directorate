@@ -3,6 +3,8 @@ import { Schema } from "effect";
 import { SessionIdSchema } from "#platform/host-id.ts";
 import type { SessionId } from "#platform/host-id.ts";
 import { Count } from "#platform/stored.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 const list = Schema.Array;
 const opt = Schema.optional;
@@ -75,6 +77,7 @@ export class Region extends Schema.Class<
   file: Schema.String,
   hunkStart: opt(Count),
   id: Schema.String,
+  inherited: opt(SealIdSchema),
   key: opt(Schema.String),
   newEnd: Count,
   newLine: opt(Count),
@@ -111,6 +114,17 @@ export class Region extends Schema.Class<
     );
   }
 
+  get isInherited() {
+    return this.isRead && this.inherited !== undefined;
+  }
+
+  get isPartiallyRead() {
+    return (
+      this.awaitsOwnerReview &&
+      this.offsets?.[OwnerMarkSchema.literal] !== undefined
+    );
+  }
+
   shown(reader: Reader, offset: number | undefined) {
     const priorOffset = this.offsets?.[reader.key];
 
@@ -124,11 +138,13 @@ export class Region extends Schema.Class<
     }
 
     const hasReceipt = this.readBy.includes(reader.key);
+    const reread = reader.owner && this.inherited !== undefined;
 
     if (
       hasReceipt &&
       (!reader.owner || this.ownerRead) &&
-      priorOffset === undefined
+      priorOffset === undefined &&
+      !reread
     ) {
       return this;
     }
@@ -137,6 +153,7 @@ export class Region extends Schema.Class<
 
     return new Region({
       ...this,
+      inherited: reader.owner ? undefined : this.inherited,
       offsets: cleared === undefined ? this.offsets : remaining,
       ownerRead: reader.owner || this.ownerRead,
       readBy: hasReceipt ? this.readBy : [...this.readBy, reader.key],
@@ -148,15 +165,18 @@ export class Region extends Schema.Class<
   }
 
   disposed(disposition: Disposition, note: string) {
-    return this.disposition === disposition && this.note === note
+    return this.disposition === disposition &&
+      this.note === note &&
+      this.inherited === undefined
       ? this
-      : new Region({ ...this, disposition, note });
+      : new Region({ ...this, disposition, inherited: undefined, note });
   }
 
-  carrying(earlier: Region) {
+  carrying(earlier: Region, from: SealId) {
     return new Region({
       ...this,
       disposition: earlier.disposition,
+      inherited: earlier.inherited ?? from,
       note: earlier.note,
       ownerRead: earlier.ownerRead,
       readBy: earlier.readBy,

@@ -5,7 +5,9 @@ import path from "node:path";
 import { Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { badArgument } from "effect/PlatformError";
 
+import { directiveMarker } from "../../src/report/relay-marker.ts";
 import { SealJson } from "../../src/seal/record.ts";
+import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { fakeCommandLayer } from "../cached-git-spawner.ts";
 import { scopedTest } from "../effect-test.ts";
 import { harness, reload, repo, settled, state } from "../harness.ts";
@@ -13,6 +15,14 @@ import { runPromise, testSignal } from "../logs.ts";
 import { following, readSealJson } from "../plugin-support.ts";
 import { archiveEntries } from "../wire/archive.ts";
 import { beginReview } from "./review-commands.ts";
+
+/**
+ * Whether `content` hands the Liaison `seal`'s marker and then `directive` verbatim: the reply's wording is pinned in
+ * the Directive marker contract (test/contracts.test.ts).
+ */
+const handsOn = (content: string, seal: string, directive: string) =>
+  content.includes(`\n\n${directiveMarker(SealIdSchema.make(seal))}\n\n`) &&
+  content.endsWith(`\n\n${directive}`);
 
 test("a report that holds leaves the review open; a later report files it", async () => {
   const { h, seal, stored } = await beginReview();
@@ -33,9 +43,10 @@ test("a report that holds leaves the review open; a later report files it", asyn
     seal,
   });
 
-  assert.match(content, /Directorate Directive/u);
-  assert.match(content, /Fits\./u);
-  assert.equal(await Bun.file(report).text(), content);
+  const directive = await Bun.file(report).text();
+  assert.match(directive, /Directorate Directive/u);
+  assert.match(directive, /Fits\./u);
+  assert.ok(handsOn(content, seal, directive));
 
   const shown = await h.call("directorate_report", { seal });
   assert.equal(shown.content, content);
@@ -46,7 +57,7 @@ test("replacing a review files its abandoned directive", async () => {
 
   const replacement = await h.call("directorate_seal", {
     abandon: true,
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -55,7 +66,7 @@ test("replacing a review files its abandoned directive", async () => {
   const shown = await h.call("directorate_report", { seal });
 
   assert.match(directive, /abandoned/iu);
-  assert.equal(shown.content, directive);
+  assert.ok(handsOn(shown.content, seal, directive));
 });
 
 test("a report its caller cancels before commit writes nothing, and the review serves the next command", async () => {
@@ -151,7 +162,13 @@ test(
 
     yield* Effect.promise(() => first.call("directorate_diff", { seal }));
     yield* Effect.promise(() =>
-      first.launch("c1", "directorate_auditor", `seal: ${seal}`, "a", "running")
+      first.launch(
+        "c1",
+        "directorate_auditor",
+        `lens: correctness\nseal: ${seal}`,
+        "a",
+        "running"
+      )
     );
     yield* Effect.promise(() => settled(undefined, testSignal()));
     yield* Effect.promise(() =>
@@ -214,16 +231,14 @@ test(
       reopened.call("directorate_report", { approach: "Filed retry.", seal })
     );
 
-    assert.match(filed.content, /Filed retry\./u);
-    assert.notEqual(filed.content, staged);
+    const directive = yield* fs.readFileString(report);
+    assert.match(directive, /Filed retry\./u);
+    assert.notEqual(directive, staged);
     assert.ok((yield* readSealJson(seal)).reportedAt);
-    assert.equal(yield* fs.readFileString(report), filed.content);
+    assert.ok(handsOn(filed.content, seal, directive));
 
     const waited = yield* Effect.promise(() => waiting);
-    assert.equal(
-      waited.content,
-      `This review has a filed Directive. Output it verbatim:\n\n${filed.content}`
-    );
+    assert.equal(waited.content, filed.content);
 
     const reread = yield* Effect.promise(() =>
       reopened.call("directorate_report", { approach: "Ignored.", seal })
@@ -239,7 +254,7 @@ test(
 
     assert.deepEqual(directives, [
       {
-        bytes: Buffer.from(filed.content).toString("base64"),
+        bytes: Buffer.from(directive).toString("base64"),
         path: "seal/report.md",
         type: "File",
       },
@@ -251,9 +266,12 @@ test(
       reopened.call("directorate_report", { seal })
     );
 
-    assert.equal(
-      missing.content,
-      `${seal} was reported, but its report file is missing.`
+    assert.ok(
+      handsOn(
+        missing.content,
+        seal,
+        `${seal} was reported, but its report file is missing.`
+      )
     );
   })
 );

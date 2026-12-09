@@ -24,7 +24,6 @@ import { Host, Worktree } from "../../src/platform/platform.ts";
 import { RecordDamaged } from "../../src/records/record-errors.ts";
 import { Records } from "../../src/records/records.ts";
 import { finalize } from "../../src/report/filing.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import {
   NotInSeal,
   readable,
@@ -42,6 +41,7 @@ import { changesSinceSeal } from "../../src/seal/seal.ts";
 import { ReviewDoor, sessionsBase } from "../../src/seal/sessions.ts";
 import { history, renderRegions } from "../../src/seal/views.ts";
 import { createSeal } from "../capture-fixtures.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import {
   makeScratchDir,
   readText,
@@ -159,7 +159,7 @@ test("the reported door skips background writes and keeps the stored seal unchan
       assert.deepEqual(seen, []);
       assert.deepEqual(yield* store.load(seal.id), seal);
     }).pipe(
-      Effect.provide(Layer.fresh(reviewLayer)),
+      Effect.provide(Layer.fresh(coldReviewLayer)),
       Effect.provideService(Host, host)
     )
   );
@@ -245,7 +245,7 @@ test("a tool queued before lockdown is refused at admission after its deadline",
         assert.equal(entered, false);
       }).pipe(Effect.ensuring(Deferred.succeed(release, true)));
     }).pipe(
-      Effect.provide(reviewLayer.pipe(Layer.provideMerge(testPlatform))),
+      Effect.provide(coldReviewLayer.pipe(Layer.provideMerge(testPlatform))),
       Effect.provideService(Host, host),
       Effect.provide(TestClock.layer()),
       Effect.scoped
@@ -263,7 +263,7 @@ test(
     g(dir, "commit", "-qam", "feat");
 
     const s1 = yield* createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir,
       target: { kind: "auto" },
@@ -274,7 +274,7 @@ test(
     yield* writeText(path.join(dir, "src/new.ts"), "export const n = 1\n");
 
     const s2 = yield* createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir,
       target: { kind: "auto" },
@@ -293,7 +293,7 @@ test(
     yield* writeText(path.join(dir2, "src/math.ts"), "x\n");
 
     const descriptionResult = yield* createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir2,
       target: { kind: "auto" },
@@ -302,7 +302,7 @@ test(
     assert.match(descriptionResult.description, /^local changes/u);
 
     const s3 = yield* createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir,
       target: { base: "@default", kind: "range" },
@@ -321,7 +321,7 @@ test("auto target: without a known default branch, committed work asks for a bas
   write(dir, "package-lock.json", "{ }\n");
 
   const seal = (target: { kind: "auto" | "local" }) =>
-    createSeal({ mode: "default", owner: lead, repo: dir, target });
+    createSeal({ mode: "standard", owner: lead, repo: dir, target });
 
   const unknownBase = expectFailure(
     await run(Effect.exit(seal({ kind: "auto" }))),
@@ -359,7 +359,7 @@ test("auto target: without a known default branch, committed work asks for a bas
 
   const first = await run(
     createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: unborn,
       target: { kind: "auto" },
@@ -410,7 +410,7 @@ test(
     directoryLink(path.join(dir2, "src"), path.join(dir2, "notes/link"));
 
     const c = yield* createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir2,
       target: { commit: "HEAD", kind: "commit" },
@@ -508,7 +508,7 @@ test(
     });
 
     const seal = yield* createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir,
       target: { commit: "HEAD", kind: "commit" },
@@ -622,7 +622,7 @@ test("SHA-256 repositories: a first-commit-to-be and a root commit seal against 
 
   const root = await run(
     createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir,
       target: { commit: "HEAD", kind: "commit" },
@@ -647,7 +647,7 @@ test("a shallow boundary is not a root commit when sealing a commit review", asy
   g(dir, "clone", "-q", "--depth=1", Bun.pathToFileURL(dir).href, shallow);
 
   const reviewCommit = createSeal({
-    mode: "default",
+    mode: "standard",
     owner: lead,
     repo: shallow,
     target: { commit: "HEAD", kind: "commit" },
@@ -702,7 +702,7 @@ test("range and PR reviews in a shallow clone missing the merge base ask to deep
   const runPr = withGh(() => metadata);
 
   const seal = (target: Parameters<typeof createSeal>[0]["target"]) =>
-    createSeal({ mode: "default", owner: lead, repo: shallow, target });
+    createSeal({ mode: "standard", owner: lead, repo: shallow, target });
 
   const rangeTarget = {
     base: "origin/main",
@@ -840,7 +840,7 @@ test(
     const layer = Layer.fresh(testPlatform).pipe(Layer.provide(failReads));
 
     const capture = (target: Parameters<typeof createSeal>[0]["target"]) =>
-      createSeal({ mode: "full", owner: lead, repo: dir, target }).pipe(
+      createSeal({ mode: "deep-audit", owner: lead, repo: dir, target }).pipe(
         Effect.provide(layer)
       );
 

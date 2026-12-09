@@ -28,7 +28,7 @@ export const bareSeal = (overrides: Partial<Parameters<typeof Seal.make>[0]>) =>
     gen: 0,
     headSha: "head",
     id: SealIdSchema.make("directorate-20260101000000-abcdef"),
-    mode: "default",
+    mode: "standard",
     owner: "directorate_liaison",
     ownerSession: SessionIdSchema.make("ses_lead"),
     pid: process.pid,

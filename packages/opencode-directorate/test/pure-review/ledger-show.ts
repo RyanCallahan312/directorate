@@ -141,7 +141,7 @@ test("ledgerShown: the seal's header over the picked entries, or No entries.", (
 
   assert.equal(
     sealHeader(seal, ledger, T0),
-    `seal ${seal.id} · default · base 0123456789ab · head fedcba987654 · read 1/1 · notes 1 · open`
+    `seal ${seal.id} · standard · base 0123456789ab · head fedcba987654 · read 1/1 · notes 1 · open`
   );
 
   assert.equal(
@@ -218,7 +218,7 @@ test("sealIndex: names the latest reported seal on its own, then lists the ten m
   assert.equal(unreportedIndex.length, 12);
   assert.equal(
     unreportedIndex[2],
-    `- \`${sealId(0)}\` default · d · created 2026-01-01T00:00:00.000Z · expired`
+    `- \`${sealId(0)}\` standard · d · created 2026-01-01T00:00:00.000Z · expired`
   );
 
   // The latest reported seal is found even beyond the ten listed.
@@ -244,7 +244,7 @@ test("sealIndex: names the latest reported seal on its own, then lists the ten m
       T2
     ),
     new RegExp(
-      `- \`${OLDER}\` default · d · created [^\n]* · reported\n- \`${NEWER}\` [^\n]* · reported$`,
+      `- \`${OLDER}\` standard · d · created [^\n]* · reported\n- \`${NEWER}\` [^\n]* · reported$`,
       "u"
     )
   );

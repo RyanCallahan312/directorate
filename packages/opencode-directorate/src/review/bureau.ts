@@ -1,6 +1,10 @@
 import { Context, Deferred, Effect, Layer, Stream } from "effect";
 
-import { LaunchOrigins, ReviewObservation } from "#dispatch/dispatch.ts";
+import {
+  LaunchOrigins,
+  PrepSessions,
+  ReviewObservation,
+} from "#dispatch/dispatch.ts";
 import {
   ChangeBulletin,
   Mailroom,
@@ -92,6 +96,7 @@ const make = Effect.gen(function* reviewActivation() {
   const doors = yield* mailroom.channel<true, never>();
   const lines = yield* settingsLineChannel(mailroom);
   const doorWork = reviewDoorWork(base);
+  const prep = yield* PrepSessions;
 
   const filing = yield* reviewFilingChannels(mailroom, cancels, doorWork);
 
@@ -131,7 +136,8 @@ const make = Effect.gen(function* reviewActivation() {
       )
     ),
     Context.add(SessionRouting, routing),
-    Context.add(SessionMarkers, markers)
+    Context.add(SessionMarkers, markers),
+    Context.add(PrepSessions, prep)
   );
 
   yield* Deferred.succeed(ready, ports);

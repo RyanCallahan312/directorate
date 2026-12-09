@@ -95,7 +95,9 @@ export const driftGate = (
   fingerprint: string,
   changed: readonly string[]
 ) =>
-  fingerprint !== seal.fingerprint && !seal.gates.heldFingerprint(fingerprint)
+  fingerprint !== seal.fingerprint &&
+  !seal.queuesDriftAsDelta &&
+  !seal.gates.heldFingerprint(fingerprint)
     ? `Protocol hold (Containment Drift): the target moved after sealing. Changes: ${changed.map((path) => `\`${path}\``).join(", ")}. Call directorate_report again to file a stale Directive. If a fresh review is needed, start a new seal with recheck on the updated target.`
     : undefined;
 

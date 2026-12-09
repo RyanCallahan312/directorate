@@ -38,7 +38,7 @@ import {
 import { expectWarnings, verifyLogs } from "../logs.ts";
 import { recordFixture, withRecordFixture } from "../record-fixture.ts";
 import storedLedger from "../stored/ledger.json" with { type: "json" };
-import storedSeal from "../stored/seal.json" with { type: "json" };
+import storedSeal from "../stored/seal.v2.json" with { type: "json" };
 
 afterEach(verifyLogs);
 

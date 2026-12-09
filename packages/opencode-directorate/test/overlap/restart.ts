@@ -57,7 +57,11 @@ export const verifyUpgradeRestart = () =>
         });
 
         assert.ok(reopened);
-        assert.deepEqual(JSON.parse(reopened.seal), JSON.parse(seal));
+        // The candidate's boot migration upgraded the released record before reading it.
+        assert.deepEqual(JSON.parse(reopened.seal), {
+          ...JSON.parse(seal),
+          mode: "deep-audit",
+        });
         assert.deepEqual(JSON.parse(reopened.ledger), JSON.parse(ledger));
         assert.equal(reopened.report, report);
 
@@ -77,7 +81,15 @@ export const verifyUpgradeRestart = () =>
           ])
         );
 
-        assert.equal(entries.get("seal/seal.json"), written.seal);
+        // Records rewrites the released seal pretty-printed, changing only its mode.
+        assert.equal(
+          entries.get("seal/seal.json"),
+          JSON.stringify(
+            { ...JSON.parse(written.seal), mode: "deep-audit" },
+            null,
+            2
+          )
+        );
         assert.equal(entries.get("seal/ledger.json"), written.ledger);
         assert.equal(entries.get("seal/report.md"), report);
         assert.equal(entries.get("seal/diff.g2.patch"), "pinned diff\n");

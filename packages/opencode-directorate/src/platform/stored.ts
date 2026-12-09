@@ -5,6 +5,14 @@ export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const Time = Schema.DateTimeUtcFromString;
 
+/** Any stored JSON object, for the migrators that rewrite only the keys they know. */
+export const JsonObjectSchema = Schema.Record(Schema.String, Schema.Json);
+
+/** A stored JSON object's text, parsed loosely; None when the text is not a JSON object. */
+export const parseJsonObject = Schema.decodeUnknownOption(
+  Schema.fromJsonString(JsonObjectSchema)
+);
+
 export const EpochMillis = Schema.Finite.pipe(Schema.brand("EpochMillis"));
 
 export const currentEpochMillis = Clock.currentTimeMillis.pipe(

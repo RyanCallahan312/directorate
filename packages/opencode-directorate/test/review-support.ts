@@ -28,7 +28,6 @@ import {
   StateRoot,
   Records,
 } from "../src/records/records.ts";
-import { reviewLayer } from "../src/review/bureau.ts";
 import type { Mode } from "../src/review/request.ts";
 import { SessionMarkers } from "../src/review/session-ports.ts";
 import { BackgroundWrite } from "../src/seal/door.ts";
@@ -43,6 +42,7 @@ import {
   fakeCommandLayer,
 } from "./cached-git-spawner.ts";
 import { createSeal } from "./capture-fixtures.ts";
+import { coldReviewLayer } from "./cold-prep.ts";
 import * as Test from "./effect-test.ts";
 import {
   fixtureGit,
@@ -288,10 +288,10 @@ export const refuter = Actor.make({
   session: SessionIdSchema.make("ses_ref"),
 });
 
-export const captureLocal = (dir: string, mode: Mode = "default") =>
+export const captureLocal = (dir: string, mode: Mode = "standard") =>
   createSeal({ mode, owner: lead, repo: dir, target: { kind: "local" } });
 
-export const local = (dir: string, mode: Mode = "default") =>
+export const local = (dir: string, mode: Mode = "standard") =>
   run(captureLocal(dir, mode));
 
 /** Fixture timestamp. */
@@ -329,7 +329,7 @@ export const withBureau = <A, E>(
   effect: Effect.Effect<A, E, Platform | ReviewDoor>
 ): Effect.Effect<A, E, Platform> =>
   effect.pipe(
-    Effect.provide(Layer.fresh(reviewLayer)),
+    Effect.provide(Layer.fresh(coldReviewLayer)),
     // SAFETY: a background write's door reaches the store and the clock, never the host.
     Effect.provideService(Host, Object.create(null) as Plugin.Context)
   );
@@ -356,5 +356,5 @@ export const confirmedBy = (by: Actor, evidence: string[]) =>
 /** The seal a fresh bureau, as after a plugin reload, finds recorded on a session. */
 export const recordedBy = (sessionID: SessionId) =>
   SessionMarkers.use((markers) => markers.recordedMarker(sessionID)).pipe(
-    Effect.provide(Layer.fresh(reviewLayer))
+    Effect.provide(Layer.fresh(coldReviewLayer))
   );

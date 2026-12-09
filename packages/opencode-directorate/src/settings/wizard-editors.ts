@@ -26,9 +26,9 @@ const isInherit = Schema.is(Schema.Literal("inherit"));
 const isUnsetChoice = Schema.is(Schema.Literal("unset"));
 
 const MODE_HINT = Schema.Record(ModeSchema, Schema.String).make({
-  "code-quality": "adds maintainability and design",
-  default: "functionality and test coverage",
-  full: "every applicable lens",
+  "deep-audit": "every applicable lens, including broader concerns",
+  iterate: "fast inner loop: defects in the touched risk surfaces",
+  standard: "pre-merge review: defects, test gaps, and design notes",
 });
 
 const SCOPE_HINT = Schema.Record(ReviewScopeSchema, Schema.String).make({

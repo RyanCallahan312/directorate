@@ -123,7 +123,7 @@ test("closing an activation mid receipt commit waits for it, and the next activa
   );
 
   const sealed = await h.call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -200,7 +200,7 @@ test("closing the last activation mid commit keeps the server lease until the co
   );
 
   const sealed = await h.call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -302,7 +302,7 @@ test("past the close's 30-second cap a replacement activation cannot become the 
         await settled(adjust);
 
         const sealed = await h.call("directorate_seal", {
-          mode: "default",
+          mode: "standard",
           target: { kind: "local" },
         });
 
@@ -392,7 +392,7 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
         await settled(adjust);
 
         const sealed = await h.call("directorate_seal", {
-          mode: "default",
+          mode: "standard",
           target: { kind: "local" },
         });
 

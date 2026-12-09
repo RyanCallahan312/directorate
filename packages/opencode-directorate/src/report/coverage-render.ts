@@ -86,9 +86,26 @@ export const outsideContainment = (
   cov: ReturnType<typeof coverageSummary>
 ) => {
   const nr: string[] = [];
+  const limited = new Set(cov.contextLimited);
 
-  for (const [f, rs] of group(cov.unread)) {
+  for (const [f, rs] of group(cov.unread.filter((r) => !limited.has(r)))) {
     nr.push(`- \`${f}\` lines ${rs.join(", ")}: not read`);
+  }
+
+  for (const [f, rs] of group(cov.contextLimited)) {
+    nr.push(
+      `- \`${f}\` lines ${rs.join(", ")}: partially read (context-limited)`
+    );
+  }
+
+  for (const [origin, rs] of Map.groupBy(cov.inherited, (r) => r.inherited)) {
+    const files = group(rs).map(([f]) => `\`${f}\``);
+    const listed = files.slice(0, FILES_PER_NOTE);
+    const more = files.length - listed.length;
+
+    nr.push(
+      `- Inherited from \`${origin}\` without re-reading (unchanged since): ${rs.length} region${rs.length === 1 ? "" : "s"} in ${listed.join(", ")}${more ? ` and ${more} more files` : ""}`
+    );
   }
 
   nr.push(
@@ -96,9 +113,7 @@ export const outsideContainment = (
     ...byNote("skipped", cov.skipped)
   );
 
-  for (const f of seal.files.filter(
-    (file) => file.excluded && file.isChanged
-  )) {
+  for (const f of cov.excluded) {
     nr.push(`- \`${f.path}\`: ${f.excluded}`);
   }
 
@@ -109,8 +124,12 @@ export const outsideContainment = (
   }
 
   if (seal.staleFiles?.length) {
+    const files = seal.staleFiles.map((f) => `\`${f}\``).join(", ");
+
     nr.push(
-      `- Containment drift (changed after sealing and not re-verified): ${seal.staleFiles.map((f) => `\`${f}\``).join(", ")}`
+      seal.queuesDriftAsDelta
+        ? `- Next delta (edited after this snapshot was sealed; a re-check reads them fresh): ${files}`
+        : `- Containment drift (changed after sealing and not re-verified): ${files}`
     );
   }
 

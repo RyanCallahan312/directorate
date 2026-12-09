@@ -1,7 +1,8 @@
 import { afterEach, test } from "bun:test";
 // directorate_wait follows the review through ReviewObservation.observe: a committed change or a budget phase move wakes it at
-// once, and it never polls the store. The port here is the live Review bureau with a stand-in observe in front that
-// counts what it shows: the committed seal first, again on each commit, and on each phase move.
+// once, and it never polls the store. It looks at the host's session records on entry and every 15 seconds, settling a run
+// the host finished whose end the review never heard. The port here is the live Review bureau with a stand-in observe in
+// front that counts what it shows: the committed seal first, again on each commit, and on each phase move.
 import assert from "node:assert/strict";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -18,6 +19,7 @@ import {
   Effect,
   Fiber,
   Layer,
+  Option,
   Path,
   Queue,
   Stream,
@@ -25,11 +27,13 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { Actor } from "../../src/agents/agent.ts";
 import { platformLayer } from "../../src/composition.ts";
 import type { Platform } from "../../src/composition.ts";
 import { ReviewObservation, waitTool } from "../../src/dispatch/dispatch.ts";
 import { Dispatch } from "../../src/dispatch/run.ts";
 import { finished, returned } from "../../src/dispatch/settlement.ts";
+import { Entry, EntryIdSchema, Ledger } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { bindHostAdapter, Host } from "../../src/platform/platform.ts";
 import {
@@ -38,20 +42,27 @@ import {
   Records,
 } from "../../src/records/records.ts";
 import type { ActiveSeal } from "../../src/records/records.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
+import { filedDirectiveReply } from "../../src/report/relay-marker.ts";
 import { budget } from "../../src/review/window.ts";
 import type { ToolCall } from "../../src/seal/door.ts";
 import type { Seal } from "../../src/seal/record.ts";
+import { Anchor } from "../../src/seal/region.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
+import { SessionNotFound } from "../blackbox/doubles.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { makeScratchDir } from "../scratch.ts";
 import { stubToolContext } from "../tool-context.ts";
 import { wallSleep } from "../wall-sleep.ts";
 
-afterEach(verifyLogs);
+afterEach(() => {
+  hostRecords.clear();
+
+  return verifyLogs();
+});
 
 type ToolEditor = Parameters<
   Parameters<Plugin.Context["tool"]["transform"]>[0]
@@ -76,12 +87,40 @@ const running = (call: string, session: typeof A) =>
     status: "running",
   });
 
+/** How the host records each child session's last execution: `busy` and `idle` in minutes after T0. */
+interface HostRecord {
+  readonly busy?: number;
+  readonly idle?: number;
+  readonly outcome?: "succeeded" | "failed" | "interrupted";
+  readonly parentID?: string;
+}
+
+/** The host's session records; a session it holds no record of is not found. */
+const hostRecords = new Map<string, HostRecord>();
+
+const afterT0 = (minutes: number | undefined) =>
+  minutes === undefined ? undefined : DateTime.add(T0, { minutes });
+
+const sessionInfo = (sessionID: string, record: HostRecord) => ({
+  id: sessionID,
+  ...(record.outcome && { outcome: record.outcome }),
+  parentID: record.parentID ?? LEAD,
+  time: { busy: afterT0(record.busy), idle: afterT0(record.idle) },
+});
+
 /** The host as far as Review and the tool adapter reach it. */
 // SAFETY: Review and the adapter touch only the permission and session domains below.
 const host = Object.assign(Object.create(null) as Plugin.Context, {
   permission: { assert: () => Effect.void },
   session: {
-    get: () => Effect.undefined,
+    get: ({ sessionID }: { sessionID: string }) =>
+      Effect.suspend(() => {
+        const record = hostRecords.get(sessionID);
+
+        return record
+          ? Effect.succeed(sessionInfo(sessionID, record))
+          : Effect.fail(SessionNotFound.make({ sessionID }));
+      }),
     instructions: {
       entry: {
         list: () => Effect.succeed([]),
@@ -94,7 +133,7 @@ const host = Object.assign(Object.create(null) as Plugin.Context, {
 });
 
 const services = (state: string, settings: string) =>
-  reviewLayer.pipe(
+  coldReviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, host)),
     Layer.provideMerge(
       platformLayer.pipe(
@@ -122,7 +161,9 @@ const phaseBoundaries = (seal: Seal) => [
  */
 const setup = Effect.fnUntraced(function* setUp(
   afterRead: (commit: Commit) => Effect.Effect<void> = () => Effect.void,
-  children = [running("call-a", A), running("call-b", B)]
+  children = [running("call-a", A), running("call-b", B)],
+  follows: "stand-in" | "review" = "stand-in",
+  ledger: Ledger = emptyLedger
 ) {
   yield* TestClock.setTime(
     DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
@@ -140,7 +181,7 @@ const setup = Effect.fnUntraced(function* setUp(
   yield* create(
     id,
     revisions.commit(id, {
-      ledger: emptyLedger,
+      ledger,
       out: undefined,
       seal: bareSeal({
         budgetMinutes: 10,
@@ -149,6 +190,10 @@ const setup = Effect.fnUntraced(function* setUp(
         deadline: DateTime.add(T0, { minutes: 10 }),
         id,
         ownerSession: LEAD,
+        ...(ledger.entries.length && {
+          leads: ledger.entries.map((e) => e.id),
+          mode: "iterate",
+        }),
       }),
     })
   );
@@ -196,10 +241,10 @@ const setup = Effect.fnUntraced(function* setUp(
       Stream.takeUntil((seen) => seen.seal.reportedAt !== undefined)
     );
 
-  const observation = ReviewObservation.of({
-    ...(yield* ReviewObservation),
-    observe,
-  });
+  const live = yield* ReviewObservation;
+
+  const observation =
+    follows === "review" ? live : ReviewObservation.of({ ...live, observe });
 
   const door = ReviewDoor.of({
     ...real,
@@ -385,10 +430,7 @@ test("directorate_wait returns the Directive once the review is reported", () =>
 
       assert.equal(
         yield* settled(fiber),
-        JSON.stringify({
-          content:
-            "This review has a filed Directive. Output it verbatim:\n\nthe Directive",
-        })
+        JSON.stringify({ content: filedDirectiveReply(id, "the Directive") })
       );
     })
   ));
@@ -436,5 +478,105 @@ test("directorate_wait observes a withdrawn launch without treating it as a fini
 
       yield* TestClock.adjust("3 minutes");
       assert.match(yield* settled(fiber), /The budget moved to drain/u);
+    })
+  ));
+
+test("[case:host-settlement-entry] a child whose end never reached the review settles at directorate_wait's first look at the host, with the clock standing still", () =>
+  run(
+    Effect.gen(function* lostEnd() {
+      // The child ran and went idle before its claim linked it, so the review never heard it end.
+      hostRecords.set(A, { busy: 0.25, idle: 0.75, outcome: "succeeded" });
+      hostRecords.set(B, { busy: 0.25 });
+
+      const { id, store, wait } = yield* setup(
+        () => Effect.void,
+        undefined,
+        "review"
+      );
+
+      const before = yield* Clock.currentTimeMillis;
+      const fiber = yield* wait;
+
+      const joined = yield* Effect.raceFirst(
+        Fiber.join(fiber).pipe(Effect.asSome),
+        wallSleep(1000).pipe(Effect.as(Option.none<string>()))
+      );
+
+      assert.ok(
+        Option.isSome(joined),
+        "[assert:lost-end-settles-at-entry] directorate_wait returns at its first look at the host"
+      );
+
+      const out = joined.value;
+      assert.equal(yield* Clock.currentTimeMillis, before);
+      assert.match(
+        out,
+        /directorate_auditor completed \(ses_wait-a\): recorded nothing/u
+      );
+      assert.match(
+        out,
+        /Still running \(1\): directorate_auditor \(ses_wait-b\)\./u
+      );
+
+      const saved = (yield* store.load(id)).children.find(
+        (x) => x.session === A
+      );
+
+      assert.equal(saved?.status, "completed");
+      assert.deepEqual(saved?.endedAt, afterT0(0.75));
+    })
+  ));
+
+const streamedLead = Ledger.make({
+  entries: [
+    Entry.make({
+      anchor: Anchor.make({
+        endLine: 2,
+        line: 2,
+        path: "src/a.ts",
+        side: "new",
+      }),
+      consequence: "Infinity",
+      createdAt: T0,
+      evidence: ["src/a.ts:2"],
+      id: EntryIdSchema.make("F1"),
+      kind: "defect",
+      lens: "correctness",
+      quote: "export const div = (x: number, y: number) => x / y",
+      raisedBy: Actor.make({ agent: "directorate_auditor", session: A }),
+      severity: "important",
+      status: "open",
+      title: "Division by zero",
+      trigger: "y=0",
+      verdicts: [],
+    }),
+  ],
+  notes: [],
+});
+
+test("directorate_wait returns at once while a streamed lead waits for Compliance, without observing the review", () =>
+  run(
+    Effect.gen(function* pendingLead() {
+      const { shown, wait } = yield* setup(
+        () => Effect.void,
+        undefined,
+        "stand-in",
+        streamedLead
+      );
+
+      const out = yield* settled(yield* wait);
+
+      assert.equal(
+        out,
+        JSON.stringify({
+          content: [
+            'Ready for directorate_compliance now (broken-today leads the risk-budget gate streamed): F1 "Division by zero" (important, by directorate_auditor). Dispatch directorate_compliance with entries: [F1] in the background now; do not wait for the discovery runs.',
+            "Still running (2): directorate_auditor (ses_wait-a), directorate_auditor (ses_wait-b). Decide or route what finished, then call directorate_wait again; do not end your turn while any run.",
+            "",
+            "[DIRECTORATE // WINDOW] 9 min left of 10 · phase normal · observe and investigate",
+          ].join("\n"),
+        })
+      );
+      assert.equal(yield* Queue.size(shown), 0);
     })
   ));

@@ -73,7 +73,7 @@ export const beginReview = async () => {
   );
 
   const opening = await h.call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 

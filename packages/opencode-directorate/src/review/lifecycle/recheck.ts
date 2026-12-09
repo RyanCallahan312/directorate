@@ -3,74 +3,44 @@ import { DateTime, Effect, Schema } from "effect";
 import { Actor } from "#agents/agent.ts";
 import { unansweredQuestions } from "#dispatch/obligations.ts";
 import { scopeOf } from "#exclusions.ts";
-import { reopen, unresolved } from "#ledger/decide.ts";
-import {
-  CarriedStatusSchema,
-  Entry,
-  isUnverifiedCarry,
-  Ledger,
-  nthEntryId,
-} from "#ledger/entry.ts";
+import { Ledger } from "#ledger/entry.ts";
 import {
   GitHistory,
   IO_CONCURRENCY,
   ProcessIdentity,
 } from "#platform/platform.ts";
 import { initialCustody } from "#review/custody.ts";
+import { intentStage, Stage0RequestSchema } from "#review/intent-stage.ts";
 import { hostDirectory, sealId } from "#review/lifecycle/capture.ts";
+import {
+  CarryEvidenceSchema,
+  carriedEntries,
+} from "#review/lifecycle/carry.ts";
 import { recheckMinutes } from "#review/request.ts";
 import { Window } from "#review/window.ts";
 import { carryMarks } from "#seal/coverage.ts";
 import { Seal } from "#seal/record.ts";
-import { Changes, isBaseSide, isSealedSide } from "#seal/region.ts";
+import { Changes } from "#seal/region.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
 import {
   capture,
   changedBetween,
   currentFingerprint,
   depsOf,
+  fileDelta,
   inDependencyDir,
   readable,
+  resolveEnds,
   retryCaptureOnDrift,
+  withDeltaNode,
 } from "#seal/seal.ts";
-
-const CaptureEvidenceSchema = Schema.Struct({
-  captured: Seal,
-  changes: Changes,
-});
-
-const EvidenceEntrySchema = Schema.Struct({ entry: Entry });
-
-const movedUnder = <A extends typeof EvidenceEntrySchema.Type>(
-  before: Seal,
-  { captured, changes }: typeof CaptureEvidenceSchema.Type,
-  rows: readonly A[]
-) => {
-  const changed = new Set(changes.files);
-
-  const inChange = new Set(
-    captured.files.filter((f) => f.isChanged).map((f) => f.path)
-  );
-
-  return rows.map((row) => {
-    const { entry: e } = row;
-    const hit = [...depsOf(e)].filter((d) => changed.has(d));
-
-    const gone =
-      isSealedSide(e.anchor.side) &&
-      before.files.some((f) => f.path === e.anchor.path && f.isChanged) &&
-      !inChange.has(e.anchor.path);
-
-    const baseMoved = isBaseSide(e.anchor.side) && changes.baseMoved;
-
-    const why =
-      hit.length || gone || baseMoved
-        ? { files: hit.join(", ") || "base moved", gone, hit: hit.length > 0 }
-        : undefined;
-
-    return { ...row, why };
-  });
-};
+import {
+  isAdvanced,
+  ParitySchema,
+  PinnedEnds,
+  TargetMismatch,
+} from "#seal/target-parity.ts";
+import { Target } from "#seal/target.ts";
 
 export class ReviewConflict extends Schema.TaggedError<
   ReviewConflict,
@@ -94,10 +64,12 @@ export const recheckable = (prior: Seal) =>
 const RecheckRequestSchema = Schema.Struct({
   budgetMinutes: Schema.optional(Schema.Finite),
   id: Schema.optional(SealIdSchema),
+  intent: Stage0RequestSchema,
   ledger: Ledger,
   owner: Schema.optionalKey(Actor),
   prior: Seal,
   question: Schema.optional(Schema.String),
+  target: Schema.optional(Schema.toEncoded(Target)),
 });
 
 const RecheckSeedSchema = Schema.Struct({
@@ -108,14 +80,62 @@ const RecheckSeedSchema = Schema.Struct({
 });
 
 const RecheckEvidenceSchema = Schema.Struct({
-  ...CaptureEvidenceSchema.fields,
-  liveDependencies: Schema.Array(Schema.String),
+  ...CarryEvidenceSchema.fields,
+  parity: ParitySchema,
   seal: Seal,
+});
+
+const pinnedEnds = (
+  repo: string,
+  ends: Pick<PinnedEnds, "baseSha" | "headSha" | "postImage">
+) =>
+  PinnedEnds.make({
+    baseSha: ends.baseSha,
+    headSha: ends.headSha,
+    postImage: ends.postImage,
+    repo,
+  });
+
+const refuseSilentCarry = Effect.fnUntraced(function* refuseSilentCarry(
+  prior: Seal
+) {
+  if (!prior.target.pinsLiteralHead(prior.headSha)) {
+    return;
+  }
+
+  const head = yield* (yield* GitHistory).head(prior.repo);
+
+  if (head === prior.headSha) {
+    return;
+  }
+
+  return yield* new TargetMismatch({
+    message: `${prior.id} pins commit ${prior.headSha.slice(0, 10)}, but HEAD is now ${head.slice(0, 10)}: re-checking that commit again would carry its reads and findings over code the fixes never touched. Pass target with recheck to advance it: {kind: "range", base: "${prior.baseSha}", head: "HEAD"} re-checks the original change with the fixes; {kind: "commit", commit: "HEAD"} only the newest commit; {kind: "commit", commit: "${prior.headSha}"} that commit as it is.`,
+  });
+});
+
+const explicitRecheckEnds = Effect.fnUntraced(function* explicitRecheckEnds(
+  prior: Seal,
+  target: typeof Target.Encoded
+) {
+  const ends = yield* resolveEnds(prior.repo, Target.make(target));
+
+  return {
+    baseSha: ends.baseSha,
+    baseTip: ends.baseTip,
+    description: ends.description,
+    headSha: ends.headSha,
+    postImage: ends.postImage,
+    scope: ends.scope,
+    target: ends.target,
+  };
 });
 
 const resolveRecheckEnds = Effect.fnUntraced(function* resolveRecheckEnds(
   prior: Seal
 ) {
+  yield* refuseSilentCarry(prior);
+
   const pinned = prior.pinsCommit
     ? yield* currentFingerprint(prior).pipe(
         Effect.mapError(
@@ -144,6 +164,9 @@ const resolveRecheckEnds = Effect.fnUntraced(function* resolveRecheckEnds(
     baseTip: pinned?.baseTip ?? prior.baseTip,
     description: pinned?.describing(prior) ?? prior.description,
     headSha,
+    postImage: prior.postImage,
+    scope: scopeOf(prior.target.paths),
+    target: prior.target,
   };
 });
 
@@ -164,69 +187,13 @@ const installedDependenciesNeedingRecheck = (seal: Seal, ledger: Ledger) =>
     { concurrency: IO_CONCURRENCY }
   );
 
-const carryRecheckEntries = (
-  prior: Seal,
-  ledger: Ledger,
-  { captured, changes, liveDependencies }: typeof RecheckEvidenceSchema.Type
-) => {
-  const open = new Set(unresolved(ledger));
-  const dependenciesNeedingRecheck = new Set(liveDependencies);
-
-  const carriedStatus = (e: Entry) => {
-    if (e.isConfirmed) {
-      return CarriedStatusSchema.make("confirmed");
-    }
-
-    return open.has(e) ? CarriedStatusSchema.make("unverified") : undefined;
-  };
-
-  const eligible = ledger.entries.flatMap((entry) => {
-    const status = carriedStatus(entry);
-
-    return status ? [{ entry, status }] : [];
-  });
-
-  const moved = movedUnder(prior, { captured, changes }, eligible);
-
-  const reopenReason = ({ entry, status, why }: (typeof moved)[number]) => {
-    const affectedDependencies = [...depsOf(entry)].filter((dependency) =>
-      dependenciesNeedingRecheck.has(dependency)
-    );
-
-    if (isUnverifiedCarry(status)) {
-      return `unverified in ${prior.id}; decide it on the current code`;
-    }
-
-    if (why?.gone) {
-      return `${entry.anchor.path} is no longer part of the change since ${prior.id}; decide whether it is resolved`;
-    }
-
-    if (why) {
-      return `code it rests on changed since ${prior.id} (${why.files}); decide whether it is still present (re-anchor) or resolved`;
-    }
-
-    return affectedDependencies.length
-      ? `it rests on installed dependencies read from disk (${affectedDependencies.join(", ")}), which may have changed since ${prior.id}; decide whether it is still present (re-anchor) or resolved`
-      : undefined;
-  };
-
-  return moved.map((row, i) => {
-    const next = row.entry.carriedAs(nthEntryId(i + 1), row.status);
-    const reason = reopenReason(row);
-
-    return reason === undefined
-      ? { entry: next, kept: true }
-      : { entry: reopen(next, reason), kept: false };
-  });
-};
-
 const finishRecheck = (
   prior: Seal,
   priorLedger: Ledger,
   evidence: typeof RecheckEvidenceSchema.Type
 ) => {
   const { changes, seal } = evidence;
-  const carried = carryRecheckEntries(prior, priorLedger, evidence);
+  const carried = carriedEntries(prior, priorLedger, evidence);
 
   const ledger = Ledger.make({
     entries: carried.map((c) => c.entry),
@@ -236,6 +203,8 @@ const finishRecheck = (
   return {
     ledger,
     out: {
+      advanced: isAdvanced(evidence.parity),
+      cache: evidence.cache,
       files: changes.listed,
       kept: carried.flatMap((c) => (c.kept ? [c.entry.id] : [])),
       ledger,
@@ -258,38 +227,62 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
   beforeCapture?: () => Effect.Effect<void>
 ) {
   const { prior } = input;
-  const ends = yield* resolveRecheckEnds(prior);
 
-  const captured = yield* capture(
+  const { scope, ...ends } = input.target
+    ? yield* explicitRecheckEnds(prior, input.target)
+    : yield* resolveRecheckEnds(prior);
+
+  // Why: refuse a mismatched target before capture; capture keeps these ends, so this is also the re-check's parity.
+  const parity = yield* Effect.fromResult(
+    pinnedEnds(prior.repo, prior).parity(pinnedEnds(prior.repo, ends))
+  );
+
+  const sealed = yield* capture(
     Seal.open(
       {
         ...ends,
         id,
         lensesOff: prior.lensesOff,
         mode: prior.mode,
-        postImage: prior.postImage,
         question: input.question ?? prior.question,
         recheckOf: prior.id,
         repo: prior.repo,
-        target: prior.target,
       },
       window,
       initialCustody(input.owner, host, pid)
     ),
-    scopeOf(prior.target.paths),
+    scope,
     beforeCapture
   );
 
-  const changes = yield* changedBetween(prior, captured);
-  const seal = carryMarks(captured, prior, (region) => region.isRead);
+  const { node, seal: captured } = yield* withDeltaNode(sealed, prior);
+  const cache = yield* fileDelta(node, prior);
+  const listed = yield* changedBetween(prior, captured);
+
+  const marked = carryMarks(
+    captured,
+    prior,
+    (region) => region.isRead && !cache.callerStale.includes(region.file)
+  );
+
+  const seal = yield* intentStage(marked, input.intent);
+
+  const changes = Changes.make({
+    ...listed,
+    files: [
+      ...new Set([...listed.files, ...cache.fresh, ...cache.dropped]),
+    ].toSorted(),
+  });
 
   return finishRecheck(prior, input.ledger, {
+    cache,
     captured,
     changes,
     liveDependencies: yield* installedDependenciesNeedingRecheck(
       seal,
       input.ledger
     ),
+    parity,
     seal,
   });
 });

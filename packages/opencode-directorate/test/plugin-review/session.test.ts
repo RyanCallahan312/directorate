@@ -61,20 +61,20 @@ test("one review per session; explicit abandon files the prior review", async ()
   const { call, notices } = await harness(repo());
 
   const contentResult44 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
   const first = sealOf(contentResult44.content);
 
   await assert.rejects(
-    call("directorate_seal", { mode: "default", target: { kind: "local" } }),
+    call("directorate_seal", { mode: "standard", target: { kind: "local" } }),
     /already holds an active containment seal/u
   );
 
   const contentResult45 = await call("directorate_seal", {
     abandon: true,
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -153,7 +153,7 @@ test("recheck reopens a finding whose anchor moved and lets Compliance refute it
   const { call } = await harness(dir);
 
   const contentResult48 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -236,7 +236,7 @@ test("coverage: 'reviewed' needs a real reader; auditors keep their own read off
   const { call } = await harness(dir);
 
   const contentResult51 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -300,7 +300,7 @@ test("budget: drain denies auditors not compliance; lock strips tools; role-spec
 
     const contentResult56 = await call("directorate_seal", {
       budget_minutes: 10,
-      mode: "default",
+      mode: "standard",
       target: { kind: "local" },
     });
 
@@ -489,7 +489,7 @@ test("directorate_read, directorate_grep, directorate_ls, directorate_history re
   const { call } = await harness(dir);
 
   const contentResult60 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -560,7 +560,7 @@ test("old-format seals in the store and hook faults never break a session", asyn
         createdAt: new Date().toISOString(),
         deadline: new Date().toISOString(),
         id: "directorate-20200101000000-abcdef",
-        mode: "default",
+        mode: "standard",
         repo: "/x",
         target: { kind: "local" },
       }),
@@ -580,7 +580,7 @@ test("old-format seals in the store and hook faults never break a session", asyn
   assert.deepEqual(Object.keys(ev.tools), ["read"]);
 
   const contentResult66 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -606,7 +606,7 @@ test("directorate_read and directorate_history ask permission for the file too, 
   );
 
   const contentResult67 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -647,7 +647,7 @@ test("directorate_diff stays inside OpenCode's output cut (50 KiB, 2,000 lines),
   const { call } = await harness(dir);
 
   const contentResult69 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 

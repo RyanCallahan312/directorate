@@ -6,6 +6,7 @@ import { Actor } from "#agents/agent.ts";
 import { GitCommands, Host, ProcessIdentity } from "#platform/platform.ts";
 import { emptyLedger } from "#records/records.ts";
 import { initialCustody } from "#review/custody.ts";
+import { intentStage, Stage0RequestSchema } from "#review/intent-stage.ts";
 import {
   DEFAULT_BUDGET,
   ModeSchema,
@@ -14,7 +15,12 @@ import {
 import { Window } from "#review/window.ts";
 import { Seal } from "#seal/record.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
-import { capture, resolveEnds, retryCaptureOnDrift } from "#seal/seal.ts";
+import {
+  capture,
+  resolveEnds,
+  retryCaptureOnDrift,
+  withDeltaNode,
+} from "#seal/seal.ts";
 import { Target } from "#seal/target.ts";
 
 export const sealId = Effect.fnUntraced(function* sealId(
@@ -38,6 +44,7 @@ export const hostDirectory = Effect.serviceOption(Host).pipe(
 const SealRequestSchema = Schema.Struct({
   budgetMinutes: Schema.optional(Schema.Finite),
   id: Schema.optional(SealIdSchema),
+  intent: Stage0RequestSchema,
   lensesOff: Schema.optional(Schema.Array(Schema.String)),
   mode: ModeSchema,
   owner: Schema.optionalKey(Actor),
@@ -69,7 +76,7 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
       attempt: Effect.gen(function* attempt() {
         const ends = yield* resolveEnds(top, Target.make(input.target));
 
-        const seal = yield* capture(
+        const sealed = yield* capture(
           Seal.open(
             {
               baseSha: ends.baseSha,
@@ -91,6 +98,10 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
           ends.scope,
           beforeCapture
         );
+
+        const { seal: captured } = yield* withDeltaNode(sealed);
+
+        const seal = yield* intentStage(captured, input.intent);
 
         return { ledger: emptyLedger, out: seal, seal };
       }).pipe(

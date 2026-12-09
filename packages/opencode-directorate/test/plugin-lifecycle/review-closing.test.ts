@@ -16,7 +16,7 @@ test("filing closes running children and a restart serves the same Directive wit
   const returned = await h.launch(
     "close-run",
     "directorate_auditor",
-    "question: q",
+    "lens: correctness\nquestion: q",
     "worker",
     "running"
   );

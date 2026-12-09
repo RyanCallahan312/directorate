@@ -99,6 +99,7 @@ test("registers review, export, and settings tools, four hooks, and the settings
     "directorate_ledger_list",
     "directorate_ledger_verdict",
     "directorate_ls",
+    "directorate_map",
     "directorate_note",
     "directorate_read",
     "directorate_report",
@@ -126,7 +127,7 @@ test("registers review, export, and settings tools, four hooks, and the settings
   }
 
   const contentResult = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "auto" },
   });
 
@@ -152,7 +153,7 @@ test(
       const result = yield* Effect.promise(() =>
         call(
           "directorate_seal",
-          { mode: "full", ...input },
+          { mode: "deep-audit", ...input },
           "directorate_liaison",
           session
         )
@@ -911,6 +912,7 @@ test("registered agents receive their role-specific tool permissions", async () 
     [
       ...read.filter((t) => t !== "directorate_ledger_list"),
       "directorate_ledger_add",
+      "directorate_map",
       "directorate_note",
     ].toSorted()
   );
@@ -924,6 +926,7 @@ test("registered agents receive their role-specific tool permissions", async () 
     [
       ...read.filter((t) => t !== "directorate_ledger_list"),
       "directorate_ledger_add",
+      "directorate_map",
       "directorate_note",
     ].toSorted()
   );

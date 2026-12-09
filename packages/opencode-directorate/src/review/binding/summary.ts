@@ -4,19 +4,58 @@ import { Compliance, SeatAgent } from "#agents/agent.ts";
 import { seatName } from "#dispatch/run.ts";
 import { currentSeverity } from "#ledger/decide.ts";
 import type { EntryId } from "#ledger/entry.ts";
+import { briefBlock, gateNotice } from "#review/brief.ts";
 import type { prepareRecheckCapture } from "#review/lifecycle/recheck.ts";
+import { lensRoutingLine, routeLenses } from "#review/routing.ts";
 import { coverageSummary } from "#seal/coverage.ts";
 import type { Seal } from "#seal/record.ts";
+import { mappedFiles } from "#seal/seal.ts";
 
 const endsLine = (seal: Seal) =>
   `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
+
+const briefLines = (seal: Seal) =>
+  [
+    seal.brief
+      ? [
+          "",
+          briefBlock(seal.brief),
+          "The Directorate delivers this brief to every Auditor, Seat, and Compliance worker itself; do not restate it.",
+        ].join("\n")
+      : undefined,
+    seal.intentGate?.awaiting ? `\n${gateNotice(seal.intentGate)}` : undefined,
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n") || undefined;
 
 const lensesOffLine = (seal: Seal) =>
   seal.lensesOff
     ? `Lenses disabled by directorate.json: ${seal.lensesOff.join(", ")}. Do not assign them; entries under them are rejected.`
     : undefined;
 
-export const sealSummary = (seal: Seal) => {
+const routingLine = (seal: Seal, paths: readonly string[]) =>
+  seal.regions.length
+    ? lensRoutingLine(routeLenses(seal.mode, seal.lensesOff, paths))
+    : undefined;
+
+const panelLine = (seal: Seal, panel: readonly string[]) =>
+  `Directorate Seats (${panel.length}): ${panel.map(seatName).join(", ")}. ${
+    seal.awaitsIntent
+      ? `Convene them once the requester confirms the brief with directorate_intent: until then every dispatch is refused.`
+      : `Convene ${panel.length} ${SeatAgent.id} subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.`
+  }`;
+
+/** The first read: a review whose Change Map is large enough to distill reads the map before its regions. */
+const nextRead = (seal: Seal, distillLines: number) => {
+  const lines = mappedFiles(seal).reduce((n, f) => n + f.added + f.removed, 0);
+
+  return lines > distillLines
+    ? `Next: call directorate_map with the seal (a ${lines}-line ${seal.target.wholeFiles ? "read" : "change"}), then read every region with directorate_diff (call it with only the seal to get the next unread chunk).`
+    : "Next: read every region with directorate_diff (call it with only the seal to get the next unread chunk).";
+};
+
+/** The seal result. `distillLines` is the configured `DistillLines`, the threshold the Change Map distills above. */
+export const sealSummary = (seal: Seal, distillLines: number) => {
   const changedFiles = seal.files.filter((f) => f.isChanged);
   const regionIds = Map.groupBy(seal.regions, (r) => r.file);
 
@@ -36,9 +75,12 @@ export const sealSummary = (seal: Seal) => {
     `Containment sealed \`${seal.id}\`: ${seal.description}.`,
     `${endsLine(seal)} · ${seal.files.length} files · ${seal.regions.length} regions · budget ${seal.budgetMinutes} min.`,
     lensesOffLine(seal),
-    seal.panel && seal.regions.length
-      ? `Directorate Seats (${seal.panel.length}): ${seal.panel.map(seatName).join(", ")}. Convene ${seal.panel.length} ${SeatAgent.id} subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.`
-      : undefined,
+    routingLine(
+      seal,
+      changedFiles.map((f) => f.path)
+    ),
+    briefLines(seal),
+    seal.panel && seal.regions.length ? panelLine(seal, seal.panel) : undefined,
     "",
     "| File | Status | Lines | Regions | Excluded |",
     "|---|---|---|---|---|",
@@ -51,7 +93,7 @@ export const sealSummary = (seal: Seal) => {
       : undefined,
     "",
     seal.regions.length
-      ? "Next: read every region with directorate_diff (call it with only the seal to get the next unread chunk)."
+      ? nextRead(seal, distillLines)
       : "Nothing to review in this target. Inform the requester, or seal a different target.",
   ]
     .filter((line) => line !== undefined)
@@ -77,12 +119,21 @@ export const recheckSummary = (
 
   return [
     `Containment sealed \`${r.seal.id}\`, a re-check of \`${earlier.id}\` (${r.seal.mode}): ${r.seal.description}.`,
-    `${endsLine(r.seal)} · ${r.seal.regions.length} regions, ${cov.read} already read in the earlier review and unchanged · ${cov.unread.length} to read · budget ${r.seal.budgetMinutes} min.`,
+    r.advanced
+      ? `Target advanced from the earlier review's ${endsLine(earlier)} (${earlier.description}).`
+      : undefined,
+    `${endsLine(r.seal)} · ${r.seal.regions.length} regions, ${cov.inherited.length} inherited (read in an earlier review and unchanged) · ${cov.unread.length} to read · budget ${r.seal.budgetMinutes} min.`,
     earlier.panel
       ? "The earlier review had a panel; a re-check runs without Directorate Seats."
       : undefined,
     lensesOffLine(r.seal),
+    routingLine(r.seal, r.files),
+    briefLines(r.seal),
     "",
+    `Fingerprint cache: ${r.cache.cached.length} file${r.cache.cached.length === 1 ? "" : "s"} unchanged since the earlier review, ${r.cache.fresh.length} changed or new${r.cache.dropped.length ? `, ${r.cache.dropped.length} no longer in the change` : ""}.`,
+    r.cache.callerStale.length
+      ? `Caller-stale (unchanged, but they import code whose exported signature changed: ${r.cache.signatureMoved.join(", ")}); read them again: ${r.cache.callerStale.join(", ")}`
+      : undefined,
     r.files.length
       ? `Changed since the earlier review: ${r.files.join(", ")}`
       : "Nothing changed since the earlier review: its findings stand unless a change elsewhere fixes one.",

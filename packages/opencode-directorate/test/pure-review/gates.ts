@@ -29,7 +29,9 @@ import {
   pushesBack,
   seatsGate,
 } from "../../src/report/gates.ts";
+import { ContentHashSchema, DeltaNode } from "../../src/seal/graph.ts";
 import { Anchor, Region } from "../../src/seal/region.ts";
+import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 
 const T0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -181,6 +183,27 @@ test("the drift gate names changed files and guides the Liaison to a stale Direc
   );
   assert.match(message ?? "", /start a new seal with recheck/u);
   assert.equal(driftGate(seal, seal.fingerprint, []), undefined);
+});
+
+test("an iterate seal with a lineage snapshot queues drift as the next delta; other modes and unpinned seals still hold", () => {
+  const delta = DeltaNode.make({
+    baseSha: "base",
+    depth: 0,
+    files: { "src/a.ts": ContentHashSchema.make("h1") },
+    headSha: "head",
+    id: SealIdSchema.make("directorate-20260101000000-abcdef"),
+    postImage: "worktree",
+    root: SealIdSchema.make("directorate-20260101000000-abcdef"),
+  });
+
+  assert.equal(
+    driftGate(bareSeal({ delta, mode: "iterate" }), "moved", ["src/a.ts"]),
+    undefined
+  );
+  assert.ok(
+    driftGate(bareSeal({ delta, mode: "standard" }), "moved", ["src/a.ts"])
+  );
+  assert.ok(driftGate(bareSeal({ mode: "iterate" }), "moved", ["src/a.ts"]));
 });
 
 test("Coverage, Seats, Active Personnel, and the Dossier are considered in order before freshness", () => {

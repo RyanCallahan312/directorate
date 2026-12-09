@@ -26,9 +26,9 @@ import {
   WriterStopped,
 } from "../../src/platform/platform.ts";
 import { RecordCommit, Records } from "../../src/records/records.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { ReviewCapture } from "../../src/review/capture.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { makeHost } from "../dispatch-property-support.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
@@ -80,7 +80,7 @@ const withCapture = <A, E>(
       );
 
       const review = yield* Layer.build(
-        reviewLayer.pipe(Layer.provide(Layer.succeedContext(input)))
+        coldReviewLayer.pipe(Layer.provide(Layer.succeedContext(input)))
       );
 
       return yield* check(

@@ -1,11 +1,15 @@
 import { Schema } from "effect";
 
 import { Dispatch } from "#dispatch/run.ts";
+import { StreamedLeads } from "#ledger/leads.ts";
 import { Count, sortedFields } from "#platform/stored.ts";
 import { Gates, Protocol } from "#report/directive.ts";
+import { Intent } from "#review/brief.ts";
 import { Custody } from "#review/custody.ts";
-import { ModeSchema } from "#review/request.ts";
+import { isIterate, ModeSchema } from "#review/request.ts";
 import { StoredWindow, Window, windowCheck } from "#review/window.ts";
+import { DiffGraphLineage } from "#seal/graph.ts";
+import type { DeltaNode } from "#seal/graph.ts";
 import { FileEntry, Region } from "#seal/region.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
 import { isCommitImage, PostImageSchema, Target } from "#seal/target.ts";
@@ -44,6 +48,7 @@ class Containment extends Schema.Class<
   sortedFields({
     ...Pins.fields,
     ...Captured.fields,
+    ...DiffGraphLineage.fields,
     gen: Count,
     refreshes: Count,
   })
@@ -54,6 +59,10 @@ class Containment extends Schema.Class<
 
   withRegions(regions: readonly Region[]) {
     return Containment.make({ ...this, regions });
+  }
+
+  withDelta(delta: DeltaNode) {
+    return Containment.make({ ...this, delta });
   }
 }
 
@@ -66,6 +75,8 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
       ...StoredWindow.fields,
       ...Custody.fields,
       ...Protocol.fields,
+      ...Intent.fields,
+      ...StreamedLeads.fields,
       children: list(Dispatch),
       ship: opt(Schema.String),
     })
@@ -95,6 +106,18 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
 
   get pinsCommit() {
     return isCommitImage(this.postImage);
+  }
+
+  /**
+   * Invariant: an iterate review reads the immutable snapshot its lineage node pinned, so an edit after sealing is
+   * the next node's delta: filing records it for a re-check to read fresh, without a drift hold.
+   */
+  get queuesDriftAsDelta() {
+    return isIterate(this.mode) && this.delta !== undefined;
+  }
+
+  get awaitsIntent() {
+    return this.intentGate?.awaiting ?? false;
   }
 
   get window() {
@@ -128,6 +151,14 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
 
   withProtocol(protocol: Partial<typeof Protocol.Type>) {
     return new Seal({ ...this, ...protocol });
+  }
+
+  withIntent(intent: typeof Intent.Type) {
+    return new Seal({ ...this, ...intent });
+  }
+
+  withLeads(leads: typeof StreamedLeads.Type) {
+    return new Seal({ ...this, ...leads });
   }
 
   withDispatches(children: readonly Dispatch[]) {

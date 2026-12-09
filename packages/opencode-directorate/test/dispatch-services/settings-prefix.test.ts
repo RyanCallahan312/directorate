@@ -26,7 +26,6 @@ import { MailroomTelemetry } from "../../src/platform/mailroom.ts";
 import { Host } from "../../src/platform/platform.ts";
 import type { Mailroom } from "../../src/platform/platform.ts";
 import type { Records } from "../../src/records/records.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { sessionPrefix } from "../../src/review/review.ts";
 import { SettingsLine } from "../../src/review/settings-line.ts";
 import { Seal } from "../../src/seal/record.ts";
@@ -39,6 +38,7 @@ import {
 import type { Settings } from "../../src/settings/file.ts";
 import { SettingsStore } from "../../src/settings/settings.ts";
 import { settingsUnavailable } from "../../src/settings/store.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { isolatedEnv } from "../env.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
@@ -129,7 +129,7 @@ const prefixed = <A, E>(
       ),
   });
 
-  const layer = reviewLayer.pipe(
+  const layer = coldReviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, host)),
     Layer.provideMerge(Layer.succeed(SettingsStore, store)),
     Layer.provideMerge(platformLayer),
@@ -211,8 +211,8 @@ test("an unreadable settings file is shown for one request, not frozen for the r
 
   for (const next of [
     new Error("busy disk"),
-    { mode: "full" },
-    { mode: "code-quality" },
+    { mode: "deep-audit" },
+    { mode: "standard" },
   ] satisfies Read[]) {
     Effect.runSync(Queue.offer(reads, read(next)));
   }
@@ -222,10 +222,12 @@ test("an unreadable settings file is shown for one request, not frozen for the r
       assert.deepEqual(yield* push(), [
         "[directorate settings] unreadable: Cannot read: busy disk",
       ]);
-      assert.deepEqual(yield* push(), ["[directorate settings] mode full"]);
+      assert.deepEqual(yield* push(), [
+        "[directorate settings] mode deep-audit",
+      ]);
       assert.deepEqual(
         yield* push(),
-        ["[directorate settings] mode full"],
+        ["[directorate settings] mode deep-audit"],
         "a line that was read stays frozen for the review"
       );
       assert.equal(yield* Queue.size(reads), 1, "the third read never ran");
@@ -233,7 +235,7 @@ test("an unreadable settings file is shown for one request, not frozen for the r
   );
 });
 
-for (const frozen of [{ mode: "full" }, {}] satisfies Settings[]) {
+for (const frozen of [{ mode: "deep-audit" }, {}] satisfies Settings[]) {
   test(`requests during a load share it, and it freezes ${frozen.mode ?? "no settings line"}`, async () => {
     const reads = Effect.runSync(Queue.unbounded<Effect.Effect<Read>>());
     const started = Deferred.makeUnsafe<true>();
@@ -248,12 +250,12 @@ for (const frozen of [{ mode: "full" }, {}] satisfies Settings[]) {
         )
       )
     );
-    Effect.runSync(Queue.offer(reads, read({ mode: "code-quality" })));
+    Effect.runSync(Queue.offer(reads, read({ mode: "standard" })));
 
     await prefixed(reads, ({ push }) =>
       Effect.gen(function* shared() {
         const expected = frozen.mode
-          ? ["[directorate settings] mode full"]
+          ? ["[directorate settings] mode deep-audit"]
           : [];
 
         const first = yield* Effect.forkChild(push());
@@ -273,7 +275,7 @@ for (const frozen of [{ mode: "full" }, {}] satisfies Settings[]) {
 
 test("the line is served while the review is busy with a command", async () => {
   const reads = Effect.runSync(Queue.unbounded<Effect.Effect<Read>>());
-  Effect.runSync(Queue.offer(reads, read({ mode: "full" })));
+  Effect.runSync(Queue.offer(reads, read({ mode: "deep-audit" })));
 
   await prefixed(reads, ({ push, seal }) =>
     Effect.gen(function* busy() {
@@ -292,7 +294,9 @@ test("the line is served while the review is busy with a command", async () => {
         .pipe(Effect.forkChild);
 
       yield* Deferred.await(entered);
-      assert.deepEqual(yield* push(), ["[directorate settings] mode full"]);
+      assert.deepEqual(yield* push(), [
+        "[directorate settings] mode deep-audit",
+      ]);
       yield* Deferred.succeed(release, true);
       yield* Fiber.join(command);
     })
@@ -301,8 +305,8 @@ test("the line is served while the review is busy with a command", async () => {
 
 test("a busy Review serves its frozen settings directly, then filing restores the unfrozen fallback", async () => {
   const reads = Effect.runSync(Queue.unbounded<Effect.Effect<Read>>());
-  Effect.runSync(Queue.offer(reads, read({ mode: "full" })));
-  Effect.runSync(Queue.offer(reads, read({ mode: "code-quality" })));
+  Effect.runSync(Queue.offer(reads, read({ mode: "deep-audit" })));
+  Effect.runSync(Queue.offer(reads, read({ mode: "standard" })));
 
   await prefixed(reads, ({ push, seal }) =>
     Effect.gen(function* busy() {
@@ -333,12 +337,10 @@ test("a busy Review serves its frozen settings directly, then filing restores th
       ]).pipe(Effect.ensuring(Deferred.succeed(release, true)));
 
       yield* Fiber.join(command);
-      assert.deepEqual(first, ["[directorate settings] mode full"]);
-      assert.deepEqual(second, ["[directorate settings] mode full"]);
+      assert.deepEqual(first, ["[directorate settings] mode deep-audit"]);
+      assert.deepEqual(second, ["[directorate settings] mode deep-audit"]);
       assert.equal(remaining, 1, "busy replies did not use the fallback read");
-      assert.deepEqual(yield* push(), [
-        "[directorate settings] mode code-quality",
-      ]);
+      assert.deepEqual(yield* push(), ["[directorate settings] mode standard"]);
     })
   );
 });
@@ -353,14 +355,14 @@ test("filing cancels a load in flight and discards the frozen line: nothing is f
       reads,
       Deferred.succeed(started, true).pipe(
         Effect.andThen(Effect.never),
-        Effect.as({ mode: "full" })
+        Effect.as({ mode: "deep-audit" })
       )
     )
   );
 
   for (const next of [
-    { mode: "code-quality" },
-    { mode: "default" },
+    { mode: "iterate" },
+    { mode: "standard" },
   ] satisfies Read[]) {
     Effect.runSync(Queue.offer(reads, read(next)));
   }
@@ -383,12 +385,12 @@ test("filing cancels a load in flight and discards the frozen line: nothing is f
 
       // The waiting request is answered unfrozen at once: the next read, not the cancelled one.
       assert.deepEqual(yield* Fiber.join(waiting), [
-        "[directorate settings] mode code-quality",
+        "[directorate settings] mode iterate",
       ]);
 
       // The reported review serves no frozen line, and the Liaison's next request reads its settings again.
       assert.ok(Option.isNone(yield* line.settingsLine(seal.id)));
-      assert.deepEqual(yield* push(), ["[directorate settings] mode default"]);
+      assert.deepEqual(yield* push(), ["[directorate settings] mode standard"]);
       assert.equal(yield* Queue.size(reads), 0);
     })
   );

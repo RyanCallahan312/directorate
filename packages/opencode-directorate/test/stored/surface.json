@@ -73,10 +73,10 @@
         }
       ],
       "color": "#2f8f5b",
-      "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: default, code-quality, full. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
+      "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: iterate, standard, deep-audit. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
       "system": {
-        "length": 17471,
-        "sha256": "abb4fae7154137801dd1bdae52a8bfed2f279514a45225eeb131f66b3cd0ec6f"
+        "length": 21631,
+        "sha256": "5dc1d5933ac5288799826f10afc11c2f84ba5d562673c9132dad8d8cad850bf7"
       }
     },
     {
@@ -121,6 +121,11 @@
           "effect": "allow"
         },
         {
+          "action": "directorate_map",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
           "action": "directorate_diff",
           "resource": "*",
           "effect": "allow"
@@ -160,8 +165,8 @@
       "description": "Field investigator for The Directorate. Answers one falsifiable question\nabout a sealed change through one lens, files candidate findings in the\nDirectorate dossier as it finds them, and returns a short handoff. Dispatched\nby directorate_liaison. Read-only.\nDo not use for whole-change reviews or final verdicts.\n",
       "steps": 80,
       "system": {
-        "length": 3629,
-        "sha256": "eeae2b174f0a8bf744d3c2e342065b3fc6f32e29729b5d8a2800387df449b573"
+        "length": 4531,
+        "sha256": "8d22b2f71e1e59486ec8d5bf9d789f979615f471753503f58c57c8beaad73e8a"
       }
     },
     {
@@ -206,6 +211,11 @@
           "effect": "allow"
         },
         {
+          "action": "directorate_map",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
           "action": "directorate_diff",
           "resource": "*",
           "effect": "allow"
@@ -245,8 +255,8 @@
       "description": "Independent panel reviewer (Seat) for The Directorate. In a panel review,\nreviews the whole sealed change on its own model under memetic isolation\n(blind to other Seats' entries), files candidate findings in the Directorate\ndossier, and returns a short handoff. Convened by directorate_liaison.\nRead-only. Do not use outside a Directorate panel review.\n",
       "steps": 150,
       "system": {
-        "length": 3856,
-        "sha256": "006003a6bbef172d0fb4329aaa9dd019cf8fe6aad7616d017321939dc8da00c5"
+        "length": 4769,
+        "sha256": "ac7fee553f52d063fe60bc7309943bb215dc1604222f16ce8d0342ed810e1b95"
       }
     },
     {
@@ -330,8 +340,8 @@
       "description": "Adversarial code-review verifier for The Directorate (Compliance).\nGiven a seal and dossier entry ids, tries to disprove each candidate finding\nagainst the sealed code and records a confirmed, refuted, duplicate, or (in a\nre-check) resolved verdict with the deciding evidence. Dispatched by directorate_liaison.\nRead-only. Do not use for initial diff discovery or creating new dossier\nentries.\n",
       "steps": 80,
       "system": {
-        "length": 4728,
-        "sha256": "eab414a781e4ece99d0ebc1b61fb79a7fbcd1c01f780e884491a6b71e1d94289"
+        "length": 5026,
+        "sha256": "1ce633bcd664a9225ffaf9556b38f61e2efe1828f44de4fc5a29caadbc6456a4"
       }
     }
   ],
@@ -348,6 +358,9 @@
   "hooks": [
     "tool.execute.before",
     "tool.execute.after",
+    "session.context",
+    "session.compaction",
+    "session.generate",
     "session.context",
     "session.compaction",
     "session.generate",
@@ -374,8 +387,8 @@
       "name": "directorate-lenses",
       "path": "skills/directorate-lenses/SKILL.md",
       "content": {
-        "length": 13911,
-        "sha256": "5236113c264bea1148bd1ebb6f0255002bce4ab5ac0d3408701279f65d888828"
+        "length": 16181,
+        "sha256": "eeb059be92830fd9c99dd942e6d9d3ef8ad0a169a3c1e85df70f0588e0a068b7"
       }
     }
   ],
@@ -395,6 +408,32 @@
     ]
   ],
   "tools": [
+    {
+      "description": "Query the sealed change's Change Map before reading a large change: every changed file ranked by risk (risk surfaces, public API, changed files that import it, size), each in exactly one cluster, with the import edges between changed files. Above a size threshold each cluster carries a summary distilled by stateless model queries outside any session; otherwise summaries are mechanical. With only the seal, returns the overview; pass cluster (C1, C2, …) for that cluster's files. It reads nothing for coverage: read the regions with directorate_diff.",
+      "input": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "cluster": {
+              "type": "string"
+            },
+            "seal": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "seal"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
+      "name": "directorate_map",
+      "options": {
+        "codemode": false
+      }
+    },
     {
       "description": "Read sealed diff regions with old and new line numbers (or whole-file regions for paths targets). With only the seal, returns your next unread chunk; or pass region ids or a file. Long regions continue on the next call; the sealing session's complete reads count toward the coverage gate. A reported seal records nothing: to page a long region of one, pass that region alone with from, the body line its continuation names.",
       "input": {
@@ -652,6 +691,15 @@
               "type": "string",
               "description": "What goes wrong, for whom (or, for quality, the concrete benefit and tradeoff)."
             },
+            "blast_radius": {
+              "type": "string",
+              "enum": [
+                "local",
+                "module",
+                "cross-boundary"
+              ],
+              "description": "Risk card: how far the consequence reaches (one function, its module, or across a contract or trust boundary)."
+            },
             "evidence": {
               "type": "array",
               "items": {
@@ -663,6 +711,15 @@
             "fix": {
               "type": "string",
               "description": "Smallest safe correction plus the test scenario that would catch it."
+            },
+            "impact": {
+              "type": "string",
+              "enum": [
+                "broken-today",
+                "regression-risk",
+                "maintainability"
+              ],
+              "description": "Risk card: broken-today (wrong behavior on the sealed code), regression-risk (correct today, a plausible change breaks it), or maintainability (shape only). Pass with trigger_realism and blast_radius."
             },
             "kind": {
               "type": "string",
@@ -695,6 +752,10 @@
             "path": {
               "type": "string"
             },
+            "root_cause": {
+              "type": "string",
+              "description": "Risk card: the root cause in a few words. Candidates with the same file, anchor, and root cause merge before Compliance."
+            },
             "quote": {
               "type": "string",
               "description": "Exact code at the anchor: at least one full line."
@@ -725,6 +786,15 @@
             "trigger": {
               "type": "string",
               "description": "Concrete input, state, timing, or actor that makes it happen."
+            },
+            "trigger_realism": {
+              "type": "string",
+              "enum": [
+                "proven-caller",
+                "boundary-input",
+                "hypothetical"
+              ],
+              "description": "Risk card: proven-caller (a caller on the sealed code reaches it), boundary-input (input at a trust boundary), or hypothetical."
             }
           },
           "required": [
@@ -937,17 +1007,17 @@
                 "budget_minutes": {
                   "type": "object",
                   "properties": {
-                    "code-quality": {
+                    "deep-audit": {
                       "type": "number",
                       "minimum": 2,
                       "maximum": 240
                     },
-                    "default": {
+                    "iterate": {
                       "type": "number",
                       "minimum": 2,
                       "maximum": 240
                     },
-                    "full": {
+                    "standard": {
                       "type": "number",
                       "minimum": 2,
                       "maximum": 240
@@ -993,9 +1063,9 @@
                 "mode": {
                   "type": "string",
                   "enum": [
-                    "default",
-                    "code-quality",
-                    "full"
+                    "iterate",
+                    "standard",
+                    "deep-audit"
                   ],
                   "description": "Review mode when the request names none."
                 },
@@ -1106,14 +1176,58 @@
               "minimum": 2,
               "maximum": 240
             },
+            "intent": {
+              "type": "object",
+              "properties": {
+                "exclusions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What the requester explicitly put out of scope, in their words."
+                },
+                "expected_target": {
+                  "type": "string",
+                  "description": "The change the requester expects reviewed, as they named it (a commit SHA, PR, branch, or files)."
+                },
+                "external": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Sources the requester cited that the repository cannot confirm (tickets, chat, linked documents)."
+                },
+                "goal": {
+                  "type": "string",
+                  "description": "What the requester wants this review to establish, in their words."
+                },
+                "in_scope": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Areas or concerns the requester asked to cover."
+                },
+                "request": {
+                  "type": "string",
+                  "description": "The requester's message verbatim, as you received it. Stage 0 checks it against the sealed change; it is not stored."
+                },
+                "risk_appetite": {
+                  "type": "string",
+                  "description": "The bar the requester set for what matters (for example only blocking issues, or everything)."
+                }
+              },
+              "additionalProperties": true,
+              "description": "Only what the requester stated about their intent; omit what they did not say. Frozen into the intent brief every Auditor, Seat, and Compliance assignment receives."
+            },
             "mode": {
               "type": "string",
               "enum": [
-                "default",
-                "code-quality",
-                "full"
+                "iterate",
+                "standard",
+                "deep-audit"
               ],
-              "description": "Omit to use the configured default (directorate.json), else default."
+              "description": "Omit to use the configured default (directorate.json), else standard."
             },
             "panel": {
               "type": "boolean",
@@ -1132,7 +1246,7 @@
             },
             "recheck": {
               "type": "string",
-              "description": "Seal id of a reported review to re-check after fixes: seals its target as it is now, keeps what was read in unchanged regions, and carries its findings for re-decision. Takes no target, scope, mode, or panel."
+              "description": "Seal id of a reported review to re-check after fixes: seals its target as it is now (or the target you pass, which must seal the same kind of image in the same repository), keeps what was read in unchanged regions as inherited receipts, and carries its findings for re-decision. A review pinned to a literal commit refuses to re-check unchanged once HEAD has moved: pass target to advance it. Takes no scope, mode, or panel."
             },
             "repo": {
               "type": "string",
@@ -1196,7 +1310,63 @@
       }
     },
     {
-      "description": "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become findings. Output the returned markdown verbatim.",
+      "description": "Confirm the intent brief after the intent check paused the review: pass the requester's answer to the conflicts it listed. Allowed once, only while paused; Auditor, Seat, and Compliance dispatches open once it is confirmed.",
+      "input": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "type": "object",
+              "properties": {
+                "exclusions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What the requester explicitly put out of scope, in their words."
+                },
+                "expected_target": {
+                  "type": "string",
+                  "description": "The change the requester expects reviewed, as they named it (a commit SHA, PR, branch, or files)."
+                },
+                "goal": {
+                  "type": "string",
+                  "description": "What the requester wants this review to establish, in their words."
+                },
+                "in_scope": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Areas or concerns the requester asked to cover."
+                },
+                "risk_appetite": {
+                  "type": "string",
+                  "description": "The bar the requester set for what matters (for example only blocking issues, or everything)."
+                }
+              },
+              "additionalProperties": true,
+              "description": "Only the fields the requester corrected, in their words; each replaces the recorded one. Omit to confirm the brief as it stands."
+            },
+            "seal": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "seal"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
+      "name": "directorate_intent",
+      "options": {
+        "codemode": false
+      }
+    },
+    {
+      "description": "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become Verdict Findings, and entries the risk-budget gate routed past Compliance render as capped Advisory Notes that never set the verdict. Once filed, it returns the Directive and the marker line to end your answer with; the Directorate relays the Directive to your caller in its place.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1227,7 +1397,7 @@
       }
     },
     {
-      "description": "Wait, without ending your turn, until one of this review's Auditor, Seat, or Compliance runs finishes or the budget phase changes. Returns who finished, the entries and verdicts each recorded, and who is still running; their handoffs follow as subagent messages. Call it whenever you would otherwise end your turn while they run.",
+      "description": "Wait, without ending your turn, until one of this review's Auditor, Seat, or Compliance runs finishes, the budget phase changes, or (in iterate) a broken-today lead is streamed for verification. Returns who finished, the leads ready for Compliance now, the entries and verdicts each recorded, and who is still running; their handoffs follow as subagent messages. Call it whenever you would otherwise end your turn while they run.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {

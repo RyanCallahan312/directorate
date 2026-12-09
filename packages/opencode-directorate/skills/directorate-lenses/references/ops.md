@@ -2,7 +2,7 @@
 
 Ask: can this be configured, deployed, observed, rolled back, and recovered in the environments the repository actually deploys to?
 
-Scope: configuration, deployment order, migrations on real data, startup and shutdown, timeouts and failure handling between services, and the signals an on-call engineer needs. A deploy failure or an outage is a defect in every mode; operability improvements without a failure are full-mode quality items.
+Scope: configuration, deployment order, migrations on real data, startup and shutdown, timeouts and failure handling between services, and the signals an on-call engineer needs. A deploy failure or an outage is a defect in every mode; operability improvements without a failure are quality items in deep-audit mode.
 
 ## High-signal failure modes
 
@@ -39,8 +39,8 @@ The config key, migration step, or missing signal at `path:line`, the deploy or 
 
 ## By mode
 
-- **default and code-quality:** deploy failures, data-affecting migrations, invisible failures on critical paths, and missing timeouts that hang services, as defects.
-- **full:** rollout and rollback plans, alerting and runbooks, capacity and cost, and observability for new paths, as quality items with a concrete benefit.
+- **iterate and standard:** deploy failures, data-affecting migrations, invisible failures on critical paths, and missing timeouts that hang services, as defects.
+- **deep-audit:** rollout and rollback plans, alerting and runbooks, capacity and cost, and observability for new paths, as quality items with a concrete benefit.
 
 ## Seams
 

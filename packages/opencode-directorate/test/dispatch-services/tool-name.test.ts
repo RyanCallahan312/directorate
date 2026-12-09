@@ -14,7 +14,11 @@ import { Clock, ConfigProvider, Effect, Layer, Path, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { platformLayer } from "../../src/composition.ts";
-import { ReviewObservation, waitTool } from "../../src/dispatch/dispatch.ts";
+import {
+  ReviewObservation,
+  settleBeforeReport,
+  waitTool,
+} from "../../src/dispatch/dispatch.ts";
 import { ledgerTools } from "../../src/ledger/ledger.ts";
 import {
   bindHostAdapter,
@@ -27,7 +31,12 @@ import { ReviewCapture } from "../../src/review/capture.ts";
 import { reviewTools, SessionMarkers } from "../../src/review/review.ts";
 import { isToolCall } from "../../src/seal/door.ts";
 import type { ToolCall } from "../../src/seal/door.ts";
-import { readTools, ReviewDoor, SessionRouting } from "../../src/seal/seal.ts";
+import {
+  ChangeMaps,
+  readTools,
+  ReviewDoor,
+  SessionRouting,
+} from "../../src/seal/seal.ts";
 import { configureTool } from "../../src/settings/settings.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { makeTestDir } from "../scratch.ts";
@@ -77,6 +86,7 @@ const guarded = new Map(
       seal: SEAL,
       verdict: "refuted",
     },
+    directorate_intent: { seal: SEAL },
     directorate_note: { kind: "limit", seal: SEAL, text: "t" },
     directorate_report: { seal: SEAL },
     directorate_wait: { seal: SEAL },
@@ -120,6 +130,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   const layer = Layer.mergeAll(
     Layer.mock(ReviewDoor, toolDoor),
     Layer.mock(ReviewCapture, {}),
+    Layer.mock(ChangeMaps, {}),
     Layer.mock(ReviewObservation, {}),
     Layer.mock(SessionMarkers, {
       clearWith: () => Effect.void,
@@ -161,7 +172,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
         configureTool(tool);
         exportTools(tool);
         sealTools(tool);
-        report.reportTool(tool);
+        report.reportTool(tool, settleBeforeReport);
         waitTool(tool);
       });
 

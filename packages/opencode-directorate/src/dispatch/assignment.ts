@@ -1,11 +1,14 @@
-import { flow, Option, Schema } from "effect";
+import { flow, Option, Result, Schema } from "effect";
 import type { DateTime } from "effect";
 
-import { DispatchableIdSchema, SeatAgent } from "#agents/agent.ts";
+import { Auditor, DispatchableIdSchema, SeatAgent } from "#agents/agent.ts";
 import { openSeat } from "#dispatch/panel.ts";
 import { Dispatch, seatName } from "#dispatch/run.ts";
+import { LensSchema } from "#ledger/entry.ts";
+import type { Lens } from "#ledger/entry.ts";
 import { SessionIdSchema } from "#platform/host-id.ts";
 import type { CallId } from "#platform/host-id.ts";
+import { modePermits, permittedLenses } from "#review/routing.ts";
 import type { Seal } from "#seal/record.ts";
 
 const fields = {
@@ -25,7 +28,7 @@ const AssignmentSchema = Schema.TaggedUnion({
   Fresh: fields,
 });
 
-type Assignment = typeof AssignmentSchema.Type;
+export type Assignment = typeof AssignmentSchema.Type;
 
 const continues = AssignmentSchema.isAnyOf(["Continue"]);
 
@@ -38,18 +41,95 @@ export const decodeAssignment = flow(
   )
 );
 
+export class InvalidAssignment extends Schema.TaggedError<
+  InvalidAssignment,
+  { readonly brand: unique symbol }
+>()("InvalidAssignment", { message: Schema.String }) {}
+
+const LENS_LINE = /^\s*lens\s*:(?<lenses>.*)$/gimu;
+
+const LENS_SEPARATOR = /\s*(?:[,;/&+|]|\band\b|\s)\s*/iu;
+
+const decodeLens = Schema.decodeUnknownOption(LensSchema);
+
+const lensesNamed = (prompt: string) =>
+  [...prompt.matchAll(LENS_LINE)].flatMap((line) =>
+    (line.groups?.["lenses"] ?? "").split(LENS_SEPARATOR).filter(Boolean)
+  );
+
+const refuse = (message: string) =>
+  Result.fail(new InvalidAssignment({ message }));
+
+/**
+ * The single lens a specialist launch binds to. A fresh Auditor names exactly one lens the review's
+ * mode permits and settings leave enabled; a follow-up keeps its run's lens. Other agents take none.
+ */
+export const assignedLens = (
+  assignment: Assignment,
+  seal: Seal
+): Result.Result<Lens | undefined, InvalidAssignment> => {
+  if (!Auditor.is(assignment.agent)) {
+    return Result.succeed(undefined);
+  }
+
+  if (continues(assignment)) {
+    return Result.succeed(
+      seal.children.findLast((c) => c.session === assignment.sessionID)?.lens
+    );
+  }
+
+  const permitted = permittedLenses(seal.mode, seal.lensesOff);
+  const choices = `one of: ${permitted.join(", ")}`;
+  const named = lensesNamed(assignment.prompt ?? "");
+  const [only, ...more] = named;
+
+  if (only === undefined) {
+    return refuse(
+      `Each ${Auditor.id} assignment needs exactly one "lens:" line (${choices}). Nothing was dispatched.`
+    );
+  }
+
+  if (more.length) {
+    return refuse(
+      `Each ${Auditor.id} takes exactly one lens; this assignment names ${named.length} (${named.join(", ")}). Dispatch one ${Auditor.id} per lens. Nothing was dispatched.`
+    );
+  }
+
+  const lens = Option.getOrUndefined(decodeLens(only.toLowerCase()));
+
+  if (!lens) {
+    return refuse(
+      `"${only}" is not a Directorate lens; use ${choices}. Nothing was dispatched.`
+    );
+  }
+
+  if (seal.lensesOff?.includes(lens)) {
+    return refuse(
+      `The ${lens} lens is disabled for this review (directorate.json); use ${choices}. Nothing was dispatched.`
+    );
+  }
+
+  return modePermits(seal.mode, lens)
+    ? Result.succeed(lens)
+    : refuse(
+        `The ${lens} lens is not part of a ${seal.mode} review; use ${choices}. Nothing was dispatched.`
+      );
+};
+
 export const registeredRun = (
   assignment: Assignment,
   call: CallId,
   startedAt: DateTime.Utc,
   seal: Seal,
-  awaited: boolean
+  awaited: boolean,
+  lens: Lens | undefined
 ) => {
   const { agent, description, model, prompt } = assignment;
 
   const base = {
     agent,
     call,
+    lens,
     prompt: prompt ?? "",
     startedAt,
     status: "launching",
@@ -85,12 +165,14 @@ export const registeredRun = (
 export const unassignedRun = (
   assignment: Assignment,
   call: CallId,
-  startedAt: DateTime.Utc
+  startedAt: DateTime.Utc,
+  lens: Lens | undefined
 ) =>
   new Dispatch({
     agent: assignment.agent,
     call,
     description: assignment.description,
+    lens,
     ...(continues(assignment) && {
       followUp: {},
       session: assignment.sessionID,

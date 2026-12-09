@@ -42,8 +42,8 @@
   "catalog": {
     "@effect/platform-node": "4.1.0",
     "@effect/platform-node-shared": "4.1.0",
-    "@opencode/plugin": "2.4.6",
-    "@opencode/schema": "2.4.6",
+    "@opencode/plugin": "2.5.0",
+    "@opencode/schema": "2.5.0",
     "@types/node": "24.19.4",
     "@xstate/effect": "1.0.0-beta.3",
     "effect": "4.1.0",

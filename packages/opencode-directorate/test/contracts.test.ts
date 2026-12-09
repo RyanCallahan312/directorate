@@ -8,8 +8,17 @@ import { Option, Schema, SchemaAST } from "effect";
 // ---------- Stored codecs under test ----------
 // Moving a codec updates only these import paths; nothing below depends on where the schemas live.
 import { LedgerJson } from "../src/ledger/entry.ts";
+import { migrateSealText } from "../src/records/migrate.ts";
+import {
+  directiveMarker,
+  directiveMarkers,
+  filedDirectiveReply,
+  withDirectives,
+} from "../src/report/relay-marker.ts";
 import { SealJson } from "../src/seal/record.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { normalizeSettings, SettingsJson } from "../src/settings/file.ts";
+import { migrateSettingsText } from "../src/settings/migrate.ts";
 
 // ---------- end stored codecs ----------
 
@@ -17,46 +26,98 @@ const read = (name: string) =>
   readFileSync(new URL(`stored/${name}`, import.meta.url), "utf-8");
 
 /** What each contract's reader and writer do to stored text, end to end. */
+// Records migrates a legacy seal at boot (src/records/migrate.ts) before any read.
 const sealRoundTrip = (text: string) =>
-  Schema.encodeSync(SealJson)(Schema.decodeSync(SealJson)(text));
+  Schema.encodeSync(SealJson)(
+    Schema.decodeSync(SealJson)(
+      Option.getOrElse(migrateSealText(text), () => text)
+    )
+  );
 
 const ledgerRoundTrip = (text: string) =>
   Schema.encodeSync(LedgerJson)(Schema.decodeSync(LedgerJson)(text));
 
-// src/settings/store.ts reads with excess keys rejected, normalizes before writing, and ends the file with a newline.
+// src/settings/store.ts migrates legacy keys, reads with excess keys rejected, normalizes before writing, and ends the file with a newline.
 const settingsRoundTrip = (text: string) =>
   `${Schema.encodeSync(SettingsJson)(
     normalizeSettings(
-      Schema.decodeSync(SettingsJson)(text, { onExcessProperty: "error" })
+      Schema.decodeSync(SettingsJson)(
+        Option.getOrElse(migrateSettingsText(text), () => text),
+        { onExcessProperty: "error" }
+      )
     )
   )}\n`;
 
+const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+
+const fixture = (name: string) => ({ name, text: read(name) });
+
+/** A released input with its normalization golden in `<name>.expected.json`. */
+const golden = (name: string) => ({
+  expected: parseJson(read(name.replace(/\.json$/u, ".expected.json"))),
+  name,
+});
+
+// The released seal migrates only its mode; every other value is kept.
+const migratedSeal = { ...JSON.parse(read("seal.json")), mode: "deep-audit" };
+
+const releasedLedger = JSON.parse(read("ledger.json"));
+
+// The released ledger with V2 risk cards on two entries: one with a root cause, one without.
+const { entries } = releasedLedger;
+
+const ledgerWithRisk = JSON.stringify({
+  ...releasedLedger,
+  entries: entries
+    .with(0, {
+      ...entries[0],
+      risk: {
+        blastRadius: "cross-boundary",
+        impact: "broken-today",
+        rootCause: "Missing tenant filter on the batch query",
+        triggerRealism: "proven-caller",
+      },
+    })
+    .with(3, {
+      ...entries[3],
+      risk: {
+        blastRadius: "local",
+        impact: "regression-risk",
+        triggerRealism: "boundary-input",
+      },
+    }),
+});
+
 const contracts = [
   {
-    current: ["seal.json"],
+    current: [fixture("seal.v2.json")],
     name: "seal.json",
+    normalized: [{ expected: migratedSeal, name: "seal.json" }],
     roundTrip: sealRoundTrip,
     stored: SealJson.to.ast,
   },
   {
-    current: ["ledger.json"],
+    current: [
+      fixture("ledger.json"),
+      { name: "ledger.json with risk cards", text: ledgerWithRisk },
+    ],
     name: "ledger.json",
+    normalized: [],
     roundTrip: ledgerRoundTrip,
     stored: LedgerJson.to.ast,
   },
   {
-    current: ["directorate.json"],
+    current: [fixture("directorate.v2.json")],
     name: "directorate.json",
-    normalized: ["directorate.sparse.json", "directorate.empty-sections.json"],
+    normalized: [
+      golden("directorate.json"),
+      golden("directorate.sparse.json"),
+      golden("directorate.empty-sections.json"),
+    ],
     roundTrip: settingsRoundTrip,
     stored: SettingsJson.to.ast,
   },
 ];
-
-const expectedFor = (normalized: string) =>
-  normalized.replace(/\.json$/u, ".expected.json");
-
-const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 
 const isJsonObject = Schema.is(Schema.JsonObject);
 const isJsonArray = Schema.is(Schema.Array(Schema.Json));
@@ -176,8 +237,7 @@ const missingPaths = (
 
 for (const contract of contracts) {
   test(`${contract.name}: stored fixtures round-trip without changing their JSON values`, () => {
-    for (const name of contract.current) {
-      const text = read(name);
+    for (const { name, text } of contract.current) {
       assert.deepEqual(
         parseJson(contract.roundTrip(text)),
         parseJson(text),
@@ -186,26 +246,24 @@ for (const contract of contracts) {
     }
   });
 
-  for (const name of contract.normalized ?? []) {
+  for (const { expected, name } of contract.normalized) {
     test(`${contract.name}: ${name} normalizes to its golden and stays normalized`, () => {
-      const golden = read(expectedFor(name));
-      const expected = parseJson(golden);
-
       assert.deepEqual(parseJson(contract.roundTrip(read(name))), expected);
-      assert.deepEqual(parseJson(contract.roundTrip(golden)), expected);
+      assert.deepEqual(
+        parseJson(contract.roundTrip(JSON.stringify(expected))),
+        expected
+      );
     });
   }
 
   test(`${contract.name}: the corpus covers every encoded field path and shape-changing union member`, () => {
-    const names = [
-      ...contract.current,
-      ...(contract.normalized ?? []).flatMap((name) => [
-        name,
-        expectedFor(name),
+    const corpus = [
+      ...contract.current.map(({ text }) => parseJson(text)),
+      ...contract.normalized.flatMap(({ expected, name }) => [
+        parseJson(read(name)),
+        expected,
       ]),
     ];
-
-    const corpus = names.map((name) => parseJson(read(name)));
 
     assert.deepEqual(
       missingPaths(SchemaAST.toEncoded(contract.stored), corpus),
@@ -234,7 +292,7 @@ test("directorate.json: an explicit empty panel seat list is rejected before nor
 
 test("seal.json: the root re-applies the Window check, so a deadline before createdAt does not decode", () => {
   const createdAt = "2026-03-01T10:00:00.000Z";
-  const stored = { ...JSON.parse(read("seal.json")), createdAt };
+  const stored = { ...JSON.parse(read("seal.v2.json")), createdAt };
   const decode = Schema.decodeSync(SealJson);
 
   assert.throws(
@@ -249,4 +307,92 @@ test("seal.json: the root re-applies the Window check, so a deadline before crea
   const spent = JSON.stringify({ ...stored, deadline: createdAt });
 
   assert.deepEqual(parseJson(sealRoundTrip(spent)), parseJson(spent));
+});
+
+test("[case:directive-marker] the Directive marker: callers' histories keep its spelling, and it relays the filed Directive byte for byte", () => {
+  const seal = SealIdSchema.make("directorate-20260101000000-aaaaaa");
+  const marker = directiveMarker(seal);
+
+  assert.equal(
+    marker,
+    '<directorate-directive seal="directorate-20260101000000-aaaaaa" />'
+  );
+  assert.deepEqual(directiveMarkers(`Preface.\n\n${marker}\n`), [seal]);
+  assert.deepEqual(
+    directiveMarkers('<directorate-directive seal="not-a-seal" />'),
+    []
+  );
+
+  // Replacement patterns in the Directive are text, not instructions.
+  const directive = "**Directive** costs $& and $1 `$'`";
+
+  assert.equal(
+    withDirectives(`Preface.\n\n${marker}`, new Map([[seal, directive]])),
+    `Preface.\n\n${directive}`,
+    "[assert:directive-byte-for-byte] the relayed Directive is the filed text, byte for byte"
+  );
+
+  assert.equal(
+    filedDirectiveReply(seal, "**Directive**"),
+    [
+      "Filed. The Directorate relays this Directive to your caller from its records, verbatim. End your answer with exactly this line, and write nothing after it:",
+      '<directorate-directive seal="directorate-20260101000000-aaaaaa" />',
+      "Write nothing else, unless the caller asked a direct question the Directive does not answer: then put at most two sentences before that line. Never restate, summarize, or re-type the Directive.",
+      "The filed Directive, for reference:",
+      "**Directive**",
+    ].join("\n\n"),
+    "the Liaison hears the marker to end with, then the filed Directive for reference"
+  );
+});
+
+test("seal.json: a legacy mode migrates once and stays migrated; a current seal is left alone", () => {
+  const legacy = read("seal.json");
+  const migrated = Option.getOrThrow(migrateSealText(legacy));
+
+  assert.match(migrated, /"mode": "deep-audit"/u);
+  assert.ok(Option.isNone(migrateSealText(migrated)));
+  assert.ok(Option.isNone(migrateSealText(read("seal.v2.json"))));
+  assert.throws(
+    () => Schema.decodeSync(SealJson)(legacy),
+    /Expected "iterate" \| "standard" \| "deep-audit"/u,
+    "no runtime alias: only the migrator reads a legacy mode"
+  );
+});
+
+test("directorate.json: legacy modes and budget keys migrate to V2, and V2 settings are left alone", () => {
+  const cases = [
+    [{ mode: "default" }, { mode: "standard" }],
+    [{ mode: "code-quality" }, { mode: "standard" }],
+    [{ mode: "full" }, { mode: "deep-audit" }],
+    [
+      { budget_minutes: { "code-quality": 30, default: 25, full: 90 } },
+      { budget_minutes: { "deep-audit": 90, standard: 25 } },
+    ],
+    [
+      { budget_minutes: { "code-quality": 30 } },
+      { budget_minutes: { standard: 30 } },
+    ],
+    [
+      { budget_minutes: { default: 25, standard: 15 } },
+      { budget_minutes: { standard: 15 } },
+    ],
+  ] as const;
+
+  for (const [legacy, expected] of cases) {
+    assert.deepEqual(
+      parseJson(settingsRoundTrip(JSON.stringify(legacy))),
+      expected,
+      JSON.stringify(legacy)
+    );
+  }
+
+  assert.ok(Option.isNone(migrateSettingsText(read("directorate.v2.json"))));
+  assert.ok(Option.isNone(migrateSettingsText("not json")));
+  assert.throws(
+    () =>
+      Schema.decodeSync(SettingsJson)('{"mode":"full"}', {
+        onExcessProperty: "error",
+      }),
+    /Expected "iterate" \| "standard" \| "deep-audit"/u
+  );
 });

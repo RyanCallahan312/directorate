@@ -47,7 +47,7 @@ test("the plugin's actors run under Bun: one activation leases, serves a review,
   assert.ok(acquired.every(Boolean), "the Station took the lease");
 
   const sealed = await h.call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 

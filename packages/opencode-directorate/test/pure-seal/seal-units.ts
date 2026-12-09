@@ -1,9 +1,9 @@
-import { afterEach, test } from "bun:test";
+import { afterEach, describe, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { DateTime, Effect, Option, Path, Schema } from "effect";
+import { DateTime, Effect, Option, Path, Result, Schema } from "effect";
 
 import { Actor } from "../../src/agents/agent.ts";
 import {
@@ -41,14 +41,29 @@ import {
 import { depsOf } from "../../src/seal/evidence.ts";
 import { Current } from "../../src/seal/freshness.ts";
 import {
+  ContentHashSchema,
+  DeltaNode,
+  NO_EXPORTS,
+  unreadExports,
+} from "../../src/seal/graph.ts";
+import { mapSeal } from "../../src/seal/map.ts";
+import {
   OUTPUT_MAX_BYTES,
   OUTPUT_MAX_LINES,
 } from "../../src/seal/page-budget.ts";
 import { RawDiff } from "../../src/seal/raw-diff.ts";
 import { pageRegions } from "../../src/seal/region-page.ts";
-import { Anchor, Changes, readerOf, Region } from "../../src/seal/region.ts";
+import {
+  Anchor,
+  Changes,
+  FileEntry,
+  readerOf,
+  Region,
+} from "../../src/seal/region.ts";
 import { LineRef } from "../../src/seal/repo-path.ts";
 import { endsPair } from "../../src/seal/resolved-ends.ts";
+import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { PinnedEnds, TargetMismatch } from "../../src/seal/target-parity.ts";
 import { Target } from "../../src/seal/target.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
@@ -148,6 +163,110 @@ test("coverage keeps reader receipts separate from owner obligations and coerces
   assert.equal(
     dispose(owned, ["a"], "skipped", "not assessed").seal.regions[0]?.isRead,
     false
+  );
+});
+
+test("inherited receipts stay inherited until the owner reads or disposes the region; coverage splits fresh, inherited, context-limited, and excluded", () => {
+  const origin = SealIdSchema.make("directorate-20251231000000-eeeeee");
+
+  const earlier = bareSeal({
+    id: origin,
+    regions: [
+      coverageRegion("kept", { key: "k1", ownerRead: true, readBy: ["owner"] }),
+      coverageRegion("assessed", {
+        disposition: "reviewed",
+        key: "k2",
+        readBy: [scoutSession],
+      }),
+    ],
+  });
+
+  const carried = carryMarks(
+    bareSeal({
+      files: [
+        FileEntry.make({
+          added: 1,
+          excluded: "binary",
+          path: "img.png",
+          removed: 0,
+          status: "binary",
+        }),
+      ],
+      regions: [
+        coverageRegion("kept", { key: "k1" }),
+        coverageRegion("assessed", { key: "k2" }),
+        coverageRegion("partial", { key: "k3" }),
+        coverageRegion("fresh", { key: "k4" }),
+      ],
+    }),
+    earlier,
+    (prior) => prior.isRead
+  );
+
+  assert.deepEqual(
+    carried.regions.map((r) => r.inherited),
+    [origin, origin, undefined, undefined]
+  );
+
+  const owner = readerOf(leadSession, carried.ownerSession);
+
+  const shown = markShown(
+    carried,
+    [
+      Shown.make({ complete: false, id: "partial", next: 3 }),
+      Shown.make({ complete: true, id: "fresh", next: 0 }),
+    ],
+    owner
+  );
+
+  const summary = coverageSummary(shown);
+
+  assert.deepEqual(
+    [
+      summary.fresh,
+      summary.inherited.map((r) => r.id),
+      summary.contextLimited.map((r) => r.id),
+      summary.excluded.map((f) => f.path),
+      summary.read,
+    ],
+    [1, ["kept", "assessed"], ["partial"], ["img.png"], 3]
+  );
+
+  const reread = markShown(
+    shown,
+    [Shown.make({ complete: true, id: "kept", next: 0 })],
+    owner
+  );
+
+  assert.equal(reread.regions[0]?.inherited, undefined);
+  assert.equal(
+    markShown(
+      shown,
+      [Shown.make({ complete: true, id: "kept", next: 0 })],
+      readerOf(scoutSession, shown.ownerSession)
+    ).regions[0]?.inherited,
+    origin,
+    "another reader's receipt does not refresh the owner's inherited one"
+  );
+  assert.equal(
+    dispose(shown, ["assessed"], "reviewed", "re-assessed").seal.regions[1]
+      ?.inherited,
+    undefined
+  );
+
+  const again = carryMarks(
+    bareSeal({
+      id: SealIdSchema.make("directorate-20260102000000-ffffff"),
+      regions: [coverageRegion("kept", { key: "k1" })],
+    }),
+    shown,
+    (prior) => prior.isRead
+  );
+
+  assert.equal(
+    again.regions[0]?.inherited,
+    origin,
+    "a receipt inherited twice names the review that read it"
   );
 });
 
@@ -883,4 +1002,125 @@ test("depsOf: the anchor and every path:line ref in the entry's and its verdicts
     "src/a.ts",
     "src/b.ts",
   ]);
+});
+
+test("[case:map-export-evidence] the Change Map maps only changed files and labels public API only from positive export evidence", () => {
+  const id = SealIdSchema.make("directorate-20260101000000-abcdef");
+
+  const seal = bareSeal({
+    delta: DeltaNode.make({
+      baseSha: "base",
+      depth: 0,
+      exports: {
+        "src/api.ts": ContentHashSchema.make("signatures"),
+        "src/empty.ts": NO_EXPORTS,
+        "src/unread.ts": unreadExports(id, "src/unread.ts"),
+      },
+      files: {},
+      headSha: "head",
+      id,
+      postImage: "commit",
+      root: id,
+    }),
+    files: [
+      FileEntry.make({
+        added: 3,
+        path: "src/api.ts",
+        removed: 1,
+        status: "modified",
+      }),
+      FileEntry.make({
+        added: 2,
+        path: "src/empty.ts",
+        removed: 0,
+        status: "modified",
+      }),
+      FileEntry.make({
+        added: 2,
+        path: "src/unread.ts",
+        removed: 0,
+        status: "modified",
+      }),
+      FileEntry.make({
+        added: 1,
+        path: "src/notes.md",
+        removed: 0,
+        status: "modified",
+      }),
+      FileEntry.make({
+        added: 0,
+        path: "src/kept.ts",
+        removed: 0,
+        status: "unchanged",
+      }),
+    ],
+    id,
+  });
+
+  assert.deepEqual(
+    mapSeal(seal)
+      .files.map((f) => [f.path, f.publicApi])
+      .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
+    [
+      ["src/api.ts", true],
+      ["src/empty.ts", false],
+      ["src/notes.md", false],
+      ["src/unread.ts", false],
+    ],
+    "[assert:api-label-positive] an empty or unreadable export list is no public API, and an unchanged whole-file path is not a changed file"
+  );
+});
+
+describe("PinnedEnds.parity", () => {
+  const earlier = PinnedEnds.make({
+    baseSha: "b1",
+    headSha: "h1",
+    postImage: "commit",
+    repo: "/repo",
+  });
+
+  test("the same ends", () => {
+    assert.deepEqual(
+      earlier.parity(PinnedEnds.make({ ...earlier })),
+      Result.succeed("same")
+    );
+  });
+
+  test("a head that moved", () => {
+    assert.deepEqual(
+      earlier.parity(PinnedEnds.make({ ...earlier, headSha: "h2" })),
+      Result.succeed("advanced")
+    );
+  });
+
+  test("a base that moved", () => {
+    assert.deepEqual(
+      earlier.parity(PinnedEnds.make({ ...earlier, baseSha: "b2" })),
+      Result.succeed("advanced")
+    );
+  });
+
+  test("another repository", () => {
+    assert.deepEqual(
+      earlier.parity(PinnedEnds.make({ ...earlier, repo: "/other" })),
+      Result.fail(
+        new TargetMismatch({
+          message:
+            "The re-check target is in /other, not /repo. Start a new review instead.",
+        })
+      )
+    );
+  });
+
+  test("a working tree after a commit", () => {
+    assert.deepEqual(
+      earlier.parity(PinnedEnds.make({ ...earlier, postImage: "worktree" })),
+      Result.fail(
+        new TargetMismatch({
+          message:
+            "The earlier review sealed a commit; this target seals the working tree. Its reads and findings cannot carry across: start a new review instead.",
+        })
+      )
+    );
+  });
 });

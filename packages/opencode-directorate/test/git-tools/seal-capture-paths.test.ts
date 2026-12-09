@@ -29,7 +29,7 @@ test("paths capture enumerates scoped files, numbers chunks in file order, and l
   const seal = await run(
     Worktree.use((worktree) =>
       createSeal({
-        mode: "default",
+        mode: "standard",
         repo: dir,
         target: { kind: "paths", paths: ["[route]/"] },
       }).pipe(
@@ -114,7 +114,7 @@ test("range capture keeps the resolved commit when the branch moves during captu
   const seal = await run(
     createSeal(
       {
-        mode: "default",
+        mode: "standard",
         repo: dir,
         target: { base: "main", head: "topic", kind: "range" },
       },

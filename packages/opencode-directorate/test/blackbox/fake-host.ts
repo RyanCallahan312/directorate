@@ -23,6 +23,8 @@ import {
   instructionEntries,
   sessionContext,
   sessionGet,
+  seedingRecords,
+  seedingSessions,
   sessionWait,
   storageDouble,
 } from "./doubles.ts";
@@ -200,6 +202,13 @@ export interface ToolAfterEvent {
   tool: string;
 }
 
+/** The host always hands a session prompt hook the request's messages; a test may leave them out. */
+const withMessages = (event: SessionHookEvent) => {
+  event.messages ??= [];
+
+  return event;
+};
+
 /** The hooks the plugin registered, as a test calls them: absent until the plugin registers one. */
 export interface Hooks {
   readonly "permission.evaluate":
@@ -273,6 +282,11 @@ export const hostWorld = () => {
     storageReads,
     /** `session.wait` calls block on an executing session, until the caller's timeout interrupts them. */
     waits: sessionWait((sessionID) => executing.has(sessionID)),
+    /**
+     * Whether activations built from now on get `session.create` and `session.remove` (off by default, as in a host
+     * that cannot seed sessions), and the sessions they created and removed.
+     */
+    seeding: { ...seedingRecords(), enabled: false },
   };
 };
 
@@ -377,7 +391,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
       ? undefined
       : (event: SessionHookEvent) =>
           inTurn("system" in event ? handlers : handlers.slice(-1), (handler) =>
-            run(handler(event))
+            run(handler(withMessages(event)))
           );
   };
 
@@ -397,7 +411,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
       return (
         handler &&
         (async (event: SessionHookEvent) => {
-          await handler(event);
+          await handler(withMessages(event));
         })
       );
     },
@@ -572,6 +586,18 @@ export const fakeHost = <Id extends string, RpcHandler>({
     },
     rpc: registry.rpc,
     session: {
+      ...(world.seeding.enabled &&
+        seedingSessions(world.seeding, "ses_seeded", (created) =>
+          Effect.sync(() => {
+            if (created.parentID !== undefined) {
+              world.parents.set(created.id, created.parentID);
+            }
+
+            if (created.agent !== undefined) {
+              world.sessionAgents.set(created.id, created.agent);
+            }
+          })
+        )),
       context: sessionContext(hold, (sessionID) => {
         const messages = world.inbox.messages(sessionID);
         const checkpoint = checkpoints.get(sessionID);

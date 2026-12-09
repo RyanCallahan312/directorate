@@ -2,7 +2,7 @@ import { test } from "bun:test";
 // A review's subagent runs: who may dispatch them, how their events reach the review, and launches it stops.
 import assert from "node:assert/strict";
 
-import { Effect, FileSystem, Option, Path } from "effect";
+import { DateTime, Effect, FileSystem, Option, Path } from "effect";
 
 import { readText, runScoped, scopedTest } from "../effect-test.ts";
 import {
@@ -23,7 +23,11 @@ import type {
   ToolBeforeEvent,
 } from "../harness.ts";
 import { testSignal } from "../logs.ts";
-import { onVirtualTime, readSealJson } from "../plugin-support.ts";
+import {
+  onVirtualTime,
+  readSealJson,
+  readSealWhen,
+} from "../plugin-support.ts";
 
 test("only the Liaison runs a review: other agents cannot dispatch its subagents or call its tools, and do not see them", async () => {
   const { hooks } = await harness(repo());
@@ -249,7 +253,7 @@ test("child events: a failure reported by the subagent tool beats an earlier idl
   const { S, call, launch, bus } = await harness(repo());
 
   const contentResult40 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -258,7 +262,7 @@ test("child events: a failure reported by the subagent tool beats an earlier idl
   const fin = await launch(
     "c1",
     "directorate_auditor",
-    "seal: x\nquestion: q1",
+    "lens: correctness\nseal: x\nquestion: q1",
     "a",
     "failed"
   );
@@ -273,7 +277,7 @@ test("parallel launches with the same description link even when the second laun
   const { S, call, hooks, bus } = await harness(repo());
 
   const contentResult41 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -286,7 +290,7 @@ test("parallel launches with the same description link even when the second laun
       input: {
         agent: "directorate_auditor",
         description: "Check correctness",
-        prompt: `question: ${id}`,
+        prompt: `lens: correctness\nquestion: ${id}`,
       },
       sessionID: S("lead"),
       tool: "subagent",
@@ -354,13 +358,19 @@ test("after a plugin reload, a child's events reach its review through the paren
   const h1 = await harness(dir, "kids");
 
   const contentResult42 = await h1.call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
   const seal = h1.sealOf(contentResult42.content);
 
-  await h1.launch("c1", "directorate_auditor", "question: q1", "a", "running");
+  await h1.launch(
+    "c1",
+    "directorate_auditor",
+    "lens: correctness\nquestion: q1",
+    "a",
+    "running"
+  );
   await settled(undefined, testSignal());
   const h2 = await reload(h1);
   await h2.bus.emit({
@@ -387,13 +397,17 @@ test("a linked child can complete after a clean plugin reload", async () => {
   await first.launch(
     "c1",
     "directorate_auditor",
-    "question: q1",
+    "lens: correctness\nquestion: q1",
     "a",
     "running"
   );
 
-  await settled(undefined, testSignal());
-  const running = await runScoped(readSealJson(seal));
+  const running = await runScoped(
+    readSealWhen(seal, (record) =>
+      record.children.some((child) => child.status !== "launching")
+    )
+  );
+
   assert.equal(present(running.children[0]).status, "running");
 
   const reloaded = await reload(first);
@@ -401,9 +415,81 @@ test("a linked child can complete after a clean plugin reload", async () => {
     data: { sessionID: first.S("a") },
     type: "session.execution.succeeded",
   });
-  await settled(undefined, testSignal());
-  const completed = await runScoped(readSealJson(seal));
+
+  const completed = await runScoped(
+    readSealWhen(seal, (record) =>
+      record.children.some((child) => child.status !== "running")
+    )
+  );
+
   assert.equal(present(completed.children[0]).status, "completed");
+});
+
+test("directorate_report settles a child the host finished before its claim linked it, so its gates do not hold on it", async () => {
+  const { S, bus, call, hooks } = await harness(repo());
+
+  const { content } = await call("directorate_seal", {
+    target: { kind: "local" },
+  });
+
+  const seal = sealOf(content);
+
+  const event: ToolBeforeEvent = {
+    agent: "directorate_liaison",
+    id: "lost",
+    input: {
+      agent: "directorate_auditor",
+      description: "lost",
+      prompt: "lens: correctness\nq",
+    },
+    sessionID: S("lead"),
+    tool: "subagent",
+  };
+
+  await present(hooks["tool.execute.before"])(event);
+
+  const started = Date.now();
+  testWorld().parents.set(S("lost"), S("lead"));
+  testWorld().sessionRecords.set(S("lost"), {
+    outcome: "succeeded",
+    time: {
+      busy: DateTime.makeUnsafe(started + 1),
+      idle: DateTime.makeUnsafe(started + 2),
+    },
+  });
+  // The child's idle arrives before its claim: no run of the review is linked to it yet.
+  await bus.emit({ data: { sessionID: S("lost") }, type: "session.idle" });
+  await bus.emit({
+    data: {
+      agent: "directorate_auditor",
+      parentID: S("lead"),
+      sessionID: S("lost"),
+      title: event.input?.description,
+    },
+    type: "session.created",
+  });
+  await settled(undefined, testSignal());
+  const claimed = await runScoped(readSealJson(seal));
+  assert.equal(present(claimed.children[0]).status, "running");
+
+  // The first report holds only for coverage: the child the host finished is no longer running personnel.
+  await assert.rejects(
+    call("directorate_report", { seal }),
+    (error: Error) =>
+      /Protocol hold \(Coverage\)/u.test(error.message) &&
+      !/Active Personnel/u.test(error.message)
+  );
+
+  const reconciled = await runScoped(readSealJson(seal));
+  const linked = present(reconciled.children[0]);
+
+  assert.deepEqual(
+    [linked.status, linked.session, linked.endedAt],
+    ["completed", S("lost"), DateTime.makeUnsafe(started + 2)]
+  );
+
+  const filed = await call("directorate_report", { seal });
+  assert.doesNotMatch(filed.content, /Active Personnel|unanswered/u);
 });
 
 test("a launch the Directive was filed before it linked is stopped when its child appears", async () => {
@@ -418,7 +504,11 @@ test("a launch the Directive was filed before it linked is stopped when its chil
   const event: ToolBeforeEvent = {
     agent: "directorate_liaison",
     id: "late",
-    input: { agent: "directorate_auditor", description: "late", prompt: "q" },
+    input: {
+      agent: "directorate_auditor",
+      description: "late",
+      prompt: "lens: correctness\nq",
+    },
     sessionID: S("lead"),
     tool: "subagent",
   };
@@ -463,7 +553,11 @@ test("a launch the Directive was filed before it linked is stopped, not adopted,
   const launch = (id: string): ToolBeforeEvent => ({
     agent: "directorate_liaison",
     id,
-    input: { agent: "directorate_auditor", description: id, prompt: "q" },
+    input: {
+      agent: "directorate_auditor",
+      description: id,
+      prompt: "lens: correctness\nq",
+    },
     sessionID: S("lead"),
     tool: "subagent",
   });
@@ -531,7 +625,11 @@ test("a subagent launch rejected before it runs (a drain denial) leaves no faile
     await present(hooks["tool.execute.before"])({
       agent: "directorate_liaison",
       id: "denied",
-      input: { agent: "directorate_auditor", description: "late", prompt: "q" },
+      input: {
+        agent: "directorate_auditor",
+        description: "late",
+        prompt: "lens: correctness\nq",
+      },
       sessionID: S("lead"),
       tool: "subagent",
     });
@@ -560,7 +658,7 @@ test(
 
     const contentResult43 = yield* Effect.promise(() =>
       call("directorate_seal", {
-        mode: "default",
+        mode: "standard",
         target: { kind: "local" },
       })
     );
@@ -571,7 +669,7 @@ test(
       launch(
         "c1",
         "directorate_auditor",
-        "seal: x\nquestion: q1",
+        "lens: correctness\nseal: x\nquestion: q1",
         "a",
         "running"
       )

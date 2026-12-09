@@ -14,9 +14,9 @@ import { LaunchOrigins } from "../../src/dispatch/dispatch.ts";
 import { Dispatch } from "../../src/dispatch/run.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host, Mailroom, reviewClaim } from "../../src/platform/platform.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { useProcessClaims } from "../process-claims.ts";
@@ -31,7 +31,7 @@ const T0 = DateTime.makeUnsafe("2026-08-08T09:00:00.000Z");
 
 /** One activation's bureau over this file's own state directory; launches reach no host domain. */
 const activation = (stateDir: string) =>
-  reviewLayer.pipe(
+  coldReviewLayer.pipe(
     // SAFETY: recording and taking launch origins reaches no host domain.
     Layer.provideMerge(
       Layer.succeed(Host, Object.create(null) as Plugin.Context)
