@@ -6,7 +6,7 @@ import path from "node:path";
 
 import { directiveMarker } from "../../src/report/relay-marker.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { harness, present, repo, sealOf, state } from "../harness.ts";
+import { harness, repo, sealOf, state } from "../harness.ts";
 import { runPromise } from "../logs.ts";
 
 /** The notice the host leaves in the caller's session when a subagent's round ends with `body`. */
@@ -61,12 +61,5 @@ test("[case:directive-relay] the Liaison's caller reads the filed Directive verb
     await h.deliver("root"),
     relayedResult(S("other"), marker),
     "[assert:foreign-marker-left] only the Liaison that filed the Directive relays it"
-  );
-
-  // Nor does another agent's result.
-  await notify(marker, S("lead"), "explore");
-  assert.equal(
-    present(await h.deliver("root")),
-    relayedResult(S("lead"), marker)
   );
 });

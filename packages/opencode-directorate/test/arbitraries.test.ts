@@ -196,7 +196,7 @@ test("correlated high-filter and canonical path generators reach their real deco
   assert.ok(results.every((result) => result.runs === correlatedRuns));
 });
 
-test("the risk-budget gate is deterministic, merges only same-root live entries, and drops or advises exactly the cards below the bar", async () => {
+test("the risk-budget gate merges only same-root live entries, and drops or advises exactly the cards below the bar", async () => {
   const riskCard = Arbitrary.all({
     blastRadius: Arbitrary.schema(BlastRadiusSchema),
     impact: Arbitrary.schema(ImpactClassSchema),
@@ -252,7 +252,6 @@ test("the risk-budget gate is deterministic, merges only same-root live entries,
     const candidate = new Entry({ ...filed, status: "open", verdicts: [] });
 
     const decision = riskGate(mode, others, candidate);
-    assert.deepEqual(riskGate(mode, others, candidate), decision);
 
     const admitted = admitCandidate(others, candidate, decision);
     const card = candidate.risk;

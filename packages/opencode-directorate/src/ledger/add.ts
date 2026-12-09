@@ -179,7 +179,7 @@ export const riskCardOf = ({
 };
 
 /** What recording `entry` under `decision` tells its author, and the streamed leads it leaves, if it streams. */
-const admission = (
+export const admission = (
   seal: Seal,
   entry: Entry,
   decision: typeof AdmittedSchema.Type

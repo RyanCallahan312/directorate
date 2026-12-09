@@ -459,15 +459,21 @@ test("directorate_report settles a child the host finished before its claim link
   const claimed = await runScoped(readSealJson(seal));
   assert.equal(present(claimed.children[0]).status, "running");
 
+  // The first report holds only for coverage: the child the host finished is no longer running personnel.
   await assert.rejects(
     call("directorate_report", { seal }),
-    /Protocol hold \(Coverage\)/u
+    (error: Error) =>
+      /Protocol hold \(Coverage\)/u.test(error.message) &&
+      !/Active Personnel/u.test(error.message)
   );
 
   const reconciled = await runScoped(readSealJson(seal));
   const linked = present(reconciled.children[0]);
-  assert.equal(linked.status, "completed");
-  assert.equal(linked.session, S("lost"));
+
+  assert.deepEqual(
+    [linked.status, linked.session, linked.endedAt],
+    ["completed", S("lost"), DateTime.makeUnsafe(started + 2)]
+  );
 
   const filed = await call("directorate_report", { seal });
   assert.doesNotMatch(filed.content, /Active Personnel|unanswered/u);
