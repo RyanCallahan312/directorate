@@ -39,7 +39,7 @@ const contracts = [
     stored: SealJson.to.ast,
   },
   {
-    current: ["ledger.json"],
+    current: ["ledger.json", "ledger.risk.json"],
     name: "ledger.json",
     roundTrip: ledgerRoundTrip,
     stored: LedgerJson.to.ast,

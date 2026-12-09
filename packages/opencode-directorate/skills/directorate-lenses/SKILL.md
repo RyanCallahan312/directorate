@@ -136,6 +136,11 @@ Each lens file adds its own list. A claim on any of these lists is refuted, not 
 - `fix`: the smallest safe correction and a validation scenario: the input and the assertion that catches the regression. If the smallest safe fix is unclear, state the required outcome instead of designing a large remedy.
 - `brief` (optional): other sites, what would change the severity, open questions.
 - `kind` and `lens` as in §1 and the index above.
+- **Risk card** (`impact`, `trigger_realism`, `blast_radius`, and optionally `root_cause`): pass all three or none.
+  - `impact`: `broken-today` (wrong behavior on the sealed code), `regression-risk` (correct today, a plausible change breaks it), or `maintainability` (shape only).
+  - `trigger_realism`: `proven-caller` (you cited a caller on the sealed code that reaches it), `boundary-input` (input at a trust boundary), or `hypothetical`.
+  - `blast_radius`: `local`, `module`, or `cross-boundary`.
+  - `root_cause`: a few words naming the fix's target. The plugin's risk-budget gate runs before Compliance: it merges a candidate with the same file, anchor, and root cause into the earlier entry, records a `maintainability`, `hypothetical`, or unproven `regression-risk` claim as an Advisory Note that needs no Compliance decision, and refuses one below the mode's bar. Fill the card honestly: a card that overstates realism is a wrong entry, and Compliance refutes it.
 
 When to record: once you have the trigger and have checked the nearest guard, record immediately and keep investigating. A refuted entry costs less than one lost when time runs out. A hunch you have not checked against its nearest guard is not an entry.
 

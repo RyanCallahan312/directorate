@@ -30,7 +30,11 @@ const projectDossier = (ledger: Ledger) => {
     .toSorted(findingOrder);
 
   const verdict = confirmed.filter(({ e }) => !e.isAdvisory);
-  const advisory = confirmed.filter(({ e }) => e.isAdvisory);
+
+  const advisory = [
+    ...confirmed.filter(({ e }) => e.isAdvisory),
+    ...ledger.gateAdvised.map(finding).toSorted(findingOrder),
+  ];
 
   const leads = unresolved(ledger);
   const refuted = ledger.entries.filter((e) => e.isRefuted);

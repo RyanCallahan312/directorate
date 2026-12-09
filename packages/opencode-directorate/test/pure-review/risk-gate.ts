@@ -1,0 +1,319 @@
+import { test } from "bun:test";
+import assert from "node:assert/strict";
+
+import { DateTime } from "effect";
+
+import { Actor } from "../../src/agents/agent.ts";
+import { unresolved } from "../../src/ledger/decide.ts";
+import {
+  BlastRadiusSchema,
+  Entry,
+  EntryIdSchema,
+  ImpactClassSchema,
+  Ledger,
+  RiskCard,
+  TriggerRealismSchema,
+  Verdict,
+} from "../../src/ledger/entry.ts";
+import {
+  admitCandidate,
+  GateDecisionSchema,
+  riskGate,
+} from "../../src/ledger/risk-gate.ts";
+import type { GateDecision } from "../../src/ledger/risk-gate.ts";
+import { SessionIdSchema } from "../../src/platform/host-id.ts";
+import { assess } from "../../src/report/directive.ts";
+import { renderReport } from "../../src/report/render.ts";
+import type { Mode } from "../../src/review/request.ts";
+import { ModeSchema } from "../../src/review/request.ts";
+import { Anchor } from "../../src/seal/region.ts";
+import { bareSeal } from "../fixtures.ts";
+
+const T0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+
+const auditor = (session: string) =>
+  Actor.make({
+    agent: "directorate_auditor",
+    session: SessionIdSchema.make(session),
+  });
+
+const empty = Ledger.make({ entries: [], notes: [] });
+
+const candidate = (
+  id: string,
+  risk: RiskCard | undefined,
+  o: { line?: number; session?: string; side?: "new" | "old" } = {}
+) =>
+  Entry.make({
+    anchor: Anchor.make({
+      endLine: o.line ?? 4,
+      line: o.line ?? 4,
+      path: "src/auth.ts",
+      side: o.side ?? "new",
+    }),
+    consequence: "c",
+    createdAt: T0,
+    evidence: ["src/auth.ts:4"],
+    id: EntryIdSchema.make(id),
+    kind: "defect",
+    lens: "correctness",
+    quote: "q",
+    raisedBy: auditor(o.session ?? "ses_a"),
+    risk,
+    severity: "important",
+    status: "open",
+    title: `title ${id}`,
+    trigger: "t",
+    verdicts: [],
+  });
+
+const card = (
+  impact: typeof ImpactClassSchema.Type,
+  triggerRealism: typeof TriggerRealismSchema.Type,
+  rootCause?: string
+) =>
+  RiskCard.make({ blastRadius: "module", impact, rootCause, triggerRealism });
+
+const route = (decision: GateDecision) =>
+  GateDecisionSchema.match(decision, {
+    Advise: () => "advise",
+    Drop: () => "drop",
+    Merge: ({ of }) => `merge ${of}`,
+    Verify: () => "verify",
+  });
+
+const EXPECTED: Record<
+  Mode,
+  Record<
+    typeof ImpactClassSchema.Type,
+    Record<typeof TriggerRealismSchema.Type, string>
+  >
+> = {
+  "code-quality": {
+    "broken-today": {
+      "boundary-input": "verify",
+      hypothetical: "drop",
+      "proven-caller": "verify",
+    },
+    maintainability: {
+      "boundary-input": "advise",
+      hypothetical: "drop",
+      "proven-caller": "advise",
+    },
+    "regression-risk": {
+      "boundary-input": "advise",
+      hypothetical: "drop",
+      "proven-caller": "verify",
+    },
+  },
+  default: {
+    "broken-today": {
+      "boundary-input": "verify",
+      hypothetical: "drop",
+      "proven-caller": "verify",
+    },
+    maintainability: {
+      "boundary-input": "drop",
+      hypothetical: "drop",
+      "proven-caller": "drop",
+    },
+    "regression-risk": {
+      "boundary-input": "advise",
+      hypothetical: "drop",
+      "proven-caller": "verify",
+    },
+  },
+  full: {
+    "broken-today": {
+      "boundary-input": "verify",
+      hypothetical: "advise",
+      "proven-caller": "verify",
+    },
+    maintainability: {
+      "boundary-input": "advise",
+      hypothetical: "advise",
+      "proven-caller": "advise",
+    },
+    "regression-risk": {
+      "boundary-input": "advise",
+      hypothetical: "advise",
+      "proven-caller": "verify",
+    },
+  },
+};
+
+test("risk gate: every mode × impact × trigger realism routes to the expected bar", () => {
+  for (const mode of ModeSchema.literals) {
+    for (const impact of ImpactClassSchema.literals) {
+      for (const realism of TriggerRealismSchema.literals) {
+        const risk = card(impact, realism);
+        const decision = route(riskGate(mode, empty, candidate("F1", risk)));
+
+        assert.equal(
+          decision,
+          EXPECTED[mode][impact][realism],
+          `${mode} ${impact} ${realism}`
+        );
+        // Advise and Drop happen exactly for cards below the verification bar.
+        assert.equal(decision === "verify", !risk.isAdvisory);
+      }
+    }
+  }
+});
+
+test("risk gate: the blast radius never changes the route, and a candidate without a card goes to Compliance", () => {
+  for (const blastRadius of BlastRadiusSchema.literals) {
+    const risk = RiskCard.make({
+      blastRadius,
+      impact: "regression-risk",
+      triggerRealism: "boundary-input",
+    });
+
+    assert.equal(
+      route(riskGate("default", empty, candidate("F1", risk))),
+      "advise"
+    );
+  }
+
+  for (const mode of ModeSchema.literals) {
+    assert.equal(
+      route(riskGate(mode, empty, candidate("F1", undefined))),
+      "verify"
+    );
+  }
+});
+
+test("risk gate: identical file, anchor, and root cause merge across workers; any difference keeps both", () => {
+  const first = candidate(
+    "F1",
+    card("broken-today", "proven-caller", "Missing tenant filter")
+  );
+
+  const ledger = admitCandidate(
+    empty,
+    first,
+    riskGate("default", empty, first)
+  );
+
+  const twin = candidate(
+    "F2",
+    card("broken-today", "boundary-input", "  missing   TENANT filter "),
+    { session: "ses_b" }
+  );
+
+  assert.equal(route(riskGate("default", ledger, twin)), "merge F1");
+
+  const variants = [
+    candidate(
+      "F2",
+      card("broken-today", "proven-caller", "Missing tenant filter"),
+      {
+        line: 5,
+      }
+    ),
+    candidate(
+      "F2",
+      card("broken-today", "proven-caller", "Missing tenant filter"),
+      {
+        side: "old",
+      }
+    ),
+    candidate("F2", card("broken-today", "proven-caller", "Unchecked role")),
+    candidate("F2", card("broken-today", "proven-caller")),
+    candidate("F2", undefined),
+  ];
+
+  for (const variant of variants) {
+    assert.equal(route(riskGate("default", ledger, variant)), "verify");
+  }
+
+  const refuted = ledger.withEntries([
+    first.decided(
+      Verdict.make({
+        at: T0,
+        by: Actor.make({
+          agent: "directorate_compliance",
+          session: SessionIdSchema.make("ses_c"),
+        }),
+        evidence: ["src/auth.ts:2"],
+        rationale: "guarded",
+        verdict: "refuted",
+      })
+    ),
+  ]);
+
+  assert.equal(
+    route(riskGate("default", refuted, twin)),
+    "verify",
+    "a refuted entry is not a merge target"
+  );
+});
+
+test("risk gate: a merged candidate is filed as a duplicate that its root's decision settles", () => {
+  const first = candidate(
+    "F1",
+    card("broken-today", "proven-caller", "missing tenant filter")
+  );
+
+  const twin = candidate(
+    "F2",
+    card("broken-today", "proven-caller", "missing tenant filter"),
+    { session: "ses_b" }
+  );
+
+  const once = admitCandidate(empty, first, riskGate("default", empty, first));
+  const both = admitCandidate(once, twin, riskGate("default", once, twin));
+  const merged = both.entryById(EntryIdSchema.make("F2"));
+
+  assert.equal(merged?.status, "duplicate");
+  assert.equal(merged?.latestDuplicateTarget, "F1");
+  assert.deepEqual(
+    unresolved(both).map((e) => e.id),
+    ["F1", "F2"]
+  );
+});
+
+test("risk gate: a dropped candidate leaves the ledger unchanged", () => {
+  const dropped = candidate("F1", card("broken-today", "hypothetical"));
+  const decision = riskGate("default", empty, dropped);
+
+  assert.equal(route(decision), "drop");
+  assert.equal(admitCandidate(empty, dropped, decision), empty);
+});
+
+test("risk gate: advised entries skip Compliance, render as unverified Advisory Notes, and never make the Directive partial", () => {
+  const advised = candidate("F1", card("regression-risk", "boundary-input"));
+
+  const ledger = admitCandidate(
+    empty,
+    advised,
+    riskGate("default", empty, advised)
+  );
+
+  const seal = bareSeal({ createdAt: T0, deadline: T0 });
+
+  assert.deepEqual(unresolved(ledger), []);
+  assert.deepEqual(
+    ledger.gateAdvised.map((e) => e.id),
+    ["F1"]
+  );
+
+  const directive = assess(seal, ledger, {}, "normal");
+  assert.equal(directive.status, "complete");
+
+  const md = renderReport({ ledger, seal, ...directive });
+  assert.match(md, /<Approved\/Tolerated> — No Anomalies Verified/u);
+  assert.match(
+    md,
+    / 0 verified, 1 advisory, 0 refuted, 0 merged, 0 unverified/u
+  );
+  assert.match(
+    md,
+    /^A1\. \*\*\[Important\] title F1\*\* — `src\/auth\.ts:4` · defect · correctness · unverified$/mu
+  );
+  assert.match(
+    md,
+    /raised by directorate_auditor, routed past Compliance by its risk card$/mu
+  );
+  assert.doesNotMatch(md, /### Unverified Leads/u);
+});

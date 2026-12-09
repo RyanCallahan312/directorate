@@ -27,6 +27,102 @@ import {
   readSealJson,
 } from "../plugin-support.ts";
 
+test("risk-budget gate: directorate_ledger_add drops below-bar claims, merges same-root candidates across workers, and records advisory ones without Compliance", async () => {
+  const { call } = await harness(repo());
+
+  const sealed = await call("directorate_seal", {
+    mode: "default",
+    target: { kind: "local" },
+  });
+
+  const seal = sealOf(sealed.content);
+
+  const ledgerAt = async () => {
+    const text = await Bun.file(path.join(state, seal, "ledger.json")).text();
+
+    return Schema.decodeSync(LedgerJson)(text);
+  };
+
+  const card = {
+    blast_radius: "module",
+    impact: "broken-today",
+    root_cause: "Unchecked divisor",
+    trigger_realism: "proven-caller",
+  };
+
+  await assert.rejects(
+    call(
+      "directorate_ledger_add",
+      add(seal, { ...card, trigger_realism: "hypothetical" }),
+      "directorate_auditor",
+      "scout"
+    ),
+    /hypothetical trigger: below the default risk bar\. Not recorded/u
+  );
+  await assert.rejects(
+    call(
+      "directorate_ledger_add",
+      add(seal, { impact: "broken-today" }),
+      "directorate_auditor",
+      "scout"
+    ),
+    /needs impact, trigger_realism, and blast_radius together/u
+  );
+  const untouched = await ledgerAt();
+  assert.deepEqual(untouched.entries, []);
+
+  const first = await call(
+    "directorate_ledger_add",
+    add(seal, card),
+    "directorate_auditor",
+    "scout"
+  );
+
+  assert.match(first.content, /^Recorded F1 \(open\)\./mu);
+
+  const twin = await call(
+    "directorate_ledger_add",
+    add(seal, { ...card, root_cause: "unchecked  DIVISOR" }),
+    "directorate_auditor",
+    "second-scout"
+  );
+
+  assert.match(twin.content, /Recorded F2 as a duplicate of F1/u);
+
+  const advised = await call(
+    "directorate_ledger_add",
+    add(seal, {
+      ...card,
+      impact: "regression-risk",
+      root_cause: "Fragile divisor check",
+      trigger_realism: "boundary-input",
+    }),
+    "directorate_auditor",
+    "scout"
+  );
+
+  assert.match(
+    advised.content,
+    /Recorded F3 \(open, advisory: regression risk without a proven caller\)/u
+  );
+
+  const { entries } = await ledgerAt();
+
+  assert.deepEqual(
+    entries.map((e) => [
+      e.id,
+      e.status,
+      e.latestDuplicateTarget,
+      e.isGateAdvised,
+    ]),
+    [
+      ["F1", "open", undefined, false],
+      ["F2", "duplicate", "F1", false],
+      ["F3", "open", undefined, true],
+    ]
+  );
+});
+
 test("ownership: only the sealing session may cover or report", async () => {
   const { call } = await harness(repo());
 

@@ -41,6 +41,65 @@ export const KindSchema = Schema.Literals(["defect", "test-gap", "quality"]);
 /** Test gaps and quality items are advisory: confirmed, but never verdict-bearing. */
 const isAdvisoryKind = Schema.is(KindSchema.pick(["test-gap", "quality"]));
 
+/** What a claim breaks: behavior today, a plausible future change, or only the code's shape. */
+export const ImpactClassSchema = Schema.Literals([
+  "broken-today",
+  "regression-risk",
+  "maintainability",
+]);
+
+export const isMaintainability = Schema.is(
+  ImpactClassSchema.pick(["maintainability"])
+);
+
+const isRegressionRisk = Schema.is(ImpactClassSchema.pick(["regression-risk"]));
+
+/** How real the trigger is: a caller shown on the sealed code, an input at a trust boundary, or neither. */
+export const TriggerRealismSchema = Schema.Literals([
+  "proven-caller",
+  "boundary-input",
+  "hypothetical",
+]);
+
+export const isHypothetical = Schema.is(
+  TriggerRealismSchema.pick(["hypothetical"])
+);
+
+const isProvenCaller = Schema.is(TriggerRealismSchema.pick(["proven-caller"]));
+
+/** How far the consequence reaches: one function, its module, or across a contract or trust boundary. */
+export const BlastRadiusSchema = Schema.Literals([
+  "local",
+  "module",
+  "cross-boundary",
+]);
+
+export class RiskCard extends Schema.Class<
+  RiskCard,
+  { readonly brand: unique symbol }
+>("directorate/RiskCard")({
+  blastRadius: BlastRadiusSchema,
+  impact: ImpactClassSchema,
+  rootCause: opt(Schema.String),
+  triggerRealism: TriggerRealismSchema,
+}) {
+  /** Below the verification bar in every mode: it renders as an Advisory Note without Compliance. */
+  get isAdvisory() {
+    return (
+      isMaintainability(this.impact) ||
+      isHypothetical(this.triggerRealism) ||
+      (isRegressionRisk(this.impact) && !isProvenCaller(this.triggerRealism))
+    );
+  }
+
+  /** The dedup key's root-cause part: case- and whitespace-insensitive. */
+  get rootCauseKey() {
+    const text = this.rootCause?.trim().toLowerCase().replaceAll(/\s+/gu, " ");
+
+    return text || undefined;
+  }
+}
+
 export const LensSchema = Schema.Literals([
   "correctness",
   "security",
@@ -158,6 +217,7 @@ export class Entry extends Schema.Class<
   lens: LensSchema,
   quote: Schema.String,
   raisedBy: Actor,
+  risk: opt(RiskCard),
   severity: SeveritySchema,
   staleReason: opt(Schema.String),
   status: EntryStatusSchema,
@@ -186,7 +246,12 @@ export class Entry extends Schema.Class<
   }
 
   get isAdvisory() {
-    return isAdvisoryKind(this.kind);
+    return isAdvisoryKind(this.kind) || this.isGateAdvised;
+  }
+
+  /** Routed to Advisory Notes by its risk card: it needs no Compliance decision. */
+  get isGateAdvised() {
+    return this.risk?.isAdvisory ?? false;
   }
 
   get activeSeverity() {
@@ -252,6 +317,10 @@ export class Note extends Schema.Class<Note, { readonly brand: unique symbol }>(
   }
 }
 
+const settlesDuplicates = (root: Entry | undefined) =>
+  root !== undefined &&
+  (root.isConfirmed || (root.isOpen && root.isGateAdvised));
+
 const followDuplicateRoot = (
   ledger: Ledger,
   entry: Entry | undefined,
@@ -296,9 +365,14 @@ export class Ledger extends Schema.Class<
   unresolvedEntries(): readonly Entry[] {
     return this.entries.filter(
       (entry) =>
-        entry.isOpen ||
-        (entry.isDuplicate && !this.duplicateRoot(entry)?.isConfirmed)
+        (entry.isOpen && !entry.isGateAdvised) ||
+        (entry.isDuplicate && !settlesDuplicates(this.duplicateRoot(entry)))
     );
+  }
+
+  /** Open entries the risk card routed to Advisory Notes: shown, but never verified or counted as leads. */
+  get gateAdvised(): readonly Entry[] {
+    return this.entries.filter((entry) => entry.isOpen && entry.isGateAdvised);
   }
 
   recordDecision(entry: Entry) {

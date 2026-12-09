@@ -75,8 +75,8 @@
       "color": "#2f8f5b",
       "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: default, code-quality, full. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
       "system": {
-        "length": 17471,
-        "sha256": "abb4fae7154137801dd1bdae52a8bfed2f279514a45225eeb131f66b3cd0ec6f"
+        "length": 17620,
+        "sha256": "ef6bf5923c78c1ec12aef1aeeade48e33f8dc4e809a035e9d7c775b2d39d9187"
       }
     },
     {
@@ -160,8 +160,8 @@
       "description": "Field investigator for The Directorate. Answers one falsifiable question\nabout a sealed change through one lens, files candidate findings in the\nDirectorate dossier as it finds them, and returns a short handoff. Dispatched\nby directorate_liaison. Read-only.\nDo not use for whole-change reviews or final verdicts.\n",
       "steps": 80,
       "system": {
-        "length": 3629,
-        "sha256": "eeae2b174f0a8bf744d3c2e342065b3fc6f32e29729b5d8a2800387df449b573"
+        "length": 3730,
+        "sha256": "634a31b9bdf7e9fe2b58cb5708b28327bb3a530e37def23b9d4e048df0bed245"
       }
     },
     {
@@ -245,8 +245,8 @@
       "description": "Independent panel reviewer (Seat) for The Directorate. In a panel review,\nreviews the whole sealed change on its own model under memetic isolation\n(blind to other Seats' entries), files candidate findings in the Directorate\ndossier, and returns a short handoff. Convened by directorate_liaison.\nRead-only. Do not use outside a Directorate panel review.\n",
       "steps": 150,
       "system": {
-        "length": 3856,
-        "sha256": "006003a6bbef172d0fb4329aaa9dd019cf8fe6aad7616d017321939dc8da00c5"
+        "length": 3957,
+        "sha256": "af02726a02259fd3a15d48a8777d0eb223bba749d8f2c681ddbd828721eefb0c"
       }
     },
     {
@@ -374,8 +374,8 @@
       "name": "directorate-lenses",
       "path": "skills/directorate-lenses/SKILL.md",
       "content": {
-        "length": 14920,
-        "sha256": "98685ed7b9422171f2712557cc146ca0af6cbe2adeaf25c6d4d718e1ab0e2629"
+        "length": 15895,
+        "sha256": "c71719d9288914faf0ba6c9a5e6f0cc245883de1367fa542db709af6b1e93086"
       }
     }
   ],
@@ -652,6 +652,15 @@
               "type": "string",
               "description": "What goes wrong, for whom (or, for quality, the concrete benefit and tradeoff)."
             },
+            "blast_radius": {
+              "type": "string",
+              "enum": [
+                "local",
+                "module",
+                "cross-boundary"
+              ],
+              "description": "Risk card: how far the consequence reaches (one function, its module, or across a contract or trust boundary)."
+            },
             "evidence": {
               "type": "array",
               "items": {
@@ -663,6 +672,15 @@
             "fix": {
               "type": "string",
               "description": "Smallest safe correction plus the test scenario that would catch it."
+            },
+            "impact": {
+              "type": "string",
+              "enum": [
+                "broken-today",
+                "regression-risk",
+                "maintainability"
+              ],
+              "description": "Risk card: broken-today (wrong behavior on the sealed code), regression-risk (correct today, a plausible change breaks it), or maintainability (shape only). Pass with trigger_realism and blast_radius."
             },
             "kind": {
               "type": "string",
@@ -695,6 +713,10 @@
             "path": {
               "type": "string"
             },
+            "root_cause": {
+              "type": "string",
+              "description": "Risk card: the root cause in a few words. Candidates with the same file, anchor, and root cause merge before Compliance."
+            },
             "quote": {
               "type": "string",
               "description": "Exact code at the anchor: at least one full line."
@@ -725,6 +747,15 @@
             "trigger": {
               "type": "string",
               "description": "Concrete input, state, timing, or actor that makes it happen."
+            },
+            "trigger_realism": {
+              "type": "string",
+              "enum": [
+                "proven-caller",
+                "boundary-input",
+                "hypothetical"
+              ],
+              "description": "Risk card: proven-caller (a caller on the sealed code reaches it), boundary-input (input at a trust boundary), or hypothetical."
             }
           },
           "required": [

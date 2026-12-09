@@ -126,7 +126,7 @@ Every entry gets a decision before the Directive. The plugin enforces who may de
 
 What counts, and at what severity, is the skill's: the mode bar (§1), attribution (§3), severity (§4), and what is not a finding (§5). Discard an overbuilt remedy, not an evidenced defect (§7).
 
-Done when `directorate_ledger_list` with `status: "open"` shows only entries Compliance left open with the missing fact named.
+Entries the risk-budget gate marked advisory (no Compliance decision needed) render as Advisory Notes; do not route them. Done when `directorate_ledger_list` with `status: "open"` shows only those advisory entries and entries Compliance left open with the missing fact named.
 
 ## 6. Report → `directorate_report`
 

@@ -689,7 +689,7 @@ test("Advisory Notes: confirmed test gaps and quality items never set the verdic
   assert.doesNotMatch(advisoryOnly, /### Verdict Findings/u);
   assert.match(
     advisoryOnly,
-    /### Advisory Notes\n_Confirmed test gaps and quality items: non-blocking, and they never set the verdict\._\nA1\. \*\*\[Blocking\] advisory F1\*\* — `src\/math\.ts:2` · test-gap · tests$/mu
+    /### Advisory Notes\n_[^\n]*never set the verdict\._\nA1\. \*\*\[Blocking\] advisory F1\*\* — `src\/math\.ts:2` · test-gap · tests$/mu
   );
   assert.match(advisoryOnly, /^A2\. \*\*\[Important\] advisory F2\*\*/mu);
 

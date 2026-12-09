@@ -116,7 +116,7 @@ const renderFinding = (
   const indent = " ".repeat(marker.length);
 
   const out = [
-    `${marker}**[${SEV_LABEL[sev]}] ${e.title}** — \`${loc}\`${isBaseSide(e.anchor.side) ? " (base side)" : ""} · ${e.kind} · ${e.lens}${panel ? ` · seats ${seats?.size ?? 0}/${panel.seats.length}` : ""}${origin(e, seal.recheckOf)}`,
+    `${marker}**[${SEV_LABEL[sev]}] ${e.title}** — \`${loc}\`${isBaseSide(e.anchor.side) ? " (base side)" : ""} · ${e.kind} · ${e.lens}${panel ? ` · seats ${seats?.size ?? 0}/${panel.seats.length}` : ""}${origin(e, seal.recheckOf)}${e.isOpen ? " · unverified" : ""}`,
     `${indent}- **Trigger:** ${e.trigger}`,
     `${indent}- **Consequence:** ${e.consequence}`,
   ];
@@ -128,7 +128,7 @@ const renderFinding = (
   const ev = [...new Set([...(v?.evidence ?? []), ...e.evidence])].slice(0, 6);
 
   out.push(
-    `${indent}- Evidence: ${ev.map((x) => `\`${x}\``).join(", ")} · raised by ${who(e.raisedBy)}, confirmed by ${v ? who(v.by) : "?"}${dupes.length ? ` · also raised by ${[...new Set(dupes.map((d) => who(d.raisedBy)))].join(", ")}` : ""}${higher.length ? ` · merged claims of higher severity (unverified): ${higher.map((d) => `${d.id} ${currentSeverity(d)}`).join(", ")}` : ""}`
+    `${indent}- Evidence: ${ev.map((x) => `\`${x}\``).join(", ")} · raised by ${who(e.raisedBy)}, ${e.isOpen ? "routed past Compliance by its risk card" : `confirmed by ${v ? who(v.by) : "?"}`}${dupes.length ? ` · also raised by ${[...new Set(dupes.map((d) => who(d.raisedBy)))].join(", ")}` : ""}${higher.length ? ` · merged claims of higher severity (unverified): ${higher.map((d) => `${d.id} ${currentSeverity(d)}`).join(", ")}` : ""}`
   );
   const brief = e.brief?.trim();
 
@@ -185,7 +185,7 @@ export const renderAdvisory = (
   return [
     "",
     "### Advisory Notes",
-    "_Confirmed test gaps and quality items: non-blocking, and they never set the verdict._",
+    "_Test gaps, quality items, and claims below the verification bar: non-blocking, and they never set the verdict._",
     ...shown.flatMap((f, i) =>
       renderFinding(seal, who, roots, panel, `${advisoryLabel(i)}. `, f)
     ),
