@@ -8,8 +8,6 @@ export const ContentHashSchema = Schema.String.pipe(
   Schema.brand("ContentHash")
 );
 
-export type ContentHash = typeof ContentHashSchema.Type;
-
 /** The exports hash of a code file read whole that declares no export: SHA-256 of its empty signature list. */
 export const NO_EXPORTS = ContentHashSchema.make(
   "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

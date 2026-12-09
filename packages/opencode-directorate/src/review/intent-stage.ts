@@ -12,6 +12,7 @@ import {
   withFocus,
 } from "#review/brief.ts";
 import type { Seal } from "#seal/record.ts";
+import { pathArea } from "#seal/repo-path.ts";
 
 /** Stage 0 reads history under this deadline; past it, the gate decides from the sealed files alone. */
 export const STAGE0_TIMEOUT = Duration.seconds(5);
@@ -95,12 +96,6 @@ export const referencedPaths = (text: string) => [
   ),
 ];
 
-const subsystemOf = (path: string) => {
-  const dirs = path.split("/").slice(0, -1);
-
-  return dirs.length ? dirs.slice(0, 2).join("/") : ".";
-};
-
 const lastSegment = (path: string) => path.split("/").at(-1) ?? path;
 
 const normalizedPath = (text: string) =>
@@ -123,7 +118,7 @@ const subsystemsOf = (seal: Seal) =>
   [
     ...Map.groupBy(
       seal.files.filter((f) => f.isChanged),
-      (f) => subsystemOf(f.path)
+      (f) => pathArea(f.path)
     ),
   ]
     .map(([path, files]) =>
@@ -251,11 +246,27 @@ const recorded = ({ carried, focus, stated }: Stage0Request) => {
   return withFocus(statedBrief(stated), focus);
 };
 
-const filledGaps = (
-  brief: IntentBrief,
-  request: Stage0Request,
-  ctx: Stage0Context
-) => {
+/** Formalize the brief: user-stated claims first; inferred ones only fill gaps and never cross a user-stated exclusion. */
+export const formalize = (request: Stage0Request, ctx: Stage0Context) => {
+  const stated = recorded(request);
+
+  const goal = stated?.goal.userStated
+    ? stated.goal
+    : (inferredGoal(ctx) ?? stated?.goal);
+
+  if (!goal) {
+    return;
+  }
+
+  const brief =
+    stated ??
+    IntentBrief.make({
+      explicitExclusions: [],
+      goal,
+      inScope: [],
+      unverifiableExternal: [],
+    });
+
   const references = [
     ...new Set([
       ...(brief.references ?? []),
@@ -265,38 +276,12 @@ const filledGaps = (
 
   return IntentBrief.make({
     ...brief,
-    goal: brief.goal.userStated
-      ? brief.goal
-      : (inferredGoal(ctx) ?? brief.goal),
+    goal,
     inScope: brief.inScope.length
       ? brief.inScope
       : inferredScope(brief.explicitExclusions, ctx),
     ...(references.length && { references }),
   });
-};
-
-/** Formalize the brief: user-stated claims first; inferred ones only fill gaps and never cross a user-stated exclusion. */
-export const formalize = (request: Stage0Request, ctx: Stage0Context) => {
-  const stated = recorded(request);
-
-  if (stated) {
-    return filledGaps(stated, request, ctx);
-  }
-
-  const goal = inferredGoal(ctx);
-
-  return goal
-    ? filledGaps(
-        IntentBrief.make({
-          explicitExclusions: [],
-          goal,
-          inScope: [],
-          unverifiableExternal: [],
-        }),
-        request,
-        ctx
-      )
-    : undefined;
 };
 
 const shaConflicts = (

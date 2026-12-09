@@ -61,8 +61,8 @@ export const reviewIntent = [
     edits: [
       {
         file: "src/review/lifecycle/capture.ts",
-        find: "? yield* intentStage(captured, input.intent)",
-        replace: "? captured",
+        find: "const seal = yield* intentStage(captured, input.intent);",
+        replace: "const seal = captured;",
       },
     ],
     guards: [

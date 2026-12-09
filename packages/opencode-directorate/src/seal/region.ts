@@ -118,10 +118,6 @@ export class Region extends Schema.Class<
     return this.isRead && this.inherited !== undefined;
   }
 
-  get isFreshRead() {
-    return this.isRead && this.inherited === undefined;
-  }
-
   get isPartiallyRead() {
     return (
       this.awaitsOwnerReview &&

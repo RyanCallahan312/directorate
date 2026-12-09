@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { LensSchema } from "#ledger/entry.ts";
 import type { Lens } from "#ledger/entry.ts";
-import { ModeSchema } from "#review/request.ts";
+import { isIterate, ModeSchema } from "#review/request.ts";
 import type { Mode } from "#review/request.ts";
 
 const IterateLensSchema = LensSchema.pick([
@@ -12,32 +12,22 @@ const IterateLensSchema = LensSchema.pick([
   "impact",
 ]);
 
-/** Lenses a specialist may take in each mode; iterate keeps to lenses that find defects today. */
-const MODE_LENSES = {
-  "deep-audit": LensSchema.literals,
-  iterate: IterateLensSchema.literals,
-  standard: LensSchema.literals,
-} satisfies Record<Mode, readonly Lens[]>;
-
-const isLens = Schema.is(LensSchema);
-
 const isIterateLens = Schema.is(IterateLensSchema);
-
-const PERMITS = {
-  "deep-audit": isLens,
-  iterate: isIterateLens,
-  standard: isLens,
-} satisfies Record<Mode, (lens: Lens) => boolean>;
 
 const isDeepAudit = Schema.is(ModeSchema.pick(["deep-audit"]));
 
-export const modePermits = (mode: Mode, lens: Lens) => PERMITS[mode](lens);
+/** Whether a specialist may take `lens` in `mode`: iterate keeps to lenses that find defects today. */
+export const modePermits = (mode: Mode, lens: Lens) =>
+  !isIterate(mode) || isIterateLens(lens);
 
 /** The lenses a specialist may take: permitted by the mode and not disabled in settings. */
 export const permittedLenses = (
   mode: Mode,
   lensesOff: readonly string[] | undefined
-) => MODE_LENSES[mode].filter((lens) => !lensesOff?.includes(lens));
+) =>
+  LensSchema.literals.filter(
+    (lens) => modePermits(mode, lens) && !lensesOff?.includes(lens)
+  );
 
 type Rule = (
   mode: Mode,

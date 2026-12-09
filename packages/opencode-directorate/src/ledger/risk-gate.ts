@@ -8,7 +8,7 @@ import {
   Verdict,
 } from "#ledger/entry.ts";
 import type { Entry, Ledger, RiskCard } from "#ledger/entry.ts";
-import { ModeSchema } from "#review/request.ts";
+import { isIterate, ModeSchema } from "#review/request.ts";
 import type { Mode } from "#review/request.ts";
 import { isBaseSide } from "#seal/region.ts";
 
@@ -34,25 +34,18 @@ const KEEPS_BELOW_BAR = Schema.Record(ModeSchema, BarSchema).make({
   standard: { hypothetical: false, maintainability: true },
 });
 
-/** Modes whose gate streams a verdict-bearing candidate to Compliance before discovery ends. */
-const STREAMS_COMPLIANCE = Schema.Record(ModeSchema, Schema.Boolean).make({
-  "deep-audit": false,
-  iterate: true,
-  standard: false,
-});
-
 const isVerify = GateDecisionSchema.isAnyOf(["Verify"]);
 
 /**
  * Whether the gate streams a candidate to Compliance the moment it is filed: a broken-today risk card bound for
- * verification, in a mode that streams.
+ * verification, in iterate, the only mode that streams.
  */
 export const streamsToCompliance = (
   mode: Mode,
   candidate: Entry,
   decision: GateDecision
 ) =>
-  STREAMS_COMPLIANCE[mode] &&
+  isIterate(mode) &&
   isVerify(decision) &&
   candidate.risk !== undefined &&
   isBrokenToday(candidate.risk.impact);

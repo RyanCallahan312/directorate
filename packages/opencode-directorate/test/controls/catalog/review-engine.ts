@@ -21,8 +21,8 @@ export const reviewEngine = [
     edits: [
       {
         file: "src/ledger/risk-gate.ts",
-        find: "  iterate: true,\n  standard: false,",
-        replace: "  iterate: false,\n  standard: false,",
+        find: "  isIterate(mode) &&",
+        replace: "  false &&",
       },
     ],
     guards: [streamingGuard],

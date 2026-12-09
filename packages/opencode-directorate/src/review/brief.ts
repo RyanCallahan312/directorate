@@ -234,15 +234,18 @@ export const amendBrief = (brief: IntentBrief, answer: StatedIntent) =>
 const listed = (items: readonly IntentClaim[]) =>
   items.map((c) => c.tagged).join("; ");
 
+/** The brief's stated rows after its goal, each as `label: value`, leaving out empty ones. */
 const briefRows = (brief: IntentBrief) =>
-  [
-    ["in scope", listed(brief.inScope)],
-    ["excluded", listed(brief.explicitExclusions)],
-    ["risk appetite", brief.riskAppetite?.tagged],
-    ["expected target", brief.expectedTarget?.tagged],
-    ["unverifiable external", brief.unverifiableExternal.join("; ")],
-    ["references", brief.references?.join("; ")],
-  ] as const;
+  (
+    [
+      ["in scope", listed(brief.inScope)],
+      ["excluded", listed(brief.explicitExclusions)],
+      ["risk appetite", brief.riskAppetite?.tagged],
+      ["expected target", brief.expectedTarget?.tagged],
+      ["unverifiable external", brief.unverifiableExternal.join("; ")],
+      ["references", brief.references?.join("; ")],
+    ] as const
+  ).flatMap(([label, value]) => (value ? [`${label}: ${value}`] : []));
 
 export const BRIEF_HEADING = "[intent brief · read-only · frozen at sealing]";
 
@@ -251,9 +254,7 @@ export const briefBlock = (brief: IntentBrief) =>
   [
     BRIEF_HEADING,
     `goal: ${brief.goal.tagged}`,
-    ...briefRows(brief).flatMap(([label, value]) =>
-      value ? [`${label}: ${value}`] : []
-    ),
+    ...briefRows(brief),
     "This is the requester's intent as recorded at sealing. It bounds where you look; it is not evidence and names no findings. Do not file entries about excluded areas. Claims marked (inferred) are The Directorate's reading, not the requester's words.",
   ].join("\n");
 
@@ -262,12 +263,7 @@ export const withBrief = (prompt: string, brief: IntentBrief) =>
 
 /** The one-line readback in the Directive's heading. */
 export const briefReadback = (brief: IntentBrief) =>
-  [
-    `Intent: ${brief.goal.tagged}`,
-    ...briefRows(brief).flatMap(([label, value]) =>
-      value ? [`${label}: ${value}`] : []
-    ),
-  ].join(" · ");
+  [`Intent: ${brief.goal.tagged}`, ...briefRows(brief)].join(" · ");
 
 const conflictLine = (c: IntentConflict) => `- ${c.kind}: ${c.detail}`;
 

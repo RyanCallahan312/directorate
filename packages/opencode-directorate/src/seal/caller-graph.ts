@@ -1,3 +1,7 @@
+import { Option } from "effect";
+
+import { normalizeRelativePosixPath } from "#seal/repo-path.ts";
+
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 
 const STATIC_IMPORT =
@@ -52,23 +56,6 @@ export const importSpecifiers = (text: string) => [
   ),
 ];
 
-/** The repository path the segments name, or none when they climb above the repository root. */
-const normalized = (segments: readonly string[]) => {
-  const out: string[] = [];
-
-  for (const segment of segments) {
-    if (segment === "..") {
-      if (out.pop() === undefined) {
-        return;
-      }
-    } else if (segment !== "." && segment !== "") {
-      out.push(segment);
-    }
-  }
-
-  return out.join("/");
-};
-
 /** The sealed file a relative specifier imported from `from` names, if any; package and alias imports resolve to none. */
 export const resolveImport = (
   from: string,
@@ -79,10 +66,11 @@ export const resolveImport = (
     return;
   }
 
-  const base = normalized([
-    ...from.split("/").slice(0, -1),
-    ...specifier.split("/"),
-  ]);
+  const base = Option.getOrUndefined(
+    normalizeRelativePosixPath(
+      [...from.split("/").slice(0, -1), specifier].join("/")
+    )
+  );
 
   if (base === undefined) {
     return;

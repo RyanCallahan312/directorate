@@ -15,6 +15,7 @@ import { Count } from "#platform/stored.ts";
 import { riskSurfaces } from "#review/routing.ts";
 import type { Seal } from "#seal/record.ts";
 import { FileStatusSchema } from "#seal/region.ts";
+import { pathArea } from "#seal/repo-path.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
 
 const paths = Schema.Array(Schema.String);
@@ -146,12 +147,6 @@ const listed = (names: readonly string[], limit = LISTED_PATHS) =>
     ? `${names.slice(0, limit).join(", ")} and ${names.length - limit} more`
     : names.join(", ");
 
-const clusterName = (path: string) => {
-  const dirs = path.split("/").slice(0, -1);
-
-  return dirs.length ? dirs.slice(0, 2).join("/") : ".";
-};
-
 const fileRisk = (
   lines: number,
   surfaces: number,
@@ -266,7 +261,7 @@ export const mapSeal = (seal: Seal) => {
     })
     .toSorted(byRisk((f) => f.path));
 
-  const clusters = [...Map.groupBy(files, (f) => clusterName(f.path))]
+  const clusters = [...Map.groupBy(files, (f) => pathArea(f.path))]
     .flatMap(([name, grouped]) =>
       chunked(grouped).map((chunk, index, all) => ({
         files: chunk,
