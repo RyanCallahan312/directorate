@@ -27,7 +27,6 @@ import {
   ValidatedBindingSchema,
 } from "#review/binding/protocol.ts";
 import { recheckSummary, sealSummary } from "#review/binding/summary.ts";
-import { statedBrief } from "#review/brief.ts";
 import { ReviewCapture } from "#review/capture.ts";
 import { AbandonRefused } from "#review/custody.ts";
 import { prepareFreshCapture } from "#review/lifecycle/capture.ts";
@@ -188,11 +187,14 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
   const store = yield* Records;
 
   const { attempt, id } = yield* prepareRecheckCapture({
-    brief: request.intent
-      ? statedBrief(request.intent, request.question)
-      : (earlier.brief ??
-        statedBrief(undefined, request.question ?? earlier.question)),
     budgetMinutes: request.budget_minutes,
+    intent: {
+      carried: earlier.brief,
+      // Why: a re-check keeps the earlier review's mode, which already set its bar.
+      explicitBar: true,
+      question: request.question ?? earlier.question,
+      stated: request.intent,
+    },
     ledger: yield* store.loadLedger(earlier.id),
     owner: a,
     prior: earlier,
@@ -237,8 +239,12 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
   });
 
   const { attempt, id } = yield* prepareFreshCapture({
-    brief: statedBrief(request.intent, request.question),
     budgetMinutes,
+    intent: {
+      explicitBar: request.mode !== undefined,
+      question: request.question,
+      stated: request.intent,
+    },
     lensesOff,
     mode,
     owner: a,

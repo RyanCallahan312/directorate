@@ -28,6 +28,9 @@
         "text": "cache invalidation"
       }
     ],
+    "references": [
+      "docs/cache-plan.md"
+    ],
     "riskAppetite": {
       "provenance": "user-stated",
       "text": "only blocking issues"
@@ -158,6 +161,19 @@
   "headSha": "3333333333333333333333333333333333333333",
   "host": "/repo",
   "id": "directorate-20260101000000-c0c0c0",
+  "intentGate": {
+    "confirmedAt": "2026-01-01T00:01:00.000Z",
+    "conflicts": [
+      {
+        "detail": "The request names commit 38f6517, which is neither the sealed head nor among the commits in the sealed range.",
+        "kind": "sha-mismatch"
+      },
+      {
+        "detail": "The change is large and the request sets no bar: no mode and no risk appetite.",
+        "kind": "missing-bar"
+      }
+    ]
+  },
   "lensesOff": [
     "ux"
   ],

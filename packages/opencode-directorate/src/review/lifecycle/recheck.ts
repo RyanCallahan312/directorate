@@ -16,8 +16,8 @@ import {
   IO_CONCURRENCY,
   ProcessIdentity,
 } from "#platform/platform.ts";
-import { IntentBrief } from "#review/brief.ts";
 import { initialCustody } from "#review/custody.ts";
+import { intentStage, Stage0RequestSchema } from "#review/intent-stage.ts";
 import { hostDirectory, sealId } from "#review/lifecycle/capture.ts";
 import { recheckMinutes } from "#review/request.ts";
 import { Window } from "#review/window.ts";
@@ -93,9 +93,9 @@ export const recheckable = (prior: Seal) =>
       );
 
 const RecheckRequestSchema = Schema.Struct({
-  brief: Schema.optional(IntentBrief),
   budgetMinutes: Schema.optional(Schema.Finite),
   id: Schema.optional(SealIdSchema),
+  intent: Schema.optional(Stage0RequestSchema),
   ledger: Ledger,
   owner: Schema.optionalKey(Actor),
   prior: Seal,
@@ -277,13 +277,14 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
       },
       window,
       initialCustody(input.owner, host, pid)
-    ).withIntent({ brief: input.brief }),
+    ),
     scopeOf(prior.target.paths),
     beforeCapture
   );
 
   const changes = yield* changedBetween(prior, captured);
-  const seal = carryMarks(captured, prior, (region) => region.isRead);
+  const marked = carryMarks(captured, prior, (region) => region.isRead);
+  const seal = input.intent ? yield* intentStage(marked, input.intent) : marked;
 
   return finishRecheck(prior, input.ledger, {
     captured,

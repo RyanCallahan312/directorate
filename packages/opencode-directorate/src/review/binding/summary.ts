@@ -4,7 +4,7 @@ import { Compliance, SeatAgent } from "#agents/agent.ts";
 import { seatName } from "#dispatch/run.ts";
 import { currentSeverity } from "#ledger/decide.ts";
 import type { EntryId } from "#ledger/entry.ts";
-import { briefBlock } from "#review/brief.ts";
+import { briefBlock, gateNotice } from "#review/brief.ts";
 import type { prepareRecheckCapture } from "#review/lifecycle/recheck.ts";
 import { coverageSummary } from "#seal/coverage.ts";
 import type { Seal } from "#seal/record.ts";
@@ -13,13 +13,18 @@ const endsLine = (seal: Seal) =>
   `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
 
 const briefLines = (seal: Seal) =>
-  seal.brief
-    ? [
-        "",
-        briefBlock(seal.brief),
-        "The Directorate appends this brief to every Auditor, Seat, and Compliance assignment; do not restate it.",
-      ].join("\n")
-    : undefined;
+  [
+    seal.brief
+      ? [
+          "",
+          briefBlock(seal.brief),
+          "The Directorate appends this brief to every Auditor, Seat, and Compliance assignment; do not restate it.",
+        ].join("\n")
+      : undefined,
+    seal.intentGate?.awaiting ? `\n${gateNotice(seal.intentGate)}` : undefined,
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n") || undefined;
 
 const lensesOffLine = (seal: Seal) =>
   seal.lensesOff

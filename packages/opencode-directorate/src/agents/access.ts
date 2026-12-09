@@ -163,10 +163,18 @@ const checkLaunchBudget = Effect.fnUntraced(function* checkLaunchBudget(
         : Effect.succeedSome(null),
   });
 
+  const awaitsIntent = Option.exists(seal, (found) =>
+    Boolean(found?.awaitsIntent)
+  );
+
   LaunchBudgetDecisionSchema.match(
-    launchBudgetDecision(child, mustConfirm, reviewPhase),
+    launchBudgetDecision(child, mustConfirm, reviewPhase, awaitsIntent),
     {
       LeaveToHost: () => null,
+      RefuseIntent: () => {
+        event.effect = "deny";
+        event.message = `Directorate intent check: <We/The Directorate> refuse new ${target || "subagent"} dispatches until the requester confirms the intent brief. Ask them about the conflicts the seal listed, then call directorate_intent with their answer.`;
+      },
       RefusePhase: ({ phase }) => {
         event.effect = "deny";
         event.message = `Directorate ${PHASE_STAGES[phase]} (${phase}): <We/The Directorate> deny new ${target || "subagent"} dispatches. Verify what you hold and call directorate_report.`;

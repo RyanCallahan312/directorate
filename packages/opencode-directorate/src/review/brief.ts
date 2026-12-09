@@ -1,4 +1,7 @@
 import { Schema } from "effect";
+import type { DateTime } from "effect";
+
+import { Time } from "#platform/stored.ts";
 
 export const ProvenanceSchema = Schema.Literals(["user-stated", "inferred"]);
 
@@ -46,12 +49,49 @@ export class IntentBrief extends Schema.Class<
   explicitExclusions: claims,
   goal: IntentClaim,
   inScope: claims,
+  references: Schema.optional(Schema.Array(Schema.String)),
   riskAppetite: Schema.optional(IntentClaim),
   unverifiableExternal: Schema.Array(Schema.String),
 }) {}
 
+export const IntentConflictKindSchema = Schema.Literals([
+  "sha-mismatch",
+  "untouched-scope",
+  "unmentioned-subsystem",
+  "missing-bar",
+]);
+
+/** A concrete contradiction between the stated intent and the sealed change. */
+export class IntentConflict extends Schema.Class<
+  IntentConflict,
+  { readonly brand: unique symbol }
+>("directorate/IntentConflict")({
+  detail: Schema.String,
+  kind: IntentConflictKindSchema,
+}) {}
+
+/** The Adaptive Confidence Gate's pause: the conflicts it found and when the requester confirmed the brief. */
+export class IntentGate extends Schema.Class<
+  IntentGate,
+  { readonly brand: unique symbol }
+>("directorate/IntentGate")({
+  confirmedAt: Schema.optional(Time),
+  conflicts: Schema.NonEmptyArray(IntentConflict),
+}) {
+  get awaiting() {
+    return this.confirmedAt === undefined;
+  }
+
+  confirmed(at: DateTime.Utc) {
+    return IntentGate.make({ ...this, confirmedAt: at });
+  }
+}
+
 /** The `seal.json` field group owned by the intent brief. */
-export const Intent = Schema.Struct({ brief: Schema.optional(IntentBrief) });
+export const Intent = Schema.Struct({
+  brief: Schema.optional(IntentBrief),
+  intentGate: Schema.optional(IntentGate),
+});
 
 const texts = Schema.Array(Schema.String);
 
@@ -83,6 +123,12 @@ export const StatedIntentSchema = Schema.Struct({
   in_scope: Schema.optionalKey(
     texts.annotate({
       description: "Areas or concerns the requester asked to cover.",
+    })
+  ),
+  request: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The requester's message verbatim, as you received it. Stage 0 checks it against the sealed change; it is not stored.",
     })
   ),
   risk_appetite: Schema.optionalKey(
@@ -138,6 +184,23 @@ export const statedBrief = (
   });
 };
 
+/** Apply the requester's answer to a paused brief: each field they answered replaces the recorded one as user-stated. */
+export const amendBrief = (brief: IntentBrief, answer: StatedIntent) =>
+  IntentBrief.make({
+    ...brief,
+    expectedTarget: statedOne(answer.expected_target) ?? brief.expectedTarget,
+    explicitExclusions:
+      answer.exclusions === undefined
+        ? brief.explicitExclusions
+        : statedAll(answer.exclusions),
+    goal: statedOne(answer.goal) ?? brief.goal,
+    inScope:
+      answer.in_scope === undefined
+        ? brief.inScope
+        : statedAll(answer.in_scope),
+    riskAppetite: statedOne(answer.risk_appetite) ?? brief.riskAppetite,
+  });
+
 const listed = (items: readonly IntentClaim[]) =>
   items.map((c) => c.tagged).join("; ");
 
@@ -148,6 +211,7 @@ const briefRows = (brief: IntentBrief) =>
     ["risk appetite", brief.riskAppetite?.tagged],
     ["expected target", brief.expectedTarget?.tagged],
     ["unverifiable external", brief.unverifiableExternal.join("; ")],
+    ["references", brief.references?.join("; ")],
   ] as const;
 
 export const BRIEF_HEADING = "[intent brief · read-only · frozen at sealing]";
@@ -174,3 +238,17 @@ export const briefReadback = (brief: IntentBrief) =>
       value ? [`${label}: ${value}`] : []
     ),
   ].join(" · ");
+
+const conflictLine = (c: IntentConflict) => `- ${c.kind}: ${c.detail}`;
+
+/** What the seal result tells the Liaison when the gate paused the review. */
+export const gateNotice = (gate: IntentGate) =>
+  [
+    "Intent check (Stage 0) paused this review before any dispatch. The stated intent conflicts with the sealed change:",
+    ...gate.conflicts.map(conflictLine),
+    "Auditor, Seat, and Compliance dispatches are refused until the requester confirms. Ask them once, quoting these conflicts: with the question tool, or, as a subagent, by ending your turn with the conflicts so whoever dispatched you can ask and send the answer as a follow-up. Then call directorate_intent with the seal and their answer (only the fields they corrected) to confirm the brief, or, if they want a different target, seal it again with abandon: true.",
+  ].join("\n");
+
+/** The Directive's record of a pause, so a reader sees what was confirmed. */
+export const gateReadback = (gate: IntentGate) =>
+  `Intent check: paused on ${[...new Set(gate.conflicts.map((c) => c.kind))].join(", ")} · ${gate.awaiting ? "never confirmed by the requester" : "confirmed by the requester"}`;

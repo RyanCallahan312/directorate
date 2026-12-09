@@ -5,8 +5,8 @@ import { Hex } from "effect/encoding";
 import { Actor } from "#agents/agent.ts";
 import { GitCommands, Host, ProcessIdentity } from "#platform/platform.ts";
 import { emptyLedger } from "#records/records.ts";
-import { IntentBrief } from "#review/brief.ts";
 import { initialCustody } from "#review/custody.ts";
+import { intentStage, Stage0RequestSchema } from "#review/intent-stage.ts";
 import {
   DEFAULT_BUDGET,
   ModeSchema,
@@ -37,9 +37,9 @@ export const hostDirectory = Effect.serviceOption(Host).pipe(
 );
 
 const SealRequestSchema = Schema.Struct({
-  brief: Schema.optional(IntentBrief),
   budgetMinutes: Schema.optional(Schema.Finite),
   id: Schema.optional(SealIdSchema),
+  intent: Schema.optional(Stage0RequestSchema),
   lensesOff: Schema.optional(Schema.Array(Schema.String)),
   mode: ModeSchema,
   owner: Schema.optionalKey(Actor),
@@ -71,7 +71,7 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
       attempt: Effect.gen(function* attempt() {
         const ends = yield* resolveEnds(top, Target.make(input.target));
 
-        const seal = yield* capture(
+        const captured = yield* capture(
           Seal.open(
             {
               baseSha: ends.baseSha,
@@ -89,10 +89,14 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
             },
             window,
             initialCustody(input.owner, host, pid)
-          ).withIntent({ brief: input.brief }),
+          ),
           ends.scope,
           beforeCapture
         );
+
+        const seal = input.intent
+          ? yield* intentStage(captured, input.intent)
+          : captured;
 
         return { ledger: emptyLedger, out: seal, seal };
       }).pipe(

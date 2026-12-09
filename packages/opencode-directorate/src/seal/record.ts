@@ -99,6 +99,10 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
     return isCommitImage(this.postImage);
   }
 
+  get awaitsIntent() {
+    return this.intentGate?.awaiting ?? false;
+  }
+
   get window() {
     return Window.make({
       budgetMinutes: this.budgetMinutes,

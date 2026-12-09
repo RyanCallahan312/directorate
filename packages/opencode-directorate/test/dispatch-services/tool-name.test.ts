@@ -77,6 +77,7 @@ const guarded = new Map(
       seal: SEAL,
       verdict: "refuted",
     },
+    directorate_intent: { seal: SEAL },
     directorate_note: { kind: "limit", seal: SEAL, text: "t" },
     directorate_report: { seal: SEAL },
     directorate_wait: { seal: SEAL },

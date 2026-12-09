@@ -236,7 +236,7 @@ const fileDirective = async (
   await call("directorate_report", { approach: "ok", seal });
 };
 
-test("a re-check carries the earlier brief unless the requester states a new intent", async () => {
+test("a re-check carries the earlier brief, replacing only the intent fields it restates", async () => {
   const { call } = await harness(repo());
 
   const first = await call("directorate_seal", {
@@ -269,5 +269,9 @@ test("a re-check carries the earlier brief unless the requester states a new int
   const replaced = await runScoped(readSealJson(sealOf(restated.content)));
   const brief = present(replaced.brief);
   assert.equal(brief.goal.text, "Did the fix stop the division by zero?");
-  assert.deepEqual(brief.explicitExclusions, []);
+  assert.deepEqual(
+    brief.explicitExclusions.map((c) => c.text),
+    intent.exclusions,
+    "fields the re-check does not restate carry over"
+  );
 });
