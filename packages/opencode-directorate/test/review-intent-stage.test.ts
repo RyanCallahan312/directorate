@@ -1,15 +1,31 @@
-import { test } from "bun:test";
+import { describe, test } from "bun:test";
 // Stage 0: formalizing the intent brief from what was stated and gathered, and the Adaptive Confidence Gate's rules.
 import assert from "node:assert/strict";
 
-import { IntentBrief, IntentClaim } from "../src/review/brief.ts";
+import { Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+
+import { GitCommands, GitFailed } from "../src/platform/git/command.ts";
+import { sealSummary } from "../src/review/binding/summary.ts";
+import {
+  IntentBrief,
+  IntentClaim,
+  IntentConflict,
+  IntentGate,
+} from "../src/review/brief.ts";
 import {
   adaptiveGate,
   formalize,
+  HistorySchema,
+  intentStage,
   referencedPaths,
   Stage0Context,
+  STAGE0_TIMEOUT,
 } from "../src/review/intent-stage.ts";
 import type { Stage0Request } from "../src/review/intent-stage.ts";
+import { FileEntry, Region } from "../src/seal/region.ts";
+import { bareSeal } from "./fixtures.ts";
+import { sleepWitness } from "./sync.ts";
 
 const HEAD = "1234567890abcdef1234567890abcdef12345678";
 const BASE = "abcdef0123456789abcdef0123456789abcdef01";
@@ -22,11 +38,13 @@ const context = (
     baseSha: BASE,
     changedFiles: 2,
     changedLines: 40,
-    commits: [
-      { sha: HEAD, subject: "Guard the division" },
-      { sha: FIX, subject: "Fix the cache race" },
-    ],
     headSha: HEAD,
+    history: HistorySchema.cases.Complete.make({
+      commits: [
+        { sha: HEAD, subject: "Guard the division" },
+        { sha: FIX, subject: "Fix the cache race" },
+      ],
+    }),
     paths: ["src/a.ts", "src/b.ts"],
     subsystems: [{ lines: 40, path: "src" }],
     ...over,
@@ -85,10 +103,23 @@ test("[case:intent-gate-sha] a named commit outside the sealed range pauses the 
   assert.equal(
     gateFor(
       request({ stated: { request: "Please recheck fix SHA 38f6517." } }),
-      context({ commits: undefined })
+      context({ history: HistorySchema.cases.Unavailable.make({}) })
     ),
     undefined,
     "history unread within the deadline proves no mismatch"
+  );
+
+  assert.equal(
+    gateFor(
+      request({ stated: { request: "Please recheck fix SHA 38f6517." } }),
+      context({
+        history: HistorySchema.cases.Partial.make({
+          commits: [{ sha: HEAD, subject: "Guard the division" }],
+        }),
+      })
+    ),
+    undefined,
+    "[assert:partial-history-proves-no-absence] a commit older than the history read may still be in the range"
   );
 
   assert.equal(
@@ -201,7 +232,7 @@ test("[case:intent-formalize] formalize: stated claims stand; inferred ones fill
 
   const stated = formalize(
     request({
-      question: "Is the cache safe?",
+      focus: "Is the cache safe?",
       stated: { in_scope: ["src/cache"] },
     }),
     ctx
@@ -212,7 +243,10 @@ test("[case:intent-formalize] formalize: stated claims stand; inferred ones fill
 
   const pr = formalize(
     request(),
-    context({ commits: [], pullRequest: "PR #12: Harden the cache" })
+    context({
+      history: HistorySchema.cases.Complete.make({ commits: [] }),
+      pullRequest: "PR #12: Harden the cache",
+    })
   );
 
   assert.deepEqual(pr?.goal, IntentClaim.inferred("PR #12: Harden the cache"));
@@ -220,15 +254,23 @@ test("[case:intent-formalize] formalize: stated claims stand; inferred ones fill
   const many = formalize(
     request(),
     context({
-      commits: ["a1", "b2", "c3", "d4"].map((sha) => ({
-        sha,
-        subject: `s${sha}`,
-      })),
+      history: HistorySchema.cases.Complete.make({
+        commits: ["a1", "b2", "c3", "d4"].map((sha) => ({
+          sha,
+          subject: `s${sha}`,
+        })),
+      }),
     })
   );
 
   assert.equal(many?.goal.text, "sa1; sb2; sc3 (and 1 more commits)");
-  assert.equal(formalize(request(), context({ commits: [] })), undefined);
+  assert.equal(
+    formalize(
+      request(),
+      context({ history: HistorySchema.cases.Complete.make({ commits: [] }) })
+    ),
+    undefined
+  );
 });
 
 test("formalize: a re-check carries the earlier brief and replaces only the fields it restates", () => {
@@ -239,10 +281,7 @@ test("formalize: a re-check carries the earlier brief and replaces only the fiel
     unverifiableExternal: [],
   });
 
-  assert.deepEqual(
-    formalize(request({ carried, question: "ignored" }), context()),
-    carried
-  );
+  assert.deepEqual(formalize(request({ carried }), context()), carried);
 
   const restated = formalize(
     request({ carried, stated: { goal: "New goal", request: "38f6517?" } }),
@@ -303,4 +342,318 @@ test("referencedPaths finds plan and spec documents the request names", () => {
     ),
     ["docs/plan.md", "SPEC.rst", "notes.txt"]
   );
+});
+
+describe("the requester's focus", () => {
+  const bare = context({
+    history: HistorySchema.cases.Complete.make({ commits: [] }),
+  });
+
+  test("a focus with nothing else stated is the goal", () => {
+    assert.deepEqual(
+      formalize(request({ focus: " the API " }), bare),
+      IntentBrief.make({
+        explicitExclusions: [],
+        goal: IntentClaim.stated("the API"),
+        inScope: [IntentClaim.inferred("src")],
+        unverifiableExternal: [],
+      })
+    );
+  });
+
+  test("[case:intent-focus-kept] a focus beside a stated goal is kept as a stated area to cover", () => {
+    assert.deepEqual(
+      formalize(
+        request({
+          focus: "concurrency",
+          stated: { goal: "Is the cache safe?", in_scope: ["src/cache"] },
+        }),
+        bare
+      ),
+      IntentBrief.make({
+        expectedTarget: undefined,
+        explicitExclusions: [],
+        goal: IntentClaim.stated("Is the cache safe?"),
+        inScope: [
+          IntentClaim.stated("src/cache"),
+          IntentClaim.stated("concurrency"),
+        ],
+        riskAppetite: undefined,
+        unverifiableExternal: [],
+      }),
+      "[assert:focus-beside-goal] both statements reach the brief"
+    );
+  });
+
+  test("a focus equal to the stated goal is not repeated", () => {
+    assert.deepEqual(
+      formalize(
+        request({
+          focus: "Is the cache safe?",
+          stated: { goal: "Is the cache safe?" },
+        }),
+        bare
+      ),
+      IntentBrief.make({
+        expectedTarget: undefined,
+        explicitExclusions: [],
+        goal: IntentClaim.stated("Is the cache safe?"),
+        inScope: [IntentClaim.inferred("src")],
+        riskAppetite: undefined,
+        unverifiableExternal: [],
+      })
+    );
+  });
+
+  test("a re-check's new focus reaches the carried brief", () => {
+    const carried = IntentBrief.make({
+      explicitExclusions: [IntentClaim.stated("docs")],
+      goal: IntentClaim.stated("Did the fix land?"),
+      inScope: [IntentClaim.stated("src/a.ts")],
+      unverifiableExternal: [],
+    });
+
+    assert.deepEqual(
+      formalize(request({ carried, focus: "the retry path" }), context()),
+      IntentBrief.make({
+        explicitExclusions: [IntentClaim.stated("docs")],
+        goal: IntentClaim.stated("Did the fix land?"),
+        inScope: [
+          IntentClaim.stated("src/a.ts"),
+          IntentClaim.stated("the retry path"),
+        ],
+        unverifiableExternal: [],
+      }),
+      "[assert:recheck-focus-carried] the workers see the focus the Directive reads back"
+    );
+  });
+
+  test("a re-check's new focus replaces a carried goal Stage 0 inferred", () => {
+    const carried = IntentBrief.make({
+      explicitExclusions: [],
+      goal: IntentClaim.inferred("Guard the division"),
+      inScope: [IntentClaim.inferred("src")],
+      unverifiableExternal: [],
+    });
+
+    assert.deepEqual(
+      formalize(request({ carried, focus: "the retry path" }), context()),
+      IntentBrief.make({
+        explicitExclusions: [],
+        goal: IntentClaim.stated("the retry path"),
+        inScope: [IntentClaim.inferred("src")],
+        unverifiableExternal: [],
+      })
+    );
+  });
+});
+
+const RANGE_BASE = "b".repeat(40);
+const RANGE_HEAD = "a".repeat(40);
+const OUTSIDE = "d0".repeat(20);
+const commitSha = (n: number) => `c${n.toString(16).padStart(39, "0")}`;
+
+/** A range of `count` commits, newest first, as `git log --format=%H%x09%s` prints them. */
+const range = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, i) => `${commitSha(i + 1)}\tcommit ${i + 1}`
+  );
+
+/** A Git port whose `log` honours `--max-count` over the given range. */
+const gitWith = (log: (limit: number) => Effect.Effect<string, GitFailed>) =>
+  Layer.mock(GitCommands, {
+    run: (_repo: string, args: readonly string[]) =>
+      log(
+        Number(
+          args.find((a) => a.startsWith("--max-count="))?.split("=")[1] ??
+            Infinity
+        )
+      ),
+  });
+
+const listing = (count: number) =>
+  gitWith((limit) =>
+    Effect.succeed(`${range(count).slice(0, limit).join("\n")}\n`)
+  );
+
+const sealed = bareSeal({ baseSha: RANGE_BASE, headSha: RANGE_HEAD });
+
+const naming = (sha: string): Stage0Request => ({
+  explicitBar: true,
+  stated: { request: `Re-check the fix in ${sha}.` },
+});
+
+const stageWith = (layer: Layer.Layer<GitCommands>, sha: string) =>
+  Effect.runPromise(
+    intentStage(sealed, naming(sha)).pipe(
+      Effect.map((s) => ({ brief: s.brief, intentGate: s.intentGate })),
+      Effect.provide(layer)
+    )
+  );
+
+const firstSubjects = "commit 1; commit 2; commit 3";
+
+
+describe("intentStage through the Git port", () => {
+
+  test("exactly 200 commits are the whole range: a commit outside it conflicts", async () => {
+    assert.deepEqual(await stageWith(listing(200), OUTSIDE), {
+      brief: IntentBrief.make({
+        explicitExclusions: [],
+        goal: IntentClaim.inferred(`${firstSubjects} (and 197 more commits)`),
+        inScope: [],
+        unverifiableExternal: [],
+      }),
+      intentGate: IntentGate.make({
+        conflicts: [
+          IntentConflict.make({
+            detail: `The request names commit ${OUTSIDE}, which is neither the sealed head (aaaaaaaaaaaa) nor among the 200 commits in the sealed range.`,
+            kind: "sha-mismatch",
+          }),
+        ],
+      }),
+    });
+  });
+
+  test("exactly 200 commits include the oldest: naming it is no conflict", async () => {
+    const staged = await stageWith(listing(200), commitSha(200));
+
+    assert.equal(staged.intentGate, undefined);
+  });
+
+  test("[case:intent-history-partial] 201 commits are a partial history: a commit past the 200 read is no conflict", async () => {
+    assert.deepEqual(
+      await stageWith(listing(201), commitSha(201)),
+      {
+        brief: IntentBrief.make({
+          explicitExclusions: [],
+          goal: IntentClaim.inferred(
+            `${firstSubjects} (from the 200 newest of more than 200 commits)`
+          ),
+          inScope: [],
+          unverifiableExternal: [],
+        }),
+        intentGate: undefined,
+      },
+      "[assert:partial-range-no-conflict] a truncated log never establishes absence"
+    );
+  });
+
+  test("Git failing leaves the history unavailable: no conflict and no inferred goal", async () => {
+    assert.deepEqual(
+      await stageWith(
+        gitWith(() =>
+          Effect.fail(new GitFailed({ message: "git log failed: boom" }))
+        ),
+        OUTSIDE
+      ),
+      { brief: undefined, intentGate: undefined }
+    );
+  });
+
+  test("Git past the Stage 0 deadline leaves the history unavailable", async () => {
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* deadline() {
+        const sleeps = yield* sleepWitness();
+
+        const staged = yield* Effect.forkChild(
+          sleeps.provide(intentStage(sealed, naming(OUTSIDE)))
+        );
+
+        yield* sleeps.awaitArmed(STAGE0_TIMEOUT);
+        yield* TestClock.adjust(STAGE0_TIMEOUT);
+
+        const s = yield* Fiber.join(staged);
+
+        return { brief: s.brief, intentGate: s.intentGate };
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            gitWith(() => Effect.never),
+            TestClock.layer()
+          )
+        )
+      )
+    );
+
+    assert.deepEqual(outcome, { brief: undefined, intentGate: undefined });
+  });
+});
+
+const changed = (lines: number) => ({
+  files: [
+    FileEntry.make({
+      added: lines,
+      path: "src/a.ts",
+      removed: 0,
+      status: "modified",
+    }),
+  ],
+  regions: [
+    Region.make({
+      file: "src/a.ts",
+      id: "R1",
+      newEnd: lines,
+      newStart: 1,
+      patchEnd: 0,
+      patchStart: 0,
+      readBy: [],
+    }),
+  ],
+});
+
+const lines = (text: string, pattern: RegExp) =>
+  text.split("\n").filter((line) => pattern.test(line));
+
+const paused = IntentGate.make({
+  conflicts: [IntentConflict.make({ detail: "d", kind: "missing-bar" })],
+});
+
+
+describe("the seal result's next steps", () => {
+
+  test("a panel the intent check paused is convened only after the requester confirms", () => {
+    assert.deepEqual(
+      lines(
+        sealSummary(
+          bareSeal({
+            ...changed(10),
+            intentGate: paused,
+            panel: ["openai/a", "openai/b"],
+          })
+        ),
+        /^Directorate Seats/u
+      ),
+      [
+        "Directorate Seats (2): a, b. Convene them once the requester confirms the brief with directorate_intent: until then every dispatch is refused.",
+      ]
+    );
+  });
+
+  test("an open panel is convened now", () => {
+    assert.deepEqual(
+      lines(
+        sealSummary(
+          bareSeal({ ...changed(10), panel: ["openai/a", "openai/b"] })
+        ),
+        /^Directorate Seats/u
+      ),
+      [
+        "Directorate Seats (2): a, b. Convene 2 directorate_seat subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.",
+      ]
+    );
+  });
+
+  test("a change of exactly 1,500 lines is read first with directorate_diff", () => {
+    assert.deepEqual(lines(sealSummary(bareSeal(changed(1500))), /^Next:/u), [
+      "Next: read every region with directorate_diff (call it with only the seal to get the next unread chunk).",
+    ]);
+  });
+
+  test("a change of 1,501 lines is mapped first", () => {
+    assert.deepEqual(lines(sealSummary(bareSeal(changed(1501))), /^Next:/u), [
+      "Next: call directorate_map with the seal (a 1501-line change), then read every region with directorate_diff (call it with only the seal to get the next unread chunk).",
+    ]);
+  });
 });

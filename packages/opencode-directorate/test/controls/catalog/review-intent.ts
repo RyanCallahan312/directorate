@@ -140,4 +140,46 @@ export const reviewIntent = [
     mutation: "inferred scope ignores stated exclusions",
     rule: "an inferred claim never overrides a user-stated exclusion",
   }),
+  control({
+    edits: [
+      {
+        file: "src/review/intent-stage.ts",
+        find: "  if (!isComplete(ctx.history)) {\n    return [];\n  }\n\n  const { commits } = ctx.history;",
+        replace:
+          "  const commits = HistorySchema.match(ctx.history, {\n    Complete: (h) => h.commits,\n    Partial: (h) => h.commits,\n    Unavailable: () => [],\n  });",
+      },
+    ],
+    guards: [
+      {
+        assertionId: "partial-range-no-conflict",
+        caseId: "intent-history-partial",
+        file: "test/review-intent-stage.test.ts",
+        title:
+          "201 commits are a partial history: a commit past the 200 read is no conflict",
+      },
+    ],
+    id: "IG6",
+    mutation: "a history cut off at the commit limit counts as the whole range",
+    rule: "a partial sealed history never establishes that a named commit is outside the range",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/review/brief.ts",
+        find: "    ? IntentBrief.make({ ...brief, inScope: [...brief.inScope, claim] })",
+        replace: "    ? brief",
+      },
+    ],
+    guards: [
+      {
+        assertionId: "focus-beside-goal",
+        caseId: "intent-focus-kept",
+        file: "test/review-intent-stage.test.ts",
+        title: "a focus beside a stated goal is kept as a stated area to cover",
+      },
+    ],
+    id: "IG7",
+    mutation: "a focus given beside a stated goal is dropped from the brief",
+    rule: "the requester's focus reaches the frozen brief workers receive",
+  }),
 ];

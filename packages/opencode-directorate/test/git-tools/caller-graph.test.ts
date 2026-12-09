@@ -11,6 +11,7 @@ import {
   resolveImport,
 } from "../../src/seal/caller-graph.ts";
 import { markShown, Shown } from "../../src/seal/coverage.ts";
+import { mapSeal } from "../../src/seal/map.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { recheckSeal } from "../capture-fixtures.ts";
 import { writeText, writeTree } from "../effect-test.ts";
@@ -92,6 +93,51 @@ test("import resolution: relative specifiers find sealed files by extension, ind
   assert.ok(!isCodeFile("README.md"));
 });
 
+test("[case:caller-graph-outside-root] a relative specifier that climbs above the repository root resolves to none, not a same-named sealed file", () => {
+  assert.equal(
+    resolveImport("src/a.ts", "../../lib/b", new Set(["lib/b.ts"])),
+    undefined,
+    "[assert:outside-root-none] src/../../lib/b is outside the repository"
+  );
+  assert.equal(
+    resolveImport("src/a.ts", "../lib/b", new Set(["lib/b.ts"])),
+    "lib/b.ts"
+  );
+});
+
+test("[case:caller-graph-object-return] a function's object return type is part of its head, so changing it moves the signature", () => {
+  const before =
+    "export function point(): { x: number } {\n  return { x: 1 }\n}\n";
+
+  assert.deepEqual(exportSignatures(before), [
+    "export function point(): { x: number }",
+  ]);
+  assert.notDeepEqual(
+    exportSignatures(before.replace("x: number }", "x: string }")),
+    exportSignatures(before),
+    "[assert:object-return-moves] a changed return type is a changed signature"
+  );
+});
+
+test("an overload whose object return type ends the statement is kept whole", () => {
+  assert.deepEqual(
+    exportSignatures("export function point(): { x: number }\n"),
+    ["export function point(): { x: number }"]
+  );
+});
+
+test("[case:caller-graph-truncated] a declaration longer than the statement limit stands for the whole file, so a late member moves the signature", () => {
+  const members = Array.from({ length: 45 }, (_, i) => `  m${i}: string`);
+  const before = ["export interface Wide {", ...members, "}", ""].join("\n");
+
+  assert.deepEqual(exportSignatures(before), [before]);
+  assert.notDeepEqual(
+    exportSignatures(before.replace("m44: string", "m44: number")),
+    exportSignatures(before),
+    "[assert:late-member-moves] a member past the limit is not proven unchanged"
+  );
+});
+
 test("export signatures keep a function's head, an arrow's parameters, and other exports whole; body edits leave them unchanged", () => {
   const before = [
     "export function f(a: { x: number }, b = 2): string {",
@@ -140,7 +186,7 @@ const AUTH = "export const login = (user: string) => user.length > 0\n";
 const DB =
   'import { login } from "./auth.ts"\nexport const db = (u: string) => login(u)\n';
 
-const UI = "export const ui = 1\n";
+const UI = "const ui = 1\n";
 
 const reportedAfterReading = (seal: Seal) =>
   Seal.make({
@@ -244,6 +290,15 @@ test(
       "src/ui.ts": ["inherited"],
     });
     assert.deepEqual(c2.reopened, ["F1"]);
+    assert.deepEqual(
+      mapSeal(c2.seal).files.map((f) => [f.path, f.publicApi]),
+      [
+        ["src/auth.ts", true],
+        ["src/db.ts", true],
+        ["src/ui.ts", false],
+      ],
+      "a file read whole with no export is not public API"
+    );
     assert.match(
       c2.ledger.entries[0]?.staleReason ?? "",
       /src\/db\.ts, which imports code whose exported signature changed since .* \(src\/auth\.ts\)/u

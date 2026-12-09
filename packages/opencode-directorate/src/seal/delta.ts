@@ -8,7 +8,7 @@ import {
   resolveImport,
 } from "#seal/caller-graph.ts";
 import { sealedFile } from "#seal/content.ts";
-import { ContentHashSchema, DeltaNode } from "#seal/graph.ts";
+import { ContentHashSchema, DeltaNode, unreadExports } from "#seal/graph.ts";
 import type { Seal } from "#seal/record.ts";
 
 const SIGNATURE_MAX_CHARS = 1024 * 1024;
@@ -55,7 +55,7 @@ const callerGraph = Effect.fnUntraced(function* callerGraph(seal: Seal) {
       if (text === undefined || text.length > SIGNATURE_MAX_CHARS) {
         // Why: a file whose exports cannot be read never proves its signature unchanged.
         return {
-          exports: ContentHashSchema.make(`unread:${seal.id}:${f.path}`),
+          exports: unreadExports(seal.id, f.path),
           imports: [],
           path: f.path,
         };

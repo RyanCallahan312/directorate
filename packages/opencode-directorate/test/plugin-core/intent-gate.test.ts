@@ -195,6 +195,7 @@ test("a re-check whose request names a commit outside the new seal pauses before
 
   const recheck = await h.call("directorate_seal", {
     intent: { request: "Recheck the fix in 38f6517." },
+    question: "the retry path",
     recheck: earlier,
   });
 
@@ -206,6 +207,15 @@ test("a re-check whose request names a commit outside the new seal pauses before
     recheck.content,
     /goal: Is the division safe\?/u,
     "the brief carries over"
+  );
+
+  const stored = await runScoped(readSealJson(sealOf(recheck.content)));
+  assert.deepEqual(
+    present(stored.brief)
+      .inScope.filter((c) => c.userStated)
+      .map((c) => c.text),
+    ["the retry path"],
+    "the re-check's new focus reaches the carried brief"
   );
 
   const refused = await decisions(h);

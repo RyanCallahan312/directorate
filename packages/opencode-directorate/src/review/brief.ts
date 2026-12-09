@@ -52,7 +52,12 @@ export class IntentBrief extends Schema.Class<
   references: Schema.optional(Schema.Array(Schema.String)),
   riskAppetite: Schema.optional(IntentClaim),
   unverifiableExternal: Schema.Array(Schema.String),
-}) {}
+}) {
+  /** Whether the requester's statement is already this brief's goal or one of its scope claims. */
+  states(text: string) {
+    return [this.goal, ...this.inScope].some((c) => c.text === text.trim());
+  }
+}
 
 export const IntentConflictKindSchema = Schema.Literals([
   "sha-mismatch",
@@ -152,11 +157,8 @@ const statedOne = (text: string | undefined) =>
 const GENERIC_GOAL = "Find defects the sealed change introduces";
 
 /** Formalize what the requester stated, or nothing when they stated nothing. */
-export const statedBrief = (
-  stated: StatedIntent | undefined,
-  question: string | undefined
-) => {
-  const goal = statedOne(stated?.goal) ?? statedOne(question);
+export const statedBrief = (stated: StatedIntent | undefined) => {
+  const goal = statedOne(stated?.goal);
   const inScope = statedAll(stated?.in_scope);
   const explicitExclusions = statedAll(stated?.exclusions);
   const riskAppetite = statedOne(stated?.risk_appetite);
@@ -182,6 +184,34 @@ export const statedBrief = (
     riskAppetite,
     unverifiableExternal,
   });
+};
+
+/**
+ * Add the requester's focus to a brief: their goal when they stated none, otherwise one more area they asked to
+ * cover, so a focus given beside a goal is kept as a second statement.
+ */
+export const withFocus = (
+  brief: IntentBrief | undefined,
+  focus: string | undefined
+) => {
+  const claim = statedOne(focus);
+
+  if (!claim || brief?.states(claim.text)) {
+    return brief;
+  }
+
+  if (!brief) {
+    return IntentBrief.make({
+      explicitExclusions: [],
+      goal: claim,
+      inScope: [],
+      unverifiableExternal: [],
+    });
+  }
+
+  return brief.goal.userStated
+    ? IntentBrief.make({ ...brief, inScope: [...brief.inScope, claim] })
+    : IntentBrief.make({ ...brief, goal: claim });
 };
 
 /** Apply the requester's answer to a paused brief: each field they answered replaces the recorded one as user-stated. */

@@ -41,6 +41,13 @@ import {
 import { depsOf } from "../../src/seal/evidence.ts";
 import { Current } from "../../src/seal/freshness.ts";
 import {
+  ContentHashSchema,
+  DeltaNode,
+  NO_EXPORTS,
+  unreadExports,
+} from "../../src/seal/graph.ts";
+import { mapSeal } from "../../src/seal/map.ts";
+import {
   OUTPUT_MAX_BYTES,
   OUTPUT_MAX_LINES,
 } from "../../src/seal/page-budget.ts";
@@ -994,4 +1001,71 @@ test("depsOf: the anchor and every path:line ref in the entry's and its verdicts
     "src/a.ts",
     "src/b.ts",
   ]);
+});
+
+test("[case:map-export-evidence] the Change Map maps only changed files and labels public API only from positive export evidence", () => {
+  const id = SealIdSchema.make("directorate-20260101000000-abcdef");
+
+  const seal = bareSeal({
+    delta: DeltaNode.make({
+      baseSha: "base",
+      depth: 0,
+      exports: {
+        "src/api.ts": ContentHashSchema.make("signatures"),
+        "src/empty.ts": NO_EXPORTS,
+        "src/unread.ts": unreadExports(id, "src/unread.ts"),
+      },
+      files: {},
+      headSha: "head",
+      id,
+      postImage: "commit",
+      root: id,
+    }),
+    files: [
+      FileEntry.make({
+        added: 3,
+        path: "src/api.ts",
+        removed: 1,
+        status: "modified",
+      }),
+      FileEntry.make({
+        added: 2,
+        path: "src/empty.ts",
+        removed: 0,
+        status: "modified",
+      }),
+      FileEntry.make({
+        added: 2,
+        path: "src/unread.ts",
+        removed: 0,
+        status: "modified",
+      }),
+      FileEntry.make({
+        added: 1,
+        path: "src/notes.md",
+        removed: 0,
+        status: "modified",
+      }),
+      FileEntry.make({
+        added: 0,
+        path: "src/kept.ts",
+        removed: 0,
+        status: "unchanged",
+      }),
+    ],
+    id,
+  });
+
+  assert.deepEqual(
+    mapSeal(seal)
+      .files.map((f) => [f.path, f.publicApi])
+      .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
+    [
+      ["src/api.ts", true],
+      ["src/empty.ts", false],
+      ["src/notes.md", false],
+      ["src/unread.ts", false],
+    ],
+    "[assert:api-label-positive] an empty or unreadable export list is no public API, and an unchanged whole-file path is not a changed file"
+  );
 });

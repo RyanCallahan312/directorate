@@ -233,17 +233,18 @@ const chunked = (files: readonly MapFile[]) => {
  * files in risk order and are themselves ranked by total risk.
  */
 export const mapSeal = (seal: Seal) => {
-  const changed = new Set(seal.files.map((f) => f.path));
+  const changedFiles = seal.files.filter((f) => f.isChanged);
+  const changed = new Set(changedFiles.map((f) => f.path));
   const edges = edgesOf(seal, changed);
   const callersOf = Map.groupBy(edges, (e) => e.callee);
   const regionsOf = Map.groupBy(seal.regions, (r) => r.file);
 
-  const files = seal.files
+  const files = changedFiles
     .map((f) => {
       const callers = (callersOf.get(f.path) ?? []).map((e) => e.caller);
 
       const surfaces = riskSurfaces(f.path);
-      const publicApi = seal.delta?.exports?.[f.path] !== undefined;
+      const publicApi = seal.delta?.declaresExports(f.path) ?? false;
 
       return MapFile.make({
         added: f.added,

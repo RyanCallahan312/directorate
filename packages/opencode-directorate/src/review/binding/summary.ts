@@ -9,6 +9,7 @@ import type { prepareRecheckCapture } from "#review/lifecycle/recheck.ts";
 import { lensRoutingLine, routeLenses } from "#review/routing.ts";
 import { coverageSummary } from "#seal/coverage.ts";
 import type { Seal } from "#seal/record.ts";
+import { DISTILL_LINES } from "#seal/seal.ts";
 
 const endsLine = (seal: Seal) =>
   `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
@@ -37,6 +38,19 @@ const routingLine = (seal: Seal, paths: readonly string[]) =>
     ? lensRoutingLine(routeLenses(seal.mode, seal.lensesOff, paths))
     : undefined;
 
+const panelLine = (seal: Seal, panel: readonly string[]) =>
+  `Directorate Seats (${panel.length}): ${panel.map(seatName).join(", ")}. ${
+    seal.awaitsIntent
+      ? `Convene them once the requester confirms the brief with directorate_intent: until then every dispatch is refused.`
+      : `Convene ${panel.length} ${SeatAgent.id} subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.`
+  }`;
+
+/** The first read: a change large enough to distill is mapped before its regions are read. */
+const nextRead = (changedLines: number) =>
+  changedLines > DISTILL_LINES
+    ? `Next: call directorate_map with the seal (a ${changedLines}-line change), then read every region with directorate_diff (call it with only the seal to get the next unread chunk).`
+    : "Next: read every region with directorate_diff (call it with only the seal to get the next unread chunk).";
+
 export const sealSummary = (seal: Seal) => {
   const changedFiles = seal.files.filter((f) => f.isChanged);
   const regionIds = Map.groupBy(seal.regions, (r) => r.file);
@@ -62,9 +76,7 @@ export const sealSummary = (seal: Seal) => {
       changedFiles.map((f) => f.path)
     ),
     briefLines(seal),
-    seal.panel && seal.regions.length
-      ? `Directorate Seats (${seal.panel.length}): ${seal.panel.map(seatName).join(", ")}. Convene ${seal.panel.length} ${SeatAgent.id} subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.`
-      : undefined,
+    seal.panel && seal.regions.length ? panelLine(seal, seal.panel) : undefined,
     "",
     "| File | Status | Lines | Regions | Excluded |",
     "|---|---|---|---|---|",
@@ -77,7 +89,7 @@ export const sealSummary = (seal: Seal) => {
       : undefined,
     "",
     seal.regions.length
-      ? "Next: read every region with directorate_diff (call it with only the seal to get the next unread chunk)."
+      ? nextRead(changedFiles.reduce((n, f) => n + f.added + f.removed, 0))
       : "Nothing to review in this target. Inform the requester, or seal a different target.",
   ]
     .filter((line) => line !== undefined)

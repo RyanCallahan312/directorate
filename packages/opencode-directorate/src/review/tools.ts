@@ -86,9 +86,7 @@ const intentTool = (tool: DefineTool<ReviewDoor>) => {
             let { brief } = seal;
 
             if (answer) {
-              brief = brief
-                ? amendBrief(brief, answer)
-                : statedBrief(answer, undefined);
+              brief = brief ? amendBrief(brief, answer) : statedBrief(answer);
             }
 
             const next = seal.withIntent({
