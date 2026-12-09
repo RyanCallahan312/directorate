@@ -24,6 +24,7 @@ import {
 } from "../src/review/intent-stage.ts";
 import type { Stage0Request } from "../src/review/intent-stage.ts";
 import { FileEntry, Region } from "../src/seal/region.ts";
+import { Target } from "../src/seal/target.ts";
 import { bareSeal } from "./fixtures.ts";
 import { sleepWitness } from "./sync.ts";
 
@@ -704,6 +705,9 @@ const changed = (lines: number) => ({
   ],
 });
 
+/** The default `DIRECTORATE_MAP_DISTILL_LINES`. */
+const DISTILL_LINES = 1500;
+
 const lines = (text: string, pattern: RegExp) =>
   text.split("\n").filter((line) => pattern.test(line));
 
@@ -720,7 +724,8 @@ describe("the seal result's next steps", () => {
             ...changed(10),
             intentGate: paused,
             panel: ["openai/a", "openai/b"],
-          })
+          }),
+          DISTILL_LINES
         ),
         /^Directorate Seats/u
       ),
@@ -734,7 +739,8 @@ describe("the seal result's next steps", () => {
     assert.deepEqual(
       lines(
         sealSummary(
-          bareSeal({ ...changed(10), panel: ["openai/a", "openai/b"] })
+          bareSeal({ ...changed(10), panel: ["openai/a", "openai/b"] }),
+          DISTILL_LINES
         ),
         /^Directorate Seats/u
       ),
@@ -745,14 +751,36 @@ describe("the seal result's next steps", () => {
   });
 
   test("a change of exactly 1,500 lines is read first with directorate_diff", () => {
-    assert.deepEqual(lines(sealSummary(bareSeal(changed(1500))), /^Next:/u), [
-      "Next: read every region with directorate_diff (call it with only the seal to get the next unread chunk).",
-    ]);
+    assert.deepEqual(
+      lines(sealSummary(bareSeal(changed(1500)), DISTILL_LINES), /^Next:/u),
+      [
+        "Next: read every region with directorate_diff (call it with only the seal to get the next unread chunk).",
+      ]
+    );
   });
 
   test("a change of 1,501 lines is mapped first", () => {
-    assert.deepEqual(lines(sealSummary(bareSeal(changed(1501))), /^Next:/u), [
-      "Next: call directorate_map with the seal (a 1501-line change), then read every region with directorate_diff (call it with only the seal to get the next unread chunk).",
+    assert.deepEqual(
+      lines(sealSummary(bareSeal(changed(1501)), DISTILL_LINES), /^Next:/u),
+      [
+        "Next: call directorate_map with the seal (a 1501-line change), then read every region with directorate_diff (call it with only the seal to get the next unread chunk).",
+      ]
+    );
+  });
+
+  test("a repository review of 1,501 whole-file lines is mapped first", () => {
+    const whole = changed(1501);
+
+    const seal = bareSeal({
+      files: whole.files.map((f) =>
+        FileEntry.make({ ...f, status: "unchanged" })
+      ),
+      regions: whole.regions,
+      target: Target.make({ kind: "paths" }),
+    });
+
+    assert.deepEqual(lines(sealSummary(seal, DISTILL_LINES), /^Next:/u), [
+      "Next: call directorate_map with the seal (a 1501-line read), then read every region with directorate_diff (call it with only the seal to get the next unread chunk).",
     ]);
   });
 });

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import type { Plugin } from "@opencode/plugin/effect";
 import {
+  ConfigProvider,
   Context,
   Deferred,
   Effect,
@@ -23,10 +24,12 @@ import {
   IO_CONCURRENCY,
 } from "../../src/platform/platform.ts";
 import { CaptureArtifacts } from "../../src/records/records.ts";
+import { sealSummary } from "../../src/review/binding/summary.ts";
 import { ContentHashSchema, DeltaNode } from "../../src/seal/graph.ts";
 import {
   ChangeMaps,
   distillChangeMap,
+  DistillLines,
   mapSeal,
   renderChangeMap,
   riskiestHunks,
@@ -35,6 +38,7 @@ import type { MapCluster } from "../../src/seal/map.ts";
 import type { Seal } from "../../src/seal/record.ts";
 import { FileEntry, Region } from "../../src/seal/region.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { Target } from "../../src/seal/target.ts";
 import { scopedTest, scopedTestWith } from "../effect-test.ts";
 import { bareSeal } from "../fixtures.ts";
 
@@ -223,6 +227,60 @@ test("files rank by risk surface, public API, changed callers and size; clusters
       ["C3", "docs", 4],
       ["C4", "src/ui", 4],
     ]
+  );
+});
+
+test("a repository or paths review maps every sealed whole file; a diff maps only its changed files", () => {
+  const whole = [
+    FileEntry.make({
+      added: 1200,
+      path: "src/core/engine.ts",
+      removed: 0,
+      status: "unchanged",
+    }),
+    FileEntry.make({
+      added: 400,
+      path: "docs/guide.md",
+      removed: 0,
+      status: "unchanged",
+    }),
+  ];
+
+  const repository = mapSeal(
+    bareSeal({ files: whole, id: SEAL, target: Target.make({ kind: "paths" }) })
+  );
+
+  assert.deepEqual(
+    repository.files.map((f) => [f.path, f.lines, f.publicApi]),
+    [
+      ["docs/guide.md", 400, false],
+      ["src/core/engine.ts", 1200, false],
+    ]
+  );
+  assert.deepEqual(repository.clusters.flatMap((cl) => cl.files).toSorted(), [
+    "docs/guide.md",
+    "src/core/engine.ts",
+  ]);
+  assert.equal(repository.totalLines, 1600);
+
+  const diff = mapSeal(
+    bareSeal({
+      files: [
+        ...whole,
+        FileEntry.make({
+          added: 3,
+          path: "src/a.ts",
+          removed: 1,
+          status: "modified",
+        }),
+      ],
+      id: SEAL,
+    })
+  );
+
+  assert.deepEqual(
+    diff.files.map((f) => f.path),
+    ["src/a.ts"]
   );
 });
 
@@ -576,6 +634,64 @@ test(
       [1499, 0, 0],
       [1500, 0, 0],
       [1501, 1, 1],
+    ]);
+  })
+);
+
+/** Whether a seal result names directorate_map as the first read. */
+const mapsFirst = (summary: string) =>
+  summary.split("\n").some((l) => l.startsWith("Next: call directorate_map"));
+
+test(
+  "the seal result names the Change Map first exactly when DIRECTORATE_MAP_DISTILL_LINES distills it, by default and when set",
+  scopedTest(function* sharedThreshold() {
+    const { answer, host } = yield* answeringHost();
+
+    yield* Deferred.succeed(answer, true);
+
+    const outcomes = yield* Effect.forEach(
+      [
+        [{}, [1500, 1501]],
+        [{ DIRECTORATE_MAP_DISTILL_LINES: "100" }, [100, 101]],
+      ] as const,
+      ([env, sizes]) =>
+        Effect.gen(function* configured() {
+          const { maps } = yield* changeMaps(host);
+          const distillLines = yield* DistillLines;
+
+          return yield* Effect.forEach(
+            sizes,
+            (lines) =>
+              maps
+                .of(oneFileSeal(`c${lines}`, lines))
+                .pipe(
+                  Effect.map((map) => [
+                    lines,
+                    map.distilledClusters,
+                    mapsFirst(
+                      sealSummary(oneFileSeal(`c${lines}`, lines), distillLines)
+                    ),
+                  ])
+                ),
+            { concurrency: 1 }
+          );
+        }).pipe(
+          Effect.provide(
+            ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))
+          )
+        ),
+      { concurrency: 1 }
+    );
+
+    assert.deepEqual(outcomes, [
+      [
+        [1500, 0, false],
+        [1501, 1, true],
+      ],
+      [
+        [100, 0, false],
+        [101, 1, true],
+      ],
     ]);
   })
 );

@@ -9,7 +9,7 @@ import type { prepareRecheckCapture } from "#review/lifecycle/recheck.ts";
 import { lensRoutingLine, routeLenses } from "#review/routing.ts";
 import { coverageSummary } from "#seal/coverage.ts";
 import type { Seal } from "#seal/record.ts";
-import { DISTILL_LINES } from "#seal/seal.ts";
+import { mappedFiles } from "#seal/seal.ts";
 
 const endsLine = (seal: Seal) =>
   `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
@@ -45,13 +45,17 @@ const panelLine = (seal: Seal, panel: readonly string[]) =>
       : `Convene ${panel.length} ${SeatAgent.id} subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.`
   }`;
 
-/** The first read: a change large enough to distill is mapped before its regions are read. */
-const nextRead = (changedLines: number) =>
-  changedLines > DISTILL_LINES
-    ? `Next: call directorate_map with the seal (a ${changedLines}-line change), then read every region with directorate_diff (call it with only the seal to get the next unread chunk).`
-    : "Next: read every region with directorate_diff (call it with only the seal to get the next unread chunk).";
+/** The first read: a review whose Change Map is large enough to distill reads the map before its regions. */
+const nextRead = (seal: Seal, distillLines: number) => {
+  const lines = mappedFiles(seal).reduce((n, f) => n + f.added + f.removed, 0);
 
-export const sealSummary = (seal: Seal) => {
+  return lines > distillLines
+    ? `Next: call directorate_map with the seal (a ${lines}-line ${seal.target.wholeFiles ? "read" : "change"}), then read every region with directorate_diff (call it with only the seal to get the next unread chunk).`
+    : "Next: read every region with directorate_diff (call it with only the seal to get the next unread chunk).";
+};
+
+/** The seal result. `distillLines` is the configured `DistillLines`, the threshold the Change Map distills above. */
+export const sealSummary = (seal: Seal, distillLines: number) => {
   const changedFiles = seal.files.filter((f) => f.isChanged);
   const regionIds = Map.groupBy(seal.regions, (r) => r.file);
 
@@ -89,7 +93,7 @@ export const sealSummary = (seal: Seal) => {
       : undefined,
     "",
     seal.regions.length
-      ? nextRead(changedFiles.reduce((n, f) => n + f.added + f.removed, 0))
+      ? nextRead(seal, distillLines)
       : "Nothing to review in this target. Inform the requester, or seal a different target.",
   ]
     .filter((line) => line !== undefined)

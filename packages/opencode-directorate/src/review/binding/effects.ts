@@ -38,7 +38,7 @@ import {
 import { DEFAULT_REVIEW_SCOPE, REVIEW_SCOPE_TARGET } from "#review/request.ts";
 import { SessionMarkers } from "#review/session-ports.ts";
 import type { Seal } from "#seal/record.ts";
-import { SessionRouting, withBudgetFooter } from "#seal/seal.ts";
+import { DistillLines, SessionRouting, withBudgetFooter } from "#seal/seal.ts";
 import { resolve } from "#settings/file.ts";
 import { SettingsStore } from "#settings/settings.ts";
 
@@ -267,10 +267,11 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
   });
 
   const seal = yield* capture.capture(id, attempt, latch);
+  const distillLines = yield* DistillLines;
 
   return OpenedBindingSchema.make({
     seal,
-    text: sealSummary(seal),
+    text: sealSummary(seal, distillLines),
   });
 });
 

@@ -24,7 +24,7 @@ import { SealIdSchema } from "#seal/seal-id.ts";
 
 const paths = Schema.Array(Schema.String);
 
-/** One changed file as the Change Map ranks it. */
+/** One file the review reads, as the Change Map ranks it. */
 export class MapFile extends Schema.Class<
   MapFile,
   { readonly brand: unique symbol }
@@ -71,7 +71,7 @@ export class MapCluster extends Schema.Class<
   }
 }
 
-/** An import edge between two changed code files: `caller` imports `callee`. */
+/** An import edge between two mapped code files: `caller` imports `callee`. */
 export class CallerEdge extends Schema.Class<
   CallerEdge,
   { readonly brand: unique symbol }
@@ -94,8 +94,8 @@ const accountsForEveryFile = (map: {
 };
 
 /**
- * The queryable outline of a sealed change: every changed file, ranked by risk, in exactly one cluster, with the
- * public API surfaces it touches and the import edges between changed files.
+ * The queryable outline of a seal: every file the review reads (see `mappedFiles`), ranked by risk, in exactly one
+ * cluster, with the public API surfaces it touches and the import edges between those files.
  */
 export class ChangeMap extends Schema.Class<
   ChangeMap,
@@ -111,7 +111,7 @@ export class ChangeMap extends Schema.Class<
     Schema.makeFilter(
       (map) =>
         accountsForEveryFile(map) ||
-        "every changed file belongs to exactly one cluster"
+        "every mapped file belongs to exactly one cluster"
     )
   )
 ) {
@@ -132,8 +132,20 @@ export class ChangeMap extends Schema.Class<
   }
 }
 
-/** Above this many changed lines, clusters are distilled by stateless host generation. */
-export const DISTILL_LINES = 1500;
+/**
+ * Above this many lines to read (`DIRECTORATE_MAP_DISTILL_LINES`, 1,500 by default), a Change Map's clusters are
+ * distilled by stateless host generation, and the seal result names the map as the first read.
+ */
+export const DistillLines = Config.Int("DIRECTORATE_MAP_DISTILL_LINES").pipe(
+  Config.withDefault(1500)
+);
+
+/**
+ * The files a review must read, which its Change Map ranks: the changed files of a diff, or every sealed whole file of a
+ * repository or paths review (whose files are all unchanged).
+ */
+export const mappedFiles = (seal: Seal) =>
+  seal.target.wholeFiles ? seal.files : seal.files.filter((f) => f.isChanged);
 
 const CLUSTER_LINES = 400;
 
@@ -167,12 +179,12 @@ const byRisk =
   (a: T, b: T) =>
     b.risk - a.risk || name(a).localeCompare(name(b));
 
-const edgesOf = (seal: Seal, changed: ReadonlySet<string>) =>
+const edgesOf = (seal: Seal, mapped: ReadonlySet<string>) =>
   Object.entries(seal.delta?.imports ?? {})
-    .filter(([caller]) => changed.has(caller))
+    .filter(([caller]) => mapped.has(caller))
     .flatMap(([caller, callees]) =>
       callees
-        .filter((callee) => changed.has(callee) && callee !== caller)
+        .filter((callee) => mapped.has(callee) && callee !== caller)
         .map((callee) => CallerEdge.make({ callee, caller }))
     )
     .toSorted(
@@ -224,18 +236,17 @@ const chunked = (files: readonly MapFile[]) => {
 };
 
 /**
- * The mechanical Change Map of a seal: zero model tokens. Files are ranked by the risk surfaces they touch, whether
- * they export a public signature, how many changed files import them, and their size; clusters group a directory's
+ * The mechanical Change Map of a seal's `mappedFiles`: zero model tokens. Files are ranked by the risk surfaces they
+ * touch, whether they export a public signature, how many mapped files import them, and their size; clusters group a directory's
  * files in risk order and are themselves ranked by total risk.
  */
 export const mapSeal = (seal: Seal) => {
-  const changedFiles = seal.files.filter((f) => f.isChanged);
-  const changed = new Set(changedFiles.map((f) => f.path));
-  const edges = edgesOf(seal, changed);
+  const sealed = mappedFiles(seal);
+  const edges = edgesOf(seal, new Set(sealed.map((f) => f.path)));
   const callersOf = Map.groupBy(edges, (e) => e.callee);
   const regionsOf = Map.groupBy(seal.regions, (r) => r.file);
 
-  const files = changedFiles
+  const files = sealed
     .map((f) => {
       const callers = (callersOf.get(f.path) ?? []).map((e) => e.caller);
 
@@ -483,15 +494,13 @@ class MapKey implements Equal.Equal {
 const makeChangeMaps = Effect.gen(function* makeChangeMaps() {
   const generation = yield* HostGeneration;
 
-  const threshold = yield* Config.Int("DIRECTORATE_MAP_DISTILL_LINES").pipe(
-    Config.withDefault(DISTILL_LINES)
-  );
+  const distillLines = yield* DistillLines;
 
   /** Reads the sealed patch only for a map that is distilled at all. */
   const distilled = ({ seal }: MapKey) => {
     const map = mapSeal(seal);
 
-    return !generation.supported || map.totalLines <= threshold
+    return !generation.supported || map.totalLines <= distillLines
       ? Effect.succeed(map)
       : regionExcerpts(seal).pipe(
           Effect.flatMap((excerpt) =>
