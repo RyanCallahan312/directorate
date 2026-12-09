@@ -6,6 +6,7 @@ import { packageContract } from "./catalog/package-contract.ts";
 import { records } from "./catalog/records.ts";
 import { reviewBinding } from "./catalog/review-binding.ts";
 import { reviewBureau } from "./catalog/review-bureau.ts";
+import { reviewIntent } from "./catalog/review-intent.ts";
 import { reviewMachine } from "./catalog/review-machine.ts";
 import { seal } from "./catalog/seal.ts";
 import { settings } from "./catalog/settings.ts";
@@ -36,6 +37,7 @@ export const controls = [
   ...records,
   ...reviewBinding,
   ...reviewBureau,
+  ...reviewIntent,
   ...reviewMachine,
   ...seal,
   ...settings,

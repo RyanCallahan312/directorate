@@ -16,6 +16,7 @@ import {
   IO_CONCURRENCY,
   ProcessIdentity,
 } from "#platform/platform.ts";
+import { IntentBrief } from "#review/brief.ts";
 import { initialCustody } from "#review/custody.ts";
 import { hostDirectory, sealId } from "#review/lifecycle/capture.ts";
 import { recheckMinutes } from "#review/request.ts";
@@ -92,6 +93,7 @@ export const recheckable = (prior: Seal) =>
       );
 
 const RecheckRequestSchema = Schema.Struct({
+  brief: Schema.optional(IntentBrief),
   budgetMinutes: Schema.optional(Schema.Finite),
   id: Schema.optional(SealIdSchema),
   ledger: Ledger,
@@ -275,7 +277,7 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
       },
       window,
       initialCustody(input.owner, host, pid)
-    ),
+    ).withIntent({ brief: input.brief }),
     scopeOf(prior.target.paths),
     beforeCapture
   );

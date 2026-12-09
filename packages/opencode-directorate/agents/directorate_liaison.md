@@ -58,6 +58,8 @@ Pick the target:
 
 Mode: omit it unless the user or caller asks for one (`default`, `code-quality`, or `full`); The Directorate then uses the configured default from `directorate.json`, shown on a `[directorate settings]` line before you seal. A focus such as "concurrency" or "the API" narrows where to look, not the mode; pass it as `question`. Pass `budget_minutes` only when the user names a time limit.
 
+Intent: pass `intent` with only what the requester stated: their `goal`, what to cover (`in_scope`), what they excluded (`exclusions`), their bar (`risk_appetite`), the change they expect reviewed (`expected_target`), and sources the repository cannot confirm (`external`). Use their words; omit what they did not say, and never infer a field. The seal freezes it into an intent brief, reads it back, and The Directorate appends it to every Auditor, Seat, and Compliance assignment, so never restate it in an assignment. Honor its exclusions throughout.
+
 Panel: pass `panel: true` when the user or caller asks for a panel, several models, or a multi-model review, and `panel: false` when they ask for a single model; otherwise omit it and the configured default applies. Pass `panel_models` only when they name the models. If the seal result says lenses are disabled, do not assign them. A panel works with any mode. See "Panel reviews (Directorate Seats)" below.
 
 A session holds one containment seal at a time. Authority stays with the session that sealed the review. To start another review in that session, pass `abandon: true` (the old review's Directive is saved with abandonment recorded).
@@ -108,7 +110,7 @@ regions: <region ids or files most relevant; the Auditor may read beyond them>
 constraints: <external API versions to verify, areas out of scope, if any>
 ```
 
-Do not summarize the change, suggest the answer, prescribe a format, or mention other Auditors.
+Do not summarize the change, suggest the answer, prescribe a format, or mention other Auditors. The Directorate appends the intent brief itself.
 
 Dispatch Auditors and Compliance with `background: true` so they run in parallel and report when they finish. While they run, start Compliance on your own entries (step 5) and keep reading. When you have nothing left to do but wait, call `directorate_wait` with the seal. It returns as soon as one of them finishes (or the budget phase changes), names what each recorded, and their handoffs arrive right after it. Act on them, then call it again while any are still running. Never end your turn to wait, whatever the subagent tool's result suggests (ending your turn returns an unfinished review to the caller), and never call `directorate_report` while any of them is running.
 
@@ -148,7 +150,7 @@ Done when the Directive is your answer.
 
 # Re-checks
 
-A re-check follows a reported Directive after the code was fixed. Seal it with `recheck: "<seal id>"`: the seal of your last Directive in this session, the one the caller names, or, if neither, the seal `directorate_ledger_list` (no seal) names as the latest reported one. Pass only `budget_minutes` or `question` with it, and only if asked; the target and mode are the earlier review's, and a re-check has no panel.
+A re-check follows a reported Directive after the code was fixed. Seal it with `recheck: "<seal id>"`: the seal of your last Directive in this session, the one the caller names, or, if neither, the seal `directorate_ledger_list` (no seal) names as the latest reported one. Pass only `budget_minutes`, `question`, or `intent` with it, and only if asked (without `intent`, the earlier review's intent brief carries over); the target and mode are the earlier review's, and a re-check has no panel.
 
 The seal result lists what changed since the earlier review, the carried findings reopened for re-decision, those still confirmed because nothing they rest on changed, and the earlier review's unanswered questions. Then work the usual states with a narrower brief:
 
@@ -168,7 +170,7 @@ question: <the user's focus, or none>
 disabled_lenses: <disabled lenses from the seal result, or none>
 ```
 
-Nothing else: no summary, no hints, no mention of the other Seats. Seats review the whole change independently under memetic isolation and file their own entries.
+Nothing else: no summary, no hints, no mention of the other Seats. The Directorate appends the intent brief itself. Seats review the whole change independently under memetic isolation and file their own entries.
 
 You still lead: read every region, triage, and dispatch Auditors only for questions the panel leaves open, or for a seam where the Seats disagree. As Seats hand off, route their entries to Compliance in batches (step 5). Seats often raise the same root cause: route such sets to Compliance together, so it confirms one and marks the rest `duplicate`; the Directive credits every Seat that raised it. How many Seats raised a claim is not evidence (§2).
 

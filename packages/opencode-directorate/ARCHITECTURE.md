@@ -129,6 +129,7 @@ The job body and latch live outside actor context, keyed by request ID. The invo
 | Window and Custody | `review/` | Initialize the budget and owner, mark an interrupted or abandoned review |
 | Dispatches (`children`) | `dispatch/` | Launch, claim, record delivery, settle and return runs through the pure settlement machine |
 | Protocol and Directive | `report/` | Record gate observations, freshness and the filed verdict |
+| Intent brief (`brief`) | `review/` | Formalize the requester's stated intent at sealing and carry it into a re-check; Dispatch appends it read-only to worker launches |
 | Findings and notes (`ledger.json`) | `ledger/` | File, verify, carry and annotate entries |
 
 Records persists capture artifacts (`diff*.patch`, `snapshot*/`), the pair journal (`commit.json`), and the filed Directive (`report.md`). It also owns the state directory, the 31-day retention policy, the `server.lease` files and exported ZIPs. Settings persists `directorate.json` independently.

@@ -29,7 +29,7 @@ const invalidSealRequest = (input: typeof SealInputSchema.Type) => {
   ) {
     return new InvalidRequest({
       message:
-        "A re-check reuses the earlier review's target and mode, without a panel. Pass recheck with only budget_minutes, question, or abandon.",
+        "A re-check reuses the earlier review's target and mode, without a panel. Pass recheck with only budget_minutes, question, intent, or abandon.",
     });
   }
 };

@@ -4,6 +4,7 @@ import { Actor } from "#agents/agent.ts";
 import { ModelRef } from "#dispatch/seat.ts";
 import { SessionIdSchema } from "#platform/host-id.ts";
 import { optional, RequestIdSchema, str } from "#platform/platform.ts";
+import { StatedIntentSchema } from "#review/brief.ts";
 import { ModeSchema, ReviewScopeSchema } from "#review/request.ts";
 import { BudgetMinutesSchema } from "#review/window.ts";
 import { Seal } from "#seal/record.ts";
@@ -19,6 +20,12 @@ export const SealInputSchema = Schema.Struct({
     })
   ),
   budget_minutes: optional(BudgetMinutesSchema),
+  intent: optional(
+    StatedIntentSchema.annotate({
+      description:
+        "Only what the requester stated about their intent; omit what they did not say. Frozen into the intent brief every Auditor, Seat, and Compliance assignment receives.",
+    })
+  ),
   mode: optional(
     ModeSchema.annotate({
       description:

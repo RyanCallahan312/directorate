@@ -30,6 +30,7 @@ import {
   pastHookDeadline,
 } from "#platform/platform.ts";
 import { Records } from "#records/records.ts";
+import { withBrief } from "#review/brief.ts";
 import type { SealId } from "#seal/seal-id.ts";
 import { HookSessionRouting, ReviewDoor } from "#seal/seal.ts";
 
@@ -187,6 +188,7 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
           ...ev.input,
           description: launchTitle(launch),
           ...(launch.model && { model: launch.model }),
+          ...(seal.brief && { prompt: withBrief(launch.prompt, seal.brief) }),
         };
   }
 });

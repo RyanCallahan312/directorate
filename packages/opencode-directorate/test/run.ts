@@ -195,7 +195,8 @@ const bunShardGroups: readonly ShardSpec[] = [
     "test/plugin-review/core.test.ts",
     "test/plugin-review/children.test.ts",
     "test/plugin-core/binding.test.ts",
-    "test/plugin-core/hook-bounds.test.ts"
+    "test/plugin-core/hook-bounds.test.ts",
+    "test/plugin-core/intent-brief.test.ts"
   ),
   harnessShard(
     "test/plugin-core/plugin-setup.test.ts",

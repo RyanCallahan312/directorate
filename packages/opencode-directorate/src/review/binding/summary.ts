@@ -4,12 +4,22 @@ import { Compliance, SeatAgent } from "#agents/agent.ts";
 import { seatName } from "#dispatch/run.ts";
 import { currentSeverity } from "#ledger/decide.ts";
 import type { EntryId } from "#ledger/entry.ts";
+import { briefBlock } from "#review/brief.ts";
 import type { prepareRecheckCapture } from "#review/lifecycle/recheck.ts";
 import { coverageSummary } from "#seal/coverage.ts";
 import type { Seal } from "#seal/record.ts";
 
 const endsLine = (seal: Seal) =>
   `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
+
+const briefLines = (seal: Seal) =>
+  seal.brief
+    ? [
+        "",
+        briefBlock(seal.brief),
+        "The Directorate appends this brief to every Auditor, Seat, and Compliance assignment; do not restate it.",
+      ].join("\n")
+    : undefined;
 
 const lensesOffLine = (seal: Seal) =>
   seal.lensesOff
@@ -36,6 +46,7 @@ export const sealSummary = (seal: Seal) => {
     `Containment sealed \`${seal.id}\`: ${seal.description}.`,
     `${endsLine(seal)} · ${seal.files.length} files · ${seal.regions.length} regions · budget ${seal.budgetMinutes} min.`,
     lensesOffLine(seal),
+    briefLines(seal),
     seal.panel && seal.regions.length
       ? `Directorate Seats (${seal.panel.length}): ${seal.panel.map(seatName).join(", ")}. Convene ${seal.panel.length} ${SeatAgent.id} subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.`
       : undefined,
@@ -82,6 +93,7 @@ export const recheckSummary = (
       ? "The earlier review had a panel; a re-check runs without Directorate Seats."
       : undefined,
     lensesOffLine(r.seal),
+    briefLines(r.seal),
     "",
     r.files.length
       ? `Changed since the earlier review: ${r.files.join(", ")}`

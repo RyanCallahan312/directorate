@@ -5,6 +5,7 @@ import { Hex } from "effect/encoding";
 import { Actor } from "#agents/agent.ts";
 import { GitCommands, Host, ProcessIdentity } from "#platform/platform.ts";
 import { emptyLedger } from "#records/records.ts";
+import { IntentBrief } from "#review/brief.ts";
 import { initialCustody } from "#review/custody.ts";
 import {
   DEFAULT_BUDGET,
@@ -36,6 +37,7 @@ export const hostDirectory = Effect.serviceOption(Host).pipe(
 );
 
 const SealRequestSchema = Schema.Struct({
+  brief: Schema.optional(IntentBrief),
   budgetMinutes: Schema.optional(Schema.Finite),
   id: Schema.optional(SealIdSchema),
   lensesOff: Schema.optional(Schema.Array(Schema.String)),
@@ -87,7 +89,7 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
             },
             window,
             initialCustody(input.owner, host, pid)
-          ),
+          ).withIntent({ brief: input.brief }),
           ends.scope,
           beforeCapture
         );

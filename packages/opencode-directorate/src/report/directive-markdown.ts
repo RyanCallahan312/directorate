@@ -15,6 +15,7 @@ import {
   seatsRaising,
 } from "#report/findings-render.ts";
 import type { ReportSchema } from "#report/render.ts";
+import { briefReadback } from "#review/brief.ts";
 import { coverageSummary } from "#seal/coverage.ts";
 
 export type DirectiveMarkdown = Omit<
@@ -64,7 +65,11 @@ const headingLines = (
 
   const question = (seal.question ?? "").trim();
 
-  if (question) {
+  if (seal.brief) {
+    out.push(briefReadback(seal.brief));
+  }
+
+  if (question && question !== seal.brief?.goal.text) {
     out.push(`Focus: ${question}`);
   }
 
