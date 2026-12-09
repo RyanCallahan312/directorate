@@ -18,10 +18,6 @@ const fixture = await Bun.file(
   new URL("../stored/seal.v2.json", import.meta.url)
 ).text();
 
-const lineageFixture = await Bun.file(
-  new URL("../stored/seal.lineage.json", import.meta.url)
-).text();
-
 const decodeSeal = Schema.decodeUnknownSync(SealJson);
 const encodeSeal = Schema.encodeSync(SealJson);
 
@@ -149,7 +145,7 @@ test("stored Target keeps legacy optional keys distinct from the model's missing
 });
 
 test("a seal's lineage node survives every field-group rebuild and the stored codec, and stays optional for legacy records", () => {
-  const seal = decodeSeal(lineageFixture);
+  const seal = decodeSeal(fixture);
   const node = seal.delta;
 
   assert.ok(node);
@@ -164,7 +160,7 @@ test("a seal's lineage node survives every field-group rebuild and the stored co
   assert.equal(seal.withDispatches([]).delta, node);
   assert.deepEqual(decodeSeal(encodeSeal(seal)).delta, node);
 
-  const { delta, ...legacy } = JSON.parse(lineageFixture);
+  const { delta, ...legacy } = JSON.parse(fixture);
 
   assert.ok(delta);
   assert.equal(decodeSeal(JSON.stringify(legacy)).delta, undefined);
@@ -173,7 +169,7 @@ test("a seal's lineage node survives every field-group rebuild and the stored co
 const hash = (c: string) => ContentHashSchema.make(c.repeat(64));
 
 test("a lineage node's file delta caches equal hashes, reads changed or new files fresh, lists files that left the change, and marks unchanged callers of a moved signature stale", () => {
-  const prior = decodeSeal(lineageFixture).delta;
+  const prior = decodeSeal(fixture).delta;
 
   assert.ok(prior);
 

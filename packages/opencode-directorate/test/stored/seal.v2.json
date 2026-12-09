@@ -3,6 +3,42 @@
   "autoReported": true,
   "baseSha": "1111111111111111111111111111111111111111",
   "baseTip": "2222222222222222222222222222222222222222",
+  "brief": {
+    "expectedTarget": {
+      "provenance": "user-stated",
+      "text": "the cache refactor on this branch"
+    },
+    "explicitExclusions": [
+      {
+        "provenance": "user-stated",
+        "text": "generated client code"
+      }
+    ],
+    "goal": {
+      "provenance": "user-stated",
+      "text": "Is the cache safe under concurrent writers?"
+    },
+    "inScope": [
+      {
+        "provenance": "user-stated",
+        "text": "src/cache"
+      },
+      {
+        "provenance": "inferred",
+        "text": "cache invalidation"
+      }
+    ],
+    "references": [
+      "docs/cache-plan.md"
+    ],
+    "riskAppetite": {
+      "provenance": "user-stated",
+      "text": "only blocking issues"
+    },
+    "unverifiableExternal": [
+      "JIRA-123 acceptance criteria"
+    ]
+  },
   "budgetMinutes": 30,
   "children": [
     {
@@ -51,6 +87,28 @@
   "deleted": [
     "src/removed.ts"
   ],
+  "delta": {
+    "baseSha": "1111111111111111111111111111111111111111",
+    "depth": 1,
+    "exports": {
+      "src/added.ts": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "src/modified.ts": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "files": {
+      "src/added.ts": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "src/modified.ts": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "headSha": "3333333333333333333333333333333333333333",
+    "id": "directorate-20260101000000-c0c0c0",
+    "imports": {
+      "src/modified.ts": [
+        "src/added.ts"
+      ]
+    },
+    "parent": "directorate-20251231000000-eeeeee",
+    "postImage": "worktree",
+    "root": "directorate-20251231000000-eeeeee"
+  },
   "description": "branch feature against main",
   "directive": {
     "reasons": [
@@ -126,6 +184,23 @@
   "headSha": "3333333333333333333333333333333333333333",
   "host": "/repo",
   "id": "directorate-20260101000000-c0c0c0",
+  "intentGate": {
+    "confirmedAt": "2026-01-01T00:01:00.000Z",
+    "conflicts": [
+      {
+        "detail": "The request names commit 38f6517, which is neither the sealed head nor among the commits in the sealed range.",
+        "kind": "sha-mismatch"
+      },
+      {
+        "detail": "The change is large and the request sets no bar: no mode and no risk appetite.",
+        "kind": "missing-bar"
+      }
+    ]
+  },
+  "leads": [
+    "F1",
+    "F3"
+  ],
   "lensesOff": [
     "ux"
   ],
@@ -156,6 +231,7 @@
       "file": "src/modified.ts",
       "hunkStart": 4,
       "id": "R1",
+      "inherited": "directorate-20251231000000-eeeeee",
       "key": "src/modified.ts#1",
       "newEnd": 12,
       "newLine": 10,
