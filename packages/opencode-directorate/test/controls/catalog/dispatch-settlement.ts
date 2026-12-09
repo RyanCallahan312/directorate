@@ -34,8 +34,8 @@ export const dispatchSettlement = [
     edits: [
       {
         file: "src/dispatch/settlement.ts",
-        find: "      !run.followUp &&\n      !sharesSession(seal, run)",
-        replace: "      true",
+        find: "          !run.followUp &&\n          runsIn.get(run.session)?.length === 1",
+        replace: "          true",
       },
     ],
     guards: [lineageGuard],
