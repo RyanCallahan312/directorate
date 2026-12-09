@@ -38,6 +38,9 @@ export const isMinor = Schema.is(SeveritySchema.pick(["minor"]));
 
 export const KindSchema = Schema.Literals(["defect", "test-gap", "quality"]);
 
+/** Test gaps and quality items are advisory: confirmed, but never verdict-bearing. */
+const isAdvisoryKind = Schema.is(KindSchema.pick(["test-gap", "quality"]));
+
 export const LensSchema = Schema.Literals([
   "correctness",
   "security",
@@ -180,6 +183,10 @@ export class Entry extends Schema.Class<
 
   get isResolved() {
     return isResolvedStatus(this.status);
+  }
+
+  get isAdvisory() {
+    return isAdvisoryKind(this.kind);
   }
 
   get activeSeverity() {

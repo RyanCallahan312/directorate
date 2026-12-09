@@ -7,7 +7,7 @@ import { Option, Schema, SchemaAST } from "effect";
 
 // ---------- Stored codecs under test ----------
 // Moving a codec updates only these import paths; nothing below depends on where the schemas live.
-import { LedgerJson } from "../src/ledger/entry.ts";
+import { Entry, KindSchema, LedgerJson } from "../src/ledger/entry.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { normalizeSettings, SettingsJson } from "../src/settings/file.ts";
 
@@ -249,4 +249,20 @@ test("seal.json: the root re-applies the Window check, so a deadline before crea
   const spent = JSON.stringify({ ...stored, deadline: createdAt });
 
   assert.deepEqual(parseJson(sealRoundTrip(spent)), parseJson(spent));
+});
+
+test("ledger.json: every stored kind is either verdict-bearing or advisory, and only defects bear the verdict", () => {
+  const ledger = Schema.decodeSync(LedgerJson)(read("ledger.json"));
+  const [entry] = ledger.entries;
+  assert.ok(entry);
+
+  assert.deepEqual(
+    Object.fromEntries(
+      KindSchema.literals.map((kind) => [
+        kind,
+        new Entry({ ...entry, kind }).isAdvisory,
+      ])
+    ),
+    { defect: false, quality: true, "test-gap": true }
+  );
 });
