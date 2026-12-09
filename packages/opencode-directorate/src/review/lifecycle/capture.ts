@@ -76,7 +76,7 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
       attempt: Effect.gen(function* attempt() {
         const ends = yield* resolveEnds(top, Target.make(input.target));
 
-        const captured = yield* capture(
+        const sealed = yield* capture(
           Seal.open(
             {
               baseSha: ends.baseSha,
@@ -99,10 +99,11 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
           beforeCapture
         );
 
-        const withDelta = yield* withDeltaNode(captured);
+        const captured = yield* withDeltaNode(sealed);
+
         const seal = input.intent
-          ? yield* intentStage(withDelta, input.intent)
-          : withDelta;
+          ? yield* intentStage(captured, input.intent)
+          : captured;
 
         return { ledger: emptyLedger, out: seal, seal };
       }).pipe(

@@ -424,7 +424,11 @@ test("directorate_report settles a child the host finished before its claim link
   const event: ToolBeforeEvent = {
     agent: "directorate_liaison",
     id: "lost",
-    input: { agent: "directorate_auditor", description: "lost", prompt: "q" },
+    input: {
+      agent: "directorate_auditor",
+      description: "lost",
+      prompt: "lens: correctness\nq",
+    },
     sessionID: S("lead"),
     tool: "subagent",
   };

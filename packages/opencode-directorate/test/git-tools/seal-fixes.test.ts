@@ -234,7 +234,7 @@ test(
     g(dir, "commit", "-qam", "change");
 
     const sealed = yield* createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir,
       target: { commit: "HEAD", kind: "commit" },

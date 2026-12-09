@@ -210,7 +210,7 @@ test("a review sealed without an intent leaves assignments as the Liaison wrote 
   const { S, call, hooks } = await harness(repo());
   const sealed = await call("directorate_seal", { target: { kind: "local" } });
   assert.ok(!sealed.content.includes(BRIEF_HEADING));
-  const prompt = `seal: ${sealOf(sealed.content)}\nquestion: q`;
+  const prompt = `seal: ${sealOf(sealed.content)}\nlens: correctness\nquestion: q`;
 
   const event: ToolBeforeEvent = {
     agent: "directorate_liaison",

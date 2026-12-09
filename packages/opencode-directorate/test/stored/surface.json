@@ -75,8 +75,8 @@
       "color": "#2f8f5b",
       "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: iterate, standard, deep-audit. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
       "system": {
-        "length": 18020,
-        "sha256": "038373765cf885bddfce53b83a10b92bcacff83c68fa39d26856621a556fb84f"
+        "length": 20101,
+        "sha256": "745fd9df61eae6afe717dea69bac66bff1a56590f881a6bba523b7feb9d25bae"
       }
     },
     {
@@ -160,8 +160,8 @@
       "description": "Field investigator for The Directorate. Answers one falsifiable question\nabout a sealed change through one lens, files candidate findings in the\nDirectorate dossier as it finds them, and returns a short handoff. Dispatched\nby directorate_liaison. Read-only.\nDo not use for whole-change reviews or final verdicts.\n",
       "steps": 80,
       "system": {
-        "length": 3882,
-        "sha256": "8be61523fb2aea7927aba8f7f5cd54cacd732adf336fb0f862bd3e77c07c968f"
+        "length": 4116,
+        "sha256": "cf2ef8593bff99f573f0bc9b81f756016dcf222c008923fecdb1642bacbe0140"
       }
     },
     {
@@ -245,8 +245,8 @@
       "description": "Independent panel reviewer (Seat) for The Directorate. In a panel review,\nreviews the whole sealed change on its own model under memetic isolation\n(blind to other Seats' entries), files candidate findings in the Directorate\ndossier, and returns a short handoff. Convened by directorate_liaison.\nRead-only. Do not use outside a Directorate panel review.\n",
       "steps": 150,
       "system": {
-        "length": 3957,
-        "sha256": "af02726a02259fd3a15d48a8777d0eb223bba749d8f2c681ddbd828721eefb0c"
+        "length": 4191,
+        "sha256": "cf6c5d75ea710efb78e04e82d9a5967f7ef62473a7d8a35192d17201b3767445"
       }
     },
     {
@@ -330,8 +330,8 @@
       "description": "Adversarial code-review verifier for The Directorate (Compliance).\nGiven a seal and dossier entry ids, tries to disprove each candidate finding\nagainst the sealed code and records a confirmed, refuted, duplicate, or (in a\nre-check) resolved verdict with the deciding evidence. Dispatched by directorate_liaison.\nRead-only. Do not use for initial diff discovery or creating new dossier\nentries.\n",
       "steps": 80,
       "system": {
-        "length": 4728,
-        "sha256": "eab414a781e4ece99d0ebc1b61fb79a7fbcd1c01f780e884491a6b71e1d94289"
+        "length": 5026,
+        "sha256": "1ce633bcd664a9225ffaf9556b38f61e2efe1828f44de4fc5a29caadbc6456a4"
       }
     }
   ],
@@ -1140,6 +1140,50 @@
               "minimum": 2,
               "maximum": 240
             },
+            "intent": {
+              "type": "object",
+              "properties": {
+                "exclusions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What the requester explicitly put out of scope, in their words."
+                },
+                "expected_target": {
+                  "type": "string",
+                  "description": "The change the requester expects reviewed, as they named it (a commit SHA, PR, branch, or files)."
+                },
+                "external": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Sources the requester cited that the repository cannot confirm (tickets, chat, linked documents)."
+                },
+                "goal": {
+                  "type": "string",
+                  "description": "What the requester wants this review to establish, in their words."
+                },
+                "in_scope": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Areas or concerns the requester asked to cover."
+                },
+                "request": {
+                  "type": "string",
+                  "description": "The requester's message verbatim, as you received it. Stage 0 checks it against the sealed change; it is not stored."
+                },
+                "risk_appetite": {
+                  "type": "string",
+                  "description": "The bar the requester set for what matters (for example only blocking issues, or everything)."
+                }
+              },
+              "additionalProperties": true,
+              "description": "Only what the requester stated about their intent; omit what they did not say. Frozen into the intent brief every Auditor, Seat, and Compliance assignment receives."
+            },
             "mode": {
               "type": "string",
               "enum": [
@@ -1225,6 +1269,62 @@
         "definitions": {}
       },
       "name": "directorate_seal",
+      "options": {
+        "codemode": false
+      }
+    },
+    {
+      "description": "Confirm the intent brief after the intent check paused the review: pass the requester's answer to the conflicts it listed. Allowed once, only while paused; Auditor, Seat, and Compliance dispatches open once it is confirmed.",
+      "input": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "type": "object",
+              "properties": {
+                "exclusions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What the requester explicitly put out of scope, in their words."
+                },
+                "expected_target": {
+                  "type": "string",
+                  "description": "The change the requester expects reviewed, as they named it (a commit SHA, PR, branch, or files)."
+                },
+                "goal": {
+                  "type": "string",
+                  "description": "What the requester wants this review to establish, in their words."
+                },
+                "in_scope": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Areas or concerns the requester asked to cover."
+                },
+                "risk_appetite": {
+                  "type": "string",
+                  "description": "The bar the requester set for what matters (for example only blocking issues, or everything)."
+                }
+              },
+              "additionalProperties": true,
+              "description": "Only the fields the requester corrected, in their words; each replaces the recorded one. Omit to confirm the brief as it stands."
+            },
+            "seal": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "seal"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
+      "name": "directorate_intent",
       "options": {
         "codemode": false
       }

@@ -377,6 +377,7 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
     prior,
     (region) => region.isRead && !cache.callerStale.includes(region.file)
   );
+
   const seal = input.intent ? yield* intentStage(marked, input.intent) : marked;
 
   const changes = Changes.make({
