@@ -23,6 +23,8 @@ import {
   instructionEntries,
   sessionContext,
   sessionGet,
+  seedingRecords,
+  seedingSessions,
   sessionWait,
   storageDouble,
 } from "./doubles.ts";
@@ -284,16 +286,7 @@ export const hostWorld = () => {
      * Whether activations built from now on get `session.create` and `session.remove` (off by default, as in a host
      * that cannot seed sessions), and the sessions they created and removed.
      */
-    seeding: {
-      created: new Array<{
-        agent?: string;
-        id: string;
-        parentID?: string;
-        title?: string;
-      }>(),
-      enabled: false,
-      removed: new Array<string>(),
-    },
+    seeding: { ...seedingRecords(), enabled: false },
   };
 };
 
@@ -593,32 +586,18 @@ export const fakeHost = <Id extends string, RpcHandler>({
     },
     rpc: registry.rpc,
     session: {
-      ...(world.seeding.enabled && {
-        create: (input: {
-          agent?: string;
-          parentID?: string;
-          title?: string;
-        }) =>
+      ...(world.seeding.enabled &&
+        seedingSessions(world.seeding, "ses_seeded", (created) =>
           Effect.sync(() => {
-            const id = `ses_seeded${world.seeding.created.length + 1}`;
-
-            world.seeding.created.push({ ...input, id });
-
-            if (input.parentID !== undefined) {
-              world.parents.set(id, input.parentID);
+            if (created.parentID !== undefined) {
+              world.parents.set(created.id, created.parentID);
             }
 
-            if (input.agent !== undefined) {
-              world.sessionAgents.set(id, input.agent);
+            if (created.agent !== undefined) {
+              world.sessionAgents.set(created.id, created.agent);
             }
-
-            return { id, parentID: input.parentID };
-          }),
-        remove: ({ sessionID }: { sessionID: string }) =>
-          Effect.sync(() => {
-            world.seeding.removed.push(sessionID);
-          }),
-      }),
+          })
+        )),
       context: sessionContext(hold, (sessionID) => {
         const messages = world.inbox.messages(sessionID);
         const checkpoint = checkpoints.get(sessionID);

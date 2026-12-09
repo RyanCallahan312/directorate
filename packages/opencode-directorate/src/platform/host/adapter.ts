@@ -134,9 +134,8 @@ const makeHostGeneration = Effect.gen(function* makeHostGeneration() {
             host.experimental.generate.text.bind(host.experimental.generate),
             { prompt }
           ).pipe(
-            Effect.map(({ text }) => Option.some(text)),
+            Effect.map(({ text }) => text),
             Effect.timeoutOption(GENERATION_TIMEOUT),
-            Effect.map(Option.flatten),
             Effect.orElseSucceed(() => Option.none<string>())
           )
         : Effect.succeedNone,
@@ -266,7 +265,8 @@ export class SessionForks extends Context.Service<
   static readonly layer = Layer.effect(SessionForks, makeSessionForks);
 }
 
-const wrapHostHook =
+/** Runs a hook body under the activation's admission and services, within the host's hook deadline. */
+const serveHook =
   <R>(services: Context.Context<R>, serving: () => Effect.Effect<boolean>) =>
   <A>(name: string, body: (event: A) => Effect.fn.Return<void, Error, R>) => {
     const run = Effect.fn(`Directorate.${name}`)(body);
@@ -280,7 +280,15 @@ const wrapHostHook =
               : Effect.void
           )
         )
-      ).pipe(warnUnlessInterrupted(name));
+      );
+  };
+
+const wrapHostHook =
+  <R>(services: Context.Context<R>, serving: () => Effect.Effect<boolean>) =>
+  <A>(name: string, body: (event: A) => Effect.fn.Return<void, Error, R>) => {
+    const served = serveHook(services, serving)(name, body);
+
+    return (event: A) => served(event).pipe(warnUnlessInterrupted(name));
   };
 
 /** A hook's refusal of the call it guards: the host rejects that call with this message. */
@@ -296,18 +304,10 @@ const isHookRefused = (error: Error): error is HookRefused =>
 const wrapRefusableHook =
   <R>(services: Context.Context<R>, serving: () => Effect.Effect<boolean>) =>
   <A>(name: string, body: (event: A) => Effect.fn.Return<void, Error, R>) => {
-    const run = Effect.fn(`Directorate.${name}`)(body);
+    const served = serveHook(services, serving)(name, body);
 
     return (event: A) =>
-      asHook(
-        serving().pipe(
-          Effect.flatMap((enabled) =>
-            enabled
-              ? run(event).pipe(Effect.provideContext(services))
-              : Effect.void
-          )
-        )
-      ).pipe(
+      served(event).pipe(
         Effect.as(Option.none<HookRefused>()),
         Effect.catchIf(isHookRefused, Effect.succeedSome),
         warnUnlessInterrupted(name),

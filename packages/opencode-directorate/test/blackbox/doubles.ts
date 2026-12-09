@@ -296,3 +296,46 @@ export const storageDouble = (
       ),
   };
 };
+
+/** The sessions a seeding host created, in order, and the ones it removed. */
+export const seedingRecords = () => ({
+  created: new Array<{
+    agent?: string;
+    id: string;
+    parentID?: string;
+    title?: string;
+  }>(),
+  removed: new Array<string>(),
+});
+
+export type SeedingRecords = ReturnType<typeof seedingRecords>;
+
+/**
+ * `session.create` and `session.remove` of a host that can seed sessions: each created session is named
+ * `<prefix><n>` and recorded in `records` before `onCreate` sees it; each removal is recorded.
+ */
+export const seedingSessions = (
+  records: SeedingRecords,
+  prefix: string,
+  onCreate: (
+    created: SeedingRecords["created"][number]
+  ) => Effect.Effect<void> = () => Effect.void
+) => ({
+  create: (input: { agent?: string; parentID?: string; title?: string }) =>
+    Effect.suspend(() => {
+      const created = {
+        ...input,
+        id: `${prefix}${records.created.length + 1}`,
+      };
+
+      records.created.push(created);
+
+      return onCreate(created).pipe(
+        Effect.as({ id: created.id, parentID: input.parentID })
+      );
+    }),
+  remove: ({ sessionID }: { sessionID: string }) =>
+    Effect.sync(() => {
+      records.removed.push(sessionID);
+    }),
+});

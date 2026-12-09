@@ -42,7 +42,7 @@ Your session may open with a `<directorate-prep>` block: shared, neutral context
 
 Your assignment names a `seal`, `mode`, sometimes a `question` (the user's focus), and `disabled_lenses` when `directorate.json` disables any. Skip disabled lenses. In your first turn, load the `directorate-lenses` skill and call `directorate_diff` with only the seal; in the next, read the skill's `references/triage.md`. The skill's numbered rules (cited here as §1–§9) decide what you record. If the skill does not load, hand off `coverage: none` with the reason under `limits`, and stop.
 
-Your assignment ends with an `[intent brief …]` block that The Directorate appends: the requester's intent, frozen at sealing. It is read-only scope, not evidence, and names no findings. Do not file entries about its excluded areas.
+The Directorate gives you the requester's intent, frozen at sealing, exactly once as an `[intent brief …]` block: inside the `<directorate-prep>` block when your session opens with one, otherwise at the end of your assignment. It is read-only scope, not evidence, and names no findings. Do not file entries about its excluded areas.
 
 # Work
 

@@ -1,11 +1,14 @@
 import {
+  Cache,
   Config,
   Context,
+  Duration,
   Effect,
-  HashMap,
+  Equal,
+  Exit,
+  Hash,
   Layer,
   Option,
-  Ref,
   Schema,
 } from "effect";
 
@@ -14,6 +17,7 @@ import { HostGeneration, IO_CONCURRENCY } from "#platform/platform.ts";
 import { Count } from "#platform/stored.ts";
 import { riskSurfaces } from "#review/routing.ts";
 import type { Seal } from "#seal/record.ts";
+import { regionExcerpts } from "#seal/region-page.ts";
 import { FileStatusSchema } from "#seal/region.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
 
@@ -181,27 +185,24 @@ const edgesOf = (seal: Seal, changed: ReadonlySet<string>) =>
         a.caller.localeCompare(b.caller) || a.callee.localeCompare(b.callee)
     );
 
-const mechanicalSummary = (
-  files: readonly MapFile[],
-  edges: readonly CallerEdge[]
-) => {
+const mechanicalSummary = (files: readonly MapFile[]) => {
   const added = files.reduce((n, f) => n + f.added, 0);
   const removed = files.reduce((n, f) => n + f.removed, 0);
   const surfaces = [...new Set(files.flatMap((f) => f.surfaces))];
   const api = files.flatMap((f) => (f.publicApi ? [f.path] : []));
   const inCluster = new Set(files.map((f) => f.path));
 
-  const crossing = edges.filter(
-    (e) => inCluster.has(e.callee) && !inCluster.has(e.caller)
-  );
+  const crossing = [
+    ...new Set(
+      files.flatMap((f) => f.callers.filter((c) => !inCluster.has(c)))
+    ),
+  ].toSorted((a, b) => a.localeCompare(b));
 
   return [
     `${files.length} file${files.length === 1 ? "" : "s"}, +${added} −${removed}`,
     surfaces.length ? `risk surfaces: ${surfaces.join(", ")}` : "",
     api.length ? `public API: ${listed(api)}` : "",
-    crossing.length
-      ? `called from: ${listed([...new Set(crossing.map((e) => e.caller))])}`
-      : "",
+    crossing.length ? `called from: ${listed(crossing)}` : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -286,7 +287,7 @@ export const mapSeal = (seal: Seal) => {
         name,
         risk,
         source: "mechanical",
-        summary: mechanicalSummary(chunk, edges),
+        summary: mechanicalSummary(chunk),
       })
     );
 
@@ -328,8 +329,8 @@ const distilledText = (text: string) => {
 
 /**
  * Distills each cluster's summary with one stateless host generation over its diff excerpt, at most
- * `IO_CONCURRENCY` at a time. A map at or below `threshold` lines, a host without generation, and any cluster whose
- * generation fails, times out, or returns nothing keep the mechanical summary.
+ * `IO_CONCURRENCY` at a time. A cluster whose excerpt or generation fails, times out, or returns nothing keeps the
+ * mechanical summary.
  */
 export const distillChangeMap = Effect.fnUntraced(function* distillChangeMap<
   E,
@@ -337,13 +338,8 @@ export const distillChangeMap = Effect.fnUntraced(function* distillChangeMap<
 >(
   map: ChangeMap,
   excerpt: (cluster: MapCluster) => Effect.Effect<string, E, R>,
-  threshold: number,
   generation: HostGeneration["Service"]
 ) {
-  if (!generation.supported || map.totalLines <= threshold) {
-    return map;
-  }
-
   const clusters = yield* Effect.forEach(
     map.clusters,
     (cluster) =>
@@ -436,7 +432,8 @@ export const renderChangeMap = (map: ChangeMap, clusterId?: string) => {
 
 /**
  * The sealed patch's hunks of the highest-risk files, in risk order, up to `limit` lines: the high-risk excerpt a
- * neutral prep snapshot carries.
+ * neutral prep prefix carries. A hunk larger than the lines still left is skipped, so one oversized hunk never
+ * leaves the excerpt empty while smaller, later hunks fit.
  */
 export const riskiestHunks = (
   map: ChangeMap,
@@ -456,7 +453,7 @@ export const riskiestHunks = (
       const hunk = diff.slice(r.patchStart - 1, r.patchEnd);
 
       if (out.length + hunk.length + 1 > limit) {
-        return out.join("\n");
+        continue;
       }
 
       out.push(`### ${r.id} ${r.file}`, ...hunk);
@@ -468,7 +465,24 @@ export const riskiestHunks = (
 
 const MAPS_KEPT = 8;
 
-const mapKey = (seal: Seal) => `${seal.id}@${seal.fingerprint}`;
+/** A Change Map's identity: the seal at one captured fingerprint, whose files, regions and patch never change. */
+class MapKey implements Equal.Equal {
+  readonly node: string;
+  readonly seal: Seal;
+
+  constructor(seal: Seal) {
+    this.node = `${seal.id}@${seal.fingerprint}`;
+    this.seal = seal;
+  }
+
+  [Equal.symbol](that: Equal.Equal): boolean {
+    return that instanceof MapKey && that.node === this.node;
+  }
+
+  [Hash.symbol](): number {
+    return Hash.string(this.node);
+  }
+}
 
 const makeChangeMaps = Effect.gen(function* makeChangeMaps() {
   const generation = yield* HostGeneration;
@@ -477,53 +491,41 @@ const makeChangeMaps = Effect.gen(function* makeChangeMaps() {
     Config.withDefault(DISTILL_LINES)
   );
 
-  const kept = yield* Ref.make(HashMap.empty<string, ChangeMap>());
-  const order = yield* Ref.make<readonly string[]>([]);
+  /** Reads the sealed patch only for a map that is distilled at all. */
+  const distilled = ({ seal }: MapKey) => {
+    const map = mapSeal(seal);
 
-  const remember = (key: string, map: ChangeMap) =>
-    Ref.modify(order, (keys) => {
-      const next = [...keys.filter((k) => k !== key), key];
+    return !generation.supported || map.totalLines <= threshold
+      ? Effect.succeed(map)
+      : regionExcerpts(seal).pipe(
+          Effect.flatMap((excerpt) =>
+            distillChangeMap(
+              map,
+              (cluster) =>
+                excerpt(
+                  seal.regions.filter((r) => cluster.files.includes(r.file))
+                ),
+              generation
+            )
+          )
+        );
+  };
 
-      return [next.slice(0, -MAPS_KEPT), next.slice(-MAPS_KEPT)] as const;
-    }).pipe(
-      Effect.flatMap((dropped) =>
-        Ref.update(kept, (m) =>
-          HashMap.set(HashMap.removeMany(m, dropped), key, map)
-        )
-      )
-    );
+  // Why: a failed patch read is not kept, so the next query reads again; concurrent queries share one lookup.
+  const maps = yield* Cache.makeWith(distilled, {
+    capacity: MAPS_KEPT,
+    timeToLive: (exit) =>
+      Exit.isSuccess(exit) ? Duration.infinity : Duration.zero,
+  });
 
   return {
-    /** The map already distilled for the seal's captured fingerprint, without generating anything. */
-    cached: (seal: Seal) =>
-      Ref.get(kept).pipe(Effect.map((m) => HashMap.get(m, mapKey(seal)))),
+    /** The map already built for the seal's captured fingerprint, without waiting, reading, or generating anything. */
+    cached: (seal: Seal) => Cache.getSuccess(maps, new MapKey(seal)),
     /**
-     * The seal's Change Map, distilled once per captured fingerprint and kept in memory: later queries read it
-     * without generating again.
+     * The seal's Change Map, built once per captured fingerprint and kept for the last `MAPS_KEPT` fingerprints:
+     * concurrent queries share one build, and later queries read it without generating again.
      */
-    of: <E, R>(
-      seal: Seal,
-      excerpt: (cluster: MapCluster) => Effect.Effect<string, E, R>
-    ) =>
-      Effect.gen(function* changeMapOf() {
-        const key = mapKey(seal);
-        const known = HashMap.get(yield* Ref.get(kept), key);
-
-        if (Option.isSome(known)) {
-          return known.value;
-        }
-
-        const map = yield* distillChangeMap(
-          mapSeal(seal),
-          excerpt,
-          threshold,
-          generation
-        );
-
-        yield* remember(key, map);
-
-        return map;
-      }),
+    of: (seal: Seal) => Cache.get(maps, new MapKey(seal)),
   };
 });
 

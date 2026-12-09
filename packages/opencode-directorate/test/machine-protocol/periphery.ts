@@ -43,11 +43,11 @@ import {
   RecordCreation,
   Records,
 } from "../../src/records/records.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { ReviewDoor } from "../../src/seal/sessions.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { repo, stateConfig } from "../harness.ts";
 import { expectWarnings } from "../logs.ts";
@@ -285,7 +285,7 @@ test(
 
         const build = (base: typeof a) =>
           Layer.build(
-            reviewLayer.pipe(Layer.provide(Layer.succeedContext(base)))
+            coldReviewLayer.pipe(Layer.provide(Layer.succeedContext(base)))
           );
 
         const creation = Context.get(a, RecordCreation);

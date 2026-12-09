@@ -5,31 +5,35 @@ import assert from "node:assert/strict";
 import type { Plugin } from "@opencode/plugin/effect";
 import {
   Arbitrary,
+  Context,
   Deferred,
+  Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Option,
   Ref,
   Schema,
+  Scope,
 } from "effect";
 
-import { Actor } from "../../src/agents/agent.ts";
-import { PrepSessions, prepSessionsLayer } from "../../src/dispatch/prep.ts";
+import { PrepSessions } from "../../src/dispatch/prep.ts";
 import { Dispatch } from "../../src/dispatch/run.ts";
-import { Entry, EntryIdSchema } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import type { SessionId } from "../../src/platform/host-id.ts";
 import {
+  ForkRequest,
   Host,
-  HostGeneration,
   SessionForks,
 } from "../../src/platform/platform.ts";
 import { CaptureArtifacts } from "../../src/records/records.ts";
-import { FileEntry, Region, Anchor } from "../../src/seal/region.ts";
+import { FileEntry, Region } from "../../src/seal/region.ts";
+import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { ChangeMaps } from "../../src/seal/seal.ts";
+import { seedingRecords, seedingSessions } from "../blackbox/doubles.ts";
 import { runScoped, scopedTest } from "../effect-test.ts";
-import { bareSeal, emptyLedger } from "../fixtures.ts";
+import { bareSeal } from "../fixtures.ts";
 import { verifyLogs } from "../logs.ts";
 import { check } from "../property.ts";
 
@@ -45,9 +49,41 @@ const DIFF = [
   " export const secret = load()",
 ].join("\n");
 
-const sealAt = (node: string, children: readonly Dispatch[] = []) =>
+/** The node's prep prefix, written out: its Change Map and its riskiest hunk (the seal states no intent). */
+const PREFIX = [
+  '<directorate-prep seal="directorate-20260101000000-abcdef">',
+  "",
+  "Shared, neutral context for every specialist of this review: the intent brief, the Change Map, and the highest-risk hunks of the sealed change. It holds no findings. Your own assignment follows; this context does not replace reading the regions it asks about with directorate_diff.",
+  "",
+  "[change map directorate-20260101000000-abcdef · 1 files, 2 changed lines · 1 of 1 files accounted in 1 clusters · mechanical]",
+  "Clusters (highest risk first; pass cluster for its files, read regions with directorate_diff file):",
+  "- C1 src · 1 file, 2 lines · risk 4 · mechanical",
+  "  1 file, +1 −1 · risk surfaces: security",
+  "",
+  "Public API surfaces touched: none",
+  "Caller edges: none between changed files",
+  "",
+  "Highest-risk files:",
+  "- src/auth.ts · modified +1 −1 · 1 region · risk 4 · security",
+  "",
+  "Highest-risk hunks:",
+  "### R1 src/auth.ts",
+  "@@ -1,2 +1,2 @@",
+  "-export const check = (token: string) => token.length > 0",
+  "+export const check = (token: string) => token === secret",
+  " export const secret = load()",
+  "",
+  "</directorate-prep>",
+].join("\n");
+
+const sealAt = (
+  node: string,
+  children: readonly Dispatch[] = [],
+  id = bareSeal({}).id
+) =>
   bareSeal({
     children,
+    id,
     files: [
       FileEntry.make({
         added: 1,
@@ -71,32 +107,6 @@ const sealAt = (node: string, children: readonly Dispatch[] = []) =>
     ],
   });
 
-/** A finding a specialist recorded: its title and id must never reach another specialist's prefix. */
-const peerFinding = Entry.make({
-  anchor: Anchor.make({
-    endLine: 1,
-    line: 1,
-    path: "src/auth.ts",
-    side: "new",
-  }),
-  consequence: "Anyone with a non-empty token passes.",
-  createdAt: sealAt("n").createdAt,
-  evidence: ["src/auth.ts:1"],
-  id: EntryIdSchema.make("F1"),
-  kind: "defect",
-  lens: "security",
-  quote: "export const check = (token: string) => token === secret",
-  raisedBy: Actor.make({
-    agent: "directorate_auditor",
-    session: SessionIdSchema.make("ses_fork1"),
-  }),
-  severity: "blocking",
-  status: "open",
-  title: "Peer-only token bypass finding",
-  trigger: "token = 'x'",
-  verdicts: [],
-});
-
 const claimedBy = (session: SessionId) =>
   new Dispatch({
     agent: "directorate_auditor",
@@ -112,20 +122,16 @@ const claimedBy = (session: SessionId) =>
  * A host that creates, seeds, and removes sessions, optionally forks them natively, and can hold the next create or
  * synthetic until the test lets it go.
  */
-const seedingHost = Effect.fnUntraced(function* seedingHost(
+const sessionHost = Effect.fnUntraced(function* sessionHost(
   native?: "child" | "grandchild"
 ) {
-  const created = yield* Ref.make<
-    readonly { id: string; parentID?: string; agent?: string }[]
-  >([]);
+  const records = seedingRecords();
 
   const seeded = yield* Ref.make<
     readonly { sessionID: string; text: string }[]
   >([]);
 
-  const removed = yield* Ref.make<readonly string[]>([]);
   const forked = yield* Ref.make<readonly string[]>([]);
-  const diffReads = yield* Ref.make(0);
 
   const holds = yield* Ref.make<{
     create?: Deferred.Deferred<true>;
@@ -148,19 +154,7 @@ const seedingHost = Effect.fnUntraced(function* seedingHost(
   });
 
   const session = {
-    create: Effect.fnUntraced(function* create(input: {
-      agent?: string;
-      parentID?: string;
-    }) {
-      const id = `ses_fork${(yield* Ref.get(created)).length + 1}`;
-
-      yield* Ref.update(created, (all) => [...all, { ...input, id }]);
-      yield* held("create", id);
-
-      return { id, parentID: input.parentID };
-    }),
-    remove: ({ sessionID }: { sessionID: string }) =>
-      Ref.update(removed, (all) => [...all, sessionID]),
+    ...seedingSessions(records, "ses_fork", ({ id }) => held("create", id)),
     synthetic: Effect.fnUntraced(function* synthetic(input: {
       sessionID: string;
       text: string;
@@ -187,26 +181,6 @@ const seedingHost = Effect.fnUntraced(function* seedingHost(
     session,
   });
 
-  const prep = yield* PrepSessions.pipe(
-    Effect.provide(
-      prepSessionsLayer.pipe(
-        Layer.provide(ChangeMaps.layer),
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.mergeAll(HostGeneration.layer, SessionForks.layer).pipe(
-              Layer.provide(Layer.succeed(Host, host))
-            ),
-            Layer.mock(CaptureArtifacts, {
-              diffFile: () => "diff.patch",
-              readDiff: () =>
-                Ref.update(diffReads, (n) => n + 1).pipe(Effect.as(DIFF)),
-            })
-          )
-        )
-      )
-    )
-  );
-
   const hold = Effect.fnUntraced(function* holdNext(
     step: "create" | "synthetic"
   ) {
@@ -217,7 +191,44 @@ const seedingHost = Effect.fnUntraced(function* seedingHost(
     return gate;
   });
 
-  return { created, diffReads, forked, hold, prep, reached, removed, seeded };
+  const forks = yield* SessionForks.pipe(
+    Effect.provide(SessionForks.layer),
+    Effect.provideService(Host, host)
+  );
+
+  return { ...records, forked, forks, hold, host, reached, seeded };
+});
+
+/** The PrepSessions service of an activation over a {@link sessionHost}, counting each read of the sealed patch. */
+const seedingHost = Effect.fnUntraced(function* seedingHost(
+  native?: "child" | "grandchild",
+  activation?: Scope.Scope
+) {
+  const sessions = yield* sessionHost(native);
+  const diffReads = yield* Ref.make(0);
+
+  // The activation's services live as long as the test's scope, as the plugin's live as long as the activation.
+  const prep = yield* Layer.build(
+    PrepSessions.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(SessionForks, sessions.forks),
+          // No Change Map was queried yet: prep maps the seal itself.
+          Layer.mock(ChangeMaps, { cached: () => Effect.succeedNone }),
+          Layer.mock(CaptureArtifacts, {
+            diffFile: () => "diff.patch",
+            readDiff: () =>
+              Ref.update(diffReads, (n) => n + 1).pipe(Effect.as(DIFF)),
+          })
+        )
+      )
+    )
+  ).pipe(
+    activation ? Scope.provide(activation) : (build) => build,
+    Effect.map(Context.get(PrepSessions))
+  );
+
+  return { ...sessions, diffReads, prep };
 });
 
 const auditor = (title: string) => ({
@@ -227,15 +238,11 @@ const auditor = (title: string) => ({
 });
 
 test(
-  "[case:prep-fork-isolation] Fork 2, created while Fork 1 records a candidate, starts with exactly the node's neutral prep prefix and no ledger entry",
+  "[case:prep-fork-isolation] two forks of a review node, the second created while the first runs, both start with exactly the node's neutral prep prefix",
   scopedTest(function* forkIsolation() {
     const host = yield* seedingHost();
     const seal = sealAt("node-1");
-
     const first = yield* host.prep.seed(seal, auditor("Auditor · security"));
-
-    assert.ok(Option.isSome(first));
-
     const gate = yield* host.hold("create");
 
     const second = yield* host.prep
@@ -243,42 +250,25 @@ test(
       .pipe(Effect.forkChild);
 
     yield* Deferred.await(host.reached);
-
-    // Fork 1 records a candidate finding while Fork 2 is being created.
-    const ledger = emptyLedger.filed(peerFinding);
-
-    assert.equal(ledger.entries.length, 1);
     yield* Deferred.succeed(gate, true);
 
     const forkTwo = yield* Fiber.join(second);
-    const snapshot = Option.getOrThrow(yield* host.prep.snapshot(seal.id));
-    const seeded = yield* Ref.get(host.seeded);
 
-    assert.ok(Option.isSome(forkTwo));
     assert.deepEqual(
-      seeded.map((s) => s.sessionID),
-      [first.value, forkTwo.value]
+      [first, forkTwo],
+      [Option.some("ses_fork1"), Option.some("ses_fork2")]
     );
-    assert.ok(
-      seeded.every((s) => s.text === snapshot.prefix),
-      "[assert:fork-prefix-is-neutral-snapshot] every fork starts with the byte-identical prep snapshot"
-    );
-    assert.ok(
-      seeded.every(
-        (s) => !s.text.includes(peerFinding.title) && !/\bF1\b/u.test(s.text)
-      ),
-      "no fork's prefix carries a peer's finding"
-    );
-    assert.match(snapshot.prefix, /^<directorate-prep seal="directorate-/u);
-    assert.match(snapshot.prefix, /\[change map /u);
-    assert.match(
-      snapshot.prefix,
-      /token === secret/u,
-      "the riskiest hunks ride along"
+    assert.deepEqual(
+      yield* Ref.get(host.seeded),
+      [
+        { sessionID: "ses_fork1", text: PREFIX },
+        { sessionID: "ses_fork2", text: PREFIX },
+      ],
+      "[assert:fork-prefix-is-neutral-snapshot] every fork starts with the byte-identical prep prefix"
     );
     assert.equal(yield* Ref.get(host.diffReads), 1, "one prep per review node");
     assert.deepEqual(
-      (yield* Ref.get(host.created)).map((c) => [c.parentID, c.agent]),
+      host.created.map((c) => [c.parentID, c.agent]),
       [
         [LEAD, "directorate_auditor"],
         [LEAD, "directorate_seat"],
@@ -302,32 +292,94 @@ test(
   })
 );
 
+const forkOf = (source?: SessionId) =>
+  ForkRequest.make({
+    agent: "directorate_auditor",
+    parent: LEAD,
+    prefix: "prefix",
+    source,
+    title: "Auditor · a",
+  });
+
+const SOURCE = SessionIdSchema.make("ses_prep");
+
 test(
-  "the native fork is used once it forks into a child of the launching session; a fork under the prep session is removed and seeded instead",
-  scopedTest(function* nativeFork() {
-    const child = yield* seedingHost("child");
-    const seal = sealAt("node-1");
-    const native = yield* child.prep.seed(seal, auditor("Auditor · a"));
-    const created = yield* Ref.get(child.created);
+  "SessionForks forks the prep session natively once the fork is a child of the launching session, and creates nothing",
+  scopedTest(function* nativeChild() {
+    const host = yield* sessionHost("child");
 
-    assert.deepEqual(native, Option.some("ses_native1"));
     assert.deepEqual(
-      created.map((c) => c.id),
-      ["ses_fork1"],
-      "only the prep session is created; the fork comes from it"
+      yield* host.forks.fork(forkOf(SOURCE)),
+      Option.some("ses_native1")
     );
-    assert.deepEqual(yield* Ref.get(child.forked), ["ses_fork1"]);
-
-    const grandchild = yield* seedingHost("grandchild");
-    const fallback = yield* grandchild.prep.seed(seal, auditor("Auditor · a"));
-
-    assert.deepEqual(fallback, Option.some("ses_fork2"));
-    assert.deepEqual(yield* Ref.get(grandchild.removed), ["ses_native1"]);
+    assert.deepEqual(yield* Ref.get(host.forked), [SOURCE]);
+    assert.deepEqual(host.created, []);
   })
 );
 
 test(
-  "[case:prep-release-cleanup] releasing a review mid-fork removes the pending fork, the unclaimed forks, and nothing a run claimed; aborting a fork removes what it created",
+  "SessionForks removes a native fork under the prep session and seeds a child of the launching session instead",
+  scopedTest(function* nativeGrandchild() {
+    const host = yield* sessionHost("grandchild");
+
+    assert.deepEqual(
+      yield* host.forks.fork(forkOf(SOURCE)),
+      Option.some("ses_fork1")
+    );
+    assert.deepEqual(host.removed, ["ses_native1"]);
+    assert.deepEqual(host.created, [
+      {
+        agent: "directorate_auditor",
+        id: "ses_fork1",
+        parentID: LEAD,
+        title: "Auditor · a",
+      },
+    ]);
+    assert.deepEqual(yield* Ref.get(host.seeded), [
+      { sessionID: "ses_fork1", text: "prefix" },
+    ]);
+  })
+);
+
+test(
+  "SessionForks prepares a prep session only on a host that forks natively",
+  scopedTest(function* prepares() {
+    const native = yield* sessionHost("child");
+    const seeding = yield* sessionHost();
+
+    assert.deepEqual(
+      yield* native.forks.prepare(LEAD, "Directorate prep", "prefix"),
+      Option.some("ses_fork1")
+    );
+    assert.deepEqual(yield* Ref.get(native.seeded), [
+      { sessionID: "ses_fork1", text: "prefix" },
+    ]);
+    assert.deepEqual(
+      yield* seeding.forks.prepare(LEAD, "Directorate prep", "prefix"),
+      Option.none()
+    );
+    assert.deepEqual(seeding.created, []);
+  })
+);
+
+test(
+  "SessionForks removes a session it created when the fork is interrupted while its prefix is seeded",
+  scopedTest(function* interrupted() {
+    const host = yield* sessionHost();
+    const synthetic = yield* host.hold("synthetic");
+    const forking = yield* host.forks.fork(forkOf()).pipe(Effect.forkChild);
+    const created = yield* Deferred.await(host.reached);
+
+    yield* Fiber.interrupt(forking);
+    yield* Deferred.succeed(synthetic, true);
+
+    assert.deepEqual(host.removed, [created]);
+    assert.deepEqual(yield* Ref.get(host.seeded), []);
+  })
+);
+
+test(
+  "[case:prep-release-cleanup] releasing a review mid-fork removes the pending fork and the unclaimed forks, and nothing a run claimed",
   scopedTest(function* releaseMidFork() {
     const host = yield* seedingHost();
     const seal = sealAt("node-1");
@@ -354,7 +406,7 @@ test(
     const adopted = yield* Fiber.join(pending);
 
     assert.deepEqual(
-      (yield* Ref.get(host.removed)).toSorted(),
+      host.removed.toSorted(),
       [unclaimed, pendingId].toSorted(),
       "[assert:release-leaves-no-fork] every fork no run claimed is removed, including one still being created"
     );
@@ -363,24 +415,91 @@ test(
     assert.ok(
       Option.isNone(yield* host.prep.seed(seal, auditor("Auditor · d")))
     );
-    assert.equal(
-      (yield* Ref.get(host.created)).length,
-      3,
-      "nothing is created after release"
-    );
+    assert.equal(host.created.length, 3, "nothing is created after release");
+  })
+);
 
-    const aborted = yield* seedingHost();
-    const synthetic = yield* aborted.hold("synthetic");
+test(
+  "[case:prep-release-during-prepare] a review released while its first native prep session is being created removes that session once it exists, and no fork follows",
+  scopedTest(function* releaseDuringPrepare() {
+    const host = yield* seedingHost("child");
+    const seal = sealAt("node-1");
+    const gate = yield* host.hold("create");
 
-    const seeding = yield* aborted.prep
-      .seed(seal, auditor("Auditor · e"))
+    const seeding = yield* host.prep
+      .seed(seal, auditor("Auditor · a"))
       .pipe(Effect.forkChild);
 
-    const abortedId = yield* Deferred.await(aborted.reached);
+    const source = yield* Deferred.await(host.reached);
 
-    yield* Fiber.interrupt(seeding);
-    yield* Deferred.succeed(synthetic, true);
-    assert.deepEqual(yield* Ref.get(aborted.removed), [abortedId]);
+    // The release runs until it waits on the prep session still being created; only then does the host answer.
+    const releasing = yield* host.prep
+      .release(seal)
+      .pipe(Effect.forkChild({ startImmediately: true }));
+
+    yield* Deferred.succeed(gate, true);
+    yield* Fiber.join(releasing);
+
+    assert.deepEqual(yield* Fiber.join(seeding), Option.none());
+    assert.deepEqual(
+      host.removed,
+      [source],
+      "[assert:late-prep-removed] the prep session created after release is removed, before release returns"
+    );
+    assert.deepEqual(yield* Ref.get(host.forked), [], "nothing forks from it");
+  })
+);
+
+test(
+  "[case:prep-activation-close] closing the activation before the review files removes its prep session and keeps the forks a run may have claimed",
+  scopedTest(function* activationCloses() {
+    const activation = yield* Scope.make();
+    const host = yield* seedingHost("child", activation);
+    const seal = sealAt("node-1");
+    const fork = yield* host.prep.seed(seal, auditor("Auditor · a"));
+
+    yield* Scope.close(activation, Exit.void);
+
+    assert.deepEqual(fork, Option.some("ses_native1"));
+    assert.deepEqual(
+      host.removed,
+      ["ses_fork1"],
+      "[assert:activation-removes-prep] the activation's close removes the prep session and leaves the fork"
+    );
+  })
+);
+
+test(
+  "[case:prep-reviews-independent] one review's slow prep never holds another review's launch",
+  scopedTest(function* independentReviews() {
+    const host = yield* seedingHost("child");
+    const gate = yield* host.hold("create");
+
+    const slow = yield* host.prep
+      .seed(sealAt("node-1"), auditor("Auditor · a"))
+      .pipe(Effect.forkChild);
+
+    yield* Deferred.await(host.reached);
+
+    const other = yield* host.prep
+      .seed(
+        sealAt(
+          "node-9",
+          [],
+          SealIdSchema.make("directorate-20260101000000-abcdee")
+        ),
+        auditor("Auditor · b")
+      )
+      .pipe(Effect.timeoutOption(Duration.seconds(5)));
+
+    assert.deepEqual(
+      other,
+      Option.some(Option.some("ses_native1")),
+      "[assert:prep-not-serialized] the other review seeds while the first one's prep session is still being created"
+    );
+
+    yield* Deferred.succeed(gate, true);
+    assert.deepEqual(yield* Fiber.join(slow), Option.some("ses_native2"));
   })
 );
 
@@ -420,8 +539,8 @@ test("[case:prep-fork-property] for any interleaving of concurrent seeds and a r
           );
           yield* Fiber.join(seeds);
 
-          const created = (yield* Ref.get(host.created)).map((c) => c.id);
-          const removed = new Set(yield* Ref.get(host.removed));
+          const created = host.created.map((c) => c.id);
+          const removed = new Set(host.removed);
           const kept = new Set(done.map((s) => s.sessionID));
 
           const texts = new Set(
@@ -432,7 +551,7 @@ test("[case:prep-fork-property] for any interleaving of concurrent seeds and a r
             texts.size <= 1 &&
             created.every((id) => removed.has(id) !== kept.has(id))
           );
-        }),
+        }).pipe(Effect.scoped),
       { runs: 40, seed: 0x9e_3f }
     )
   ));

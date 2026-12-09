@@ -35,7 +35,6 @@ import { subscribeSessionEvents } from "../src/dispatch/events.ts";
 import type { SessionId } from "../src/platform/host-id.ts";
 import { Host, SessionHints } from "../src/platform/platform.ts";
 import { Records } from "../src/records/records.ts";
-import { reviewLayer } from "../src/review/bureau.ts";
 import { SessionMarkers } from "../src/review/session-ports.ts";
 import type { SealId } from "../src/seal/seal-id.ts";
 import {
@@ -48,6 +47,7 @@ import {
 import type { Hold } from "./blackbox/doubles.ts";
 import { hostEventBus } from "./blackbox/event-bus.ts";
 import { hostRegistry } from "./blackbox/registry.ts";
+import { coldReviewLayer } from "./cold-prep.ts";
 
 /** How the host records a settled turn. */
 export type Outcome = "succeeded" | "failed" | "interrupted";
@@ -291,7 +291,9 @@ export const dispatchConsumer = Effect.gen(function* dispatchConsumer() {
 });
 
 // Reuse the layer graph, but build its stateful services in each new plugin scope.
-const dispatchReviewLayer = reviewLayer.pipe(Layer.provideMerge(platformLayer));
+const dispatchReviewLayer = coldReviewLayer.pipe(
+  Layer.provideMerge(platformLayer)
+);
 
 /** One plugin instance over `host` and the state directory: its services, and the scope a reload closes. */
 export const loadPlugin = Effect.fnUntraced(function* loadPlugin(

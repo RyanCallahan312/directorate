@@ -42,7 +42,7 @@ Your session may open with a `<directorate-prep>` block: shared, neutral context
 
 Your assignment names a `seal`, `mode`, exactly one `lens`, a `question`, and usually `regions`. Work through that one lens; a connected defect you meet in another lens is still recorded under the lens that fits it, as the skill says. In your first turn, load the `directorate-lenses` skill and read the assigned regions with `directorate_diff`; in the next, read the file for your lens (`references/<lens>.md`). The skill's numbered rules (cited here as §1–§9) decide what you record; the lens file tells you where to look, how to calibrate, and what to reject. If the skill does not load, hand off `answer: unclear` with the reason under `limits`, and stop.
 
-Your assignment ends with an `[intent brief …]` block that The Directorate appends: the requester's intent, frozen at sealing. It is read-only scope, not evidence, and names no findings. Do not file entries about its excluded areas.
+The Directorate gives you the requester's intent, frozen at sealing, exactly once as an `[intent brief …]` block: inside the `<directorate-prep>` block when your session opens with one, otherwise at the end of your assignment. It is read-only scope, not evidence, and names no findings. Do not file entries about its excluded areas.
 
 # Work
 

@@ -8,19 +8,27 @@ const broadcastGuard = (assertionId: string) => ({
     "every Auditor, Seat, and Compliance launch receives the frozen brief verbatim and no peer entries",
 });
 
+const onceGuard = {
+  assertionId: "brief-once",
+  caseId: "prep-fork-plugin",
+  file: "test/plugin-review/prep-fork.test.ts",
+  title:
+    "a seeding host runs each fresh Auditor in a seeded child of the Liaison, and filing the review removes every fork no run claimed",
+};
+
 export const reviewIntent = [
   control({
     edits: [
       {
         file: "src/dispatch/launch.ts",
-        find: "...(seal.brief && { prompt: withBrief(launch.prompt, seal.brief) }),",
-        replace: "",
+        find: "              seal.brief && { prompt: withBrief(launch.prompt, seal.brief) },",
+        replace: "              undefined,",
       },
     ],
     guards: [broadcastGuard("brief-reaches-worker")],
     id: "IB1",
     mutation: "launches go out without the intent brief",
-    rule: "every Auditor, Seat, and Compliance assignment carries the frozen intent brief",
+    rule: "every Auditor, Seat, and Compliance assignment of an unseeded launch carries the frozen intent brief",
   }),
   control({
     edits: [
@@ -35,6 +43,33 @@ export const reviewIntent = [
     id: "IB2",
     mutation: "every appended assignment gains a peer finding's title",
     rule: "an appended assignment carries the brief and no peer dossier entries",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/dispatch/launch.ts",
+        find: "            onSome: (sessionID) => ({ sessionID }),",
+        replace:
+          "            onSome: (sessionID) => ({\n              sessionID,\n              ...(seal.brief && { prompt: withBrief(launch.prompt, seal.brief) }),\n            }),",
+      },
+    ],
+    guards: [onceGuard],
+    id: "IB3",
+    mutation: "a seeded launch's assignment carries the brief again",
+    rule: "a worker sees the brief once: in its seeded prep prefix or else in its assignment",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/dispatch/prep.ts",
+        find: '    seal.brief ? briefBlock(seal.brief) : "",',
+        replace: '    "",',
+      },
+    ],
+    guards: [onceGuard],
+    id: "IB4",
+    mutation: "the prep prefix leaves out the brief",
+    rule: "a seeded worker receives the brief in its prep prefix",
   }),
   control({
     edits: [

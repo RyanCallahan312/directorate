@@ -24,7 +24,6 @@ import { Host, Worktree } from "../../src/platform/platform.ts";
 import { RecordDamaged } from "../../src/records/record-errors.ts";
 import { Records } from "../../src/records/records.ts";
 import { finalize } from "../../src/report/filing.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import {
   NotInSeal,
   readable,
@@ -42,6 +41,7 @@ import { changesSinceSeal } from "../../src/seal/seal.ts";
 import { ReviewDoor, sessionsBase } from "../../src/seal/sessions.ts";
 import { history, renderRegions } from "../../src/seal/views.ts";
 import { createSeal } from "../capture-fixtures.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import {
   makeScratchDir,
   readText,
@@ -159,7 +159,7 @@ test("the reported door skips background writes and keeps the stored seal unchan
       assert.deepEqual(seen, []);
       assert.deepEqual(yield* store.load(seal.id), seal);
     }).pipe(
-      Effect.provide(Layer.fresh(reviewLayer)),
+      Effect.provide(Layer.fresh(coldReviewLayer)),
       Effect.provideService(Host, host)
     )
   );
@@ -245,7 +245,7 @@ test("a tool queued before lockdown is refused at admission after its deadline",
         assert.equal(entered, false);
       }).pipe(Effect.ensuring(Deferred.succeed(release, true)));
     }).pipe(
-      Effect.provide(reviewLayer.pipe(Layer.provideMerge(testPlatform))),
+      Effect.provide(coldReviewLayer.pipe(Layer.provideMerge(testPlatform))),
       Effect.provideService(Host, host),
       Effect.provide(TestClock.layer()),
       Effect.scoped

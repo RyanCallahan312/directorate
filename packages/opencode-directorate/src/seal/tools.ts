@@ -27,7 +27,6 @@ import type { Shown } from "#seal/coverage.ts";
 import { ToolCall } from "#seal/door.ts";
 import { ChangeMaps, renderChangeMap } from "#seal/map.ts";
 import type { Seal } from "#seal/record.ts";
-import { regionExcerpts } from "#seal/region-page.ts";
 import { DispositionSchema, readerOf, SideSchema } from "#seal/region.ts";
 import type { Reader } from "#seal/region.ts";
 import { RepoPath, RepoScope } from "#seal/repo-path.ts";
@@ -370,11 +369,7 @@ const mapTool = (tool: ReadTool) => {
         yield* sealIdOf(input.seal, "lookup")
       );
 
-      const excerpt = yield* regionExcerpts(seal);
-
-      const map = yield* (yield* ChangeMaps).of(seal, (cluster) =>
-        excerpt(seal.regions.filter((r) => cluster.files.includes(r.file)))
-      );
+      const map = yield* (yield* ChangeMaps).of(seal);
 
       return yield* withBudgetFooter(
         seal,

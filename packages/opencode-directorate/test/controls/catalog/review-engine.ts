@@ -13,7 +13,7 @@ const changeMapGuard = (assertionId: string) => ({
   caseId: "change-map-distill",
   file: "test/pure-seal/change-map.test.ts",
   title:
-    "an 8,400-line seal maps every file into one risk-ranked cluster and distills the clusters through bounded, timed stateless generations",
+    "an 8,400-line map's clusters are distilled through bounded, timed stateless generations",
 });
 
 export const reviewEngine = [
@@ -83,9 +83,8 @@ export const reviewEngine = [
     edits: [
       {
         file: "src/platform/host/adapter.ts",
-        find: "            Effect.timeoutOption(GENERATION_TIMEOUT),\n            Effect.map(Option.flatten),\n",
-        replace:
-          "            Effect.map(Option.some),\n            Effect.map(Option.flatten),\n",
+        find: "            Effect.timeoutOption(GENERATION_TIMEOUT),\n",
+        replace: "            Effect.map(Option.some),\n",
       },
     ],
     guards: [changeMapGuard("timeout-falls-back")],
@@ -101,7 +100,15 @@ export const reviewEngine = [
         replace: "    .slice(1)\n    .flatMap(([name, grouped]) =>",
       },
     ],
-    guards: [changeMapGuard("every-file-accounted")],
+    guards: [
+      {
+        assertionId: "every-file-accounted",
+        caseId: "change-map-accounts",
+        file: "test/pure-seal/change-map.test.ts",
+        title:
+          "the mechanical map of an 8,400-line seal accounts for every changed file in exactly one cluster",
+      },
+    ],
     id: "CM3",
     mutation: "one directory's files fall out of every cluster",
     rule: "the Change Map accounts for every changed file in exactly one cluster",
@@ -110,9 +117,8 @@ export const reviewEngine = [
     edits: [
       {
         file: "src/dispatch/prep.ts",
-        find: "                prefix: state.snapshot.prefix,",
-        replace:
-          "                prefix: state.snapshot.prefix + request.title,",
+        find: "                prefix: built.value.prefix,",
+        replace: "                prefix: built.value.prefix + request.title,",
       },
     ],
     guards: [
@@ -121,19 +127,19 @@ export const reviewEngine = [
         caseId: "prep-fork-isolation",
         file: "test/dispatch-services/prep-fork.test.ts",
         title:
-          "Fork 2, created while Fork 1 records a candidate, starts with exactly the node's neutral prep prefix and no ledger entry",
+          "two forks of a review node, the second created while the first runs, both start with exactly the node's neutral prep prefix",
       },
     ],
     id: "PF1",
     mutation: "each fork's prefix ends with its own launch title",
-    rule: "every specialist fork of a review node starts with the byte-identical neutral prep snapshot",
+    rule: "every specialist fork of a review node starts with the byte-identical neutral prep prefix",
   }),
   control({
     edits: [
       {
         file: "src/dispatch/prep.ts",
-        find: "        yield* Ref.update(released, HashSet.add(seal.id));\n",
-        replace: "",
+        find: "    if (!kept) {\n      yield* forks.remove(session);\n",
+        replace: "    if (!kept) {\n",
       },
     ],
     guards: [
@@ -142,13 +148,55 @@ export const reviewEngine = [
         caseId: "prep-release-cleanup",
         file: "test/dispatch-services/prep-fork.test.ts",
         title:
-          "releasing a review mid-fork removes the pending fork, the unclaimed forks, and nothing a run claimed; aborting a fork removes what it created",
+          "releasing a review mid-fork removes the pending fork and the unclaimed forks, and nothing a run claimed",
       },
     ],
     id: "PF2",
     mutation:
-      "release forgets the review, so a fork still being created is adopted afterwards",
+      "a fork that finishes after its review was released is turned away but left in place",
     rule: "a fork created while its review is released is removed as soon as it exists",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/dispatch/prep.ts",
+        find: "      removeSource\n    );",
+        replace: "      () => Effect.void\n    );",
+      },
+    ],
+    guards: [
+      {
+        assertionId: "late-prep-removed",
+        caseId: "prep-release-during-prepare",
+        file: "test/dispatch-services/prep-fork.test.ts",
+        title:
+          "a review released while its first native prep session is being created removes that session once it exists, and no fork follows",
+      },
+    ],
+    id: "PF4",
+    mutation: "a prep session is not owned by its review's Scope",
+    rule: "a prep session created while its review is released is removed as soon as it exists",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/dispatch/prep.ts",
+        find: "          scope: Scope.fork(activation),",
+        replace: "          scope: Scope.make(),",
+      },
+    ],
+    guards: [
+      {
+        assertionId: "activation-removes-prep",
+        caseId: "prep-activation-close",
+        file: "test/dispatch-services/prep-fork.test.ts",
+        title:
+          "closing the activation before the review files removes its prep session and keeps the forks a run may have claimed",
+      },
+    ],
+    id: "PF5",
+    mutation: "a review's prep outlives the activation",
+    rule: "the activation's Scope is the backstop of every review's prep sessions",
   }),
   control({
     edits: [

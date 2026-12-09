@@ -165,8 +165,8 @@
       "description": "Field investigator for The Directorate. Answers one falsifiable question\nabout a sealed change through one lens, files candidate findings in the\nDirectorate dossier as it finds them, and returns a short handoff. Dispatched\nby directorate_liaison. Read-only.\nDo not use for whole-change reviews or final verdicts.\n",
       "steps": 80,
       "system": {
-        "length": 4431,
-        "sha256": "33362c96301330ddb101ac73c1c262d382f0bfd21230a4e65eee3e34f47785d5"
+        "length": 4531,
+        "sha256": "8d22b2f71e1e59486ec8d5bf9d789f979615f471753503f58c57c8beaad73e8a"
       }
     },
     {
@@ -255,8 +255,8 @@
       "description": "Independent panel reviewer (Seat) for The Directorate. In a panel review,\nreviews the whole sealed change on its own model under memetic isolation\n(blind to other Seats' entries), files candidate findings in the Directorate\ndossier, and returns a short handoff. Convened by directorate_liaison.\nRead-only. Do not use outside a Directorate panel review.\n",
       "steps": 150,
       "system": {
-        "length": 4669,
-        "sha256": "44d1d03a13f3dd4ec55ca9614f7f41e7bfcaa598e6d8bba0269d3f64d74a17a7"
+        "length": 4769,
+        "sha256": "ac7fee553f52d063fe60bc7309943bb215dc1604222f16ce8d0342ed810e1b95"
       }
     },
     {

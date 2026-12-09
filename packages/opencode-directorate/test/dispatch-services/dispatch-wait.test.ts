@@ -46,7 +46,6 @@ import {
 } from "../../src/records/records.ts";
 import type { ActiveSeal } from "../../src/records/records.ts";
 import { filedDirectiveReply } from "../../src/report/relay-marker.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { budget } from "../../src/review/window.ts";
 import type { ToolCall } from "../../src/seal/door.ts";
 import type { Seal } from "../../src/seal/record.ts";
@@ -54,6 +53,7 @@ import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
 import { SessionNotFound } from "../blackbox/doubles.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { makeScratchDir } from "../scratch.ts";
@@ -137,7 +137,7 @@ const host = Object.assign(Object.create(null) as Plugin.Context, {
 });
 
 const services = (state: string, settings: string) =>
-  reviewLayer.pipe(
+  coldReviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, host)),
     Layer.provideMerge(
       platformLayer.pipe(
