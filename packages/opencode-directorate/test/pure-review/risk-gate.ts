@@ -1,9 +1,10 @@
-import { test } from "bun:test";
+import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime } from "effect";
+import { DateTime, Option, Result } from "effect";
 
 import { Actor } from "../../src/agents/agent.ts";
+import { EntryRejected, riskCardOf } from "../../src/ledger/add.ts";
 import { unresolved } from "../../src/ledger/decide.ts";
 import {
   BlastRadiusSchema,
@@ -364,4 +365,86 @@ test("risk gate: only iterate streams, and only a broken-today card bound for Co
     false,
     "a merged duplicate is settled by its root's decision, not streamed again"
   );
+});
+
+const PARTIAL = new EntryRejected({
+  reason:
+    "a risk card needs impact, trigger_realism, and blast_radius together; pass all three or none.",
+});
+
+describe("riskCardOf", () => {
+  test("no card field", () => {
+    assert.deepEqual(riskCardOf({}), Result.succeed(Option.none()));
+  });
+
+  test("impact, trigger_realism, and blast_radius", () => {
+    assert.deepEqual(
+      riskCardOf({
+        blast_radius: "module",
+        impact: "broken-today",
+        trigger_realism: "proven-caller",
+      }),
+      Result.succeed(
+        Option.some(
+          RiskCard.make({
+            blastRadius: "module",
+            impact: "broken-today",
+            rootCause: undefined,
+            triggerRealism: "proven-caller",
+          })
+        )
+      )
+    );
+  });
+
+  test("a full card with a root cause", () => {
+    assert.deepEqual(
+      riskCardOf({
+        blast_radius: "local",
+        impact: "maintainability",
+        root_cause: "Unchecked divisor",
+        trigger_realism: "hypothetical",
+      }),
+      Result.succeed(
+        Option.some(
+          RiskCard.make({
+            blastRadius: "local",
+            impact: "maintainability",
+            rootCause: "Unchecked divisor",
+            triggerRealism: "hypothetical",
+          })
+        )
+      )
+    );
+  });
+
+  test("impact alone", () => {
+    assert.deepEqual(
+      riskCardOf({ impact: "broken-today" }),
+      Result.fail(PARTIAL)
+    );
+  });
+
+  test("two of the three, with a root cause", () => {
+    assert.deepEqual(
+      riskCardOf({
+        blast_radius: "module",
+        root_cause: "Unchecked divisor",
+        trigger_realism: "proven-caller",
+      }),
+      Result.fail(PARTIAL)
+    );
+  });
+
+  test("a root cause alone", () => {
+    assert.deepEqual(
+      riskCardOf({ root_cause: "Unchecked divisor" }),
+      Result.fail(
+        new EntryRejected({
+          reason:
+            "root_cause belongs to a risk card: pass it with impact, trigger_realism, and blast_radius, or leave it out.",
+        })
+      )
+    );
+  });
 });
