@@ -276,9 +276,8 @@ const classified = [
   "json:StoredLease",
   "json:PendingCommit",
   "json:SealJson",
-  // V2 migrators: legacy seal and settings readers, and the Records layout stamp.
-  "json:parseLegacySeal",
-  "json:parseLegacySettings",
+  // V2 migrators: the shared legacy JSON-object reader, and the Records layout stamp.
+  "json:parseJsonObject",
   "json:StampJson",
 ] as const;
 

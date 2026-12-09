@@ -1,16 +1,11 @@
 import { Option, Schema } from "effect";
 
+import { JsonObjectSchema, parseJsonObject } from "#platform/stored.ts";
 import { isLegacyMode, migratedMode } from "#review/request.ts";
 
-const JsonRecordSchema = Schema.Record(Schema.String, Schema.Json);
+type JsonRecord = typeof JsonObjectSchema.Type;
 
-type JsonRecord = typeof JsonRecordSchema.Type;
-
-const asRecord = Schema.decodeUnknownOption(JsonRecordSchema);
-
-const parseLegacySettings = Schema.decodeUnknownOption(
-  Schema.fromJsonString(JsonRecordSchema)
-);
+const asRecord = Schema.decodeUnknownOption(JsonObjectSchema);
 
 const migratedBudgets = (budgets: JsonRecord): JsonRecord => {
   const {
@@ -34,9 +29,7 @@ const migratedBudgets = (budgets: JsonRecord): JsonRecord => {
  * Rewrites pre-V2 `directorate.json` mode and budget keys: `default` and `code-quality` become
  * `standard`, `full` becomes `deep-audit`. None when the value has nothing to migrate.
  */
-export const migrateSettingsJson = (
-  value: JsonRecord
-): Option.Option<JsonRecord> => {
+const migrateSettingsJson = (value: JsonRecord): Option.Option<JsonRecord> => {
   const mode = migratedMode(value["mode"]);
 
   const budgets = asRecord(value["budget_minutes"]).pipe(
@@ -60,7 +53,7 @@ export const migrateSettingsJson = (
 
 /** The migrated settings text, or None when the text is not legacy settings JSON. */
 export const migrateSettingsText = (text: string) =>
-  parseLegacySettings(text).pipe(
+  parseJsonObject(text).pipe(
     Option.flatMap(migrateSettingsJson),
     Option.map((value) => JSON.stringify(value))
   );

@@ -1,6 +1,7 @@
 import { Effect, FileSystem, Option, Result, Schema } from "effect";
 
 import { IO_CONCURRENCY } from "#platform/platform.ts";
+import { parseJsonObject } from "#platform/stored.ts";
 import { reviewIds } from "#records/discovery.ts";
 import { journalFile, PendingCommit } from "#records/journal.ts";
 import { RecordDamaged } from "#records/record-errors.ts";
@@ -9,19 +10,13 @@ import { migratedMode, ModeSchema } from "#review/request.ts";
 import type { SealId } from "#seal/seal-id.ts";
 
 /** The stored layout version Records writes; the boot migration brings older roots up to it. */
-export const RECORDS_VERSION = 2;
+const RECORDS_VERSION = 2;
 
 export const migrationStamp = "migrations.json";
 
 const StampSchema = Schema.Struct({ records: Schema.Finite });
 
 const StampJson = Schema.fromJsonString(StampSchema);
-
-const JsonRecordSchema = Schema.Record(Schema.String, Schema.Json);
-
-const parseLegacySeal = Schema.decodeUnknownOption(
-  Schema.fromJsonString(JsonRecordSchema)
-);
 
 const decodePending = Schema.decodeUnknownOption(PendingCommit);
 
@@ -36,7 +31,7 @@ const isMode = Schema.is(ModeSchema);
 type Migration = Result.Result<Option.Option<string>, string>;
 
 const sealMigration = (text: string): Migration =>
-  Option.match(parseLegacySeal(text), {
+  Option.match(parseJsonObject(text), {
     onNone: () => Result.fail("not a JSON object"),
     onSome: (seal) =>
       Option.match(migratedMode(seal["mode"]), {
