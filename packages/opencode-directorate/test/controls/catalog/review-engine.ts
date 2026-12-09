@@ -106,4 +106,70 @@ export const reviewEngine = [
     mutation: "one directory's files fall out of every cluster",
     rule: "the Change Map accounts for every changed file in exactly one cluster",
   }),
+  control({
+    edits: [
+      {
+        file: "src/dispatch/prep.ts",
+        find: "                prefix: state.snapshot.prefix,",
+        replace:
+          "                prefix: state.snapshot.prefix + request.title,",
+      },
+    ],
+    guards: [
+      {
+        assertionId: "fork-prefix-is-neutral-snapshot",
+        caseId: "prep-fork-isolation",
+        file: "test/dispatch-services/prep-fork.test.ts",
+        title:
+          "Fork 2, created while Fork 1 records a candidate, starts with exactly the node's neutral prep prefix and no ledger entry",
+      },
+    ],
+    id: "PF1",
+    mutation: "each fork's prefix ends with its own launch title",
+    rule: "every specialist fork of a review node starts with the byte-identical neutral prep snapshot",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/dispatch/prep.ts",
+        find: "        yield* Ref.update(released, HashSet.add(seal.id));\n",
+        replace: "",
+      },
+    ],
+    guards: [
+      {
+        assertionId: "release-leaves-no-fork",
+        caseId: "prep-release-cleanup",
+        file: "test/dispatch-services/prep-fork.test.ts",
+        title:
+          "releasing a review mid-fork removes the pending fork, the unclaimed forks, and nothing a run claimed; aborting a fork removes what it created",
+      },
+    ],
+    id: "PF2",
+    mutation:
+      "release forgets the review, so a fork still being created is adopted afterwards",
+    rule: "a fork created while its review is released is removed as soon as it exists",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/review/epilogue.ts",
+        find: "  yield* prep\n    .release(seal)",
+        replace:
+          "  yield* Effect.void.pipe(Effect.as(prep))\n    .pipe(Effect.asVoid)",
+      },
+    ],
+    guards: [
+      {
+        assertionId: "report-releases-forks",
+        caseId: "prep-fork-plugin",
+        file: "test/plugin-review/prep-fork.test.ts",
+        title:
+          "a seeding host runs each fresh Auditor in a seeded child of the Liaison, and filing the review removes every fork no run claimed",
+      },
+    ],
+    id: "PF3",
+    mutation: "the filed review's epilogue leaves its prep and forks in place",
+    rule: "the Review epilogue releases the prep session and every fork no run claimed",
+  }),
 ];

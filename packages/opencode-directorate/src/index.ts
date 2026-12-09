@@ -8,6 +8,7 @@ import type { Platform } from "#composition.ts";
 import {
   applySessionEvent,
   onSessionEvent,
+  prepSessionsLayer,
   registerDispatch,
   settleBeforeReport,
   subscribeStationEvents,
@@ -19,6 +20,7 @@ import {
   bindHostAdapter,
   Host,
   HostGeneration,
+  SessionForks,
   Station,
   StationDuties,
   stationDuties,
@@ -111,6 +113,7 @@ type Services =
   | Platform
   | Host
   | HostGeneration
+  | SessionForks
   | ActiveSeal
   | ReviewDoor
   | LaunchOrigins
@@ -122,8 +125,9 @@ const productionLayer = (ctx: Plugin.Context) =>
   Station.layer.pipe(
     Layer.provideMerge(reviewLayer),
     Layer.provideMerge(ServerLease.layer),
+    Layer.provideMerge(prepSessionsLayer),
     Layer.provideMerge(ChangeMaps.layer),
-    Layer.provideMerge(HostGeneration.layer),
+    Layer.provideMerge(Layer.merge(HostGeneration.layer, SessionForks.layer)),
     Layer.provideMerge(Layer.succeed(Host, ctx)),
     Layer.provideMerge(platformLayer)
   ) satisfies Layer.Layer<

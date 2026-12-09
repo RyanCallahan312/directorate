@@ -4,6 +4,7 @@ import "./dispatch-services/dispatch-hook-deadline.test.ts";
 import "./dispatch-services/dispatch-origin.test.ts";
 import "./dispatch-services/dispatch-wait.test.ts";
 import "./dispatch-services/mailroom-pump-disposition.test.ts";
+import "./dispatch-services/prep-fork.test.ts";
 import "./dispatch-services/review-activation-policy.test.ts";
 import "./dispatch-services/settings-prefix.test.ts";
 import "./dispatch-services/single-lens-policy.test.ts";

@@ -58,11 +58,13 @@ export {
 export {
   actorFromToolContext,
   bindHostAdapter,
+  ForkRequest,
   HookRefused,
   HostGeneration,
   isSubagentTool,
   optional,
   positiveInt,
+  SessionForks,
   str,
   strArr,
   ToolCatalog,

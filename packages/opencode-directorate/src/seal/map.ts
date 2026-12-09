@@ -434,6 +434,38 @@ export const renderChangeMap = (map: ChangeMap, clusterId?: string) => {
   ].join("\n");
 };
 
+/**
+ * The sealed patch's hunks of the highest-risk files, in risk order, up to `limit` lines: the high-risk excerpt a
+ * neutral prep snapshot carries.
+ */
+export const riskiestHunks = (
+  map: ChangeMap,
+  seal: Seal,
+  diff: readonly string[],
+  limit: number
+) => {
+  const out: string[] = [];
+  const regionsOf = Map.groupBy(seal.regions, (r) => r.file);
+
+  for (const file of map.files) {
+    for (const r of regionsOf.get(file.path) ?? []) {
+      if (r.patchStart === 0) {
+        continue;
+      }
+
+      const hunk = diff.slice(r.patchStart - 1, r.patchEnd);
+
+      if (out.length + hunk.length + 1 > limit) {
+        return out.join("\n");
+      }
+
+      out.push(`### ${r.id} ${r.file}`, ...hunk);
+    }
+  }
+
+  return out.join("\n");
+};
+
 const MAPS_KEPT = 8;
 
 const mapKey = (seal: Seal) => `${seal.id}@${seal.fingerprint}`;
@@ -462,6 +494,9 @@ const makeChangeMaps = Effect.gen(function* makeChangeMaps() {
     );
 
   return {
+    /** The map already distilled for the seal's captured fingerprint, without generating anything. */
+    cached: (seal: Seal) =>
+      Ref.get(kept).pipe(Effect.map((m) => HashMap.get(m, mapKey(seal)))),
     /**
      * The seal's Change Map, distilled once per captured fingerprint and kept in memory: later queries read it
      * without generating again.

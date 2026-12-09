@@ -19,6 +19,7 @@ import {
 } from "#dispatch/assignment.ts";
 import { LaunchOrigins } from "#dispatch/ports.ts";
 import { awaitPostedWrite, hookWrite } from "#dispatch/post.ts";
+import { PrepSessions } from "#dispatch/prep.ts";
 import { followUpPrompt, isLaunching, launchTitle } from "#dispatch/run.ts";
 import { launched, resumed, returned } from "#dispatch/settlement.ts";
 import { orWarn } from "#platform/error.ts";
@@ -91,8 +92,9 @@ const launchPorts = Effect.gen(function* captureLaunchPorts() {
   const routing = yield* HookSessionRouting;
   const origins = yield* LaunchOrigins;
   const { post } = yield* ReviewDoor;
+  const prep = yield* PrepSessions;
 
-  return { origins, post, routing };
+  return { origins, post, prep, routing };
 });
 
 type LaunchPorts = Effect.Success<typeof launchPorts>;
@@ -198,6 +200,23 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
 
   const launch = Option.getOrUndefined(answer);
 
+  const seeded =
+    launch && !launch.followUp && ports.prep.seeds(launch.agent)
+      ? yield* ports.prep
+          .seed(seal, {
+            agent: launch.agent,
+            parent: ev.sessionID,
+            title: launchTitle(launch),
+          })
+          .pipe(
+            beforeHookDeadline(`seeding ${launch.agent}'s session`),
+            pastHookDeadline(
+              Option.none<SessionId>(),
+              "the specialist starts without the prep prefix"
+            )
+          )
+      : Option.none<SessionId>();
+
   if (launch && Predicate.isObject(ev.input)) {
     ev.input = launch.followUp
       ? { ...ev.input, prompt: followUpPrompt(launch) }
@@ -206,6 +225,7 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
           description: launchTitle(launch),
           ...(launch.model && { model: launch.model }),
           ...(seal.brief && { prompt: withBrief(launch.prompt, seal.brief) }),
+          ...(Option.isSome(seeded) && { sessionID: seeded.value }),
         };
   }
 });

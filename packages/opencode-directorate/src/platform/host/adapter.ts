@@ -1,5 +1,7 @@
 import type { Plugin } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
+import { Agent as HostAgent } from "@opencode/schema/agent";
+import type { Session } from "@opencode/schema/session";
 import { Tool } from "@opencode/schema/tool";
 import {
   Context,
@@ -15,6 +17,8 @@ import {
 
 import { Actor, Agent, agentNamed } from "#agents/agent.ts";
 import { warnUnlessInterrupted } from "#platform/error.ts";
+import { SessionIdSchema } from "#platform/host-id.ts";
+import type { SessionId } from "#platform/host-id.ts";
 import { asHook } from "#platform/host/hook-deadline.ts";
 import {
   ActivationAdmission,
@@ -145,6 +149,121 @@ export class HostGeneration extends Context.Service<
   Effect.Success<typeof makeHostGeneration>
 >()("directorate/HostGeneration") {
   static readonly layer = Layer.effect(HostGeneration, makeHostGeneration);
+}
+
+/** One seeded child session: the launching `parent`, the agent it runs, its title, and its byte-identical prefix. */
+export class ForkRequest extends Schema.Class<
+  ForkRequest,
+  { readonly brand: unique symbol }
+>("directorate/ForkRequest")({
+  agent: Schema.optional(Schema.String),
+  parent: SessionIdSchema,
+  prefix: Schema.String,
+  source: Schema.optional(SessionIdSchema),
+  title: Schema.String,
+}) {}
+
+type SessionDomain = Plugin.Context["session"];
+
+interface NativeFork {
+  readonly fork: (input: {
+    readonly sessionID: Session.ID;
+  }) => Effect.Effect<Session.Info, unknown>;
+}
+
+const offersFork = Schema.is(
+  Schema.Struct({ fork: Schema.declare(Predicate.isFunction) })
+);
+
+/** Compat: `fork` is on the host's session API but not yet on the plugin's session domain; use it once it is. */
+const forksNatively = (
+  session: SessionDomain
+): session is SessionDomain & NativeFork => offersFork(session);
+
+const offersSeeding = Schema.is(
+  Schema.Struct({
+    create: Schema.declare(Predicate.isFunction),
+    remove: Schema.declare(Predicate.isFunction),
+    synthetic: Schema.declare(Predicate.isFunction),
+  })
+);
+
+const makeSessionForks = Effect.gen(function* makeSessionForks() {
+  const host = yield* Host;
+  const { session } = host;
+  const seeding = offersSeeding(session);
+
+  const remove = (sessionID: SessionId) =>
+    adaptHostCall("removing a seeded session")(session.remove.bind(session), {
+      sessionID,
+    }).pipe(Effect.ignore);
+
+  const seed = (request: ForkRequest) =>
+    adaptHostCall("creating a seeded session")(session.create.bind(session), {
+      ...(request.agent !== undefined && {
+        agent: HostAgent.ID.make(request.agent),
+      }),
+      parentID: request.parent,
+      title: request.title,
+    }).pipe(
+      Effect.flatMap((created) =>
+        adaptHostCall("seeding the prefix")(session.synthetic.bind(session), {
+          resume: false,
+          sessionID: created.id,
+          text: request.prefix,
+        }).pipe(
+          Effect.as(created.id),
+          Effect.onError(() => remove(created.id))
+        )
+      )
+    );
+
+  const native = (request: ForkRequest, source: SessionId) =>
+    forksNatively(session)
+      ? adaptHostCall("forking the prep session")(session.fork.bind(session), {
+          sessionID: source,
+        }).pipe(
+          Effect.flatMap((forked) =>
+            forked.parentID === request.parent
+              ? Effect.succeedSome(forked.id)
+              : remove(forked.id).pipe(Effect.as(Option.none<SessionId>()))
+          )
+        )
+      : Effect.succeedNone;
+
+  return {
+    /** Whether the host can create and seed sessions; without it every launch starts cold. */
+    seeding,
+    /**
+     * A child of `request.parent` whose history starts with exactly `request.prefix`: a native fork of the prep
+     * session when the host forks into a child of the caller, otherwise a new session seeded with the same bytes. None
+     * when the host can do neither; a session created before a failure is removed.
+     */
+    fork: (request: ForkRequest) =>
+      (request.source === undefined
+        ? Effect.succeedNone
+        : native(request, request.source)
+      ).pipe(
+        Effect.filterOrElse(
+          (forked) => Option.isSome(forked) || !seeding,
+          () => Effect.asSome(seed(request))
+        )
+      ),
+    /** A neutral prep session under `parent` holding `prefix`, as the source of native forks. */
+    prepare: (parent: SessionId, title: string, prefix: string) =>
+      forksNatively(session) && seeding
+        ? Effect.asSome(seed(ForkRequest.make({ parent, prefix, title })))
+        : Effect.succeedNone,
+    remove,
+  };
+});
+
+/** Seeds specialist sessions with a shared neutral prefix so same-provider launches reuse its prompt cache. */
+export class SessionForks extends Context.Service<
+  SessionForks,
+  Effect.Success<typeof makeSessionForks>
+>()("directorate/SessionForks") {
+  static readonly layer = Layer.effect(SessionForks, makeSessionForks);
 }
 
 const wrapHostHook =
