@@ -13,6 +13,7 @@ import {
 import { systemError } from "effect/PlatformError";
 
 import { platformLayer } from "../../src/composition.ts";
+import { LedgerJson } from "../../src/ledger/entry.ts";
 import { migrateRecords, migrationStamp } from "../../src/records/migrate.ts";
 import { Records } from "../../src/records/records.ts";
 import { SealJson } from "../../src/seal/record.ts";
@@ -50,6 +51,7 @@ const ledger = await Bun.file(
 
 const LEGACY = SealIdSchema.make(JSON.parse(legacySeal).id);
 const decodeSeal = Schema.decodeSync(SealJson);
+const decodeLedger = Schema.decodeSync(LedgerJson);
 
 const SECOND = SealIdSchema.make("directorate-20260302100000-00bead");
 const LATE = "directorate-20260303100000-00face";
@@ -63,6 +65,14 @@ const ListDenied = Schema.TaggedStruct("PermissionDenied", {
 
 const withId = (text: string, id: string) =>
   JSON.stringify({ ...JSON.parse(text), id }, null, 2);
+
+/** The released seal as V2 stores it: its historical value with the literal V2 mode, pretty-printed as Records writes. */
+const migratedSeal = (id: string) =>
+  JSON.stringify(
+    { ...JSON.parse(legacySeal), id, mode: "deep-audit" },
+    null,
+    2
+  );
 
 const platformAt = Effect.fnUntraced(function* platformAt() {
   const path = yield* Path.Path;
@@ -107,18 +117,18 @@ test(
     yield* run(migrateRecords());
 
     assert.equal(
-      decodeSeal(yield* readText(at(LEGACY, "seal.json"))).mode,
-      "deep-audit"
+      yield* readText(at(LEGACY, "seal.json")),
+      migratedSeal(LEGACY)
     );
     assert.equal(
       yield* readText(at(SECOND, "seal.json")),
       withId(currentSeal, SECOND),
       "a current seal is left byte for byte"
     );
-
-    const pending = JSON.parse(yield* readText(at(SECOND, "commit.json")));
-    assert.equal(decodeSeal(pending.seal).mode, "deep-audit");
-    assert.equal(pending.ledger, ledger);
+    assert.deepEqual(JSON.parse(yield* readText(at(SECOND, "commit.json"))), {
+      ledger,
+      seal: migratedSeal(SECOND),
+    });
     assert.deepEqual(JSON.parse(yield* readText(at(migrationStamp))), {
       records: 2,
     });
@@ -130,8 +140,18 @@ test(
     );
 
     assert.deepEqual(
-      opened.map(({ seal }) => seal.mode),
-      ["deep-audit", "deep-audit"]
+      opened.map(({ ledger: read, seal }) => ({ ledger: read, seal })),
+      [
+        {
+          ledger: decodeLedger(ledger),
+          seal: decodeSeal(migratedSeal(LEGACY)),
+        },
+        {
+          ledger: decodeLedger(ledger),
+          seal: decodeSeal(migratedSeal(SECOND)),
+        },
+      ],
+      "Records reads the migrated seal, and the pending pair over the stale seal.json"
     );
 
     // Invariant: a stamped root is never rescanned, so the migration runs once per layout version.
@@ -158,8 +178,8 @@ test(
     yield* run(migrateRecords());
 
     assert.equal(
-      decodeSeal(yield* readText(at(LEGACY, "seal.json"))).mode,
-      "deep-audit"
+      yield* readText(at(LEGACY, "seal.json")),
+      migratedSeal(LEGACY)
     );
     assert.equal(yield* fs.exists(at(migrationStamp)), false);
 
@@ -168,8 +188,8 @@ test(
     yield* run(migrateRecords());
 
     assert.equal(
-      decodeSeal(yield* readText(at(DAMAGED, "seal.json"))).mode,
-      "deep-audit"
+      yield* readText(at(DAMAGED, "seal.json")),
+      migratedSeal(DAMAGED)
     );
     assert.equal(yield* fs.exists(at(migrationStamp)), true);
   })
@@ -215,8 +235,8 @@ test(
     yield* run(migrateRecords());
 
     assert.equal(
-      decodeSeal(yield* readText(at(LEGACY, "seal.json"))).mode,
-      "deep-audit"
+      yield* readText(at(LEGACY, "seal.json")),
+      migratedSeal(LEGACY)
     );
     assert.equal(yield* fs.exists(at(migrationStamp)), true);
   })
@@ -296,15 +316,15 @@ test(
       SettingsStore.use((settings) => settings.load(project))
     );
 
-    assert.equal(loaded.global.mode, "standard");
+    assert.deepEqual(loaded.global, JSON.parse(migratedSettings));
     assert.deepEqual(loaded.project, {
       budget_minutes: { standard: 15 },
       mode: "deep-audit",
     });
-    assert.equal(loaded.effective.mode, "deep-audit");
-    assert.deepEqual(loaded.effective.budget_minutes, {
-      "deep-audit": 90,
-      standard: 15,
+    assert.deepEqual(loaded.effective, {
+      ...JSON.parse(migratedSettings),
+      budget_minutes: { "deep-audit": 90, standard: 15 },
+      mode: "deep-audit",
     });
     assert.equal(yield* readText(globalFile), migratedSettings);
     assert.equal(

@@ -14,27 +14,52 @@ import { exportArchive } from "./export.ts";
 
 const STRICT = { onExcessProperty: "error" } as const;
 
+/** A released input's value with the literal V2 mode: its expected migration, independent of the migrator. */
+const withMode = (name: string, mode: string) => ({
+  ...JSON.parse(fixture(name)),
+  mode,
+});
+
+// Records writes a migrated seal pretty-printed, as it writes every seal.
+const migratedSeal = JSON.stringify(
+  withMode("seal.json", "deep-audit"),
+  null,
+  2
+);
+
 /** Replaces the downgrade promise: V2 modes are a one-way, idempotent migration of every released input. */
 export const verifyOneWayMigration = () => {
-  const seal = Option.getOrThrow(migrateSealText(fixture("seal.json")));
-  assert.ok(
-    Option.isNone(migrateSealText(seal)),
+  assert.deepEqual(
+    migrateSealText(fixture("seal.json")),
+    Option.some(migratedSeal)
+  );
+  assert.deepEqual(
+    migrateSealText(migratedSeal),
+    Option.none(),
     "seal migration is idempotent"
   );
-  Schema.decodeSync(SealJson)(seal);
-  assert.ok(Option.isNone(migrateSealText(fixture("ledger.json"))));
+  Schema.decodeSync(SealJson)(migratedSeal);
+  assert.deepEqual(migrateSealText(fixture("ledger.json")), Option.none());
   Schema.decodeSync(LedgerJson)(fixture("ledger.json"));
 
-  for (const name of ["directorate.json", "directorate.sparse.json"]) {
-    const settings = Option.getOrThrow(migrateSettingsText(fixture(name)));
-    assert.ok(Option.isNone(migrateSettingsText(settings)), name);
-    Schema.decodeSync(SettingsJson)(settings, STRICT);
+  const settings = [
+    ["directorate.json", JSON.parse(fixture("directorate.expected.json"))],
+    [
+      "directorate.sparse.json",
+      withMode("directorate.sparse.json", "deep-audit"),
+    ],
+  ] as const;
+
+  for (const [name, expected] of settings) {
+    const migrated = Option.getOrThrow(migrateSettingsText(fixture(name)));
+    assert.deepEqual(JSON.parse(migrated), expected, name);
+    assert.deepEqual(migrateSettingsText(migrated), Option.none(), name);
+    Schema.decodeSync(SettingsJson)(migrated, STRICT);
   }
 
-  assert.ok(
-    Option.isNone(
-      migrateSettingsText(fixture("directorate.empty-sections.json"))
-    )
+  assert.deepEqual(
+    migrateSettingsText(fixture("directorate.empty-sections.json")),
+    Option.none()
   );
 };
 
@@ -61,10 +86,7 @@ export const verifyMigratedExport = async () => {
     ])
   );
 
-  assert.equal(
-    entries.get("seal/seal.json"),
-    Option.getOrThrow(migrateSealText(seal))
-  );
+  assert.equal(entries.get("seal/seal.json"), migratedSeal);
   assert.equal(entries.get("seal/ledger.json"), fixture("ledger.json"));
   assert.equal(entries.get("seal/snapshot.g2/empty/"), "");
   assert.ok(entries.has("manifest.json"));

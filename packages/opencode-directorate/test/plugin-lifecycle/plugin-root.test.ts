@@ -27,7 +27,8 @@ test("the root installs one Review context callback that uses the activation's s
   );
 });
 
-test("[case:station-boot-migration] the Station's boot migrates a released review and settings before any tool is served", async () => {
+// Records migrate at boot, settings on their first load: the store tests own the migrated bytes of each.
+test("[case:station-boot-migration] the Station's boot migrates a released review before any tool is served, and that tool's settings load migrates released settings", async () => {
   const legacy = await Bun.file(
     new URL("../stored/seal.json", import.meta.url)
   ).text();
@@ -58,16 +59,12 @@ test("[case:station-boot-migration] the Station's boot migrates a released revie
 
   assert.match(content, /^Effective: mode deep-audit\.$/mu);
   assert.equal(
-    JSON.parse(await Bun.file(path.join(review, "seal.json")).text()).mode,
-    "deep-audit"
+    await Bun.file(path.join(review, "seal.json")).text(),
+    JSON.stringify({ ...JSON.parse(legacy), mode: "deep-audit" }, null, 2)
   );
   assert.deepEqual(await Bun.file(path.join(state, "migrations.json")).json(), {
     records: 2,
   });
-  assert.equal(
-    await Bun.file(globalSettings).text(),
-    '{\n  "mode": "deep-audit"\n}\n'
-  );
 
   await runScoped(
     Effect.gen(function* removeReview() {

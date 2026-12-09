@@ -2,9 +2,6 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import nodePath from "node:path";
 
-import { Option } from "effect";
-
-import { migrateSealText } from "../../src/records/migrate.ts";
 import { archiveEntries } from "../wire/archive.ts";
 import { fixture } from "../wire/cases.ts";
 import { report } from "../wire/pair.ts";
@@ -84,9 +81,14 @@ export const verifyUpgradeRestart = () =>
           ])
         );
 
+        // Records rewrites the released seal pretty-printed, changing only its mode.
         assert.equal(
           entries.get("seal/seal.json"),
-          Option.getOrThrow(migrateSealText(written.seal))
+          JSON.stringify(
+            { ...JSON.parse(written.seal), mode: "deep-audit" },
+            null,
+            2
+          )
         );
         assert.equal(entries.get("seal/ledger.json"), written.ledger);
         assert.equal(entries.get("seal/report.md"), report);
