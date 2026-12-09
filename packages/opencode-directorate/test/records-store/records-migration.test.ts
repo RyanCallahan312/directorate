@@ -10,8 +10,10 @@ import {
   Path,
   Schema,
 } from "effect";
+import { systemError } from "effect/PlatformError";
 
 import { platformLayer } from "../../src/composition.ts";
+import { LedgerJson } from "../../src/ledger/entry.ts";
 import { migrateRecords, migrationStamp } from "../../src/records/migrate.ts";
 import { Records } from "../../src/records/records.ts";
 import { SealJson } from "../../src/seal/record.ts";
@@ -49,13 +51,28 @@ const ledger = await Bun.file(
 
 const LEGACY = SealIdSchema.make(JSON.parse(legacySeal).id);
 const decodeSeal = Schema.decodeSync(SealJson);
+const decodeLedger = Schema.decodeSync(LedgerJson);
 
 const SECOND = SealIdSchema.make("directorate-20260302100000-00bead");
 const LATE = "directorate-20260303100000-00face";
 const DAMAGED = "directorate-20260304100000-00dead";
 
+const ListDenied = Schema.TaggedStruct("PermissionDenied", {
+  method: Schema.String,
+  module: Schema.String,
+  pathOrDescriptor: Schema.String,
+});
+
 const withId = (text: string, id: string) =>
   JSON.stringify({ ...JSON.parse(text), id }, null, 2);
+
+/** The released seal as V2 stores it: its historical value with the literal V2 mode, pretty-printed as Records writes. */
+const migratedSeal = (id: string) =>
+  JSON.stringify(
+    { ...JSON.parse(legacySeal), id, mode: "deep-audit" },
+    null,
+    2
+  );
 
 const platformAt = Effect.fnUntraced(function* platformAt() {
   const path = yield* Path.Path;
@@ -100,18 +117,18 @@ test(
     yield* run(migrateRecords());
 
     assert.equal(
-      decodeSeal(yield* readText(at(LEGACY, "seal.json"))).mode,
-      "deep-audit"
+      yield* readText(at(LEGACY, "seal.json")),
+      migratedSeal(LEGACY)
     );
     assert.equal(
       yield* readText(at(SECOND, "seal.json")),
       withId(currentSeal, SECOND),
       "a current seal is left byte for byte"
     );
-
-    const pending = JSON.parse(yield* readText(at(SECOND, "commit.json")));
-    assert.equal(decodeSeal(pending.seal).mode, "deep-audit");
-    assert.equal(pending.ledger, ledger);
+    assert.deepEqual(JSON.parse(yield* readText(at(SECOND, "commit.json"))), {
+      ledger,
+      seal: migratedSeal(SECOND),
+    });
     assert.deepEqual(JSON.parse(yield* readText(at(migrationStamp))), {
       records: 2,
     });
@@ -123,8 +140,18 @@ test(
     );
 
     assert.deepEqual(
-      opened.map(({ seal }) => seal.mode),
-      ["deep-audit", "deep-audit"]
+      opened.map(({ ledger: read, seal }) => ({ ledger: read, seal })),
+      [
+        {
+          ledger: decodeLedger(ledger),
+          seal: decodeSeal(migratedSeal(LEGACY)),
+        },
+        {
+          ledger: decodeLedger(ledger),
+          seal: decodeSeal(migratedSeal(SECOND)),
+        },
+      ],
+      "Records reads the migrated seal, and the pending pair over the stale seal.json"
     );
 
     // Invariant: a stamped root is never rescanned, so the migration runs once per layout version.
@@ -151,8 +178,8 @@ test(
     yield* run(migrateRecords());
 
     assert.equal(
-      decodeSeal(yield* readText(at(LEGACY, "seal.json"))).mode,
-      "deep-audit"
+      yield* readText(at(LEGACY, "seal.json")),
+      migratedSeal(LEGACY)
     );
     assert.equal(yield* fs.exists(at(migrationStamp)), false);
 
@@ -161,10 +188,101 @@ test(
     yield* run(migrateRecords());
 
     assert.equal(
-      decodeSeal(yield* readText(at(DAMAGED, "seal.json"))).mode,
-      "deep-audit"
+      yield* readText(at(DAMAGED, "seal.json")),
+      migratedSeal(DAMAGED)
     );
     assert.equal(yield* fs.exists(at(migrationStamp)), true);
+  })
+);
+
+test(
+  "a state root that cannot be listed is warned about, left unstamped, and migrated on the next boot",
+  scopedTest(function* unlistableRoot() {
+    expectWarnings(
+      /could not list the reviews under .+state; the next boot retries/u
+    );
+
+    const fs = yield* FileSystem.FileSystem;
+    const { at, run } = yield* platformAt();
+
+    yield* writeText(at(LEGACY, "seal.json"), legacySeal);
+
+    const unlistable = FileSystem.FileSystem.of({
+      ...fs,
+      readDirectory: (path, options) =>
+        path === at()
+          ? Effect.fail(
+              systemError(
+                ListDenied.make({
+                  method: "readDirectory",
+                  module: "FileSystem",
+                  pathOrDescriptor: path,
+                })
+              )
+            )
+          : fs.readDirectory(path, options),
+    });
+
+    yield* run(
+      migrateRecords().pipe(
+        Effect.provideService(FileSystem.FileSystem, unlistable)
+      )
+    );
+
+    assert.equal(yield* readText(at(LEGACY, "seal.json")), legacySeal);
+    assert.equal(yield* fs.exists(at(migrationStamp)), false);
+
+    yield* run(migrateRecords());
+
+    assert.equal(
+      yield* readText(at(LEGACY, "seal.json")),
+      migratedSeal(LEGACY)
+    );
+    assert.equal(yield* fs.exists(at(migrationStamp)), true);
+  })
+);
+
+test(
+  "a malformed pending journal is warned about and leaves the root unstamped until it is repaired",
+  scopedTest(function* malformedJournal() {
+    expectWarnings(
+      /could not migrate seal directorate-20260302100000-00bead; the next boot retries it: Cannot classify .+commit\.json: not a seal and ledger pair/u
+    );
+
+    const fs = yield* FileSystem.FileSystem;
+    const { at, run } = yield* platformAt();
+
+    yield* writeText(at(SECOND, "seal.json"), withId(currentSeal, SECOND));
+    yield* writeText(at(SECOND, "commit.json"), '{"seal":');
+
+    yield* run(migrateRecords());
+
+    assert.equal(yield* readText(at(SECOND, "commit.json")), '{"seal":');
+    assert.equal(yield* fs.exists(at(migrationStamp)), false);
+
+    yield* fs.remove(at(SECOND, "commit.json"));
+    yield* run(migrateRecords());
+
+    assert.equal(yield* fs.exists(at(migrationStamp)), true);
+  })
+);
+
+test(
+  "a damaged seal.json under a pending journal does not hold the stamp: the journal is authoritative",
+  scopedTest(function* damagedSealUnderJournal() {
+    const { at, run } = yield* platformAt();
+
+    yield* writeText(at(SECOND, "seal.json"), "{");
+    yield* writeText(
+      at(SECOND, "commit.json"),
+      JSON.stringify({ ledger, seal: withId(currentSeal, SECOND) })
+    );
+
+    yield* run(migrateRecords());
+
+    assert.deepEqual(JSON.parse(yield* readText(at(migrationStamp))), {
+      records: 2,
+    });
   })
 );
 
@@ -198,15 +316,15 @@ test(
       SettingsStore.use((settings) => settings.load(project))
     );
 
-    assert.equal(loaded.global.mode, "standard");
+    assert.deepEqual(loaded.global, JSON.parse(migratedSettings));
     assert.deepEqual(loaded.project, {
       budget_minutes: { standard: 15 },
       mode: "deep-audit",
     });
-    assert.equal(loaded.effective.mode, "deep-audit");
-    assert.deepEqual(loaded.effective.budget_minutes, {
-      "deep-audit": 90,
-      standard: 15,
+    assert.deepEqual(loaded.effective, {
+      ...JSON.parse(migratedSettings),
+      budget_minutes: { "deep-audit": 90, standard: 15 },
+      mode: "deep-audit",
     });
     assert.equal(yield* readText(globalFile), migratedSettings);
     assert.equal(

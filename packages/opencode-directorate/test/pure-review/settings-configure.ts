@@ -133,6 +133,62 @@ test("the wizard displays the menu in command order with scope labels and fallba
   ]);
 });
 
+test("the mode picker offers only the V2 modes, and the menu shows the mode and budgets under V2 names", async () => {
+  const snapshot = view(
+    { budget_minutes: { "deep-audit": 45, standard: 15 }, mode: "standard" },
+    { global: GLOBAL }
+  );
+
+  const { dialogs, left, seen } = scripted([
+    "Global Charter",
+    "Default mode",
+    undefined,
+    undefined,
+  ]);
+
+  await runPromise(
+    configure(
+      dialogs,
+      backend(Effect.succeed(snapshot), () =>
+        Effect.die(new Error("backing out saves nothing"))
+      )
+    )
+  );
+
+  const shown = (at: number, titles: readonly string[] = []) =>
+    seen[at]?.options
+      .filter(({ title }) => titles.length === 0 || titles.includes(title))
+      .map(({ description, title }) => ({ description, title }));
+
+  assert.equal(left(), 0);
+  assert.deepEqual(shown(1, ["Default mode", "Time budgets"]), [
+    { description: "standard", title: "Default mode" },
+    {
+      description: "iterate 10 · standard 15 · deep-audit 45 min",
+      title: "Time budgets",
+    },
+  ]);
+  assert.deepEqual(
+    shown(2),
+    [
+      {
+        description: "fast inner loop: defects in the touched risk surfaces",
+        title: "iterate",
+      },
+      {
+        description: "pre-merge review: defects, test gaps, and design notes",
+        title: "standard",
+      },
+      {
+        description: "every applicable lens, including broader concerns",
+        title: "deep-audit",
+      },
+      { description: "unset: standard", title: "Unset" },
+    ],
+    "[assert:wizard-offers-v2-modes] the mode picker offers only V2 modes"
+  );
+});
+
 test("the project lens editor distinguishes an empty override from inheriting the global list", async () => {
   const lensPath = "/repo/.opencode/directorate.json";
 

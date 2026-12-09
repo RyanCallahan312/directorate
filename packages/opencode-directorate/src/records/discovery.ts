@@ -25,11 +25,17 @@ const ListFilterSchema = Schema.Struct({
   repo: Schema.optionalKey(Schema.String),
 });
 
-export const knownReviewIds = (fs: FileSystem.FileSystem, root: string) =>
-  fs.readDirectory(root).pipe(
-    Effect.orElseSucceed((): string[] => []),
-    Effect.map((names) => names.filter(isSealId).toSorted().toReversed())
-  );
+/** Every review id under the state root, newest first; fails when the root cannot be listed. */
+export const reviewIds = (fs: FileSystem.FileSystem, root: string) =>
+  fs
+    .readDirectory(root)
+    .pipe(
+      Effect.map((names) => names.filter(isSealId).toSorted().toReversed())
+    );
+
+/** Best effort for listing and retention: a root that cannot be listed has no reviews. */
+const knownReviewIds = (fs: FileSystem.FileSystem, root: string) =>
+  reviewIds(fs, root).pipe(Effect.orElseSucceed((): SealId[] => []));
 
 export const discoveryOf = Effect.fnUntraced(function* discoveryOf(
   { file, root }: RecordFiles,
