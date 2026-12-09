@@ -11,8 +11,14 @@ import {
   resolveImport,
 } from "../../src/seal/caller-graph.ts";
 import { markShown, Shown } from "../../src/seal/coverage.ts";
+import {
+  ContentHashSchema,
+  DeltaNode,
+  FileDelta,
+} from "../../src/seal/graph.ts";
 import { mapSeal } from "../../src/seal/map.ts";
 import { Seal } from "../../src/seal/record.ts";
+import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { recheckSeal } from "../capture-fixtures.ts";
 import { writeText, writeTree } from "../effect-test.ts";
 import {
@@ -181,6 +187,69 @@ test("export signatures keep a function's head, an arrow's parameters, and other
   }
 });
 
+const NODE_ID = SealIdSchema.make("directorate-20260101000000-0b0b0b");
+
+/** A lineage node over `files` (path → content hash), with `exports` hashes and `imports` edges. */
+const node = (
+  files: Readonly<Record<string, string>>,
+  exports: Readonly<Record<string, string>>,
+  imports: Readonly<Record<string, readonly string[]>> = {}
+) =>
+  DeltaNode.make({
+    baseSha: "base",
+    depth: 0,
+    exports: Object.fromEntries(
+      Object.entries(exports).map(([p, h]) => [p, ContentHashSchema.make(h)])
+    ),
+    files: Object.fromEntries(
+      Object.entries(files).map(([p, h]) => [p, ContentHashSchema.make(h)])
+    ),
+    headSha: "head",
+    id: NODE_ID,
+    imports,
+    postImage: "commit",
+    root: NODE_ID,
+  });
+
+const BEFORE = node(
+  { "src/auth.ts": "a1", "src/db.ts": "d1", "src/ui.ts": "u1" },
+  { "src/auth.ts": "login(user)", "src/db.ts": "db", "src/ui.ts": "ui" },
+  { "src/db.ts": ["src/auth.ts"] }
+);
+
+test("an implementation-only edit to a callee moves no signature and stales no caller", () => {
+  assert.deepEqual(
+    node(
+      { "src/auth.ts": "a2", "src/db.ts": "d1", "src/ui.ts": "u1" },
+      { "src/auth.ts": "login(user)", "src/db.ts": "db", "src/ui.ts": "ui" },
+      { "src/db.ts": ["src/auth.ts"] }
+    ).deltaFrom(BEFORE),
+    FileDelta.make({
+      cached: ["src/db.ts", "src/ui.ts"],
+      callerStale: [],
+      dropped: [],
+      fresh: ["src/auth.ts"],
+      signatureMoved: [],
+    })
+  );
+});
+
+test("a callee removed from the change stales its unchanged caller", () => {
+  assert.deepEqual(
+    node(
+      { "src/db.ts": "d1", "src/ui.ts": "u1" },
+      { "src/db.ts": "db", "src/ui.ts": "ui" }
+    ).deltaFrom(BEFORE),
+    FileDelta.make({
+      cached: ["src/db.ts", "src/ui.ts"],
+      callerStale: ["src/db.ts"],
+      dropped: ["src/auth.ts"],
+      fresh: [],
+      signatureMoved: ["src/auth.ts"],
+    })
+  );
+});
+
 const AUTH = "export const login = (user: string) => user.length > 0\n";
 
 const DB =
@@ -250,27 +319,6 @@ const recheckAfterAuthEdit = Effect.fnUntraced(function* recheckAfterAuthEdit(
 
   return yield* recheckSeal({ ledger, owner: lead, prior: c1 });
 });
-
-test(
-  "an implementation-only edit to auth.ts keeps its unchanged caller db.ts and the unrelated ui.ts cached",
-  scopedReviewTest(function* implementationOnly() {
-    const c2 = yield* recheckAfterAuthEdit(
-      "export const login = (user: string) => user.length > 3\n"
-    );
-
-    assert.deepEqual(
-      [c2.cache.fresh, c2.cache.signatureMoved, c2.cache.callerStale],
-      [["src/auth.ts"], [], []]
-    );
-    assert.deepEqual(receipts(c2.seal), {
-      "src/auth.ts": ["unread"],
-      "src/db.ts": ["inherited"],
-      "src/ui.ts": ["inherited"],
-    });
-    assert.deepEqual(c2.kept, ["F1"]);
-    assert.deepEqual(c2.reopened, []);
-  })
-);
 
 test(
   "a signature-breaking edit to auth.ts marks its unchanged caller db.ts caller-stale and reopens its finding, while ui.ts stays cached",

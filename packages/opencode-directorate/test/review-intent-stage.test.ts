@@ -2,7 +2,7 @@ import { describe, test } from "bun:test";
 // Stage 0: formalizing the intent brief from what was stated and gathered, and the Adaptive Confidence Gate's rules.
 import assert from "node:assert/strict";
 
-import { Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { GitCommands, GitFailed } from "../src/platform/git/command.ts";
@@ -49,6 +49,10 @@ const context = (
     subsystems: [{ lines: 40, path: "src" }],
     ...over,
   });
+
+/** The brief's text as `seal.json` stores it. */
+const stored = (brief: IntentBrief | undefined) =>
+  brief && Schema.encodeSync(Schema.fromJsonString(IntentBrief))(brief);
 
 const request = (over: Partial<Stage0Request> = {}): Stage0Request => ({
   explicitBar: false,
@@ -273,7 +277,7 @@ test("[case:intent-formalize] formalize: stated claims stand; inferred ones fill
   );
 });
 
-test("formalize: a re-check carries the earlier brief and replaces only the fields it restates", () => {
+describe("formalize on a re-check", () => {
   const carried = IntentBrief.make({
     explicitExclusions: [IntentClaim.stated("docs")],
     goal: IntentClaim.stated("Did the fix land?"),
@@ -281,16 +285,66 @@ test("formalize: a re-check carries the earlier brief and replaces only the fiel
     unverifiableExternal: [],
   });
 
-  assert.deepEqual(formalize(request({ carried }), context()), carried);
+  test("nothing restated carries the earlier brief as stored", () => {
+    const brief = formalize(request({ carried }), context());
 
-  const restated = formalize(
-    request({ carried, stated: { goal: "New goal", request: "38f6517?" } }),
-    context()
-  );
+    assert.equal(
+      stored(brief),
+      JSON.stringify({
+        explicitExclusions: [{ provenance: "user-stated", text: "docs" }],
+        goal: { provenance: "user-stated", text: "Did the fix land?" },
+        inScope: [{ provenance: "user-stated", text: "src/a.ts" }],
+        unverifiableExternal: [],
+      })
+    );
+  });
 
-  assert.equal(restated?.goal.text, "New goal");
-  assert.deepEqual(restated?.explicitExclusions, carried.explicitExclusions);
-  assert.deepEqual(restated?.inScope, carried.inScope);
+  test("a restated goal replaces only the goal", () => {
+    const brief = formalize(
+      request({
+        carried,
+        stated: {
+          goal: "Did the fix stop the division by zero?",
+          request: "38f6517?",
+        },
+      }),
+      context()
+    );
+
+    assert.equal(
+      stored(brief),
+      JSON.stringify({
+        explicitExclusions: [{ provenance: "user-stated", text: "docs" }],
+        goal: {
+          provenance: "user-stated",
+          text: "Did the fix stop the division by zero?",
+        },
+        inScope: [{ provenance: "user-stated", text: "src/a.ts" }],
+        unverifiableExternal: [],
+      })
+    );
+  });
+
+  test("restated exclusions replace the carried ones and keep the rest", () => {
+    const brief = formalize(
+      request({
+        carried,
+        stated: { exclusions: ["tests"], risk_appetite: "blocking only" },
+      }),
+      context()
+    );
+
+    assert.equal(
+      stored(brief),
+      JSON.stringify({
+        explicitExclusions: [{ provenance: "user-stated", text: "tests" }],
+        goal: { provenance: "user-stated", text: "Did the fix land?" },
+        inScope: [{ provenance: "user-stated", text: "src/a.ts" }],
+        riskAppetite: { provenance: "user-stated", text: "blocking only" },
+        unverifiableExternal: [],
+      })
+    );
+  });
 });
 
 test("a re-check gates only what its own request states, not claims carried from the earlier review", () => {
@@ -342,6 +396,25 @@ test("referencedPaths finds plan and spec documents the request names", () => {
     ),
     ["docs/plan.md", "SPEC.rst", "notes.txt"]
   );
+});
+
+describe("the missing-bar bound", () => {
+  test("exactly 2,000 changed lines is large", () => {
+    assert.deepEqual(
+      kinds(gateFor(request(), context({ changedLines: 2000 }))),
+      ["missing-bar"]
+    );
+  });
+
+  test("exactly 60 changed files is large", () => {
+    assert.deepEqual(kinds(gateFor(request(), context({ changedFiles: 60 }))), [
+      "missing-bar",
+    ]);
+  });
+
+  test("59 changed files is not", () => {
+    assert.equal(gateFor(request(), context({ changedFiles: 59 })), undefined);
+  });
 });
 
 describe("the requester's focus", () => {
@@ -494,8 +567,36 @@ const stageWith = (layer: Layer.Layer<GitCommands>, sha: string) =>
 
 const firstSubjects = "commit 1; commit 2; commit 3";
 
-
 describe("intentStage through the Git port", () => {
+  test("a stated scope naming an unchanged file of a whole-file target is touched", async () => {
+    const whole = bareSeal({
+      baseSha: RANGE_BASE,
+      files: [
+        FileEntry.make({
+          added: 0,
+          path: "docs/guide.md",
+          removed: 0,
+          status: "unchanged",
+        }),
+        FileEntry.make({
+          added: 3,
+          path: "src/a.ts",
+          removed: 1,
+          status: "modified",
+        }),
+      ],
+      headSha: RANGE_HEAD,
+    });
+
+    const staged = await Effect.runPromise(
+      intentStage(whole, {
+        explicitBar: true,
+        stated: { in_scope: ["docs/guide.md"] },
+      }).pipe(Effect.provide(listing(1)))
+    );
+
+    assert.equal(staged.intentGate, undefined);
+  });
 
   test("exactly 200 commits are the whole range: a commit outside it conflicts", async () => {
     assert.deepEqual(await stageWith(listing(200), OUTSIDE), {
@@ -610,9 +711,7 @@ const paused = IntentGate.make({
   conflicts: [IntentConflict.make({ detail: "d", kind: "missing-bar" })],
 });
 
-
 describe("the seal result's next steps", () => {
-
   test("a panel the intent check paused is convened only after the requester confirms", () => {
     assert.deepEqual(
       lines(

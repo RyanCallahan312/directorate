@@ -2,8 +2,10 @@ import { describe, test } from "bun:test";
 // The intent brief: what the requester stated, frozen at sealing, and appended read-only to every worker assignment.
 import assert from "node:assert/strict";
 
-import { Result, Schema } from "effect";
+import { DateTime, Effect, FileSystem, Layer, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
+import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Directive } from "../../src/report/directive.ts";
 import {
   BRIEF_HEADING,
@@ -12,10 +14,19 @@ import {
   statedBrief,
   withFocus,
 } from "../../src/review/brief.ts";
+import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { openReview } from "../../src/seal/seal.ts";
+import {
+  loadPlugin,
+  makeHost,
+  newSession,
+} from "../dispatch-property-support.ts";
 import { runScoped } from "../effect-test.ts";
 import { emptyLedger, bareSeal } from "../fixtures.ts";
 import { harness, present, repo, sealOf, settled } from "../harness.ts";
 import type { ToolBeforeEvent } from "../harness.ts";
+import { runPromise } from "../logs.ts";
+import { memoryFileSystemLayer } from "../memory-fs.ts";
 import { add, readSealJson } from "../plugin-support.ts";
 
 const intent = {
@@ -276,72 +287,59 @@ test("[case:intent-brief-broadcast] every Auditor, Seat, and Compliance launch r
   );
 });
 
-test("a review sealed without an intent leaves assignments as the Liaison wrote them", async () => {
-  const { S, call, hooks } = await harness(repo());
-  const sealed = await call("directorate_seal", { target: { kind: "local" } });
-  assert.ok(!sealed.content.includes(BRIEF_HEADING));
-  const prompt = `seal: ${sealOf(sealed.content)}\nlens: correctness\nquestion: q`;
+const LEAD = SessionIdSchema.make("ses_brief-lead");
+const SEAL = SealIdSchema.make("directorate-20261201100000-b0b0b0");
+const START = DateTime.makeUnsafe("2026-12-01T10:00:00.000Z");
 
-  const event: ToolBeforeEvent = {
-    agent: "directorate_liaison",
-    id: "c1",
-    input: { agent: "directorate_auditor", description: "a", prompt },
-    sessionID: S("lead"),
-    tool: "subagent",
-  };
+test("a review sealed without an intent leaves assignments as the Liaison wrote them", () =>
+  runPromise(
+    Effect.gen(function* briefless() {
+      yield* TestClock.setTime(DateTime.toEpochMillis(START));
+      const fs = yield* FileSystem.FileSystem;
+      const host = yield* makeHost;
+      host.sessions.set(LEAD, newSession("directorate_liaison"));
+      const state = yield* fs.makeTempDirectoryScoped();
+      const plugin = yield* loadPlugin(host, state);
 
-  await present(hooks["tool.execute.before"])(event);
-  assert.equal(event.input?.["prompt"], prompt);
-});
+      yield* plugin.provide(
+        openReview(
+          SEAL,
+          Effect.succeed({
+            ledger: emptyLedger,
+            out: undefined,
+            seal: bareSeal({
+              budgetMinutes: 60,
+              createdAt: START,
+              deadline: DateTime.add(START, { hours: 1 }),
+              id: SEAL,
+              ownerSession: LEAD,
+            }),
+          })
+        )
+      );
+      yield* plugin.record(LEAD, SEAL);
 
-/** The coverage gate pushes back once on the unread regions; the second call files the Directive. */
-const fileDirective = async (
-  call: Awaited<ReturnType<typeof harness>>["call"],
-  seal: string
-) => {
-  await assert.rejects(
-    call("directorate_report", { seal }),
-    /Protocol hold \(Coverage\)/u
-  );
-  await call("directorate_report", { approach: "ok", seal });
-};
+      const prompt = `seal: ${SEAL}\nlens: correctness\nquestion: q`;
 
-test("a re-check carries the earlier brief, replacing only the intent fields it restates", async () => {
-  const { call } = await harness(repo());
+      const launch = {
+        agent: "directorate_liaison",
+        codemode: false,
+        id: CallIdSchema.make("c1"),
+        input: { agent: "directorate_auditor", description: "a", prompt },
+        sessionID: LEAD,
+        tool: "subagent",
+      };
 
-  const first = await call("directorate_seal", {
-    intent,
-    target: { kind: "local" },
-  });
+      yield* host.hook("execute.before", launch);
 
-  const earlier = sealOf(first.content);
-  await fileDirective(call, earlier);
-  const carried = await call("directorate_seal", { recheck: earlier });
-  const recheck = sealOf(carried.content);
-
-  for (const field of keyFields) {
-    assert.ok(carried.content.includes(field), `the re-check carries ${field}`);
-  }
-
-  const [before, after] = await Promise.all([
-    runScoped(readSealJson(earlier)),
-    runScoped(readSealJson(recheck)),
-  ]);
-
-  assert.deepEqual(after.brief, before.brief);
-  await fileDirective(call, recheck);
-
-  const restated = await call("directorate_seal", {
-    intent: { goal: "Did the fix stop the division by zero?" },
-    recheck,
-  });
-
-  const replaced = await runScoped(readSealJson(sealOf(restated.content)));
-  const brief = present(replaced.brief);
-  assert.equal(brief.goal.text, "Did the fix stop the division by zero?");
-  assert.deepEqual(
-    brief.explicitExclusions.map((c) => c.text),
-    intent.exclusions,
-    "fields the re-check does not restate carry over"
-  );
-});
+      assert.equal(launch.input.prompt, prompt);
+      assert.deepEqual(
+        (yield* plugin.load(SEAL)).children.map((c) => c.prompt),
+        [prompt],
+        "the launch was admitted and recorded as written"
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(TestClock.layer(), memoryFileSystemLayer))
+    )
+  ));

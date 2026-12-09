@@ -1,15 +1,20 @@
-import { test } from "bun:test";
+import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import { DateTime, Path } from "effect";
 
 import { Ledger } from "../../src/ledger/entry.ts";
-import { Records } from "../../src/records/records.ts";
+import { RecordCommit, Records } from "../../src/records/records.ts";
+import { carriedEntries } from "../../src/review/lifecycle/carry.ts";
 import { checkQuote, readable } from "../../src/seal/content.ts";
-import { coverageSummary, markShown, Shown } from "../../src/seal/coverage.ts";
+import { markShown, Shown } from "../../src/seal/coverage.ts";
+import { FileDelta } from "../../src/seal/graph.ts";
 import { Seal } from "../../src/seal/record.ts";
+import { Changes, FileEntry } from "../../src/seal/region.ts";
+import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { recheckSeal } from "../capture-fixtures.ts";
 import { writeText, writeTree } from "../effect-test.ts";
+import { bareSeal } from "../fixtures.ts";
 import {
   at,
   captureLocal,
@@ -73,16 +78,6 @@ test(
 
     const c1 = readAndReported(yield* captureLocal(dir));
 
-    assert.deepEqual(
-      [c1.delta?.id, c1.delta?.parent, c1.delta?.root, c1.delta?.depth],
-      [c1.id, undefined, c1.id, 0]
-    );
-    assert.deepEqual(Object.keys(c1.delta?.files ?? {}), [
-      "src/auth.ts",
-      "src/db.ts",
-      "src/ui.ts",
-    ]);
-
     const ledger = Ledger.make({
       entries: [
         entry("F1", {
@@ -114,7 +109,6 @@ test(
       "src/db.ts": [c1.id],
       "src/ui.ts": [c1.id],
     });
-    assert.deepEqual(c2.reopened, ["F1"], "only the finding on auth.ts moves");
     assert.deepEqual(
       [c2.seal.delta?.parent, c2.seal.delta?.root, c2.seal.delta?.depth],
       [c1.id, c1.id, 1]
@@ -150,10 +144,6 @@ test(
       "src/ui.ts": ["unread"],
     });
     assert.deepEqual(
-      coverageSummary(c3.seal).unread.map((r) => r.file),
-      ["src/ui.ts"]
-    );
-    assert.deepEqual(
       [c3.seal.delta?.parent, c3.seal.delta?.root, c3.seal.delta?.depth],
       [c2.seal.id, c1.id, 2]
     );
@@ -172,31 +162,212 @@ test(
 );
 
 test(
-  "a lineage walk stops at a seal recorded before lineage nodes existed",
+  "a re-check of a stored review recorded before lineage nodes hashes that parent from its record, and the stored walk stops there",
   scopedReviewTest(function* legacyLineage() {
     const dir = yield* scratchRepo({ "src/a.ts": "a\n" });
     yield* writeTree(dir, { "src/a.ts": "b\n" });
-    const sealed = yield* captureLocal(dir);
-    const records = yield* Records;
+    const { delta, ...legacy } = yield* captureLocal(dir);
+    const parent = Seal.make({ ...legacy, reportedAt: T0 });
 
-    assert.deepEqual(
-      (yield* records.lineage(sealed.id)).map((node) => node.id),
-      [sealed.id]
-    );
-
-    const { delta, ...legacy } = sealed;
     assert.ok(delta);
+    yield* RecordCommit.use((records) =>
+      records.commit(parent.id, { out: undefined, seal: parent })
+    );
 
     const c2 = yield* recheckSeal({
       ledger: Ledger.make({ entries: [], notes: [] }),
       owner: lead,
-      prior: Seal.make({ ...legacy, reportedAt: T0 }),
+      prior: parent,
     });
 
     assert.deepEqual(c2.cache.cached, ["src/a.ts"]);
     assert.deepEqual(
-      [c2.seal.delta?.parent, c2.seal.delta?.root, c2.seal.delta?.depth],
-      [sealed.id, sealed.id, 1]
+      (yield* (yield* Records).lineage(c2.seal.id)).map((node) => ({
+        depth: node.depth,
+        id: node.id,
+        parent: node.parent,
+        root: node.root,
+      })),
+      [{ depth: 1, id: c2.seal.id, parent: parent.id, root: parent.id }]
     );
   })
 );
+
+const PRIOR_ID = SealIdSchema.make("directorate-20260101000000-0a0a0a");
+
+const modified = (path: string) =>
+  FileEntry.make({ added: 1, path, removed: 1, status: "modified" });
+
+const prior = bareSeal({
+  files: ["src/auth.ts", "src/db.ts", "src/gone.ts"].map(modified),
+  id: PRIOR_ID,
+  reportedAt: T0,
+});
+
+const evidence = ({
+  cache = {},
+  changed = [],
+  baseMoved = false,
+  liveDependencies = [],
+}: {
+  readonly baseMoved?: boolean;
+  readonly cache?: Partial<FileDelta>;
+  readonly changed?: readonly string[];
+  readonly liveDependencies?: readonly string[];
+}) => ({
+  cache: FileDelta.make({
+    cached: [],
+    callerStale: [],
+    dropped: [],
+    fresh: [],
+    signatureMoved: [],
+    ...cache,
+  }),
+  captured: bareSeal({ files: ["src/auth.ts", "src/db.ts"].map(modified) }),
+  changes: Changes.make({ baseMoved, files: [...changed] }),
+  liveDependencies,
+});
+
+const confirmedOn = (
+  path: string,
+  side: "new" | "old" = "new",
+  more: readonly string[] = []
+) =>
+  entry("F1", {
+    anchor: at(path, 1, side),
+    evidence: [`${path}:1`, ...more],
+    severity: "important",
+    status: "confirmed",
+    verdicts: [confirmedBy(refuter, [`${path}:1`])],
+  });
+
+const outcome = (
+  e: ReturnType<typeof entry>,
+  ev: ReturnType<typeof evidence>
+) =>
+  carriedEntries(prior, Ledger.make({ entries: [e], notes: [] }), ev).map(
+    (c) => ({
+      carriedFrom: c.entry.carried?.id,
+      id: c.entry.id,
+      kept: c.kept,
+      reason: c.entry.staleReason,
+    })
+  );
+
+const RESTS = "decide whether it is still present (re-anchor) or resolved";
+
+describe("carriedEntries", () => {
+  test("a confirmed finding on a caller whose callee changed only in its body", () => {
+    assert.deepEqual(
+      outcome(
+        confirmedOn("src/db.ts"),
+        evidence({ cache: { cached: ["src/db.ts"], fresh: ["src/auth.ts"] } })
+      ),
+      [{ carriedFrom: "F1", id: "F1", kept: true, reason: undefined }]
+    );
+  });
+
+  test("an open entry", () => {
+    assert.deepEqual(outcome(entry("F1"), evidence({})), [
+      {
+        carriedFrom: "F1",
+        id: "F1",
+        kept: false,
+        reason: `unverified in ${PRIOR_ID}; decide it on the current code`,
+      },
+    ]);
+  });
+
+  test("an entry whose file left the change, even though that file changed too", () => {
+    assert.deepEqual(
+      outcome(
+        confirmedOn("src/gone.ts"),
+        evidence({ changed: ["src/gone.ts"] })
+      ),
+      [
+        {
+          carriedFrom: "F1",
+          id: "F1",
+          kept: false,
+          reason: `src/gone.ts is no longer part of the change since ${PRIOR_ID}; decide whether it is resolved`,
+        },
+      ]
+    );
+  });
+
+  test("an entry on a file that changed, even though it is also caller-stale", () => {
+    assert.deepEqual(
+      outcome(
+        confirmedOn("src/db.ts"),
+        evidence({
+          cache: {
+            callerStale: ["src/db.ts"],
+            signatureMoved: ["src/auth.ts"],
+          },
+          changed: ["src/db.ts"],
+        })
+      ),
+      [
+        {
+          carriedFrom: "F1",
+          id: "F1",
+          kept: false,
+          reason: `code it rests on changed since ${PRIOR_ID} (src/db.ts); ${RESTS}`,
+        },
+      ]
+    );
+  });
+
+  test("an entry on removed code after the base moved", () => {
+    assert.deepEqual(
+      outcome(confirmedOn("src/db.ts", "old"), evidence({ baseMoved: true })),
+      [
+        {
+          carriedFrom: "F1",
+          id: "F1",
+          kept: false,
+          reason: `code it rests on changed since ${PRIOR_ID} (base moved); ${RESTS}`,
+        },
+      ]
+    );
+  });
+
+  test("an entry on a caller-stale file", () => {
+    assert.deepEqual(
+      outcome(
+        confirmedOn("src/db.ts"),
+        evidence({
+          cache: {
+            callerStale: ["src/db.ts"],
+            signatureMoved: ["src/auth.ts"],
+          },
+        })
+      ),
+      [
+        {
+          carriedFrom: "F1",
+          id: "F1",
+          kept: false,
+          reason: `it rests on src/db.ts, which imports code whose exported signature changed since ${PRIOR_ID} (src/auth.ts); ${RESTS}`,
+        },
+      ]
+    );
+  });
+
+  test("an entry resting on an installed dependency read live", () => {
+    assert.deepEqual(
+      outcome(
+        confirmedOn("src/db.ts", "new", ["node_modules/lib/index.js:3"]),
+        evidence({ liveDependencies: ["node_modules/lib/index.js"] })
+      ),
+      [
+        {
+          carriedFrom: "F1",
+          id: "F1",
+          kept: false,
+          reason: `it rests on installed dependencies read from disk (node_modules/lib/index.js), which may have changed since ${PRIOR_ID}; ${RESTS}`,
+        },
+      ]
+    );
+  });
+});

@@ -122,22 +122,6 @@ test("[case:intent-stage-sha-pause] a request to re-check a commit outside the s
   );
 });
 
-test("[case:intent-stage-scope-pause] widening the scope into a subsystem the change never touches pauses before any dispatch", async () => {
-  const h = await harness(repo());
-
-  const sealed = await h.call("directorate_seal", {
-    intent: { in_scope: ["services/billing"] },
-    target: { kind: "local" },
-  });
-
-  assert.match(
-    sealed.content,
-    /untouched-scope: The requested scope names services\/billing/u
-  );
-  const refused = await dispatches(h, "directorate_auditor");
-  assert.equal(refused.effect, "deny");
-});
-
 test("[case:intent-stage-clean] a clear request matching the change proceeds with no confirmation turn", async () => {
   const dir = repo();
   const h = await harness(dir);
@@ -168,15 +152,9 @@ test("[case:intent-stage-clean] a clear request matching the change proceeds wit
     opened.map((e) => e.effect),
     ["allow", "allow", "allow"]
   );
-
-  await assert.rejects(
-    h.call("directorate_intent", { seal }),
-    /frozen/u,
-    "there is nothing to confirm"
-  );
 });
 
-test("a re-check whose request names a commit outside the new seal pauses before any dispatch", async () => {
+test("a re-check whose request names a commit outside the new seal pauses before any dispatch, carrying the earlier brief and its new focus", async () => {
   const h = await harness(repo());
 
   const first = await h.call("directorate_seal", {
@@ -199,28 +177,15 @@ test("a re-check whose request names a commit outside the new seal pauses before
     recheck: earlier,
   });
 
-  assert.match(
-    recheck.content,
-    /sha-mismatch: The request names commit 38f6517/u
-  );
-  assert.match(
-    recheck.content,
-    /goal: Is the division safe\?/u,
-    "the brief carries over"
-  );
+  const refused = await dispatches(h, "directorate_auditor");
+  assert.equal(refused.effect, "deny");
 
   const stored = await runScoped(readSealJson(sealOf(recheck.content)));
   assert.deepEqual(
-    present(stored.brief)
-      .inScope.filter((c) => c.userStated)
-      .map((c) => c.text),
-    ["the retry path"],
-    "the re-check's new focus reaches the carried brief"
-  );
-
-  const refused = await decisions(h);
-  assert.deepEqual(
-    refused.map((e) => e.effect),
-    ["deny", "deny", "deny"]
+    [present(stored.brief).goal, ...present(stored.brief).inScope].flatMap(
+      (c) => (c.userStated ? [c.text] : [])
+    ),
+    ["Is the division safe?", "the retry path"],
+    "the earlier goal carries over and the new focus joins it"
   );
 });

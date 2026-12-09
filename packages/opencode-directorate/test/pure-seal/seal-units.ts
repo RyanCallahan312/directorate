@@ -1,9 +1,9 @@
-import { afterEach, test } from "bun:test";
+import { afterEach, describe, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { DateTime, Effect, Option, Path, Schema } from "effect";
+import { DateTime, Effect, Option, Path, Result, Schema } from "effect";
 
 import { Actor } from "../../src/agents/agent.ts";
 import {
@@ -63,6 +63,7 @@ import {
 import { LineRef } from "../../src/seal/repo-path.ts";
 import { endsPair } from "../../src/seal/resolved-ends.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { PinnedEnds, TargetMismatch } from "../../src/seal/target-parity.ts";
 import { Target } from "../../src/seal/target.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
@@ -1068,4 +1069,58 @@ test("[case:map-export-evidence] the Change Map maps only changed files and labe
     ],
     "[assert:api-label-positive] an empty or unreadable export list is no public API, and an unchanged whole-file path is not a changed file"
   );
+});
+
+describe("PinnedEnds.parity", () => {
+  const earlier = PinnedEnds.make({
+    baseSha: "b1",
+    headSha: "h1",
+    postImage: "commit",
+    repo: "/repo",
+  });
+
+  test("the same ends", () => {
+    assert.deepEqual(
+      earlier.parity(PinnedEnds.make({ ...earlier })),
+      Result.succeed("same")
+    );
+  });
+
+  test("a head that moved", () => {
+    assert.deepEqual(
+      earlier.parity(PinnedEnds.make({ ...earlier, headSha: "h2" })),
+      Result.succeed("advanced")
+    );
+  });
+
+  test("a base that moved", () => {
+    assert.deepEqual(
+      earlier.parity(PinnedEnds.make({ ...earlier, baseSha: "b2" })),
+      Result.succeed("advanced")
+    );
+  });
+
+  test("another repository", () => {
+    assert.deepEqual(
+      earlier.parity(PinnedEnds.make({ ...earlier, repo: "/other" })),
+      Result.fail(
+        new TargetMismatch({
+          message:
+            "The re-check target is in /other, not /repo. Start a new review instead.",
+        })
+      )
+    );
+  });
+
+  test("a working tree after a commit", () => {
+    assert.deepEqual(
+      earlier.parity(PinnedEnds.make({ ...earlier, postImage: "worktree" })),
+      Result.fail(
+        new TargetMismatch({
+          message:
+            "The earlier review sealed a commit; this target seals the working tree. Its reads and findings cannot carry across: start a new review instead.",
+        })
+      )
+    );
+  });
 });
