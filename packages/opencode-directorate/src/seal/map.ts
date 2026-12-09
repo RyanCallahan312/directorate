@@ -19,6 +19,7 @@ import { riskSurfaces } from "#review/routing.ts";
 import type { Seal } from "#seal/record.ts";
 import { regionExcerpts } from "#seal/region-page.ts";
 import { FileStatusSchema } from "#seal/region.ts";
+import { pathArea } from "#seal/repo-path.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
 
 const paths = Schema.Array(Schema.String);
@@ -150,12 +151,6 @@ const listed = (names: readonly string[], limit = LISTED_PATHS) =>
     ? `${names.slice(0, limit).join(", ")} and ${names.length - limit} more`
     : names.join(", ");
 
-const clusterName = (path: string) => {
-  const dirs = path.split("/").slice(0, -1);
-
-  return dirs.length ? dirs.slice(0, 2).join("/") : ".";
-};
-
 const fileRisk = (
   lines: number,
   surfaces: number,
@@ -234,17 +229,18 @@ const chunked = (files: readonly MapFile[]) => {
  * files in risk order and are themselves ranked by total risk.
  */
 export const mapSeal = (seal: Seal) => {
-  const changed = new Set(seal.files.map((f) => f.path));
+  const changedFiles = seal.files.filter((f) => f.isChanged);
+  const changed = new Set(changedFiles.map((f) => f.path));
   const edges = edgesOf(seal, changed);
   const callersOf = Map.groupBy(edges, (e) => e.callee);
   const regionsOf = Map.groupBy(seal.regions, (r) => r.file);
 
-  const files = seal.files
+  const files = changedFiles
     .map((f) => {
       const callers = (callersOf.get(f.path) ?? []).map((e) => e.caller);
 
       const surfaces = riskSurfaces(f.path);
-      const publicApi = seal.delta?.exports?.[f.path] !== undefined;
+      const publicApi = seal.delta?.declaresExports(f.path) ?? false;
 
       return MapFile.make({
         added: f.added,
@@ -266,7 +262,7 @@ export const mapSeal = (seal: Seal) => {
     })
     .toSorted(byRisk((f) => f.path));
 
-  const clusters = [...Map.groupBy(files, (f) => clusterName(f.path))]
+  const clusters = [...Map.groupBy(files, (f) => pathArea(f.path))]
     .flatMap(([name, grouped]) =>
       chunked(grouped).map((chunk, index, all) => ({
         files: chunk,

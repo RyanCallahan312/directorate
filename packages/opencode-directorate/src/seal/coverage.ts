@@ -36,14 +36,15 @@ export const coverageSummary = (seal: Seal) => {
   );
 
   const read = seal.regions.filter((r) => r.isRead);
+  const inherited = read.filter((r) => r.isInherited);
   const unread = seal.regions.filter((r) => r.awaitsOwnerReview);
 
   return {
     assessed: assessed.length,
     contextLimited: unread.filter((r) => r.isPartiallyRead),
     excluded: seal.files.filter((f) => f.isChanged && f.excluded),
-    fresh: read.filter((r) => r.isFreshRead).length,
-    inherited: read.filter((r) => r.isInherited),
+    fresh: read.length - inherited.length,
+    inherited,
     read: read.length,
     skimmed,
     skipped,

@@ -40,6 +40,7 @@ export type { DoorReview, DoorStepError, Opened } from "#seal/sessions.ts";
 
 export {
   ChangeMaps,
+  DISTILL_LINES,
   mapSeal,
   renderChangeMap,
   riskiestHunks,

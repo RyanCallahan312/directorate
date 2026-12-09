@@ -1,3 +1,7 @@
+import { Option } from "effect";
+
+import { normalizeRelativePosixPath } from "#seal/repo-path.ts";
+
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 
 const STATIC_IMPORT =
@@ -52,20 +56,6 @@ export const importSpecifiers = (text: string) => [
   ),
 ];
 
-const normalized = (segments: readonly string[]) => {
-  const out: string[] = [];
-
-  for (const segment of segments) {
-    if (segment === "..") {
-      out.pop();
-    } else if (segment !== "." && segment !== "") {
-      out.push(segment);
-    }
-  }
-
-  return out.join("/");
-};
-
 /** The sealed file a relative specifier imported from `from` names, if any; package and alias imports resolve to none. */
 export const resolveImport = (
   from: string,
@@ -76,10 +66,15 @@ export const resolveImport = (
     return;
   }
 
-  const base = normalized([
-    ...from.split("/").slice(0, -1),
-    ...specifier.split("/"),
-  ]);
+  const base = Option.getOrUndefined(
+    normalizeRelativePosixPath(
+      [...from.split("/").slice(0, -1), specifier].join("/")
+    )
+  );
+
+  if (base === undefined) {
+    return;
+  }
 
   const emitted = SOURCE_FOR_EMITTED.flatMap(([pattern, sources]) =>
     pattern.test(base) ? sources.map((ext) => base.replace(pattern, ext)) : []
@@ -126,17 +121,45 @@ const upTo = (
   return text;
 };
 
-const statementAt = (lines: readonly string[], start: number) =>
-  upTo(
-    lines.slice(start, start + STATEMENT_MAX_LINES).join("\n"),
+/** The statement starting at `start`, and whether it ended within the line limit or at the end of the file. */
+const statementAt = (lines: readonly string[], start: number) => {
+  const window = lines.slice(start, start + STATEMENT_MAX_LINES).join("\n");
+
+  const statement = upTo(
+    window,
     (text, at, depth) =>
       depth <= 0 &&
       (text.startsWith(";", at) ||
         (text.startsWith("\n", at) && !matchesAt(CONTINUATION, text, at)))
   );
 
+  return {
+    complete:
+      statement !== window || start + STATEMENT_MAX_LINES >= lines.length,
+    text: statement,
+  };
+};
+
+const BODY_FOLLOWS = /[\w$)\]}>]$/u;
+const TYPE_KEYWORD = /\b(?:as|extends|infer|is|keyof|satisfies)$/u;
+
+/** Whether a top-level brace after `head` opens a body rather than an object type. */
+const opensBody = (head: string) => {
+  const before = head.trimEnd();
+
+  return BODY_FOLLOWS.test(before) && !TYPE_KEYWORD.test(before);
+};
+
+/**
+ * A function declaration's head: the statement before the top-level brace that opens its body. A brace after `:`,
+ * `|`, `&`, `<` or a type keyword opens an object type, so a head with no body brace is kept whole.
+ */
 const functionHead = (statement: string) =>
-  upTo(statement, (text, at, depth) => depth === 0 && text.startsWith("{", at));
+  upTo(
+    statement,
+    (text, at, depth) =>
+      depth === 0 && text.startsWith("{", at) && opensBody(text.slice(0, at))
+  );
 
 const bindingHead = (statement: string) => {
   const binding = upTo(
@@ -176,9 +199,12 @@ const signatureOf = (statement: string) => {
 export const exportSignatures = (text: string) => {
   const lines = text.split("\n");
 
-  return lines
-    .flatMap((line, i) =>
-      EXPORT_LINE.test(line) ? [signatureOf(statementAt(lines, i))] : []
-    )
-    .toSorted();
+  const statements = lines.flatMap((line, i) =>
+    EXPORT_LINE.test(line) ? [statementAt(lines, i)] : []
+  );
+
+  // Why: a statement cut off at the line limit can hide a changed member, so the whole file stands in for its exports.
+  return statements.every((s) => s.complete)
+    ? statements.map((s) => signatureOf(s.text)).toSorted()
+    : [text];
 };

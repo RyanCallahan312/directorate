@@ -2,7 +2,8 @@ import { Effect, Option, Schema, SchemaTransformation } from "effect";
 
 import { failInvalidSchemaValue } from "#platform/stored.ts";
 
-const normalizeRelativePosixPath = (input: string) => {
+/** A relative POSIX path without `.` or empty segments, or none when it is absolute or climbs above its root. */
+export const normalizeRelativePosixPath = (input: string) => {
   const trimmed = input.trim();
   const parts: string[] = [];
 
@@ -23,6 +24,13 @@ const normalizeRelativePosixPath = (input: string) => {
   }
 
   return Option.some(parts.join("/"));
+};
+
+/** The area a repository path groups under: its first two directories, or `.` for a file at the root. */
+export const pathArea = (path: string) => {
+  const dirs = path.split("/").slice(0, -1);
+
+  return dirs.length ? dirs.slice(0, 2).join("/") : ".";
 };
 
 export const RepoScope = Schema.String.pipe(

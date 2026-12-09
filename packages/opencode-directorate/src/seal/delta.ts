@@ -8,7 +8,7 @@ import {
   resolveImport,
 } from "#seal/caller-graph.ts";
 import { sealedFile } from "#seal/content.ts";
-import { ContentHashSchema, DeltaNode } from "#seal/graph.ts";
+import { ContentHashSchema, DeltaNode, unreadExports } from "#seal/graph.ts";
 import type { Seal } from "#seal/record.ts";
 
 const SIGNATURE_MAX_CHARS = 1024 * 1024;
@@ -55,7 +55,7 @@ const callerGraph = Effect.fnUntraced(function* callerGraph(seal: Seal) {
       if (text === undefined || text.length > SIGNATURE_MAX_CHARS) {
         // Why: a file whose exports cannot be read never proves its signature unchanged.
         return {
-          exports: ContentHashSchema.make(`unread:${seal.id}:${f.path}`),
+          exports: unreadExports(seal.id, f.path),
           imports: [],
           path: f.path,
         };
@@ -85,44 +85,44 @@ const callerGraph = Effect.fnUntraced(function* callerGraph(seal: Seal) {
 });
 
 /** The seal's node in its re-check lineage, following `parent` when the seal re-checks it. */
-export const deltaNodeOf = Effect.fn("Directorate.deltaNode")(
-  function* deltaNodeOf(seal: Seal, parent?: Seal) {
-    const lineage = parent?.delta;
-    const { exports, imports } = yield* callerGraph(seal);
+const deltaNodeOf = Effect.fn("Directorate.deltaNode")(function* deltaNodeOf(
+  seal: Seal,
+  parent?: Seal
+) {
+  const lineage = parent?.delta;
+  const { exports, imports } = yield* callerGraph(seal);
 
-    return DeltaNode.make({
-      baseSha: seal.baseSha,
-      depth: parent ? (lineage?.depth ?? 0) + 1 : 0,
-      exports,
-      files: yield* fileHashes(seal),
-      imports,
-      headSha: seal.headSha,
-      id: seal.id,
-      parent: parent?.id,
-      postImage: seal.postImage,
-      root: lineage?.root ?? parent?.id ?? seal.id,
-    });
-  }
-);
+  return DeltaNode.make({
+    baseSha: seal.baseSha,
+    depth: parent ? (lineage?.depth ?? 0) + 1 : 0,
+    exports,
+    files: yield* fileHashes(seal),
+    imports,
+    headSha: seal.headSha,
+    id: seal.id,
+    parent: parent?.id,
+    postImage: seal.postImage,
+    root: lineage?.root ?? parent?.id ?? seal.id,
+  });
+});
 
-/** The captured seal with its lineage node recorded before any reader is admitted. */
+/** The captured seal with its lineage node recorded before any reader is admitted, and that node. */
 export const withDeltaNode = (seal: Seal, parent?: Seal) =>
   deltaNodeOf(seal, parent).pipe(
-    Effect.map((delta) =>
-      seal.withContainment(seal.containment.withDelta(delta))
-    )
+    Effect.map((node) => ({
+      node,
+      seal: seal.withContainment(seal.containment.withDelta(node)),
+    }))
   );
 
 /**
- * How `seal` differs from `parent` file by file and through caller edges; a parent recorded before lineage nodes or
+ * How a node differs from `parent` file by file and through caller edges; a parent recorded before lineage nodes or
  * signatures existed is hashed from its record.
  */
 export const fileDelta = Effect.fn("Directorate.fileDelta")(function* fileDelta(
-  seal: Seal,
+  node: DeltaNode,
   parent: Seal
 ) {
-  const node = seal.delta ?? (yield* deltaNodeOf(seal, parent));
-
   const before =
     parent.delta?.exports === undefined
       ? yield* deltaNodeOf(parent)

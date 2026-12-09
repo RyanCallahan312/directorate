@@ -75,8 +75,8 @@
       "color": "#2f8f5b",
       "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: iterate, standard, deep-audit. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
       "system": {
-        "length": 20810,
-        "sha256": "867b249fdd449380eb4a1d39594ce45ca4f6ff28b0d1df4e4eeade0355132667"
+        "length": 21631,
+        "sha256": "5dc1d5933ac5288799826f10afc11c2f84ba5d562673c9132dad8d8cad850bf7"
       }
     },
     {

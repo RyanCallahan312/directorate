@@ -52,7 +52,12 @@ export class IntentBrief extends Schema.Class<
   references: Schema.optional(Schema.Array(Schema.String)),
   riskAppetite: Schema.optional(IntentClaim),
   unverifiableExternal: Schema.Array(Schema.String),
-}) {}
+}) {
+  /** Whether the requester's statement is already this brief's goal or one of its scope claims. */
+  states(text: string) {
+    return [this.goal, ...this.inScope].some((c) => c.text === text.trim());
+  }
+}
 
 export const IntentConflictKindSchema = Schema.Literals([
   "sha-mismatch",
@@ -152,11 +157,8 @@ const statedOne = (text: string | undefined) =>
 const GENERIC_GOAL = "Find defects the sealed change introduces";
 
 /** Formalize what the requester stated, or nothing when they stated nothing. */
-export const statedBrief = (
-  stated: StatedIntent | undefined,
-  question: string | undefined
-) => {
-  const goal = statedOne(stated?.goal) ?? statedOne(question);
+export const statedBrief = (stated: StatedIntent | undefined) => {
+  const goal = statedOne(stated?.goal);
   const inScope = statedAll(stated?.in_scope);
   const explicitExclusions = statedAll(stated?.exclusions);
   const riskAppetite = statedOne(stated?.risk_appetite);
@@ -184,6 +186,34 @@ export const statedBrief = (
   });
 };
 
+/**
+ * Add the requester's focus to a brief: their goal when they stated none, otherwise one more area they asked to
+ * cover, so a focus given beside a goal is kept as a second statement.
+ */
+export const withFocus = (
+  brief: IntentBrief | undefined,
+  focus: string | undefined
+) => {
+  const claim = statedOne(focus);
+
+  if (!claim || brief?.states(claim.text)) {
+    return brief;
+  }
+
+  if (!brief) {
+    return IntentBrief.make({
+      explicitExclusions: [],
+      goal: claim,
+      inScope: [],
+      unverifiableExternal: [],
+    });
+  }
+
+  return brief.goal.userStated
+    ? IntentBrief.make({ ...brief, inScope: [...brief.inScope, claim] })
+    : IntentBrief.make({ ...brief, goal: claim });
+};
+
 /** Apply the requester's answer to a paused brief: each field they answered replaces the recorded one as user-stated. */
 export const amendBrief = (brief: IntentBrief, answer: StatedIntent) =>
   IntentBrief.make({
@@ -204,26 +234,27 @@ export const amendBrief = (brief: IntentBrief, answer: StatedIntent) =>
 const listed = (items: readonly IntentClaim[]) =>
   items.map((c) => c.tagged).join("; ");
 
+/** The brief's stated rows after its goal, each as `label: value`, leaving out empty ones. */
 const briefRows = (brief: IntentBrief) =>
-  [
-    ["in scope", listed(brief.inScope)],
-    ["excluded", listed(brief.explicitExclusions)],
-    ["risk appetite", brief.riskAppetite?.tagged],
-    ["expected target", brief.expectedTarget?.tagged],
-    ["unverifiable external", brief.unverifiableExternal.join("; ")],
-    ["references", brief.references?.join("; ")],
-  ] as const;
+  (
+    [
+      ["in scope", listed(brief.inScope)],
+      ["excluded", listed(brief.explicitExclusions)],
+      ["risk appetite", brief.riskAppetite?.tagged],
+      ["expected target", brief.expectedTarget?.tagged],
+      ["unverifiable external", brief.unverifiableExternal.join("; ")],
+      ["references", brief.references?.join("; ")],
+    ] as const
+  ).flatMap(([label, value]) => (value ? [`${label}: ${value}`] : []));
 
 export const BRIEF_HEADING = "[intent brief · read-only · frozen at sealing]";
 
-/** The block The Directorate appends to every worker assignment: the brief alone, never the dossier. */
+/** The brief as every worker receives it: the brief alone, never the dossier. */
 export const briefBlock = (brief: IntentBrief) =>
   [
     BRIEF_HEADING,
     `goal: ${brief.goal.tagged}`,
-    ...briefRows(brief).flatMap(([label, value]) =>
-      value ? [`${label}: ${value}`] : []
-    ),
+    ...briefRows(brief),
     "This is the requester's intent as recorded at sealing. It bounds where you look; it is not evidence and names no findings. Do not file entries about excluded areas. Claims marked (inferred) are The Directorate's reading, not the requester's words.",
   ].join("\n");
 
@@ -232,12 +263,7 @@ export const withBrief = (prompt: string, brief: IntentBrief) =>
 
 /** The one-line readback in the Directive's heading. */
 export const briefReadback = (brief: IntentBrief) =>
-  [
-    `Intent: ${brief.goal.tagged}`,
-    ...briefRows(brief).flatMap(([label, value]) =>
-      value ? [`${label}: ${value}`] : []
-    ),
-  ].join(" · ");
+  [`Intent: ${brief.goal.tagged}`, ...briefRows(brief)].join(" · ");
 
 const conflictLine = (c: IntentConflict) => `- ${c.kind}: ${c.detail}`;
 

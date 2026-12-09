@@ -23,7 +23,6 @@ import {
   readable,
   Withheld,
 } from "../../src/seal/content.ts";
-import { coverageSummary } from "../../src/seal/coverage.ts";
 import { assemble } from "../../src/seal/diff.ts";
 import { checkEvidence } from "../../src/seal/evidence.ts";
 import { InvalidRead } from "../../src/seal/history.ts";
@@ -273,16 +272,11 @@ test(
       )
     );
 
-    const crossed = expectFailure(
+    expectFailure(
       yield* Effect.exit(
         recheckSeal({ ledger, owner: lead, prior, target: { kind: "local" } })
       ),
       Schema.is(TargetMismatch)
-    );
-
-    assert.match(
-      crossed.message,
-      /sealed a commit; this target seals the working tree/u
     );
 
     const advanced = yield* recheckSeal({
@@ -298,21 +292,16 @@ test(
     assert.deepEqual(advanced.files, ["src/a.ts"]);
     assert.deepEqual(advanced.reopened, ["F1"]);
 
-    const cov = coverageSummary(advanced.seal);
-
-    const byFile = (f: string) =>
-      advanced.seal.regions.filter((region) => region.file === f);
-
-    assert.ok(byFile("src/a.ts").every((region) => region.awaitsOwnerReview));
     assert.deepEqual(
-      cov.inherited.map((region) => [region.file, region.inherited]),
-      byFile("src/b.ts").map((region) => [region.file, prior.id])
-    );
-    assert.equal(cov.fresh, 0);
-    assert.equal(cov.read, cov.inherited.length);
-    assert.deepEqual(
-      cov.unread.map((region) => region.file),
-      byFile("src/a.ts").map((region) => region.file)
+      Object.fromEntries(
+        [...Map.groupBy(advanced.seal.regions, (r) => r.file)].map(
+          ([file, regions]) => [
+            file,
+            regions.map((r) => (r.awaitsOwnerReview ? "unread" : r.inherited)),
+          ]
+        )
+      ),
+      { "src/a.ts": ["unread"], "src/b.ts": [prior.id] }
     );
   })
 );

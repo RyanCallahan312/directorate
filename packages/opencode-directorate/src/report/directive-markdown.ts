@@ -81,7 +81,7 @@ const headingLines = (
     out.push(gateReadback(seal.intentGate));
   }
 
-  if (question && question !== seal.brief?.goal.text) {
+  if (question && !seal.brief?.states(question)) {
     out.push(`Focus: ${question}`);
   }
 

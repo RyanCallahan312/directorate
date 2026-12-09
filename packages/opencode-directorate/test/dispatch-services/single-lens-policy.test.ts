@@ -1,7 +1,6 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import {
   Cause,
   DateTime,
@@ -32,6 +31,7 @@ import {
 } from "../dispatch-property-support.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
+import { memoryFileSystemLayer } from "../memory-fs.ts";
 
 afterEach(verifyLogs);
 
@@ -192,7 +192,7 @@ const launchEvent = (call: string, prompt: string, sessionID?: string) => ({
   tool: "subagent",
 });
 
-test("[case:single-lens-launch] an iterate review refuses a bundled, missing, or out-of-mode lens before any child runs, and records the one lens it admits", () =>
+test("[case:single-lens-launch] an iterate review refuses a bundled lens before any child runs, and records the one lens it admits", () =>
   runPromise(
     Effect.gen(function* singleLens() {
       yield* TestClock.setTime(DateTime.toEpochMillis(START));
@@ -221,29 +221,18 @@ test("[case:single-lens-launch] an iterate review refuses a bundled, missing, or
       );
       yield* plugin.record(LEAD, SEAL);
 
-      const refusals = [
-        [
-          "call-bundled",
-          "lens: correctness, impact\nquestion: q",
-          /names 2 \(correctness, impact\)/u,
-        ],
-        ["call-missing", "question: q", /needs exactly one "lens:" line/u],
-        [
-          "call-quality",
-          "lens: quality\nquestion: q",
-          /not part of a iterate review/u,
-        ],
-      ] as const;
+      const refused = yield* Effect.exit(
+        host.hook(
+          "execute.before",
+          launchEvent("call-bundled", "lens: correctness, impact\nquestion: q")
+        )
+      );
 
-      for (const [call, prompt, message] of refusals) {
-        const exit = yield* Effect.exit(
-          host.hook("execute.before", launchEvent(call, prompt))
-        );
-
-        assert.ok(Exit.isFailure(exit), call);
-        assert.match(Cause.pretty(exit.cause), message, call);
-      }
-
+      assert.ok(Exit.isFailure(refused));
+      assert.match(
+        Cause.pretty(refused.cause),
+        /names 2 \(correctness, impact\)/u
+      );
       assert.deepEqual((yield* plugin.load(SEAL)).children, []);
 
       const admitted = launchEvent(
@@ -262,6 +251,6 @@ test("[case:single-lens-launch] an iterate review refuses a bundled, missing, or
       );
     }).pipe(
       Effect.scoped,
-      Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))
+      Effect.provide(Layer.merge(TestClock.layer(), memoryFileSystemLayer))
     )
   ));

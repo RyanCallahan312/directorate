@@ -44,7 +44,7 @@ export const hostDirectory = Effect.serviceOption(Host).pipe(
 const SealRequestSchema = Schema.Struct({
   budgetMinutes: Schema.optional(Schema.Finite),
   id: Schema.optional(SealIdSchema),
-  intent: Schema.optional(Stage0RequestSchema),
+  intent: Stage0RequestSchema,
   lensesOff: Schema.optional(Schema.Array(Schema.String)),
   mode: ModeSchema,
   owner: Schema.optionalKey(Actor),
@@ -99,11 +99,9 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
           beforeCapture
         );
 
-        const captured = yield* withDeltaNode(sealed);
+        const { seal: captured } = yield* withDeltaNode(sealed);
 
-        const seal = input.intent
-          ? yield* intentStage(captured, input.intent)
-          : captured;
+        const seal = yield* intentStage(captured, input.intent);
 
         return { ledger: emptyLedger, out: seal, seal };
       }).pipe(

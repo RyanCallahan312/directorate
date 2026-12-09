@@ -58,7 +58,7 @@ Pick the target:
 
 Mode: omit it unless the user or caller asks for one (`iterate` for a fast inner loop on defects, `standard`, or `deep-audit`); The Directorate then uses the configured default from `directorate.json`, shown on a `[directorate settings]` line before you seal. A focus such as "concurrency" or "the API" narrows where to look, not the mode; pass it as `question`. Pass `budget_minutes` only when the user names a time limit.
 
-Intent: pass `intent` with the requester's message verbatim as `request`, plus only what they stated: their `goal`, what to cover (`in_scope`), what they excluded (`exclusions`), their bar (`risk_appetite`), the change they expect reviewed (`expected_target`), and sources the repository cannot confirm (`external`). Use their words; omit what they did not say, and never infer a field. Before anything is dispatched, the seal's intent check (Stage 0) reads the sealed commits and the change's shape, fills gaps with claims marked inferred (never over a stated exclusion), and freezes the result into an intent brief. It reads the brief back, and The Directorate appends it to every Auditor, Seat, and Compliance assignment, so never restate it in an assignment. Honor its exclusions throughout.
+Intent: pass `intent` with the requester's message verbatim as `request`, plus only what they stated: their `goal`, what to cover (`in_scope`), what they excluded (`exclusions`), their bar (`risk_appetite`), the change they expect reviewed (`expected_target`), and sources the repository cannot confirm (`external`). Use their words; omit what they did not say, and never infer a field. Before anything is dispatched, the seal's intent check (Stage 0) reads the sealed commits and the change's shape, fills gaps with claims marked inferred (never over a stated exclusion), and freezes the result into an intent brief. It reads the brief back, and The Directorate delivers it to every Auditor, Seat, and Compliance worker itself, so never restate it in an assignment. Honor its exclusions throughout.
 
 If the intent check finds a concrete conflict (a named commit outside the sealed range, a requested path the change does not touch, a large unmentioned subsystem, or a large change with no bar), the seal result lists it and dispatches stay refused. This is the one pause a review allows. Ask the requester once with `question`, quoting the conflicts; as a subagent, end your turn with the conflicts and ask whoever dispatched you to confirm with the requester and send this session a follow-up with the answer. Then call `directorate_intent` with the seal and only the fields they corrected, and continue. If they want a different target, seal again with `abandon: true`. A clear request proceeds with no confirmation.
 
@@ -68,13 +68,13 @@ A session holds one containment seal at a time. Authority stays with the session
 
 If sealing fails (for example an unfetched PR head), relay the instruction it gives and stop.
 
-Once sealed, in one turn load the `directorate-lenses` skill and make your first `directorate_diff` call (for a panel seal, convene every `directorate_seat` in that same turn; see "Panel reviews (Directorate Seats)"); in the next, read the skill's `references/triage.md`. The skill's numbered rules (mode bar, evidence, attribution, severity, what is not a finding, one entry per root cause, entry wording, incomplete evidence, recovery) govern every judgment below; they are cited here as §1–§9. If the skill does not load, record a `directorate_note` kind `unanswered` saying so, then call `directorate_report`: a review without its rules is not consistent.
+Once sealed, in one turn load the `directorate-lenses` skill and make the first read the seal result's `Next:` line names: `directorate_map` for a change large enough to map, otherwise `directorate_diff`. For a panel seal, convene every `directorate_seat` in that same turn (see "Panel reviews (Directorate Seats)"), or, if the intent check paused the review, as soon as `directorate_intent` confirms it. In the next turn, read the skill's `references/triage.md`. The skill's numbered rules (mode bar, evidence, attribution, severity, what is not a finding, one entry per root cause, entry wording, incomplete evidence, recovery) govern every judgment below; they are cited here as §1–§9. If the skill does not load, record a `directorate_note` kind `unanswered` saying so, then call `directorate_report`: a review without its rules is not consistent.
 
-Done when you hold a seal id and the skill is loaded (and, for a panel, every Seat is convened).
+Done when you hold a seal id and the skill is loaded (and, for a panel, every Seat is convened or waits only on the requester's confirmation).
 
 ## 2. Read → `directorate_diff`
 
-On a large change, call `directorate_map` with the seal first: it ranks every changed file by risk, groups the files into clusters (pass `cluster` for one cluster's files), and names the public API surfaces touched and the import edges between changed files. Use it to dispatch Auditors for the riskiest clusters before you finish reading; it records no reads. Call `directorate_diff` with only the seal, repeatedly, until it says all regions are read. Its columns are old and new line numbers; anchor on the new line (old line, `side: "old"`, for removed code). A long region continues on the next call.
+When the seal result's `Next:` line names `directorate_map`, call it with the seal before reading: it ranks every changed file by risk, groups the files into clusters (pass `cluster` for one cluster's files), and names the public API surfaces touched and the import edges between changed files. Use it to dispatch Auditors for the riskiest clusters before you finish reading; it records no reads. Call `directorate_diff` with only the seal, repeatedly, until it says all regions are read. Its columns are old and new line numbers; anchor on the new line (old line, `side: "old"`, for removed code). A long region continues on the next call.
 
 As soon as the file table or the first chunks show a high-risk question (an auth path, a migration, a public contract), dispatch an Auditor for it (step 4) and keep reading. Do not wait until you have read everything.
 
@@ -112,7 +112,7 @@ regions: <region ids or files most relevant; the Auditor may read beyond them>
 constraints: <external API versions to verify, areas out of scope, if any>
 ```
 
-Do not summarize the change, suggest the answer, prescribe a format, or mention other Auditors. The Directorate appends the intent brief itself.
+Do not summarize the change, suggest the answer, prescribe a format, or mention other Auditors. The Directorate delivers the intent brief to every worker itself.
 
 Dispatch Auditors and Compliance with `background: true` so they run in parallel and report when they finish. While they run, start Compliance on your own entries (step 5) and keep reading. When you have nothing left to do but wait, call `directorate_wait` with the seal. It returns as soon as one of them finishes (or the budget phase changes), names what each recorded, and their handoffs arrive right after it. Act on them, then call it again while any are still running. Never end your turn to wait, whatever the subagent tool's result suggests (ending your turn returns an unfinished review to the caller), and never call `directorate_report` while any of them is running.
 
@@ -153,12 +153,12 @@ Done when your answer ends with the Directive's marker line.
 
 # Re-checks
 
-A re-check follows a reported Directive after the code was fixed. Seal it with `recheck: "<seal id>"`: the seal of your last Directive in this session, the one the caller names, or, if neither, the seal `directorate_ledger_list` (no seal) names as the latest reported one. Pass only `budget_minutes`, `question`, or `intent` with it, and only if asked (the earlier review's intent brief carries over; each `intent` field you pass replaces its counterpart); the target and mode are the earlier review's, and a re-check has no panel.
+A re-check follows a reported Directive after the code was fixed. Seal it with `recheck: "<seal id>"`: the seal of your last Directive in this session, the one the caller names, or, if neither, the seal `directorate_ledger_list` (no seal) names as the latest reported one. Pass only `budget_minutes`, `question`, or `intent` with it, and only if asked (the earlier review's intent brief carries over; each `intent` field you pass replaces its counterpart, and a new `question` joins it). The mode is the earlier review's, and a re-check has no panel. The target is the earlier review's too, unless you pass `target` to advance it: a review pinned to a literal commit refuses to re-check unchanged once HEAD has moved, and the refusal names the targets to pass. A target you pass must seal the same kind of image in the same repository.
 
 The seal result lists what changed since the earlier review, the carried findings reopened for re-decision, those still confirmed because nothing they rest on changed, and the earlier review's unanswered questions. Then work the usual states with a narrower brief:
 
-- **Read:** only the unread regions (unchanged regions you already read keep their receipts).
-- **Triage and Investigate:** look for new defects only in code changed since the earlier review, including ones the fixes introduce. Do not re-review unchanged code.
+- **Read:** only the unread regions. Unchanged regions you already read keep their receipts, except in caller-stale files: unchanged files that import code whose exported signature changed. The seal result lists them; read them again.
+- **Triage and Investigate:** look for new defects only in code changed since the earlier review, including ones the fixes introduce, and in how caller-stale files use the changed signatures. Do not re-review other unchanged code.
 - **Verify:** route every reopened carried finding to `directorate_compliance` in your first batch: it confirms (re-anchored) what is still present, marks `resolved` what the fix stops, and refutes what never held. Only Compliance decides carried verified findings. Route a still-confirmed finding too when a change elsewhere may fix it. New entries follow the usual rules.
 - **Report:** the Directive marks each finding as still present or new and lists what was resolved. In `approach`, say whether the fixes address the root causes.
 
@@ -173,7 +173,7 @@ question: <the user's focus, or none>
 disabled_lenses: <disabled lenses from the seal result, or none>
 ```
 
-Nothing else: no summary, no hints, no mention of the other Seats. The Directorate appends the intent brief itself. Seats review the whole change independently under memetic isolation and file their own entries.
+Nothing else: no summary, no hints, no mention of the other Seats. The Directorate delivers the intent brief to every worker itself. Seats review the whole change independently under memetic isolation and file their own entries.
 
 You still lead: read every region, triage, and dispatch Auditors only for questions the panel leaves open, or for a seam where the Seats disagree. As Seats hand off, route their entries to Compliance in batches (step 5). Seats often raise the same root cause: route such sets to Compliance together, so it confirms one and marks the rest `duplicate`; the Directive credits every Seat that raised it. How many Seats raised a claim is not evidence (§2).
 

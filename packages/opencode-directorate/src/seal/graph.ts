@@ -8,7 +8,16 @@ export const ContentHashSchema = Schema.String.pipe(
   Schema.brand("ContentHash")
 );
 
-export type ContentHash = typeof ContentHashSchema.Type;
+/** The exports hash of a code file read whole that declares no export: SHA-256 of its empty signature list. */
+export const NO_EXPORTS = ContentHashSchema.make(
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+);
+
+const UNREAD_EXPORTS = "unread:";
+
+/** The exports hash of a code file that could not be read whole: unique to its seal, so it never matches. */
+export const unreadExports = (seal: string, path: string) =>
+  ContentHashSchema.make(`${UNREAD_EXPORTS}${seal}:${path}`);
 
 const paths = Schema.Array(Schema.String);
 
@@ -48,6 +57,20 @@ export class DeltaNode extends Schema.Class<
 }) {
   importsOf(path: string) {
     return this.imports?.[path] ?? [];
+  }
+
+  /**
+   * Whether `path` was read whole and declares at least one export. A hash is recorded for every inspected code file,
+   * so its presence alone proves no public API.
+   */
+  declaresExports(path: string) {
+    const hash = this.exports?.[path];
+
+    return (
+      hash !== undefined &&
+      hash !== NO_EXPORTS &&
+      !hash.startsWith(UNREAD_EXPORTS)
+    );
   }
 
   /** Whether `path`'s exported signature differs from `parent`'s; a node without signatures proves nothing unchanged. */

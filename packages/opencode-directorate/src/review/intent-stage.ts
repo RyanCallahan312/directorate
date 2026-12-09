@@ -9,8 +9,10 @@ import {
   IntentGate,
   StatedIntentSchema,
   statedBrief,
+  withFocus,
 } from "#review/brief.ts";
 import type { Seal } from "#seal/record.ts";
+import { pathArea } from "#seal/repo-path.ts";
 
 /** Stage 0 reads history under this deadline; past it, the gate decides from the sealed files alone. */
 export const STAGE0_TIMEOUT = Duration.seconds(5);
@@ -28,7 +30,21 @@ const CommitSchema = Schema.Struct({
   subject: Schema.String,
 });
 
-type Commit = typeof CommitSchema.Type;
+const ReadCommits = { commits: Schema.Array(CommitSchema) };
+
+/**
+ * The sealed range's commits as Stage 0 read them: all of them, only the newest `COMMIT_LIMIT` of a longer range, or
+ * none when Git failed or missed the deadline. Only a complete history can show that a commit is not in the range.
+ */
+export const HistorySchema = Schema.TaggedUnion({
+  Complete: ReadCommits,
+  Partial: ReadCommits,
+  Unavailable: {},
+});
+
+export type History = typeof HistorySchema.Type;
+
+const isComplete = HistorySchema.isAnyOf(["Complete"]);
 
 const SubsystemSchema = Schema.Struct({
   lines: Schema.Finite,
@@ -43,8 +59,8 @@ export class Stage0Context extends Schema.Class<
   baseSha: Schema.String,
   changedFiles: Schema.Finite,
   changedLines: Schema.Finite,
-  commits: Schema.optional(Schema.Array(CommitSchema)),
   headSha: Schema.String,
+  history: HistorySchema,
   paths: Schema.Array(Schema.String),
   pullRequest: Schema.optional(Schema.String),
   subsystems: Schema.Array(SubsystemSchema),
@@ -53,7 +69,7 @@ export class Stage0Context extends Schema.Class<
 export const Stage0RequestSchema = Schema.Struct({
   carried: Schema.optional(IntentBrief),
   explicitBar: Schema.Boolean,
-  question: Schema.optional(Schema.String),
+  focus: Schema.optional(Schema.String),
   stated: Schema.optional(StatedIntentSchema),
 });
 
@@ -80,12 +96,6 @@ export const referencedPaths = (text: string) => [
   ),
 ];
 
-const subsystemOf = (path: string) => {
-  const dirs = path.split("/").slice(0, -1);
-
-  return dirs.length ? dirs.slice(0, 2).join("/") : ".";
-};
-
 const lastSegment = (path: string) => path.split("/").at(-1) ?? path;
 
 const normalizedPath = (text: string) =>
@@ -108,7 +118,7 @@ const subsystemsOf = (seal: Seal) =>
   [
     ...Map.groupBy(
       seal.files.filter((f) => f.isChanged),
-      (f) => subsystemOf(f.path)
+      (f) => pathArea(f.path)
     ),
   ]
     .map(([path, files]) =>
@@ -124,13 +134,19 @@ const statedTexts = (request: Stage0Request) =>
     request.stated?.request,
     request.stated?.goal,
     request.stated?.expected_target,
-    request.question,
+    request.focus,
     ...(request.stated?.in_scope ?? []),
   ].filter((t) => t !== undefined);
 
-const sealedCommits = Effect.fnUntraced(function* sealedCommits(seal: Seal) {
+/** One commit past the limit tells a range of exactly `COMMIT_LIMIT` commits from a longer one. */
+const historyOf = (read: readonly (typeof CommitSchema.Type)[]) =>
+  read.length > COMMIT_LIMIT
+    ? HistorySchema.cases.Partial.make({ commits: read.slice(0, COMMIT_LIMIT) })
+    : HistorySchema.cases.Complete.make({ commits: read });
+
+const sealedHistory = Effect.fnUntraced(function* sealedHistory(seal: Seal) {
   if (seal.baseSha === seal.headSha) {
-    return [];
+    return HistorySchema.cases.Complete.make({ commits: [] });
   }
 
   const git = yield* GitCommands;
@@ -138,30 +154,30 @@ const sealedCommits = Effect.fnUntraced(function* sealedCommits(seal: Seal) {
   return yield* git
     .run(seal.repo, [
       "log",
-      `--max-count=${COMMIT_LIMIT}`,
+      `--max-count=${COMMIT_LIMIT + 1}`,
       "--format=%H%x09%s",
       `${seal.baseSha}..${seal.headSha}`,
     ])
     .pipe(
-      Effect.map(parseLog),
+      Effect.map((out) => historyOf(parseLog(out))),
       Effect.timeoutOption(STAGE0_TIMEOUT),
-      Effect.orElseSucceed(() => Option.none<readonly Commit[]>()),
-      Effect.map(Option.getOrUndefined)
+      Effect.orElseSucceed(() => Option.none<History>()),
+      Effect.map(
+        Option.getOrElse(() => HistorySchema.cases.Unavailable.make({}))
+      )
     );
 });
 
 /** Bounded, read-only gather: the sealed range's commits, the PR the target names, and the change's shape. */
-export const gatherStage0 = Effect.fnUntraced(function* gatherStage0(
-  seal: Seal
-) {
+const gatherStage0 = Effect.fnUntraced(function* gatherStage0(seal: Seal) {
   const changed = seal.files.filter((f) => f.isChanged);
 
   return Stage0Context.make({
     baseSha: seal.baseSha,
     changedFiles: changed.length,
     changedLines: changed.reduce((n, f) => n + f.added + f.removed, 0),
-    commits: yield* sealedCommits(seal),
     headSha: seal.headSha,
+    history: yield* sealedHistory(seal),
     paths: seal.files.map((f) => f.path),
     pullRequest: seal.target.isPullRequest ? seal.description : undefined,
     subsystems: subsystemsOf(seal),
@@ -173,7 +189,13 @@ const inferredGoal = (ctx: Stage0Context) => {
     return IntentClaim.inferred(ctx.pullRequest);
   }
 
-  const subjects = (ctx.commits ?? []).flatMap((c) =>
+  const read = HistorySchema.match(ctx.history, {
+    Complete: (h) => h.commits,
+    Partial: (h) => h.commits,
+    Unavailable: () => [],
+  });
+
+  const subjects = read.flatMap((c) =>
     c.subject.trim() ? [c.subject.trim()] : []
   );
 
@@ -183,6 +205,12 @@ const inferredGoal = (ctx: Stage0Context) => {
 
   const shown = subjects.slice(0, SHOWN_SUBJECTS).join("; ");
   const more = subjects.length - SHOWN_SUBJECTS;
+
+  if (!isComplete(ctx.history)) {
+    return IntentClaim.inferred(
+      `${shown} (from the ${COMMIT_LIMIT} newest of more than ${COMMIT_LIMIT} commits)`
+    );
+  }
 
   return IntentClaim.inferred(
     more > 0 ? `${shown} (and ${more} more commits)` : shown
@@ -210,19 +238,35 @@ const inferredScope = (
     .slice(0, INFERRED_SCOPE_LIMIT)
     .map((s) => IntentClaim.inferred(s.path));
 
-const recorded = ({ carried, question, stated }: Stage0Request) => {
+const recorded = ({ carried, focus, stated }: Stage0Request) => {
   if (carried) {
-    return stated ? amendBrief(carried, stated) : carried;
+    return withFocus(stated ? amendBrief(carried, stated) : carried, focus);
   }
 
-  return statedBrief(stated, question);
+  return withFocus(statedBrief(stated), focus);
 };
 
-const filledGaps = (
-  brief: IntentBrief,
-  request: Stage0Request,
-  ctx: Stage0Context
-) => {
+/** Formalize the brief: user-stated claims first; inferred ones only fill gaps and never cross a user-stated exclusion. */
+export const formalize = (request: Stage0Request, ctx: Stage0Context) => {
+  const stated = recorded(request);
+
+  const goal = stated?.goal.userStated
+    ? stated.goal
+    : (inferredGoal(ctx) ?? stated?.goal);
+
+  if (!goal) {
+    return;
+  }
+
+  const brief =
+    stated ??
+    IntentBrief.make({
+      explicitExclusions: [],
+      goal,
+      inScope: [],
+      unverifiableExternal: [],
+    });
+
   const references = [
     ...new Set([
       ...(brief.references ?? []),
@@ -232,9 +276,7 @@ const filledGaps = (
 
   return IntentBrief.make({
     ...brief,
-    goal: brief.goal.userStated
-      ? brief.goal
-      : (inferredGoal(ctx) ?? brief.goal),
+    goal,
     inScope: brief.inScope.length
       ? brief.inScope
       : inferredScope(brief.explicitExclusions, ctx),
@@ -242,40 +284,16 @@ const filledGaps = (
   });
 };
 
-/** Formalize the brief: user-stated claims first; inferred ones only fill gaps and never cross a user-stated exclusion. */
-export const formalize = (request: Stage0Request, ctx: Stage0Context) => {
-  const stated = recorded(request);
-
-  if (stated) {
-    return filledGaps(stated, request, ctx);
-  }
-
-  const goal = inferredGoal(ctx);
-
-  return goal
-    ? filledGaps(
-        IntentBrief.make({
-          explicitExclusions: [],
-          goal,
-          inScope: [],
-          unverifiableExternal: [],
-        }),
-        request,
-        ctx
-      )
-    : undefined;
-};
-
 const shaConflicts = (
   brief: IntentBrief | undefined,
   ctx: Stage0Context,
   said: string | undefined
 ) => {
-  const { commits } = ctx;
-
-  if (commits === undefined) {
+  if (!isComplete(ctx.history)) {
     return [];
   }
+
+  const { commits } = ctx.history;
 
   const known = [ctx.headSha, ctx.baseSha, ...commits.map((c) => c.sha)].map(
     (s) => s.toLowerCase()
@@ -384,7 +402,7 @@ export const adaptiveGate = (
   const said = request.stated?.request;
 
   const checked = request.carried
-    ? statedBrief(request.stated, undefined)
+    ? withFocus(statedBrief(request.stated), request.focus)
     : brief;
 
   const [first, ...rest] = [

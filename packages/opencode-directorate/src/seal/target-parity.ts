@@ -9,8 +9,6 @@ export class TargetMismatch extends Schema.TaggedError<
 
 export const ParitySchema = Schema.Literals(["same", "advanced"]);
 
-export type Parity = typeof ParitySchema.Type;
-
 export const isAdvanced = Schema.is(ParitySchema.pick(["advanced"]));
 
 const IMAGE_NAMES = Schema.Record(PostImageSchema, Schema.String).make({
