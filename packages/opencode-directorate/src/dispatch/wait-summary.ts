@@ -62,7 +62,7 @@ export const isWaitReady = (
   finishedSince(waiting, seen.seal).length > 0;
 
 /** Tells the Liaison to verify streamed leads now, while discovery runs continue. */
-export const readyLeadsLine = (leads: readonly Entry[]) =>
+const readyLeadsLine = (leads: readonly Entry[]) =>
   `Ready for ${Compliance.id} now (broken-today leads the risk-budget gate streamed): ${leads
     .map(
       (e) =>

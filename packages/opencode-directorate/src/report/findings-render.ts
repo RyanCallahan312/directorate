@@ -29,7 +29,7 @@ const SEV_LABEL = Schema.Record(SeveritySchema, Schema.String).make({
 });
 
 /** Advisory Notes rendered per mode; the rest stay in the dossier. */
-export const ADVISORY_CAP = Schema.Record(ModeSchema, Schema.Finite).make({
+const ADVISORY_CAP = Schema.Record(ModeSchema, Schema.Finite).make({
   "deep-audit": 20,
   iterate: 3,
   standard: 8,
@@ -70,7 +70,7 @@ export const seatsRaising = (seal: Seal, ledger: Ledger, roots: Roots) => {
   return { raised, seatOf, seats };
 };
 
-export const findingOrder = (a: Finding, b: Finding) =>
+const findingOrder = (a: Finding, b: Finding) =>
   RANK[a.sev] - RANK[b.sev] ||
   a.e.anchor.path.localeCompare(b.e.anchor.path) ||
   a.e.anchor.line - b.e.anchor.line;
