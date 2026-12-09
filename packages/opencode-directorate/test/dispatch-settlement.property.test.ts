@@ -111,9 +111,17 @@ const CALL_NAMES = CallNameSchema.literals;
 
 /** Each call's child session, and whether it continues that session (a follow-up) or starts it. */
 const CALLS = {
-  c1: { followUp: false, prompt: "question: q1", session: "A" },
+  c1: {
+    followUp: false,
+    prompt: "lens: correctness\nquestion: q1",
+    session: "A",
+  },
   c2: { followUp: true, prompt: "question: q2", session: "A" },
-  c3: { followUp: false, prompt: "question: q3", session: "B" },
+  c3: {
+    followUp: false,
+    prompt: "lens: correctness\nquestion: q3",
+    session: "B",
+  },
 } as const satisfies Record<
   CallName,
   { followUp: boolean; prompt: string; session: SessionName }

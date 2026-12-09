@@ -73,10 +73,10 @@
         }
       ],
       "color": "#2f8f5b",
-      "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: default, code-quality, full. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
+      "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: iterate, standard, deep-audit. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
       "system": {
-        "length": 17620,
-        "sha256": "ef6bf5923c78c1ec12aef1aeeade48e33f8dc4e809a035e9d7c775b2d39d9187"
+        "length": 18020,
+        "sha256": "038373765cf885bddfce53b83a10b92bcacff83c68fa39d26856621a556fb84f"
       }
     },
     {
@@ -160,8 +160,8 @@
       "description": "Field investigator for The Directorate. Answers one falsifiable question\nabout a sealed change through one lens, files candidate findings in the\nDirectorate dossier as it finds them, and returns a short handoff. Dispatched\nby directorate_liaison. Read-only.\nDo not use for whole-change reviews or final verdicts.\n",
       "steps": 80,
       "system": {
-        "length": 3730,
-        "sha256": "634a31b9bdf7e9fe2b58cb5708b28327bb3a530e37def23b9d4e048df0bed245"
+        "length": 3882,
+        "sha256": "8be61523fb2aea7927aba8f7f5cd54cacd732adf336fb0f862bd3e77c07c968f"
       }
     },
     {
@@ -374,8 +374,8 @@
       "name": "directorate-lenses",
       "path": "skills/directorate-lenses/SKILL.md",
       "content": {
-        "length": 15895,
-        "sha256": "c71719d9288914faf0ba6c9a5e6f0cc245883de1367fa542db709af6b1e93086"
+        "length": 16181,
+        "sha256": "eeb059be92830fd9c99dd942e6d9d3ef8ad0a169a3c1e85df70f0588e0a068b7"
       }
     }
   ],
@@ -968,17 +968,17 @@
                 "budget_minutes": {
                   "type": "object",
                   "properties": {
-                    "code-quality": {
+                    "deep-audit": {
                       "type": "number",
                       "minimum": 2,
                       "maximum": 240
                     },
-                    "default": {
+                    "iterate": {
                       "type": "number",
                       "minimum": 2,
                       "maximum": 240
                     },
-                    "full": {
+                    "standard": {
                       "type": "number",
                       "minimum": 2,
                       "maximum": 240
@@ -1024,9 +1024,9 @@
                 "mode": {
                   "type": "string",
                   "enum": [
-                    "default",
-                    "code-quality",
-                    "full"
+                    "iterate",
+                    "standard",
+                    "deep-audit"
                   ],
                   "description": "Review mode when the request names none."
                 },
@@ -1140,11 +1140,11 @@
             "mode": {
               "type": "string",
               "enum": [
-                "default",
-                "code-quality",
-                "full"
+                "iterate",
+                "standard",
+                "deep-audit"
               ],
-              "description": "Omit to use the configured default (directorate.json), else default."
+              "description": "Omit to use the configured default (directorate.json), else standard."
             },
             "panel": {
               "type": "boolean",

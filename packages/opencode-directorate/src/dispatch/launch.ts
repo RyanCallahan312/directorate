@@ -6,11 +6,13 @@ import {
   Match,
   Option,
   Predicate,
+  Result,
   Schema,
 } from "effect";
 
 import { dispatchableNamed } from "#agents/agent.ts";
 import {
+  assignedLens,
   decodeAssignment,
   registeredRun,
   unassignedRun,
@@ -26,6 +28,7 @@ import {
   beforeHookDeadline,
   bindHostAdapter,
   Host,
+  HookRefused,
   isSubagentTool,
   pastHookDeadline,
 } from "#platform/platform.ts";
@@ -142,6 +145,13 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
     return;
   }
 
+  const bound = assignedLens(assignment, seal);
+
+  if (Result.isFailure(bound)) {
+    return yield* new HookRefused({ message: bound.failure.message });
+  }
+
+  const lens = bound.success;
   const startedAt = yield* DateTime.now;
   const decided = yield* Deferred.make<typeof RegistrationRaceSchema.Type>();
 
@@ -156,7 +166,14 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
           RegistrationRaceSchema.make("seatSelectionStarted")
         );
 
-        const run = registeredRun(assignment, ev.id, startedAt, s, waited);
+        const run = registeredRun(
+          assignment,
+          ev.id,
+          startedAt,
+          s,
+          waited,
+          lens
+        );
 
         return { out: run, seal: launched(s, run) };
       }),
@@ -174,7 +191,7 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
     );
 
     answer = gaveUp
-      ? Option.some(unassignedRun(assignment, ev.id, startedAt))
+      ? Option.some(unassignedRun(assignment, ev.id, startedAt, lens))
       : yield* awaitPostedWrite(write);
   }
 
@@ -324,11 +341,11 @@ export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {
   const host = yield* Host;
   const ports = yield* launchPorts;
   const { find } = yield* Records;
-  const { hook } = yield* bindHostAdapter<never>();
+  const { hook, refusableHook } = yield* bindHostAdapter<never>();
 
   yield* host.tool.hook(
     "execute.before",
-    hook("executeBefore", function* onExecuteBefore(ev) {
+    refusableHook("executeBefore", function* onExecuteBefore(ev) {
       yield* isSubagentTool(ev.tool)
         ? recordLaunch(ports, ev)
         : resumeOnToolCall(ports, find, ev);

@@ -1,0 +1,27 @@
+{
+  "budget_minutes": {
+    "deep-audit": 90,
+    "iterate": 8,
+    "standard": 25
+  },
+  "default_scope": "local",
+  "lenses": {
+    "disabled": [
+      "ux",
+      "docs"
+    ]
+  },
+  "mode": "iterate",
+  "panel": {
+    "enabled": true,
+    "models": [
+      {
+        "model": "openai/gpt-6.2-sol",
+        "variant": "high"
+      },
+      {
+        "model": "claude-agent/opus"
+      }
+    ]
+  }
+}

@@ -19,13 +19,13 @@ test("normalization removes empty model drafts but retains explicit panel-off an
   const draft = normalizeSettings({
     budget_minutes: {},
     lenses: { disabled: [] },
-    mode: "full",
+    mode: "deep-audit",
     panel: { enabled: false, models: [] },
   });
 
   assert.equal(
     JSON.stringify(draft),
-    '{"lenses":{"disabled":[]},"mode":"full","panel":{"enabled":false}}'
+    '{"lenses":{"disabled":[]},"mode":"deep-audit","panel":{"enabled":false}}'
   );
   assert.deepEqual(normalizeSettings(draft), draft);
 });
@@ -34,26 +34,29 @@ test("omitted project preferences inherit the global file before review defaults
   const project = normalizeSettings({ budget_minutes: {}, panel: {} });
 
   assert.equal(JSON.stringify(project), "{}");
-  assert.equal(resolve(merge({ mode: "full" }, project), {}).mode, "full");
+  assert.equal(
+    resolve(merge({ mode: "deep-audit" }, project), {}).mode,
+    "deep-audit"
+  );
   assert.equal(resolve(merge({}, project), {}).mode, DEFAULT_MODE);
 });
 
 test("merge: the project's keys override the global ones, key by key within each section", () => {
   const cases: [string, Settings, Settings, Settings][] = [
     ["both empty", {}, {}, {}],
-    ["global only", { mode: "full" }, {}, { mode: "full" }],
-    ["project only", {}, { mode: "full" }, { mode: "full" }],
+    ["global only", { mode: "deep-audit" }, {}, { mode: "deep-audit" }],
+    ["project only", {}, { mode: "deep-audit" }, { mode: "deep-audit" }],
     [
       "a top-level key",
-      { default_scope: "local", mode: "full" },
-      { mode: "code-quality" },
-      { default_scope: "local", mode: "code-quality" },
+      { default_scope: "local", mode: "deep-audit" },
+      { mode: "standard" },
+      { default_scope: "local", mode: "standard" },
     ],
     [
       "budgets per mode",
-      { budget_minutes: { default: 10, full: 60 } },
-      { budget_minutes: { full: 30 } },
-      { budget_minutes: { default: 10, full: 30 } },
+      { budget_minutes: { "deep-audit": 60, standard: 10 } },
+      { budget_minutes: { "deep-audit": 30 } },
+      { budget_minutes: { "deep-audit": 30, standard: 10 } },
     ],
     [
       "panel keys",
@@ -78,14 +81,14 @@ test("merge: the project's keys override the global ones, key by key within each
 
 test("resolve: the request over the project over the global file over Directorate defaults", () => {
   const global: Settings = {
-    budget_minutes: { default: 20, full: 90 },
-    mode: "full",
+    budget_minutes: { "deep-audit": 90, standard: 20 },
+    mode: "deep-audit",
     panel: { enabled: true },
   };
 
   const project: Settings = {
     lenses: { disabled: ["docs"] },
-    mode: "code-quality",
+    mode: "iterate",
     panel: { models: [{ model: "p/a", variant: "high" }] },
   };
 
@@ -113,7 +116,7 @@ test("resolve: the request over the project over the global file over Directorat
       {
         budgetMinutes: 90,
         lensesOff: undefined,
-        mode: "full",
+        mode: "deep-audit",
         panel: DEFAULT_PANEL,
       },
     ],
@@ -124,7 +127,7 @@ test("resolve: the request over the project over the global file over Directorat
       {
         budgetMinutes: undefined,
         lensesOff: ["docs"],
-        mode: "code-quality",
+        mode: "iterate",
         panel: ["p/a#high"],
       },
     ],
@@ -133,24 +136,24 @@ test("resolve: the request over the project over the global file over Directorat
       merge(global, project),
       {
         budgetMinutes: 5,
-        mode: "default",
+        mode: "standard",
         panel: false,
       },
       {
         budgetMinutes: 5,
         lensesOff: ["docs"],
-        mode: "default",
+        mode: "standard",
         panel: undefined,
       },
     ],
     [
       "requested mode picks its configured budget",
       merge(global, project),
-      { mode: "default" },
+      { mode: "standard" },
       {
         budgetMinutes: 20,
         lensesOff: ["docs"],
-        mode: "default",
+        mode: "standard",
         panel: ["p/a#high"],
       },
     ],
@@ -161,7 +164,7 @@ test("resolve: the request over the project over the global file over Directorat
       {
         budgetMinutes: undefined,
         lensesOff: ["docs"],
-        mode: "code-quality",
+        mode: "iterate",
         panel: ["p/z"],
       },
     ],
@@ -191,13 +194,13 @@ test("describe: one line of what is set, or nothing", () => {
     [{ panel: { enabled: false } }, "panel off"],
     [
       {
-        budget_minutes: { default: 10, full: 30 },
+        budget_minutes: { "deep-audit": 30, standard: 10 },
         default_scope: "local",
         lenses: { disabled: ["ux", "docs"] },
-        mode: "full",
+        mode: "deep-audit",
         panel: { enabled: true, models: [{ model: "p/a", variant: "x" }] },
       },
-      "mode full · scope local · panel on · panel models p/a#x · budgets default 10 min, full 30 min · lenses off ux, docs",
+      "mode deep-audit · scope local · panel on · panel models p/a#x · budgets deep-audit 30 min, standard 10 min · lenses off ux, docs",
     ],
   ];
 
@@ -212,8 +215,8 @@ test("sameSettings and isUnset ignore empty sections but not an explicit empty l
     [{}, { panel: {} }, true],
     [{ budget_minutes: {} }, { lenses: {} }, true],
     [{}, { lenses: { disabled: [] } }, false],
-    [{ mode: "full" }, { mode: "full" }, true],
-    [{ mode: "full" }, { mode: "default" }, false],
+    [{ mode: "deep-audit" }, { mode: "deep-audit" }, true],
+    [{ mode: "deep-audit" }, { mode: "standard" }, false],
     [
       { panel: { models: [{ model: "p/a" }, { model: "p/b" }] } },
       { panel: { models: [{ model: "p/b" }, { model: "p/a" }] } },

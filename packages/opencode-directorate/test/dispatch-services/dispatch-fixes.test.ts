@@ -132,7 +132,8 @@ test("stored Dispatch preserves optional time decoding and encoded key order", (
   const stored = {
     agent: "directorate_auditor",
     call: "call",
-    prompt: "question: q",
+    lens: "correctness",
+    prompt: "lens: correctness\nquestion: q",
     startedAt: "2026-01-01T00:00:00.000Z",
     status: "failed",
   };
@@ -147,7 +148,7 @@ test("stored Dispatch preserves optional time decoding and encoded key order", (
   const ended = decode({ ...stored, endedAt: "2026-01-01T01:00:00+01:00" });
   assert.equal(
     JSON.stringify(encode(ended)),
-    '{"agent":"directorate_auditor","call":"call","endedAt":"2026-01-01T00:00:00.000Z","prompt":"question: q","startedAt":"2026-01-01T00:00:00.000Z","status":"failed"}'
+    '{"agent":"directorate_auditor","call":"call","endedAt":"2026-01-01T00:00:00.000Z","lens":"correctness","prompt":"lens: correctness\\nquestion: q","startedAt":"2026-01-01T00:00:00.000Z","status":"failed"}'
   );
 });
 
@@ -158,7 +159,7 @@ const subagentCall = (id: string) => ({
   input: {
     agent: "directorate_auditor",
     description: "probe",
-    prompt: "question: q",
+    prompt: "lens: correctness\nquestion: q",
   },
   sessionID: LEAD,
   tool: "subagent",
@@ -328,7 +329,7 @@ const withDispatch = <A, E>(
 
     return yield* Effect.gen(function* dispatchTest() {
       const seal = yield* createSeal({
-        mode: "default",
+        mode: "standard",
         owner: lead,
         repo: dir,
         target: { kind: "local" },

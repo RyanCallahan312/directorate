@@ -44,8 +44,8 @@ The workload and where it is stated, the cost arithmetic, the bound you looked f
 
 ## By mode
 
-- **code-quality:** a custom cache, pool, retry loop, or scheduler that duplicates a facility the project already has.
-- **full:** missing measurement on a new hot path, capacity planning, infrastructure cost, and performance budgets.
+- **standard:** a custom cache, pool, retry loop, or scheduler that duplicates a facility the project already has.
+- **deep-audit:** missing measurement on a new hot path, capacity planning, infrastructure cost, and performance budgets.
 
 ## Seams
 

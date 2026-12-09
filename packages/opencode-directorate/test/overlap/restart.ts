@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import { Option } from "effect";
+
+import { migrateSealText } from "../../src/records/migrate.ts";
 import { archiveEntries } from "../wire/archive.ts";
 import { fixture } from "../wire/cases.ts";
 import { report } from "../wire/pair.ts";
@@ -57,7 +60,11 @@ export const verifyUpgradeRestart = () =>
         });
 
         assert.ok(reopened);
-        assert.deepEqual(JSON.parse(reopened.seal), JSON.parse(seal));
+        // The candidate's boot migration upgraded the released record before reading it.
+        assert.deepEqual(JSON.parse(reopened.seal), {
+          ...JSON.parse(seal),
+          mode: "deep-audit",
+        });
         assert.deepEqual(JSON.parse(reopened.ledger), JSON.parse(ledger));
         assert.equal(reopened.report, report);
 
@@ -77,7 +84,10 @@ export const verifyUpgradeRestart = () =>
           ])
         );
 
-        assert.equal(entries.get("seal/seal.json"), written.seal);
+        assert.equal(
+          entries.get("seal/seal.json"),
+          Option.getOrThrow(migrateSealText(written.seal))
+        );
         assert.equal(entries.get("seal/ledger.json"), written.ledger);
         assert.equal(entries.get("seal/report.md"), report);
         assert.equal(entries.get("seal/diff.g2.patch"), "pinned diff\n");

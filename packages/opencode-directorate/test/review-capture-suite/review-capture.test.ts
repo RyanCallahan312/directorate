@@ -219,7 +219,7 @@ test("paths capture and freshness interpret bracketed directories literally", as
 
   const seal = await run(
     createSeal({
-      mode: "default",
+      mode: "standard",
       repo: dir,
       target: { kind: "paths", paths: ["[route]/"] },
     })
@@ -242,7 +242,7 @@ test("paths capture and freshness interpret bracketed directories literally", as
 
   const diff = await run(
     createSeal({
-      mode: "default",
+      mode: "standard",
       repo: dir,
       target: { kind: "local", paths: ["[route]"] },
     })
@@ -276,7 +276,7 @@ test("unsupported targets reject path restrictions rather than widen the review"
         await run(
           Effect.exit(
             createSeal({
-              mode: "default",
+              mode: "standard",
               repo: dir,
               target: { kind, paths: ["a"] },
             })
@@ -299,7 +299,7 @@ test("paths seal does not expose a base blob as the post-image of an absent spar
   g(dir, "sparse-checkout", "set", "--cone", "visible");
 
   const seal = await run(
-    createSeal({ mode: "default", repo: dir, target: { kind: "paths" } })
+    createSeal({ mode: "standard", repo: dir, target: { kind: "paths" } })
   );
 
   assert.equal(
@@ -324,7 +324,7 @@ test("paths seal serves the captured bytes of an assume-unchanged file, and late
   assert.equal(g(dir, "diff", "--name-only", "HEAD"), "", "git hides it");
 
   const seal = await run(
-    createSeal({ mode: "default", repo: dir, target: { kind: "paths" } })
+    createSeal({ mode: "standard", repo: dir, target: { kind: "paths" } })
   );
 
   assert.equal(
@@ -623,7 +623,7 @@ test(
 
     const capture = (edit: () => string | undefined) =>
       createSeal(
-        { mode: "default", owner: lead, repo: dir, target: { kind: "local" } },
+        { mode: "standard", owner: lead, repo: dir, target: { kind: "local" } },
         () =>
           Effect.suspend(() => {
             const content = edit();
@@ -692,7 +692,7 @@ test(
     );
 
     const p = yield* createSeal({
-      mode: "full",
+      mode: "deep-audit",
       owner: lead,
       repo: dir,
       target: { kind: "paths", paths: ["src"] },
@@ -708,7 +708,7 @@ test("reading a sealed blob fails when git fails, instead of reading as a missin
 
   const seal = await run(
     createSeal({
-      mode: "default",
+      mode: "standard",
       owner: lead,
       repo: dir,
       target: { commit: "HEAD", kind: "commit" },

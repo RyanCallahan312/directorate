@@ -19,6 +19,7 @@ import type { VerdictKindSchema } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { assess, Directive } from "../../src/report/directive.ts";
 import { renderReport } from "../../src/report/render.ts";
+import type { Mode } from "../../src/review/request.ts";
 import {
   OUTPUT_MAX_BYTES,
   OUTPUT_MAX_LINES,
@@ -721,7 +722,7 @@ test("Advisory Notes: each mode caps the notes it renders and counts the rest", 
     advisoryEntry(`F${i + 1}`, "quality", "minor")
   );
 
-  const render = (mode: "default" | "code-quality" | "full") =>
+  const render = (mode: Mode) =>
     renderReport({
       ledger: Ledger.make({ entries, notes: [] }),
       reasons: [],
@@ -730,9 +731,9 @@ test("Advisory Notes: each mode caps the notes it renders and counts the rest", 
     });
 
   for (const [mode, cap] of [
-    ["default", 5],
-    ["code-quality", 10],
-    ["full", 20],
+    ["iterate", 3],
+    ["standard", 8],
+    ["deep-audit", 20],
   ] as const) {
     const md = render(mode);
     assert.equal(md.match(/^A\d+\. /gmu)?.length, cap, mode);

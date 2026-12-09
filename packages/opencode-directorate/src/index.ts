@@ -25,6 +25,7 @@ import {
   exportCommand,
   exportTools,
   gcAtBoot,
+  migrateRecords,
   RecordDiscovery,
   ServerLease,
   stationLease,
@@ -88,7 +89,10 @@ const register = Effect.fn("Directorate.register")(function* register(
       stationDuties(
         acquire,
         lost,
-        gcAtBoot(store),
+        migrateRecords().pipe(
+          Effect.provideContext(services),
+          Effect.andThen(gcAtBoot(store))
+        ),
         subscribeStationEvents(host),
         onSessionEvent((event) =>
           applySessionEvent(event).pipe(Effect.provideContext(services))

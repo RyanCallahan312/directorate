@@ -89,7 +89,7 @@ const EXPECTED: Record<
     Record<typeof TriggerRealismSchema.Type, string>
   >
 > = {
-  "code-quality": {
+  standard: {
     "broken-today": {
       "boundary-input": "verify",
       hypothetical: "drop",
@@ -106,7 +106,7 @@ const EXPECTED: Record<
       "proven-caller": "verify",
     },
   },
-  default: {
+  iterate: {
     "broken-today": {
       "boundary-input": "verify",
       hypothetical: "drop",
@@ -123,7 +123,7 @@ const EXPECTED: Record<
       "proven-caller": "verify",
     },
   },
-  full: {
+  "deep-audit": {
     "broken-today": {
       "boundary-input": "verify",
       hypothetical: "advise",
@@ -170,7 +170,7 @@ test("risk gate: the blast radius never changes the route, and a candidate witho
     });
 
     assert.equal(
-      route(riskGate("default", empty, candidate("F1", risk))),
+      route(riskGate("standard", empty, candidate("F1", risk))),
       "advise"
     );
   }
@@ -192,7 +192,7 @@ test("risk gate: identical file, anchor, and root cause merge across workers; an
   const ledger = admitCandidate(
     empty,
     first,
-    riskGate("default", empty, first)
+    riskGate("standard", empty, first)
   );
 
   const twin = candidate(
@@ -201,7 +201,7 @@ test("risk gate: identical file, anchor, and root cause merge across workers; an
     { session: "ses_b" }
   );
 
-  assert.equal(route(riskGate("default", ledger, twin)), "merge F1");
+  assert.equal(route(riskGate("standard", ledger, twin)), "merge F1");
 
   const variants = [
     candidate(
@@ -224,7 +224,7 @@ test("risk gate: identical file, anchor, and root cause merge across workers; an
   ];
 
   for (const variant of variants) {
-    assert.equal(route(riskGate("default", ledger, variant)), "verify");
+    assert.equal(route(riskGate("standard", ledger, variant)), "verify");
   }
 
   const refuted = ledger.withEntries([
@@ -243,7 +243,7 @@ test("risk gate: identical file, anchor, and root cause merge across workers; an
   ]);
 
   assert.equal(
-    route(riskGate("default", refuted, twin)),
+    route(riskGate("standard", refuted, twin)),
     "verify",
     "a refuted entry is not a merge target"
   );
@@ -261,8 +261,8 @@ test("risk gate: a merged candidate is filed as a duplicate that its root's deci
     { session: "ses_b" }
   );
 
-  const once = admitCandidate(empty, first, riskGate("default", empty, first));
-  const both = admitCandidate(once, twin, riskGate("default", once, twin));
+  const once = admitCandidate(empty, first, riskGate("standard", empty, first));
+  const both = admitCandidate(once, twin, riskGate("standard", once, twin));
   const merged = both.entryById(EntryIdSchema.make("F2"));
 
   assert.equal(merged?.status, "duplicate");
@@ -275,9 +275,15 @@ test("risk gate: a merged candidate is filed as a duplicate that its root's deci
 
 test("risk gate: a dropped candidate leaves the ledger unchanged", () => {
   const dropped = candidate("F1", card("broken-today", "hypothetical"));
-  const decision = riskGate("default", empty, dropped);
+  const decision = riskGate("standard", empty, dropped);
 
   assert.equal(route(decision), "drop");
+  assert.deepEqual(
+    decision,
+    GateDecisionSchema.cases.Drop.make({
+      reason: "hypothetical trigger: below the standard risk bar",
+    })
+  );
   assert.equal(admitCandidate(empty, dropped, decision), empty);
 });
 
@@ -287,7 +293,7 @@ test("risk gate: advised entries skip Compliance, render as unverified Advisory 
   const ledger = admitCandidate(
     empty,
     advised,
-    riskGate("default", empty, advised)
+    riskGate("standard", empty, advised)
   );
 
   const seal = bareSeal({ createdAt: T0, deadline: T0 });

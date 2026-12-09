@@ -46,8 +46,8 @@ The concrete input or interleaving, the line where behavior diverges from the co
 
 ## By mode
 
-- **code-quality:** an invariant duplicated in two places that must change together; a rule enforced away from the boundary that owns it; hidden side effects in a function named like a query.
-- **full:** representations that make invalid states easy to build where a type or schema could exclude them.
+- **standard:** an invariant duplicated in two places that must change together; a rule enforced away from the boundary that owns it; hidden side effects in a function named like a query.
+- **deep-audit:** representations that make invalid states easy to build where a type or schema could exclude them.
 
 ## Seams
 

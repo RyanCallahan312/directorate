@@ -31,9 +31,9 @@ export const isSettingsChanged = Schema.is(
 export const SettingsSchema = Schema.Struct({
   budget_minutes: Schema.optionalKey(
     Schema.Struct({
-      "code-quality": Schema.optionalKey(BudgetMinutesSchema),
-      default: Schema.optionalKey(BudgetMinutesSchema),
-      full: Schema.optionalKey(BudgetMinutesSchema),
+      "deep-audit": Schema.optionalKey(BudgetMinutesSchema),
+      iterate: Schema.optionalKey(BudgetMinutesSchema),
+      standard: Schema.optionalKey(BudgetMinutesSchema),
     }).annotate({
       description: "Time budget per mode, used as-is (panel reviews too).",
     })
@@ -78,11 +78,11 @@ export type Settings = typeof SettingsSchema.Type;
 
 const configuredBudgets = (budget: Settings["budget_minutes"]) => {
   const kept = {
-    ...(budget?.["code-quality"] !== undefined && {
-      "code-quality": budget["code-quality"],
+    ...(budget?.["deep-audit"] !== undefined && {
+      "deep-audit": budget["deep-audit"],
     }),
-    ...(budget?.default !== undefined && { default: budget.default }),
-    ...(budget?.full !== undefined && { full: budget.full }),
+    ...(budget?.iterate !== undefined && { iterate: budget.iterate }),
+    ...(budget?.standard !== undefined && { standard: budget.standard }),
   };
 
   return Object.keys(kept).length ? kept : undefined;

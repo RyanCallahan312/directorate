@@ -6,6 +6,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  Option,
   Result,
   Schema,
   Sink,
@@ -15,6 +16,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   LedgerJson,
+  migrateSealText,
   platformLayer,
   SealJson,
   SettingsStore,
@@ -133,7 +135,12 @@ export const readWrite = ({
           return { ...observation, text: yield* fs.readFileString(file) };
         }
 
-        const out = textCodec(jsonCodecs[format], text);
+        const stored =
+          format === "seal"
+            ? Option.getOrElse(migrateSealText(text), () => text)
+            : text;
+
+        const out = textCodec(jsonCodecs[format], stored);
 
         return out === undefined ? rejected : { id, text: out };
       });

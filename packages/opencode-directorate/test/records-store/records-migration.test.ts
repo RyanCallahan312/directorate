@@ -1,0 +1,231 @@
+import { afterEach, test } from "bun:test";
+// Deterministic V2 auto-migrations: retained records at Station boot, directorate.json on settings load.
+import assert from "node:assert/strict";
+
+import {
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Schema,
+} from "effect";
+
+import { platformLayer } from "../../src/composition.ts";
+import { migrateRecords, migrationStamp } from "../../src/records/migrate.ts";
+import { Records } from "../../src/records/records.ts";
+import { SealJson } from "../../src/seal/record.ts";
+import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { SettingsStore } from "../../src/settings/settings.ts";
+import {
+  makeScratchDir,
+  readText,
+  scopedTest,
+  writeText,
+} from "../effect-test.ts";
+import { expectWarnings, verifyLogs } from "../logs.ts";
+
+afterEach(verifyLogs);
+
+const legacySeal = await Bun.file(
+  new URL("../stored/seal.json", import.meta.url)
+).text();
+
+const legacySettings = await Bun.file(
+  new URL("../stored/directorate.json", import.meta.url)
+).text();
+
+const migratedSettings = await Bun.file(
+  new URL("../stored/directorate.expected.json", import.meta.url)
+).text();
+
+const currentSeal = await Bun.file(
+  new URL("../stored/seal.v2.json", import.meta.url)
+).text();
+
+const ledger = await Bun.file(
+  new URL("../stored/ledger.json", import.meta.url)
+).text();
+
+const LEGACY = SealIdSchema.make(JSON.parse(legacySeal).id);
+const decodeSeal = Schema.decodeSync(SealJson);
+
+const SECOND = SealIdSchema.make("directorate-20260302100000-00bead");
+const LATE = "directorate-20260303100000-00face";
+const DAMAGED = "directorate-20260304100000-00dead";
+
+const withId = (text: string, id: string) =>
+  JSON.stringify({ ...JSON.parse(text), id }, null, 2);
+
+const platformAt = Effect.fnUntraced(function* platformAt() {
+  const path = yield* Path.Path;
+  const dir = yield* makeScratchDir("directorate-migration-");
+  const state = path.join(dir, "state");
+
+  const layer = platformLayer.pipe(
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnvRecord({
+          DIRECTORATE_SETTINGS: path.join(dir, "global", "directorate.json"),
+          DIRECTORATE_STATE_DIR: state,
+        })
+      )
+    )
+  );
+
+  return {
+    at: (...names: string[]) => path.join(state, ...names),
+    dir,
+    run: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provide(layer)),
+  };
+});
+
+test(
+  "[case:records-boot-migration] boot migrates every retained seal and pending journal once, stamps the root, and Records then reads them",
+  scopedTest(function* bootMigration() {
+    const { at, run } = yield* platformAt();
+
+    const journal = JSON.stringify({
+      ledger,
+      seal: withId(legacySeal, SECOND),
+    });
+
+    yield* writeText(at(LEGACY, "seal.json"), legacySeal);
+    yield* writeText(at(LEGACY, "ledger.json"), ledger);
+    yield* writeText(at(SECOND, "seal.json"), withId(currentSeal, SECOND));
+    yield* writeText(at(SECOND, "ledger.json"), ledger);
+    yield* writeText(at(SECOND, "commit.json"), journal);
+
+    yield* run(migrateRecords());
+
+    assert.equal(
+      decodeSeal(yield* readText(at(LEGACY, "seal.json"))).mode,
+      "deep-audit"
+    );
+    assert.equal(
+      yield* readText(at(SECOND, "seal.json")),
+      withId(currentSeal, SECOND),
+      "a current seal is left byte for byte"
+    );
+
+    const pending = JSON.parse(yield* readText(at(SECOND, "commit.json")));
+    assert.equal(decodeSeal(pending.seal).mode, "deep-audit");
+    assert.equal(pending.ledger, ledger);
+    assert.deepEqual(JSON.parse(yield* readText(at(migrationStamp))), {
+      records: 2,
+    });
+
+    const opened = yield* run(
+      Records.use((records) =>
+        Effect.all([records.open(LEGACY), records.open(SECOND)])
+      )
+    );
+
+    assert.deepEqual(
+      opened.map(({ seal }) => seal.mode),
+      ["deep-audit", "deep-audit"]
+    );
+
+    // Invariant: a stamped root is never rescanned, so the migration runs once per layout version.
+    yield* writeText(at(LATE, "seal.json"), withId(legacySeal, LATE));
+    yield* run(migrateRecords());
+    assert.equal(
+      yield* readText(at(LATE, "seal.json")),
+      withId(legacySeal, LATE)
+    );
+  })
+);
+
+test(
+  "a record that cannot be read is warned about, leaves the root unstamped, and migrates on the next boot",
+  scopedTest(function* retriedMigration() {
+    expectWarnings(/could not migrate seal directorate-20260304100000-00dead/u);
+
+    const fs = yield* FileSystem.FileSystem;
+    const { at, run } = yield* platformAt();
+
+    yield* writeText(at(LEGACY, "seal.json"), legacySeal);
+    yield* fs.makeDirectory(at(DAMAGED, "seal.json"), { recursive: true });
+
+    yield* run(migrateRecords());
+
+    assert.equal(
+      decodeSeal(yield* readText(at(LEGACY, "seal.json"))).mode,
+      "deep-audit"
+    );
+    assert.equal(yield* fs.exists(at(migrationStamp)), false);
+
+    yield* fs.remove(at(DAMAGED), { recursive: true });
+    yield* writeText(at(DAMAGED, "seal.json"), withId(legacySeal, DAMAGED));
+    yield* run(migrateRecords());
+
+    assert.equal(
+      decodeSeal(yield* readText(at(DAMAGED, "seal.json"))).mode,
+      "deep-audit"
+    );
+    assert.equal(yield* fs.exists(at(migrationStamp)), true);
+  })
+);
+
+test(
+  "a state root that does not exist yet is left uncreated",
+  scopedTest(function* absentRoot() {
+    const fs = yield* FileSystem.FileSystem;
+    const { at, run } = yield* platformAt();
+
+    yield* run(migrateRecords());
+    assert.equal(yield* fs.exists(at()), false);
+  })
+);
+
+test(
+  "[case:settings-load-migration] loading settings rewrites legacy global and project directorate.json to V2, once, and an invalid file is left as it was",
+  scopedTest(function* settingsMigration() {
+    const path = yield* Path.Path;
+    const { dir, run } = yield* platformAt();
+    const globalFile = path.join(dir, "global", "directorate.json");
+    const project = path.join(dir, "project");
+    const projectFile = path.join(project, ".opencode", "directorate.json");
+
+    yield* writeText(globalFile, legacySettings);
+    yield* writeText(
+      projectFile,
+      '{"mode":"full","budget_minutes":{"default":15}}'
+    );
+
+    const loaded = yield* run(
+      SettingsStore.use((settings) => settings.load(project))
+    );
+
+    assert.equal(loaded.global.mode, "standard");
+    assert.deepEqual(loaded.project, {
+      budget_minutes: { standard: 15 },
+      mode: "deep-audit",
+    });
+    assert.equal(loaded.effective.mode, "deep-audit");
+    assert.deepEqual(loaded.effective.budget_minutes, {
+      "deep-audit": 90,
+      standard: 15,
+    });
+    assert.equal(yield* readText(globalFile), migratedSettings);
+    assert.equal(
+      yield* readText(projectFile),
+      '{\n  "budget_minutes": {\n    "standard": 15\n  },\n  "mode": "deep-audit"\n}\n'
+    );
+
+    const migrated = yield* readText(projectFile);
+    yield* run(SettingsStore.use((settings) => settings.load(project)));
+    assert.equal(yield* readText(projectFile), migrated, "idempotent");
+
+    const invalid = '{"mode":"full","mdoe":"full"}\n';
+    yield* writeText(projectFile, invalid);
+
+    const refused = yield* run(
+      SettingsStore.use((settings) => settings.load(project))
+    ).pipe(Effect.flip);
+
+    assert.match(refused.message, /is not valid Directorate settings/u);
+    assert.equal(yield* readText(projectFile), invalid);
+  })
+);

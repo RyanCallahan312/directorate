@@ -10,7 +10,7 @@ import { Seal, SealJson } from "../../src/seal/record.ts";
 import { Target, TargetKindSchema } from "../../src/seal/target.ts";
 
 const fixture = await Bun.file(
-  new URL("../stored/seal.json", import.meta.url)
+  new URL("../stored/seal.v2.json", import.meta.url)
 ).text();
 
 const decodeSeal = Schema.decodeUnknownSync(SealJson);

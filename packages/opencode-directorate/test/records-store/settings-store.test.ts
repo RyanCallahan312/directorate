@@ -226,14 +226,14 @@ test(
         );
 
         const first = yield* Effect.forkChild(
-          store.write("global", real, { mode: "full" })
+          store.write("global", real, { mode: "deep-audit" })
         );
 
         yield* Deferred.await(started);
 
         const second = yield* Effect.forkChild(
           other
-            .write("project", real, { mode: "code-quality" })
+            .write("project", real, { mode: "standard" })
             .pipe(
               Effect.provideService(Scheduler.PreventSchedulerYield, true),
               Effect.result
@@ -268,7 +268,7 @@ test(
     ]);
     assert.match(
       yield* readText(join(real, ".opencode", "directorate.json")),
-      /"code-quality"/u
+      /"standard"/u
     );
   })
 );
@@ -287,9 +287,9 @@ test(
     const errors = yield* withPlatform(
       SettingsStore.use((store) =>
         Effect.all([
-          Effect.flip(store.write("global", dir, { mode: "full" })),
+          Effect.flip(store.write("global", dir, { mode: "deep-audit" })),
           Effect.flip(store.load(dir)),
-          Effect.flip(store.write("project", dir, { mode: "full" })),
+          Effect.flip(store.write("project", dir, { mode: "deep-audit" })),
         ])
       )
     );
@@ -322,21 +322,21 @@ test(
       Effect.gen(function* edited() {
         const store = yield* SettingsStore;
         const files = yield* FileSystem.FileSystem;
-        yield* store.write("global", dir, { mode: "full" });
+        yield* store.write("global", dir, { mode: "deep-audit" });
         const { global } = yield* store.load(repo);
 
         // The user edits the file by hand while a dialog still holds the read above.
-        yield* files.writeFileString(at, '{\n  "mode": "code-quality"\n}\n');
+        yield* files.writeFileString(at, '{\n  "mode": "standard"\n}\n');
 
         return yield* store
-          .write("global", dir, { mode: "default" }, global)
+          .write("global", dir, { mode: "iterate" }, global)
           .pipe(Effect.flip);
       })
     );
 
     assert.equal(error._tag, "SettingsChanged");
     assert.match(error.message, /changed since this dialog opened/u);
-    assert.match(yield* readText(at), /"code-quality"/u);
+    assert.match(yield* readText(at), /"standard"/u);
   })
 );
 
@@ -360,13 +360,13 @@ test(
     yield* withPlatform(
       Effect.gen(function* saved() {
         const store = yield* SettingsStore;
-        yield* store.write("global", dir, { mode: "full" });
-        yield* store.write("project", project, { mode: "code-quality" });
+        yield* store.write("global", dir, { mode: "deep-audit" });
+        yield* store.write("project", project, { mode: "standard" });
         yield* store.write("project", project, {});
       })
     );
 
-    assert.match(yield* readText(at), /"full"/u);
+    assert.match(yield* readText(at), /"deep-audit"/u);
     assert.deepEqual(
       (yield* fs.readDirectory(join(project, ".opencode"))).filter((n) =>
         n.endsWith(".lock")
@@ -410,7 +410,7 @@ test(
     }));
 
     const at = join(dir, "directorate.json");
-    yield* writeText(at, '{\n  "mode": "full"\n}\n');
+    yield* writeText(at, '{\n  "mode": "deep-audit"\n}\n');
 
     const outcomes = yield* withPlatform(
       Effect.gen(function* twoActivations() {
@@ -464,7 +464,7 @@ test(
 
         const saving = yield* Effect.forkChild(
           first
-            .write("global", dir, { mode: "code-quality" }, previous)
+            .write("global", dir, { mode: "standard" }, previous)
             .pipe(Effect.result)
         );
 
@@ -472,7 +472,7 @@ test(
 
         const racing = yield* Effect.forkChild(
           second
-            .write("global", dir, { mode: "default" }, previous)
+            .write("global", dir, { mode: "iterate" }, previous)
             .pipe(
               Effect.provideService(Scheduler.PreventSchedulerYield, true),
               Effect.result
@@ -501,7 +501,7 @@ test(
       Result.isFailure(refused) && refused.failure instanceof SettingsChanged,
       "the second save is refused: the file changed since it was read"
     );
-    assert.match(yield* readText(at), /"code-quality"/u);
+    assert.match(yield* readText(at), /"standard"/u);
   })
 );
 
@@ -521,7 +521,7 @@ test(
     const result = yield* withPlatform(
       Effect.result(
         SettingsStore.use((store) =>
-          store.write("project", project, {}, { mode: "full" })
+          store.write("project", project, {}, { mode: "deep-audit" })
         )
       )
     );
@@ -549,7 +549,7 @@ test(
     yield* fs.makeDirectory(project);
     yield* writeText(
       join(dir, "directorate.json"),
-      '{"mode":"full","unrecognized":true}\n'
+      '{"mode":"deep-audit","unrecognized":true}\n'
     );
 
     const result = yield* withPlatform(

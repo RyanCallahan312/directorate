@@ -46,7 +46,7 @@ test("replacing a review files its abandoned directive", async () => {
 
   const replacement = await h.call("directorate_seal", {
     abandon: true,
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -151,7 +151,13 @@ test(
 
     yield* Effect.promise(() => first.call("directorate_diff", { seal }));
     yield* Effect.promise(() =>
-      first.launch("c1", "directorate_auditor", `seal: ${seal}`, "a", "running")
+      first.launch(
+        "c1",
+        "directorate_auditor",
+        `lens: correctness\nseal: ${seal}`,
+        "a",
+        "running"
+      )
     );
     yield* Effect.promise(() => settled(undefined, testSignal()));
     yield* Effect.promise(() =>

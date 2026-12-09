@@ -26,7 +26,7 @@ This file is the rulebook every Directorate review agent applies, whatever the l
 Who reads what:
 
 - **directorate_liaison:** this file right after sealing, then `references/triage.md`. Before deciding a minor entry, the file of that entry's lens.
-- **directorate_auditor:** this file and the file of its assigned lens.
+- **directorate_auditor:** this file and the file of its one assigned lens. Every Auditor has exactly one lens; the plugin refuses an assignment that names none, two, a disabled one, or one its mode does not permit (`iterate` permits correctness, security, performance, and impact).
 - **directorate_seat:** this file, `references/triage.md`, and the file of each lens its triage calls for.
 - **directorate_compliance:** this file and the file of each distinct lens among the entries it decides, before deciding them.
 
@@ -38,16 +38,16 @@ Gate the claim by its kind, not by the lens that found it.
 
 **Zero findings is the baseline.** Returning `none` is the expected outcome when no claim meets the mode's risk bar. An empty dossier on a sound change is a correct review, not a missed quota: never fill a lens, a mode, or a question with weak claims to show work.
 
-| Kind | default | code-quality | full |
+| Kind | iterate | standard | deep-audit |
 | --- | --- | --- | --- |
 | **defect**: reachable wrong behavior | yes | yes | yes |
-| **test-gap**: code correct today, a plausible regression the tests would let through | yes, when the regression would itself be a defect of at least minor severity | yes | yes |
-| **quality**: a concrete benefit to simplicity, reuse, locality, or clarity | no | yes | yes |
+| **test-gap**: code correct today, a plausible regression the tests would let through | only on the bug the change fixes | yes, when the regression would itself be a defect of at least minor severity | yes |
+| **quality**: a concrete benefit to simplicity, reuse, locality, or clarity | no | yes, as an Advisory Note | yes, as an Advisory Note |
 | broader concerns: operability, documentation completeness, accessibility polish, defense in depth, cost, consistency | only as a defect | only as a defect | yes, as quality unless it is a defect |
 
 - A defect counts in every mode, whichever lens found it: a README command that now fails, a migration that locks a hot table, a form that loses input.
 - Defect or test gap: if the behavior is wrong today, it is a defect, and its fix includes the test. A test gap is code that is right but unprotected. Never file both for one problem.
-- Each lens file has a "By mode" section listing its quality and full-mode items.
+- Each lens file has a "By mode" section listing its standard and deep-audit items.
 - **Verdict Findings vs. Advisory Notes.** Only confirmed **defects** are Verdict Findings: they alone set the Directive's verdict. Confirmed **test gaps** and **quality** items render as Advisory Notes: non-blocking, capped per mode, and never part of the verdict, whatever their severity. File a problem as a defect only when the behavior is wrong today (§2); calling working code a defect to make it count is a wrong entry.
 
 ## 2. Evidence bar

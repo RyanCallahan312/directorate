@@ -24,9 +24,9 @@ const SEV_LABEL = Schema.Record(SeveritySchema, Schema.String).make({
 
 /** Advisory Notes rendered per mode; the rest stay in the dossier. */
 export const ADVISORY_CAP = Schema.Record(ModeSchema, Schema.Finite).make({
-  "code-quality": 10,
-  default: 5,
-  full: 20,
+  "deep-audit": 20,
+  iterate: 3,
+  standard: 8,
 });
 
 export const projectDuplicateRoots = (ledger: Ledger) => {

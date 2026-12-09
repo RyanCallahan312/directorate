@@ -21,6 +21,7 @@ import {
   SettingsJson,
 } from "#settings/file.ts";
 import type { Settings, SettingsScope as Scope } from "#settings/file.ts";
+import { migrateSettingsText } from "#settings/migrate.ts";
 
 export class SettingsUnavailable extends Schema.TaggedError<
   SettingsUnavailable,
@@ -118,7 +119,68 @@ const scopeSettingsFile = (
     return at === globalFile ? undefined : at;
   });
 
-const readSettings = (fs: FileSystem.FileSystem) =>
+type Permit = Effect.Success<ReturnType<typeof processLock>>;
+
+type Replace = Effect.Success<typeof replacer>;
+
+/**
+ * Rewrites a pre-V2 settings file in place, atomically and under the same per-path permit as saves,
+ * and returns the text to decode. A file that does not decode after migration is left as it was.
+ */
+const migrateLegacy = (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  permit: Permit,
+  replace: Replace
+) =>
+  Effect.fnUntraced(function* migrate(at: string, text: string) {
+    if (Option.isNone(migrateSettingsText(text))) {
+      return text;
+    }
+
+    const fail = (e: PlatformError) =>
+      Effect.fail(settingsUnavailable(`Cannot migrate ${at}`, e));
+
+    const canonical = path.join(
+      yield* fs.realPath(path.dirname(at)).pipe(Effect.catch(fail)),
+      path.basename(at)
+    );
+
+    return yield* permit.withPermit(
+      canonical,
+      Effect.gen(function* rewrite() {
+        const current = yield* fs.readFileString(at).pipe(Effect.catch(fail));
+        const migrated = migrateSettingsText(current);
+
+        if (Option.isNone(migrated)) {
+          return current;
+        }
+
+        const settings = yield* decodeSettings(migrated.value, STRICT).pipe(
+          Effect.option
+        );
+
+        if (Option.isNone(settings)) {
+          return current;
+        }
+
+        const next = `${yield* Schema.encodeEffect(SettingsJson)(
+          normalizeSettings(settings.value)
+        ).pipe(Effect.orDie)}\n`;
+
+        yield* replace(at, next, { prefix: ".directorate-settings-" }).pipe(
+          Effect.catch(fail)
+        );
+
+        return next;
+      })
+    );
+  });
+
+const readSettings = (
+  fs: FileSystem.FileSystem,
+  migrate: ReturnType<typeof migrateLegacy>
+) =>
   Effect.fn("Settings.read")(function* read(at: string) {
     const text = yield* fs.readFileString(at).pipe(
       Effect.catchReason(
@@ -134,7 +196,7 @@ const readSettings = (fs: FileSystem.FileSystem) =>
       return {};
     }
 
-    return yield* decodeSettings(text, STRICT).pipe(
+    return yield* decodeSettings(yield* migrate(at, text), STRICT).pipe(
       Effect.mapError((error) =>
         settingsUnavailable(
           `${at} is not valid Directorate settings`,
@@ -205,8 +267,8 @@ const writeSettings = (
   fs: FileSystem.FileSystem,
   path: Path.Path,
   read: ReadSettings,
-  permit: Effect.Success<ReturnType<typeof processLock>>,
-  replace: Effect.Success<typeof replacer>
+  permit: Permit,
+  replace: Replace
 ) =>
   Effect.fn("Settings.write")(function* write(
     scope: Scope,
@@ -266,7 +328,7 @@ const make = Effect.gen(function* make() {
 
   const globalFile = yield* globalSettingsFile(path);
   const file = scopeSettingsFile(path, git, globalFile);
-  const read = readSettings(fs);
+  const read = readSettings(fs, migrateLegacy(fs, path, saving, replace));
   const load = loadSettings(file, read, globalFile);
 
   const write = writeSettings(

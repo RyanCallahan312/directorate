@@ -126,7 +126,7 @@ test("registers review, export, and settings tools, four hooks, and the settings
   }
 
   const contentResult = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "auto" },
   });
 
@@ -152,7 +152,7 @@ test(
       const result = yield* Effect.promise(() =>
         call(
           "directorate_seal",
-          { mode: "full", ...input },
+          { mode: "deep-audit", ...input },
           "directorate_liaison",
           session
         )

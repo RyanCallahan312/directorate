@@ -44,8 +44,8 @@ The tests you read (`path:line`), the mutation they accept, and the input and as
 
 ## By mode
 
-- **code-quality:** duplicated setup, fixtures that hide the important input, harness code that duplicates the runner's features, tests coupled to implementation details.
-- **full:** test strategy for the area: missing layers, slow or flaky suites that teams will skip.
+- **standard:** duplicated setup, fixtures that hide the important input, harness code that duplicates the runner's features, tests coupled to implementation details.
+- **deep-audit:** test strategy for the area: missing layers, slow or flaky suites that teams will skip.
 
 ## Seams
 

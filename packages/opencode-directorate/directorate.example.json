@@ -1,6 +1,6 @@
 {
   "default_scope": "branch",
-  "mode": "full",
+  "mode": "deep-audit",
   "panel": {
     "enabled": true,
     "models": [

@@ -116,6 +116,42 @@ const wrapHostHook =
       ).pipe(warnUnlessInterrupted(name));
   };
 
+/** A hook's refusal of the call it guards: the host rejects that call with this message. */
+export class HookRefused extends Schema.TaggedError<
+  HookRefused,
+  { readonly brand: unique symbol }
+>()("HookRefused", { message: Schema.String }) {}
+
+const isHookRefused = (error: Error): error is HookRefused =>
+  error instanceof HookRefused;
+
+/** Like a hook, but a {@link HookRefused} from the body rejects the guarded call instead of warning. */
+const wrapRefusableHook =
+  <R>(services: Context.Context<R>, serving: () => Effect.Effect<boolean>) =>
+  <A>(name: string, body: (event: A) => Effect.fn.Return<void, Error, R>) => {
+    const run = Effect.fn(`Directorate.${name}`)(body);
+
+    return (event: A) =>
+      asHook(
+        serving().pipe(
+          Effect.flatMap((enabled) =>
+            enabled
+              ? run(event).pipe(Effect.provideContext(services))
+              : Effect.void
+          )
+        )
+      ).pipe(
+        Effect.as(Option.none<HookRefused>()),
+        Effect.catchIf(isHookRefused, Effect.succeedSome),
+        warnUnlessInterrupted(name),
+        Effect.flatMap((outcome) =>
+          Option.isOption(outcome) && Option.isSome(outcome)
+            ? Effect.fail(new Tool.Error({ message: outcome.value.message }))
+            : Effect.void
+        )
+      );
+  };
+
 export const str = Schema.String;
 export const strArr = Schema.Array(str);
 export const optional = Schema.optionalKey;
@@ -228,6 +264,7 @@ export const bindHostAdapter = <R>() =>
     return {
       command: wrapHostCommand(admit),
       hook: wrapHostHook(services, () => admission.serving()),
+      refusableHook: wrapRefusableHook(services, () => admission.serving()),
       tools: registerTools(installTool(services, host, admit)),
     };
   });

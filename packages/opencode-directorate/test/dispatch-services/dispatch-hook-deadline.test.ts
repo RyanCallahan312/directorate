@@ -106,7 +106,7 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
         input: {
           agent: "directorate_auditor",
           description: "probe",
-          prompt: "q",
+          prompt: "lens: correctness\nq",
         },
         sessionID: LEAD,
         tool: "subagent",

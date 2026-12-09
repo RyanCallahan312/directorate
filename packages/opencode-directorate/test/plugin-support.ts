@@ -601,7 +601,7 @@ export const openReview = async (h: Harness, session = "lead") => {
 
   const sealed = await h.call(
     "directorate_seal",
-    { mode: "default", target: { kind: "local" } },
+    { mode: "standard", target: { kind: "local" } },
     LIAISON,
     session
   );

@@ -28,9 +28,9 @@ const BarSchema = Schema.Struct({
 
 /** Which below-bar claims each mode keeps as Advisory Notes; the rest are dropped. */
 const KEEPS_BELOW_BAR = Schema.Record(ModeSchema, BarSchema).make({
-  "code-quality": { hypothetical: false, maintainability: true },
-  default: { hypothetical: false, maintainability: false },
-  full: { hypothetical: true, maintainability: true },
+  "deep-audit": { hypothetical: true, maintainability: true },
+  iterate: { hypothetical: false, maintainability: false },
+  standard: { hypothetical: false, maintainability: true },
 });
 
 const sameRoot = (candidate: Entry, key: string) => (e: Entry) =>
