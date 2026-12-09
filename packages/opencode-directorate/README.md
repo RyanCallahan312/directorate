@@ -12,7 +12,7 @@ Instead of trusting a single model's unverified pass, The Directorate enforces c
 
 ## Install
 
-Requires OpenCode 2.4.6 (matching `@opencode/plugin` `2.4.6`).
+Requires OpenCode 2.5.0 (matching `@opencode/plugin` `2.5.0`).
 
 ```sh
 opencode plugin add @rc312/opencode-directorate

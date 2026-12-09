@@ -1,5 +1,11 @@
 # @rc312/opencode-directorate
 
+## 0.4.1
+
+### Patch Changes
+
+- Support OpenCode 2.5.0 with the host’s Effect 4.1.0 runtime.
+
 ## 0.4.0
 
 ### Minor Changes
