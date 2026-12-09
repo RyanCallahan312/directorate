@@ -96,7 +96,7 @@ const diffTail = (
 ) =>
   [
     owner
-      ? `[coverage ${cov.read}/${cov.total}${
+      ? `[coverage ${cov.read}/${cov.total}${cov.inherited.length ? ` (${cov.inherited.length} inherited)` : ""}${
           cov.unread.length
             ? ` · next unread: ${cov.unread
                 .slice(0, 8)

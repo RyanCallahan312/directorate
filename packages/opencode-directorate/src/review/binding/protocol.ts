@@ -45,7 +45,7 @@ export const SealInputSchema = Schema.Struct({
   recheck: optional(
     str.annotate({
       description:
-        "Seal id of a reported review to re-check after fixes: seals its target as it is now, keeps what was read in unchanged regions, and carries its findings for re-decision. Takes no target, scope, mode, or panel.",
+        "Seal id of a reported review to re-check after fixes: seals its target as it is now (or the target you pass, which must seal the same kind of image in the same repository), keeps what was read in unchanged regions as inherited receipts, and carries its findings for re-decision. A review pinned to a literal commit refuses to re-check unchanged once HEAD has moved: pass target to advance it. Takes no scope, mode, or panel.",
     })
   ),
   repo: optional(

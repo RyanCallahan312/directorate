@@ -83,6 +83,60 @@ test("Outside Containment includes limits and unanswered notes but not assumptio
   assert.doesNotMatch(md, /done question/u);
 });
 
+const fileRegion = (id: string, file: string, fields: Partial<Region> = {}) =>
+  Region.make({
+    file,
+    id,
+    newEnd: 3,
+    newStart: 1,
+    patchEnd: 4,
+    patchStart: 2,
+    readBy: [],
+    ...fields,
+  });
+
+test("Outside Containment tells inherited and context-limited regions apart from unread ones", () => {
+  const origin = SealIdSchema.make("directorate-20251231000000-eeeeee");
+
+  const md = Directive.make({ reasons: [], status: "partial" }).markdown({
+    ledger: emptyLedger,
+    seal: bareSeal({
+      recheckOf: origin,
+      regions: [
+        fileRegion("R1", "src/kept.ts", {
+          inherited: origin,
+          ownerRead: true,
+          readBy: ["owner"],
+        }),
+        fileRegion("R2", "src/kept.ts", {
+          inherited: origin,
+          ownerRead: true,
+          readBy: ["owner"],
+        }),
+        fileRegion("R3", "src/long.ts", { offsets: { owner: 40 } }),
+        fileRegion("R4", "src/new.ts"),
+        fileRegion("R5", "src/fresh.ts", {
+          ownerRead: true,
+          readBy: ["owner"],
+        }),
+      ],
+    }),
+  });
+
+  const outside = md
+    .split("### Outside Containment (Not Reviewed)\n")[1]
+    ?.split("\n\n")[0];
+
+  assert.equal(
+    outside?.trim(),
+    [
+      "- `src/new.ts` lines 1-3: not read",
+      "- `src/long.ts` lines 1-3: partially read (context-limited)",
+      `- Inherited from \`${origin}\` without re-reading (unchanged since): 2 regions in \`src/kept.ts\``,
+    ].join("\n")
+  );
+});
+
 const decided = (
   id: string,
   verdict: typeof VerdictKindSchema.Type,

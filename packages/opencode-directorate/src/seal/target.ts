@@ -23,6 +23,8 @@ const isPrKind = Schema.is(TargetKindSchema.pick(["pr"]));
 
 const isRangeKind = Schema.is(TargetKindSchema.pick(["range"]));
 
+const LITERAL_SHA = /^[0-9a-f]{7,64}$/u;
+
 export class Target extends Schema.Class<
   Target,
   { readonly brand: unique symbol }
@@ -48,5 +50,15 @@ export class Target extends Schema.Class<
 
   get isRange() {
     return isRangeKind(this.kind);
+  }
+
+  pinsLiteralHead(headSha: string) {
+    return (
+      this.isCommit ||
+      (this.isRange &&
+        this.head !== undefined &&
+        LITERAL_SHA.test(this.head) &&
+        headSha.startsWith(this.head))
+    );
   }
 }

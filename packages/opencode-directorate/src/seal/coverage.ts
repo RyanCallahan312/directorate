@@ -4,6 +4,7 @@ import { Count } from "#platform/stored.ts";
 import type { Seal } from "#seal/record.ts";
 import { DispositionSchema, isReviewed } from "#seal/region.ts";
 import type { Disposition, Reader, Region } from "#seal/region.ts";
+import type { SealId } from "#seal/seal-id.ts";
 
 const CHUNK_MAX_LINES = 600;
 
@@ -39,6 +40,10 @@ export const coverageSummary = (seal: Seal) => {
 
   return {
     assessed: assessed.length,
+    contextLimited: unread.filter((r) => r.isPartiallyRead),
+    excluded: seal.files.filter((f) => f.isChanged && f.excluded),
+    fresh: read.filter((r) => r.isFreshRead).length,
+    inherited: read.filter((r) => r.isInherited),
     read: read.length,
     skimmed,
     skipped,
@@ -182,6 +187,7 @@ const pairEqualKeyOccurrences = (
 const carryRegions = (
   from: readonly Region[],
   onto: readonly Region[],
+  origin: SealId,
   keep: (r: Region) => boolean = () => true
 ) => {
   const matches = new Map(
@@ -191,7 +197,7 @@ const carryRegions = (
   return onto.map((r) => {
     const p = matches.get(r);
 
-    return p ? r.carrying(p) : r;
+    return p ? r.carrying(p, origin) : r;
   });
 };
 
@@ -202,6 +208,6 @@ export const carryMarks = (
 ) =>
   seal.withContainment(
     seal.containment.withRegions(
-      carryRegions(earlier.regions, seal.regions, keep)
+      carryRegions(earlier.regions, seal.regions, earlier.id, keep)
     )
   );

@@ -77,7 +77,10 @@ export const recheckSummary = (
 
   return [
     `Containment sealed \`${r.seal.id}\`, a re-check of \`${earlier.id}\` (${r.seal.mode}): ${r.seal.description}.`,
-    `${endsLine(r.seal)} · ${r.seal.regions.length} regions, ${cov.read} already read in the earlier review and unchanged · ${cov.unread.length} to read · budget ${r.seal.budgetMinutes} min.`,
+    r.advanced
+      ? `Target advanced from the earlier review's ${endsLine(earlier)} (${earlier.description}).`
+      : undefined,
+    `${endsLine(r.seal)} · ${r.seal.regions.length} regions, ${cov.inherited.length} inherited (read in an earlier review and unchanged) · ${cov.unread.length} to read · budget ${r.seal.budgetMinutes} min.`,
     earlier.panel
       ? "The earlier review had a panel; a re-check runs without Directorate Seats."
       : undefined,

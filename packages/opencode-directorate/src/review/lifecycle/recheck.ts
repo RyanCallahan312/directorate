@@ -31,8 +31,16 @@ import {
   depsOf,
   inDependencyDir,
   readable,
+  resolveEnds,
   retryCaptureOnDrift,
 } from "#seal/seal.ts";
+import {
+  isAdvanced,
+  ParitySchema,
+  PinnedEnds,
+  TargetMismatch,
+} from "#seal/target-parity.ts";
+import { Target } from "#seal/target.ts";
 
 const CaptureEvidenceSchema = Schema.Struct({
   captured: Seal,
@@ -98,6 +106,7 @@ const RecheckRequestSchema = Schema.Struct({
   owner: Schema.optionalKey(Actor),
   prior: Seal,
   question: Schema.optional(Schema.String),
+  target: Schema.optional(Schema.toEncoded(Target)),
 });
 
 const RecheckSeedSchema = Schema.Struct({
@@ -110,12 +119,65 @@ const RecheckSeedSchema = Schema.Struct({
 const RecheckEvidenceSchema = Schema.Struct({
   ...CaptureEvidenceSchema.fields,
   liveDependencies: Schema.Array(Schema.String),
+  parity: ParitySchema,
   seal: Seal,
+});
+
+const pinnedEnds = (
+  repo: string,
+  ends: Pick<PinnedEnds, "baseSha" | "headSha" | "postImage">
+) =>
+  PinnedEnds.make({
+    baseSha: ends.baseSha,
+    headSha: ends.headSha,
+    postImage: ends.postImage,
+    repo,
+  });
+
+const refuseSilentCarry = Effect.fnUntraced(function* refuseSilentCarry(
+  prior: Seal
+) {
+  if (!prior.target.pinsLiteralHead(prior.headSha)) {
+    return;
+  }
+
+  const head = yield* (yield* GitHistory).head(prior.repo);
+
+  if (head === prior.headSha) {
+    return;
+  }
+
+  return yield* new TargetMismatch({
+    message: `${prior.id} pins commit ${prior.headSha.slice(0, 10)}, but HEAD is now ${head.slice(0, 10)}: re-checking that commit again would carry its reads and findings over code the fixes never touched. Pass target with recheck to advance it: {kind: "range", base: "${prior.baseSha}", head: "HEAD"} re-checks the original change with the fixes; {kind: "commit", commit: "HEAD"} only the newest commit; {kind: "commit", commit: "${prior.headSha}"} that commit as it is.`,
+  });
+});
+
+const explicitRecheckEnds = Effect.fnUntraced(function* explicitRecheckEnds(
+  prior: Seal,
+  target: typeof Target.Encoded
+) {
+  const ends = yield* resolveEnds(prior.repo, Target.make(target));
+
+  yield* Effect.fromResult(
+    pinnedEnds(prior.repo, prior).parity(pinnedEnds(prior.repo, ends))
+  );
+
+  return {
+    baseSha: ends.baseSha,
+    baseTip: ends.baseTip,
+    description: ends.description,
+    headSha: ends.headSha,
+    postImage: ends.postImage,
+    scope: ends.scope,
+    target: ends.target,
+  };
 });
 
 const resolveRecheckEnds = Effect.fnUntraced(function* resolveRecheckEnds(
   prior: Seal
 ) {
+  yield* refuseSilentCarry(prior);
+
   const pinned = prior.pinsCommit
     ? yield* currentFingerprint(prior).pipe(
         Effect.mapError(
@@ -144,6 +206,9 @@ const resolveRecheckEnds = Effect.fnUntraced(function* resolveRecheckEnds(
     baseTip: pinned?.baseTip ?? prior.baseTip,
     description: pinned?.describing(prior) ?? prior.description,
     headSha,
+    postImage: prior.postImage,
+    scope: scopeOf(prior.target.paths),
+    target: prior.target,
   };
 });
 
@@ -236,6 +301,7 @@ const finishRecheck = (
   return {
     ledger,
     out: {
+      advanced: isAdvanced(evidence.parity),
       files: changes.listed,
       kept: carried.flatMap((c) => (c.kept ? [c.entry.id] : [])),
       ledger,
@@ -258,7 +324,10 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
   beforeCapture?: () => Effect.Effect<void>
 ) {
   const { prior } = input;
-  const ends = yield* resolveRecheckEnds(prior);
+
+  const { scope, ...ends } = input.target
+    ? yield* explicitRecheckEnds(prior, input.target)
+    : yield* resolveRecheckEnds(prior);
 
   const captured = yield* capture(
     Seal.open(
@@ -267,16 +336,14 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
         id,
         lensesOff: prior.lensesOff,
         mode: prior.mode,
-        postImage: prior.postImage,
         question: input.question ?? prior.question,
         recheckOf: prior.id,
         repo: prior.repo,
-        target: prior.target,
       },
       window,
       initialCustody(input.owner, host, pid)
     ),
-    scopeOf(prior.target.paths),
+    scope,
     beforeCapture
   );
 
@@ -289,6 +356,9 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
     liveDependencies: yield* installedDependenciesNeedingRecheck(
       seal,
       input.ledger
+    ),
+    parity: yield* Effect.fromResult(
+      pinnedEnds(prior.repo, prior).parity(pinnedEnds(prior.repo, captured))
     ),
     seal,
   });

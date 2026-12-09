@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { Schema } from "effect";
+
 import type { WireCase, WireFormat } from "./protocol.ts";
 
 // Only these shipped values are historical inputs. Normalization goldens and unrelated fixtures can evolve.
@@ -37,6 +39,35 @@ export type WireDirection = "upgrade" | "downgrade";
 
 type CanonicalOutput = "writer" | "reader";
 
+/** Optional fields newer than the pinned release, which its reader drops when it rewrites a candidate seal. */
+const unreleasedRegionFields = ["inherited"];
+const unreleasedRootFields = Array.of<string>();
+
+const JsonObject = Schema.Record(Schema.String, Schema.Json);
+
+const decodeStoredSeal = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.StructWithRest(
+      Schema.Struct({ regions: Schema.Array(JsonObject) }),
+      [JsonObject]
+    )
+  )
+);
+
+const omitting = (value: typeof JsonObject.Type, keys: readonly string[]) =>
+  Object.fromEntries(
+    Object.entries(value).filter(([key]) => !keys.includes(key))
+  );
+
+const asReleasedSeal = (text: string) => {
+  const { regions, ...seal } = decodeStoredSeal(text);
+
+  return JSON.stringify({
+    ...omitting(seal, unreleasedRootFields),
+    regions: regions.map((region) => omitting(region, unreleasedRegionFields)),
+  });
+};
+
 /** Format-wide changes also apply to generated handoffs and journal recovery. */
 const canonicalOutput: Record<
   WireDirection,
@@ -47,7 +78,7 @@ const canonicalOutput: Record<
     >
   >
 > = {
-  downgrade: {},
+  downgrade: { seal: { reader: asReleasedSeal } },
   upgrade: {},
 };
 
