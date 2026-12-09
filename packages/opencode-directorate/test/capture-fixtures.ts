@@ -9,16 +9,16 @@ import { prepareFreshCapture } from "../src/review/lifecycle/capture.ts";
 import { prepareRecheckCapture } from "../src/review/lifecycle/recheck.ts";
 import { openReview } from "../src/seal/seal.ts";
 
-/**
- * A new review sealed and committed outside any Review actor, as the actor's `capturing` does: the seal. Tests that
- * exercise capture itself need no actor.
- */
 type Unstated<A extends { readonly intent: unknown }> = Omit<A, "intent"> &
   Partial<Pick<A, "intent">>;
 
 /** What a test seals when it states no intent: Stage 0 still runs, with a bar set, as the binding sets one. */
 const UNSTATED = { explicitBar: true };
 
+/**
+ * A new review sealed and committed outside any Review actor, as the actor's `capturing` does: the seal. Tests that
+ * exercise capture itself need no actor.
+ */
 export const createSeal = (
   input: Unstated<Parameters<typeof prepareFreshCapture>[0]>,
   beforeCapture?: Parameters<typeof prepareFreshCapture>[1]
