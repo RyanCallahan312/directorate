@@ -217,6 +217,7 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
           )
       : Option.none<SessionId>();
 
+  // Invariant: the brief reaches a fresh worker once: in a seeded session's prep prefix, or else in its assignment.
   if (launch && Predicate.isObject(ev.input)) {
     ev.input = launch.followUp
       ? { ...ev.input, prompt: followUpPrompt(launch) }
@@ -224,8 +225,11 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
           ...ev.input,
           description: launchTitle(launch),
           ...(launch.model && { model: launch.model }),
-          ...(seal.brief && { prompt: withBrief(launch.prompt, seal.brief) }),
-          ...(Option.isSome(seeded) && { sessionID: seeded.value }),
+          ...Option.match(seeded, {
+            onNone: () =>
+              seal.brief && { prompt: withBrief(launch.prompt, seal.brief) },
+            onSome: (sessionID) => ({ sessionID }),
+          }),
         };
   }
 });

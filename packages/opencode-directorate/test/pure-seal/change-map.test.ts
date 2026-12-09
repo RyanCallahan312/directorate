@@ -3,26 +3,40 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import type { Plugin } from "@opencode/plugin/effect";
-import { Effect, Exit, Fiber, Layer, Ref } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Ref,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { GENERATION_TIMEOUT } from "../../src/platform/host/adapter.ts";
 import {
+  GitCommands,
   Host,
   HostGeneration,
   IO_CONCURRENCY,
 } from "../../src/platform/platform.ts";
+import { CaptureArtifacts } from "../../src/records/records.ts";
 import { ContentHashSchema, DeltaNode } from "../../src/seal/graph.ts";
 import {
+  ChangeMaps,
   DISTILL_LINES,
   distillChangeMap,
   mapSeal,
   renderChangeMap,
+  riskiestHunks,
 } from "../../src/seal/map.ts";
 import type { MapCluster } from "../../src/seal/map.ts";
+import type { Seal } from "../../src/seal/record.ts";
 import { FileEntry, Region } from "../../src/seal/region.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
-import { scopedTestWith } from "../effect-test.ts";
+import { scopedTest, scopedTestWith } from "../effect-test.ts";
 import { bareSeal } from "../fixtures.ts";
 
 const SEAL = SealIdSchema.make("directorate-20260101000000-abcdef");
@@ -172,7 +186,6 @@ test(
     const distilling = yield* distillChangeMap(
       mechanical,
       excerpt,
-      DISTILL_LINES,
       generation
     ).pipe(Effect.forkChild);
 
@@ -231,76 +244,233 @@ test(
   })
 );
 
-test(
-  "a change at or below the threshold, or a host without generation, keeps the mechanical map without a single query; a 5,000-file change still renders a bounded page",
-  scopedTestWith(TestClock.layer())(function* staysMechanical() {
-    const seal = largeSeal();
-    const { generation, prompts } = yield* generatingHost("none");
+/** A host whose stateless generation records each prompt and answers once `answer` is open. */
+const answeringHost = Effect.fnUntraced(function* answeringHost() {
+  const prompts = yield* Ref.make<readonly string[]>([]);
+  const answer = yield* Deferred.make<true>();
 
-    const small = yield* distillChangeMap(
-      mapSeal(seal),
-      excerpt,
-      10_000,
-      generation
+  const text = ({ prompt }: { readonly prompt: string }) =>
+    Ref.update(prompts, (all) => [...all, prompt]).pipe(
+      Effect.andThen(Deferred.await(answer)),
+      Effect.as({ text: "distilled" })
     );
 
-    assert.equal(small.distilledClusters, 0);
-    assert.deepEqual(yield* Ref.get(prompts), []);
+  // SAFETY: the generation port reads only experimental.generate.text from its host.
+  const host = Object.assign(Object.create(null) as Plugin.Context, {
+    experimental: { generate: { text } },
+  });
+
+  return { answer, host, prompts };
+});
+
+/** The ChangeMaps store over `host`, counting each read of the sealed patch. */
+const changeMaps = Effect.fnUntraced(function* changeMaps(
+  host: Plugin.Context
+) {
+  const patchReads = yield* Ref.make(0);
+
+  const maps = yield* Layer.build(
+    ChangeMaps.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          HostGeneration.layer.pipe(Layer.provide(Layer.succeed(Host, host))),
+          Layer.mock(GitCommands, {}),
+          Layer.mock(CaptureArtifacts, {
+            diffFile: () => "diff.patch",
+            readDiff: () =>
+              Ref.update(patchReads, (n) => n + 1).pipe(
+                Effect.as("@@ -1 +1 @@\n-a\n+b")
+              ),
+          })
+        )
+      )
+    )
+  ).pipe(Effect.map(Context.get(ChangeMaps)));
+
+  return { maps, patchReads };
+});
+
+/** A one-file, 3-line seal at `fingerprint`: mapped mechanically, far below the distillation threshold. */
+const smallSeal = (fingerprint: string) =>
+  bareSeal({
+    files: [
+      FileEntry.make({
+        added: 2,
+        path: "src/a.ts",
+        removed: 1,
+        status: "modified",
+      }),
+    ],
+    fingerprint,
+    id: SEAL,
+  });
+
+test(
+  "[case:change-map-single-flight] concurrent queries of one large seal share one distillation: one generation per cluster and one patch read; a later query reads and generates nothing",
+  scopedTest(function* singleFlight() {
+    const { answer, host, prompts } = yield* answeringHost();
+    const { maps, patchReads } = yield* changeMaps(host);
+    const seal = largeSeal();
+
+    // Both queries start before any generation answers.
+    const query = maps
+      .of(seal)
+      .pipe(Effect.forkChild({ startImmediately: true }));
+
+    const one = yield* query;
+    const two = yield* query;
+
+    yield* Deferred.succeed(answer, true);
+
+    const first = yield* Fiber.join(one);
+    const second = yield* Fiber.join(two);
+
+    assert.equal(first, second, "both queries get the one map");
+    assert.equal(
+      (yield* Ref.get(prompts)).length,
+      first.clusters.length,
+      "[assert:one-generation-per-cluster] one generation per cluster, however many queries"
+    );
+    assert.equal(yield* Ref.get(patchReads), 1);
+
+    assert.equal(yield* maps.of(seal), first);
+    assert.equal(
+      yield* Ref.get(patchReads),
+      1,
+      "[assert:hit-reads-no-patch] a kept map reads no patch"
+    );
+    assert.equal((yield* Ref.get(prompts)).length, first.clusters.length);
+  })
+);
+
+test(
+  "[case:change-map-lazy] a map at or below the threshold, or on a host without generation, reads no patch and generates nothing",
+  scopedTest(function* staysMechanical() {
+    const { host, prompts } = yield* answeringHost();
+    const small = yield* changeMaps(host);
+    const mapped = yield* small.maps.of(smallSeal("f"));
+
+    assert.equal(mapped.distilledClusters, 0);
+    assert.equal(
+      yield* Ref.get(small.patchReads),
+      0,
+      "[assert:mechanical-reads-no-patch] a mechanical map reads no patch"
+    );
 
     // SAFETY: a host without the experimental surface, as older hosts and the test doubles are.
-    const bare = Object.create(null) as Plugin.Context;
-
-    const absent = yield* HostGeneration.pipe(
-      Effect.provide(
-        HostGeneration.layer.pipe(Layer.provide(Layer.succeed(Host, bare)))
-      )
-    );
-
-    assert.equal(absent.supported, false);
-
-    const unsupported = yield* distillChangeMap(
-      mapSeal(seal),
-      excerpt,
-      DISTILL_LINES,
-      absent
-    );
+    const bare = yield* changeMaps(Object.create(null) as Plugin.Context);
+    const unsupported = yield* bare.maps.of(largeSeal());
 
     assert.equal(unsupported.distilledClusters, 0);
     assert.equal(unsupported.files.length, 42);
-
-    const paths = Array.from({ length: 5000 }, (_, i) => `src/api/f${i}.ts`);
-
-    const huge = mapSeal(
-      bareSeal({
-        delta: DeltaNode.make({
-          baseSha: "base",
-          depth: 0,
-          exports: Object.fromEntries(
-            paths.map((p) => [p, ContentHashSchema.make(p)])
-          ),
-          files: Object.fromEntries(
-            paths.map((p) => [p, ContentHashSchema.make(p)])
-          ),
-          headSha: "head",
-          id: SEAL,
-          imports: Object.fromEntries(paths.map((p) => [p, [paths[0] ?? p]])),
-          postImage: "commit",
-          root: SEAL,
-        }),
-        files: paths.map((path) =>
-          FileEntry.make({ added: 2, path, removed: 1, status: "modified" })
-        ),
-        id: SEAL,
-      })
-    );
-
-    const page = renderChangeMap(huge);
-
-    assert.equal(huge.files.length, 5000);
-    assert.ok(page.split("\n").length <= 120);
-    assert.ok(
-      page.length <= 16_000,
-      `the overview stays one bounded page (${page.length} characters)`
-    );
+    assert.equal(yield* Ref.get(bare.patchReads), 0);
+    assert.deepEqual(yield* Ref.get(prompts), []);
   })
 );
+
+test(
+  "[case:change-map-bounded] the store keeps the last eight fingerprints: a ninth evicts the least recently used",
+  scopedTest(function* evicts() {
+    const { host } = yield* answeringHost();
+    const { maps } = yield* changeMaps(host);
+    const seals = Array.from({ length: 9 }, (_, i) => smallSeal(`node-${i}`));
+
+    const isKept = (s: Seal) => maps.cached(s).pipe(Effect.map(Option.isSome));
+
+    yield* Effect.forEach(seals, (s) => maps.of(s), { discard: true });
+
+    const kept = yield* Effect.forEach(seals, isKept, { concurrency: 1 });
+
+    assert.deepEqual(kept, [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  })
+);
+
+/** A hunk region at patch lines `patchStart`–`patchEnd`. */
+const hunk = (file: string, id: string, patchStart: number, patchEnd: number) =>
+  Region.make({
+    file,
+    hunkStart: patchStart,
+    id,
+    newEnd: 1,
+    newStart: 1,
+    patchEnd,
+    patchStart,
+    readBy: [],
+  });
+
+test("the riskiest hunks skip one too large for the budget and keep the smaller ones after it", () => {
+  const seal = bareSeal({
+    files: [
+      FileEntry.make({
+        added: 9,
+        path: "src/auth/big.ts",
+        removed: 0,
+        status: "modified",
+      }),
+      FileEntry.make({
+        added: 1,
+        path: "src/small.ts",
+        removed: 0,
+        status: "modified",
+      }),
+    ],
+    regions: [
+      hunk("src/auth/big.ts", "R1", 1, 10),
+      hunk("src/small.ts", "R2", 11, 12),
+    ],
+  });
+
+  const diff = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`);
+
+  assert.equal(
+    riskiestHunks(mapSeal(seal), seal, diff, 5),
+    ["### R2 src/small.ts", "line 11", "line 12"].join("\n")
+  );
+});
+
+test("a 5,000-file change still renders the overview as one bounded page", () => {
+  const paths = Array.from({ length: 5000 }, (_, i) => `src/api/f${i}.ts`);
+
+  const huge = mapSeal(
+    bareSeal({
+      delta: DeltaNode.make({
+        baseSha: "base",
+        depth: 0,
+        exports: Object.fromEntries(
+          paths.map((p) => [p, ContentHashSchema.make(p)])
+        ),
+        files: Object.fromEntries(
+          paths.map((p) => [p, ContentHashSchema.make(p)])
+        ),
+        headSha: "head",
+        id: SEAL,
+        imports: Object.fromEntries(paths.map((p) => [p, [paths[0] ?? p]])),
+        postImage: "commit",
+        root: SEAL,
+      }),
+      files: paths.map((path) =>
+        FileEntry.make({ added: 2, path, removed: 1, status: "modified" })
+      ),
+      id: SEAL,
+    })
+  );
+
+  const page = renderChangeMap(huge);
+
+  assert.equal(huge.files.length, 5000);
+  assert.ok(page.split("\n").length <= 120);
+  assert.ok(
+    page.length <= 16_000,
+    `the overview stays one bounded page (${page.length} characters)`
+  );
+});

@@ -18,23 +18,17 @@ import {
   Scope,
 } from "effect";
 
-import { Actor } from "../../src/agents/agent.ts";
 import { PrepSessions } from "../../src/dispatch/prep.ts";
 import { Dispatch } from "../../src/dispatch/run.ts";
-import { Entry, EntryIdSchema } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import type { SessionId } from "../../src/platform/host-id.ts";
-import {
-  Host,
-  HostGeneration,
-  SessionForks,
-} from "../../src/platform/platform.ts";
+import { Host, SessionForks } from "../../src/platform/platform.ts";
 import { CaptureArtifacts } from "../../src/records/records.ts";
-import { FileEntry, Region, Anchor } from "../../src/seal/region.ts";
+import { FileEntry, Region } from "../../src/seal/region.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { ChangeMaps } from "../../src/seal/seal.ts";
 import { runScoped, scopedTest } from "../effect-test.ts";
-import { bareSeal, emptyLedger } from "../fixtures.ts";
+import { bareSeal } from "../fixtures.ts";
 import { verifyLogs } from "../logs.ts";
 import { check } from "../property.ts";
 
@@ -48,6 +42,33 @@ const DIFF = [
   "-export const check = (token: string) => token.length > 0",
   "+export const check = (token: string) => token === secret",
   " export const secret = load()",
+].join("\n");
+
+/** The node's prep prefix, written out: its Change Map and its riskiest hunk (the seal states no intent). */
+const PREFIX = [
+  '<directorate-prep seal="directorate-20260101000000-abcdef">',
+  "",
+  "Shared, neutral context for every specialist of this review: the intent brief, the Change Map, and the highest-risk hunks of the sealed change. It holds no findings. Your own assignment follows; this context does not replace reading the regions it asks about with directorate_diff.",
+  "",
+  "[change map directorate-20260101000000-abcdef · 1 files, 2 changed lines · 1 of 1 files accounted in 1 clusters · mechanical]",
+  "Clusters (highest risk first; pass cluster for its files, read regions with directorate_diff file):",
+  "- C1 src · 1 file, 2 lines · risk 4 · mechanical",
+  "  1 file, +1 −1 · risk surfaces: security",
+  "",
+  "Public API surfaces touched: none",
+  "Caller edges: none between changed files",
+  "",
+  "Highest-risk files:",
+  "- src/auth.ts · modified +1 −1 · 1 region · risk 4 · security",
+  "",
+  "Highest-risk hunks:",
+  "### R1 src/auth.ts",
+  "@@ -1,2 +1,2 @@",
+  "-export const check = (token: string) => token.length > 0",
+  "+export const check = (token: string) => token === secret",
+  " export const secret = load()",
+  "",
+  "</directorate-prep>",
 ].join("\n");
 
 const sealAt = (
@@ -80,32 +101,6 @@ const sealAt = (
       }),
     ],
   });
-
-/** A finding a specialist recorded: its title and id must never reach another specialist's prefix. */
-const peerFinding = Entry.make({
-  anchor: Anchor.make({
-    endLine: 1,
-    line: 1,
-    path: "src/auth.ts",
-    side: "new",
-  }),
-  consequence: "Anyone with a non-empty token passes.",
-  createdAt: sealAt("n").createdAt,
-  evidence: ["src/auth.ts:1"],
-  id: EntryIdSchema.make("F1"),
-  kind: "defect",
-  lens: "security",
-  quote: "export const check = (token: string) => token === secret",
-  raisedBy: Actor.make({
-    agent: "directorate_auditor",
-    session: SessionIdSchema.make("ses_fork1"),
-  }),
-  severity: "blocking",
-  status: "open",
-  title: "Peer-only token bypass finding",
-  trigger: "token = 'x'",
-  verdicts: [],
-});
 
 const claimedBy = (session: SessionId) =>
   new Dispatch({
@@ -201,12 +196,11 @@ const seedingHost = Effect.fnUntraced(function* seedingHost(
   // The activation's services live as long as the test's scope, as the plugin's live as long as the activation.
   const prep = yield* Layer.build(
     PrepSessions.layer.pipe(
-      Layer.provide(ChangeMaps.layer),
       Layer.provide(
         Layer.mergeAll(
-          Layer.mergeAll(HostGeneration.layer, SessionForks.layer).pipe(
-            Layer.provide(Layer.succeed(Host, host))
-          ),
+          SessionForks.layer.pipe(Layer.provide(Layer.succeed(Host, host))),
+          // No Change Map was queried yet: prep maps the seal itself.
+          Layer.mock(ChangeMaps, { cached: () => Effect.succeedNone }),
           Layer.mock(CaptureArtifacts, {
             diffFile: () => "diff.patch",
             readDiff: () =>
@@ -240,15 +234,11 @@ const auditor = (title: string) => ({
 });
 
 test(
-  "[case:prep-fork-isolation] Fork 2, created while Fork 1 records a candidate, starts with exactly the node's neutral prep prefix and no ledger entry",
+  "[case:prep-fork-isolation] two forks of a review node, the second created while the first runs, both start with exactly the node's neutral prep prefix",
   scopedTest(function* forkIsolation() {
     const host = yield* seedingHost();
     const seal = sealAt("node-1");
-
     const first = yield* host.prep.seed(seal, auditor("Auditor · security"));
-
-    assert.ok(Option.isSome(first));
-
     const gate = yield* host.hold("create");
 
     const second = yield* host.prep
@@ -256,38 +246,21 @@ test(
       .pipe(Effect.forkChild);
 
     yield* Deferred.await(host.reached);
-
-    // Fork 1 records a candidate finding while Fork 2 is being created.
-    const ledger = emptyLedger.filed(peerFinding);
-
-    assert.equal(ledger.entries.length, 1);
     yield* Deferred.succeed(gate, true);
 
     const forkTwo = yield* Fiber.join(second);
-    const snapshot = Option.getOrThrow(yield* host.prep.snapshot(seal));
-    const seeded = yield* Ref.get(host.seeded);
 
-    assert.ok(Option.isSome(forkTwo));
     assert.deepEqual(
-      seeded.map((s) => s.sessionID),
-      [first.value, forkTwo.value]
+      [first, forkTwo],
+      [Option.some("ses_fork1"), Option.some("ses_fork2")]
     );
-    assert.ok(
-      seeded.every((s) => s.text === snapshot.prefix),
-      "[assert:fork-prefix-is-neutral-snapshot] every fork starts with the byte-identical prep snapshot"
-    );
-    assert.ok(
-      seeded.every(
-        (s) => !s.text.includes(peerFinding.title) && !/\bF1\b/u.test(s.text)
-      ),
-      "no fork's prefix carries a peer's finding"
-    );
-    assert.match(snapshot.prefix, /^<directorate-prep seal="directorate-/u);
-    assert.match(snapshot.prefix, /\[change map /u);
-    assert.match(
-      snapshot.prefix,
-      /token === secret/u,
-      "the riskiest hunks ride along"
+    assert.deepEqual(
+      yield* Ref.get(host.seeded),
+      [
+        { sessionID: "ses_fork1", text: PREFIX },
+        { sessionID: "ses_fork2", text: PREFIX },
+      ],
+      "[assert:fork-prefix-is-neutral-snapshot] every fork starts with the byte-identical prep prefix"
     );
     assert.equal(yield* Ref.get(host.diffReads), 1, "one prep per review node");
     assert.deepEqual(

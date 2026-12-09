@@ -8,7 +8,6 @@ export const coldPrep = Layer.succeed(PrepSessions, {
   release: () => Effect.void,
   seed: () => Effect.succeedNone,
   seeds: () => false,
-  snapshot: () => Effect.succeedNone,
 });
 
 export const coldReviewLayer = reviewLayer.pipe(Layer.provide(coldPrep));

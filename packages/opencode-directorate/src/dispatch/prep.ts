@@ -20,7 +20,6 @@ import { ForkRequest, SessionForks } from "#platform/platform.ts";
 import { CaptureArtifacts } from "#records/records.ts";
 import { briefBlock } from "#review/brief.ts";
 import type { Seal } from "#seal/record.ts";
-import { SealIdSchema } from "#seal/seal-id.ts";
 import type { SealId } from "#seal/seal-id.ts";
 import {
   ChangeMaps,
@@ -30,27 +29,14 @@ import {
 } from "#seal/seal.ts";
 import type { ChangeMap } from "#seal/seal.ts";
 
-/** How many lines of the riskiest hunks a prep snapshot carries. */
-export const PREP_HUNK_LINES = 400;
-
-/**
- * The neutral, read-only prep of one review node (a seal at one captured fingerprint): the prefix every forked
- * specialist session starts with, byte for byte.
- */
-export class PrepSnapshot extends Schema.Class<
-  PrepSnapshot,
-  { readonly brand: unique symbol }
->("directorate/PrepSnapshot")({
-  node: Schema.String,
-  prefix: Schema.String,
-  seal: SealIdSchema,
-}) {}
+/** How many lines of the riskiest hunks a prep prefix carries. */
+const PREP_HUNK_LINES = 400;
 
 /**
  * The prep prefix: the intent brief, the Change Map, and the riskiest hunks. It takes no ledger, so no candidate
  * finding can reach a fork through it (memetic isolation).
  */
-export const prepPrefix = (seal: Seal, map: ChangeMap, hunks: string) =>
+const prepPrefix = (seal: Seal, map: ChangeMap, hunks: string) =>
   [
     `<directorate-prep seal="${seal.id}">`,
     "Shared, neutral context for every specialist of this review: the intent brief, the Change Map, and the highest-risk hunks of the sealed change. It holds no findings. Your own assignment follows; this context does not replace reading the regions it asks about with directorate_diff.",
@@ -62,12 +48,16 @@ export const prepPrefix = (seal: Seal, map: ChangeMap, hunks: string) =>
     .filter(Boolean)
     .join("\n\n");
 
-/** One review node's prep: its frozen prefix and, on a host that forks natively, the prep session forks start from. */
+/**
+ * The neutral, read-only prep of one review node (a seal at one captured fingerprint): the prefix every forked
+ * specialist session starts with, byte for byte, and, on a host that forks natively, the prep session forks start
+ * from.
+ */
 class PrepNode extends Schema.Class<
   PrepNode,
   { readonly brand: unique symbol }
 >("directorate/PrepNode")({
-  snapshot: PrepSnapshot,
+  prefix: Schema.String,
   source: Schema.optional(SessionIdSchema),
 }) {}
 
@@ -89,7 +79,7 @@ interface PrepRegistry {
 }
 
 /** One specialist launch to seed: the session that launches it, the agent it runs, and its title. */
-export const SeedRequestSchema = Schema.Struct({
+const SeedRequestSchema = Schema.Struct({
   agent: Schema.String,
   parent: SessionIdSchema,
   title: Schema.String,
@@ -114,7 +104,7 @@ const makePrepSessions = Effect.gen(function* makePrepSessions() {
     onSome: forks.remove,
   });
 
-  /** Invariant: the snapshot is built before any fork of its node is created; its prep session belongs to the review's Scope. */
+  /** Invariant: the prefix is built before any fork of its node is created; its prep session belongs to the review's Scope. */
   const build = Effect.fnUntraced(function* build(
     seal: Seal,
     parent: SessionId
@@ -139,14 +129,7 @@ const makePrepSessions = Effect.gen(function* makePrepSessions() {
       removeSource
     );
 
-    return PrepNode.make({
-      snapshot: PrepSnapshot.make({
-        node: seal.fingerprint,
-        prefix,
-        seal: seal.id,
-      }),
-      source: Option.getOrUndefined(source),
-    });
+    return PrepNode.make({ prefix, source: Option.getOrUndefined(source) });
   });
 
   const reviewPrep = (registered: PrepRegistry, sealId: SealId) =>
@@ -267,7 +250,7 @@ const makePrepSessions = Effect.gen(function* makePrepSessions() {
               ForkRequest.make({
                 agent: request.agent,
                 parent: request.parent,
-                prefix: built.value.snapshot.prefix,
+                prefix: built.value.prefix,
                 source: built.value.source,
                 title: request.title,
               })
@@ -282,20 +265,6 @@ const makePrepSessions = Effect.gen(function* makePrepSessions() {
           )
         );
       }).pipe(Effect.orElseSucceed(() => Option.none<SessionId>())),
-    /** The prep snapshot of the seal's current node, if one was built. */
-    snapshot: (seal: Seal) =>
-      SynchronizedRef.get(registry).pipe(
-        Effect.map((registered) =>
-          HashMap.get(registered.reviews, seal.id).pipe(
-            Option.flatMap((review) =>
-              HashMap.get(review.nodes, seal.fingerprint)
-            ),
-            Option.flatMap((node) => Option.fromNullishOr(node.pollUnsafe())),
-            Option.flatMap(Exit.getSuccess),
-            Option.map((node) => node.snapshot)
-          )
-        )
-      ),
     /**
      * Closes the review's prep: no further forks, and every prep session and every fork no run claimed are removed.
      * A prep session or fork still being created when this runs is removed as soon as it exists.

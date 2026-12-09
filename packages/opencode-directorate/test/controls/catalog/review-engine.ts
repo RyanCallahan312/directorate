@@ -83,9 +83,8 @@ export const reviewEngine = [
     edits: [
       {
         file: "src/platform/host/adapter.ts",
-        find: "            Effect.timeoutOption(GENERATION_TIMEOUT),\n            Effect.map(Option.flatten),\n",
-        replace:
-          "            Effect.map(Option.some),\n            Effect.map(Option.flatten),\n",
+        find: "            Effect.timeoutOption(GENERATION_TIMEOUT),\n",
+        replace: "            Effect.map(Option.some),\n",
       },
     ],
     guards: [changeMapGuard("timeout-falls-back")],
@@ -110,9 +109,8 @@ export const reviewEngine = [
     edits: [
       {
         file: "src/dispatch/prep.ts",
-        find: "                prefix: built.value.snapshot.prefix,",
-        replace:
-          "                prefix: built.value.snapshot.prefix + request.title,",
+        find: "                prefix: built.value.prefix,",
+        replace: "                prefix: built.value.prefix + request.title,",
       },
     ],
     guards: [
@@ -121,12 +119,12 @@ export const reviewEngine = [
         caseId: "prep-fork-isolation",
         file: "test/dispatch-services/prep-fork.test.ts",
         title:
-          "Fork 2, created while Fork 1 records a candidate, starts with exactly the node's neutral prep prefix and no ledger entry",
+          "two forks of a review node, the second created while the first runs, both start with exactly the node's neutral prep prefix",
       },
     ],
     id: "PF1",
     mutation: "each fork's prefix ends with its own launch title",
-    rule: "every specialist fork of a review node starts with the byte-identical neutral prep snapshot",
+    rule: "every specialist fork of a review node starts with the byte-identical neutral prep prefix",
   }),
   control({
     edits: [
