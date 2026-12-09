@@ -25,6 +25,7 @@ import {
   following,
   onVirtualTime,
   readSealJson,
+  readSealWhen,
 } from "../plugin-support.ts";
 
 test("risk-budget gate: directorate_ledger_add refuses a claim below the mode's bar without recording it, and records one that meets it", async () => {
@@ -426,7 +427,16 @@ test("[case:panel-reply-privacy] panel: seats assigned at launch, separate reads
       `Directorate Seat · ${m.slice(m.indexOf("/") + 1)} · p${i + 1}`,
     ])
   );
-  const stored = await runScoped(readSealJson(seal));
+
+  const stored = await runScoped(
+    readSealWhen(
+      seal,
+      (record) =>
+        record.children.filter((child) => child.session !== undefined)
+          .length === models.length
+    )
+  );
+
   assert.deepEqual(
     stored.children.map((c) => [c.model, c.session]),
     models.map((m, i) => [m, S(`p${String.fromCodePoint(97 + i)}`)])

@@ -23,7 +23,11 @@ import type {
   ToolBeforeEvent,
 } from "../harness.ts";
 import { testSignal } from "../logs.ts";
-import { onVirtualTime, readSealJson } from "../plugin-support.ts";
+import {
+  onVirtualTime,
+  readSealJson,
+  readSealWhen,
+} from "../plugin-support.ts";
 
 test("only the Liaison runs a review: other agents cannot dispatch its subagents or call its tools, and do not see them", async () => {
   const { hooks } = await harness(repo());
@@ -398,8 +402,12 @@ test("a linked child can complete after a clean plugin reload", async () => {
     "running"
   );
 
-  await settled(undefined, testSignal());
-  const running = await runScoped(readSealJson(seal));
+  const running = await runScoped(
+    readSealWhen(seal, (record) =>
+      record.children.some((child) => child.status !== "launching")
+    )
+  );
+
   assert.equal(present(running.children[0]).status, "running");
 
   const reloaded = await reload(first);
@@ -407,8 +415,13 @@ test("a linked child can complete after a clean plugin reload", async () => {
     data: { sessionID: first.S("a") },
     type: "session.execution.succeeded",
   });
-  await settled(undefined, testSignal());
-  const completed = await runScoped(readSealJson(seal));
+
+  const completed = await runScoped(
+    readSealWhen(seal, (record) =>
+      record.children.some((child) => child.status !== "running")
+    )
+  );
+
   assert.equal(present(completed.children[0]).status, "completed");
 });
 

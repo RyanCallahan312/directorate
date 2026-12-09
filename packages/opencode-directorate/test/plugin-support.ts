@@ -36,6 +36,12 @@ export const readSealJson = Effect.fnUntraced(function* readSealJson(
   return yield* Schema.decodeEffect(SealJson)(text);
 });
 
+export const readSealWhen = (id: string, ready: (seal: Seal) => boolean) =>
+  readSealJson(id).pipe(
+    Effect.repeat({ until: ready }),
+    Effect.timeout("3 seconds")
+  );
+
 export const shipKey = (sessionID: string) => `ship:${sessionID}`;
 
 export const shipState = (sessionID: string) =>
