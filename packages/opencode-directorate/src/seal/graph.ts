@@ -12,14 +12,19 @@ export type ContentHash = typeof ContentHashSchema.Type;
 
 const paths = Schema.Array(Schema.String);
 
-/** How one node's sealed files compare with its parent's: cache hits, fresh reads, and files that left the change. */
+/**
+ * How one node's sealed files compare with its parent's: cache hits, fresh reads, files that left the change, files
+ * whose exported signatures moved, and unchanged callers of those files that must be read again.
+ */
 export class FileDelta extends Schema.Class<
   FileDelta,
   { readonly brand: unique symbol }
 >("directorate/FileDelta")({
   cached: paths,
+  callerStale: paths,
   dropped: paths,
   fresh: paths,
+  signatureMoved: paths,
 }) {}
 
 /**
@@ -32,29 +37,62 @@ export class DeltaNode extends Schema.Class<
 >("directorate/DeltaNode")({
   baseSha: Schema.String,
   depth: Count,
+  exports: Schema.optional(Schema.Record(Schema.String, ContentHashSchema)),
   files: Schema.Record(Schema.String, ContentHashSchema),
   headSha: Schema.String,
   id: SealIdSchema,
+  imports: Schema.optional(Schema.Record(Schema.String, paths)),
   parent: Schema.optional(SealIdSchema),
   postImage: PostImageSchema,
   root: SealIdSchema,
 }) {
+  importsOf(path: string) {
+    return this.imports?.[path] ?? [];
+  }
+
+  /** Whether `path`'s exported signature differs from `parent`'s; a node without signatures proves nothing unchanged. */
+  exportMovedFrom(parent: DeltaNode, path: string) {
+    return (
+      this.exports === undefined ||
+      parent.exports === undefined ||
+      this.exports[path] !== parent.exports[path]
+    );
+  }
+
   deltaFrom(parent: DeltaNode) {
     const before = new Map(Object.entries(parent.files));
     const after = Object.entries(this.files);
 
+    const cached = after
+      .filter(([path, hash]) => before.get(path) === hash)
+      .map(([path]) => path)
+      .toSorted();
+
+    const dropped = [...before.keys()]
+      .filter((path) => !Object.hasOwn(this.files, path))
+      .toSorted();
+
+    const fresh = after
+      .filter(([path, hash]) => before.get(path) !== hash)
+      .map(([path]) => path)
+      .toSorted();
+
+    const signatureMoved = [...fresh, ...dropped]
+      .filter((path) => this.exportMovedFrom(parent, path))
+      .toSorted();
+
+    const moved = new Set(signatureMoved);
+
     return FileDelta.make({
-      cached: after
-        .filter(([path, hash]) => before.get(path) === hash)
-        .map(([path]) => path)
-        .toSorted(),
-      dropped: [...before.keys()]
-        .filter((path) => !Object.hasOwn(this.files, path))
-        .toSorted(),
-      fresh: after
-        .filter(([path, hash]) => before.get(path) !== hash)
-        .map(([path]) => path)
-        .toSorted(),
+      cached,
+      callerStale: cached.filter((path) =>
+        [...this.importsOf(path), ...parent.importsOf(path)].some((callee) =>
+          moved.has(callee)
+        )
+      ),
+      dropped,
+      fresh,
+      signatureMoved,
     });
   }
 }

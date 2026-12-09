@@ -1,8 +1,17 @@
 import { Effect } from "effect";
 
 import { IO_CONCURRENCY, sha256 } from "#platform/platform.ts";
+import {
+  exportSignatures,
+  importSpecifiers,
+  isCodeFile,
+  resolveImport,
+} from "#seal/caller-graph.ts";
+import { sealedFile } from "#seal/content.ts";
 import { ContentHashSchema, DeltaNode } from "#seal/graph.ts";
 import type { Seal } from "#seal/record.ts";
+
+const SIGNATURE_MAX_CHARS = 1024 * 1024;
 
 const fileHashes = Effect.fnUntraced(function* fileHashes(seal: Seal) {
   const regions = Map.groupBy(seal.regions, (r) => r.file);
@@ -28,15 +37,65 @@ const fileHashes = Effect.fnUntraced(function* fileHashes(seal: Seal) {
   return Object.fromEntries(hashed);
 });
 
+/** Signatures and import edges of the changed code files; unchanged files of a whole-file target are not read again. */
+const callerGraph = Effect.fnUntraced(function* callerGraph(seal: Seal) {
+  const sealed = seal.files.filter(
+    (f) => f.isChanged && !f.isDeleted && !f.excluded && isCodeFile(f.path)
+  );
+
+  const known = new Set(sealed.map((f) => f.path));
+
+  const read = yield* Effect.forEach(
+    sealed,
+    Effect.fnUntraced(function* readSignatures(f) {
+      const text = yield* sealedFile(seal, f.path).pipe(
+        Effect.catch(() => Effect.undefined)
+      );
+
+      if (text === undefined || text.length > SIGNATURE_MAX_CHARS) {
+        // Why: a file whose exports cannot be read never proves its signature unchanged.
+        return {
+          exports: ContentHashSchema.make(`unread:${seal.id}:${f.path}`),
+          imports: [],
+          path: f.path,
+        };
+      }
+
+      const imports = importSpecifiers(text).flatMap(
+        (specifier) => resolveImport(f.path, specifier, known) ?? []
+      );
+
+      return {
+        exports: ContentHashSchema.make(
+          yield* sha256(exportSignatures(text).join("\0"))
+        ),
+        imports: [...new Set(imports)].toSorted(),
+        path: f.path,
+      };
+    }),
+    { concurrency: IO_CONCURRENCY }
+  );
+
+  return {
+    exports: Object.fromEntries(read.map((f) => [f.path, f.exports])),
+    imports: Object.fromEntries(
+      read.flatMap((f) => (f.imports.length ? [[f.path, f.imports]] : []))
+    ),
+  };
+});
+
 /** The seal's node in its re-check lineage, following `parent` when the seal re-checks it. */
 export const deltaNodeOf = Effect.fn("Directorate.deltaNode")(
   function* deltaNodeOf(seal: Seal, parent?: Seal) {
     const lineage = parent?.delta;
+    const { exports, imports } = yield* callerGraph(seal);
 
     return DeltaNode.make({
       baseSha: seal.baseSha,
       depth: parent ? (lineage?.depth ?? 0) + 1 : 0,
+      exports,
       files: yield* fileHashes(seal),
+      imports,
       headSha: seal.headSha,
       id: seal.id,
       parent: parent?.id,
@@ -54,13 +113,20 @@ export const withDeltaNode = (seal: Seal, parent?: Seal) =>
     )
   );
 
-/** How `seal` differs from `parent` file by file; a parent sealed before lineage nodes existed is hashed from its record. */
+/**
+ * How `seal` differs from `parent` file by file and through caller edges; a parent recorded before lineage nodes or
+ * signatures existed is hashed from its record.
+ */
 export const fileDelta = Effect.fn("Directorate.fileDelta")(function* fileDelta(
   seal: Seal,
   parent: Seal
 ) {
   const node = seal.delta ?? (yield* deltaNodeOf(seal, parent));
-  const before = parent.delta ?? (yield* deltaNodeOf(parent));
+
+  const before =
+    parent.delta?.exports === undefined
+      ? yield* deltaNodeOf(parent)
+      : parent.delta;
 
   return node.deltaFrom(before);
 });

@@ -172,35 +172,41 @@ test("a seal's lineage node survives every field-group rebuild and the stored co
 
 const hash = (c: string) => ContentHashSchema.make(c.repeat(64));
 
-test("a lineage node's file delta caches equal hashes, reads changed or new files fresh, and lists files that left the change", () => {
+test("a lineage node's file delta caches equal hashes, reads changed or new files fresh, lists files that left the change, and marks unchanged callers of a moved signature stale", () => {
   const prior = decodeSeal(lineageFixture).delta;
 
   assert.ok(prior);
 
+  const parent = DeltaNode.make({
+    ...prior,
+    files: { ...prior.files, "src/gone.ts": hash("e") },
+  });
+
   const node = DeltaNode.make({
     ...prior,
+    exports: { ...prior.exports, "src/modified.ts": hash("f") },
     files: {
       "src/added.ts": hash("a"),
       "src/modified.ts": hash("c"),
       "src/new.ts": hash("d"),
     },
+    imports: { "src/added.ts": ["src/modified.ts"] },
   });
 
   assert.deepEqual(
-    node.deltaFrom(
-      DeltaNode.make({
-        ...prior,
-        files: { ...prior.files, "src/gone.ts": hash("e") },
-      })
-    ),
+    node.deltaFrom(parent),
     FileDelta.make({
       cached: ["src/added.ts"],
+      callerStale: ["src/added.ts"],
       dropped: ["src/gone.ts"],
       fresh: ["src/modified.ts", "src/new.ts"],
+      signatureMoved: ["src/modified.ts"],
     })
   );
-  assert.deepEqual(node.deltaFrom(prior).fresh, [
-    "src/modified.ts",
-    "src/new.ts",
-  ]);
+  assert.deepEqual(
+    DeltaNode.make({ ...node, exports: undefined }).deltaFrom(parent)
+      .signatureMoved,
+    ["src/gone.ts", "src/modified.ts", "src/new.ts"],
+    "a node without signatures proves no signature unchanged"
+  );
 });

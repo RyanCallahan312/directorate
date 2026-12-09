@@ -236,10 +236,16 @@ const installedDependenciesNeedingRecheck = (seal: Seal, ledger: Ledger) =>
 const carryRecheckEntries = (
   prior: Seal,
   ledger: Ledger,
-  { captured, changes, liveDependencies }: typeof RecheckEvidenceSchema.Type
+  {
+    cache,
+    captured,
+    changes,
+    liveDependencies,
+  }: typeof RecheckEvidenceSchema.Type
 ) => {
   const open = new Set(unresolved(ledger));
   const dependenciesNeedingRecheck = new Set(liveDependencies);
+  const callerStale = new Set(cache.callerStale);
 
   const carriedStatus = (e: Entry) => {
     if (e.isConfirmed) {
@@ -272,6 +278,14 @@ const carryRecheckEntries = (
 
     if (why) {
       return `code it rests on changed since ${prior.id} (${why.files}); decide whether it is still present (re-anchor) or resolved`;
+    }
+
+    const staleCallers = [...depsOf(entry)].filter((dependency) =>
+      callerStale.has(dependency)
+    );
+
+    if (staleCallers.length) {
+      return `it rests on ${staleCallers.join(", ")}, which import${staleCallers.length === 1 ? "s" : ""} code whose exported signature changed since ${prior.id} (${cache.signatureMoved.join(", ")}); decide whether it is still present (re-anchor) or resolved`;
     }
 
     return affectedDependencies.length
@@ -355,7 +369,12 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
   const captured = yield* withDeltaNode(sealed, prior);
   const cache = yield* fileDelta(captured, prior);
   const listed = yield* changedBetween(prior, captured);
-  const seal = carryMarks(captured, prior, (region) => region.isRead);
+
+  const seal = carryMarks(
+    captured,
+    prior,
+    (region) => region.isRead && !cache.callerStale.includes(region.file)
+  );
 
   const changes = Changes.make({
     ...listed,
