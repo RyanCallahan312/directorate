@@ -74,7 +74,7 @@ Done when you hold a seal id and the skill is loaded (and, for a panel, every Se
 
 ## 2. Read → `directorate_diff`
 
-Call `directorate_diff` with only the seal, repeatedly, until it says all regions are read. Its columns are old and new line numbers; anchor on the new line (old line, `side: "old"`, for removed code). A long region continues on the next call.
+On a large change, call `directorate_map` with the seal first: it ranks every changed file by risk, groups the files into clusters (pass `cluster` for one cluster's files), and names the public API surfaces touched and the import edges between changed files. Use it to dispatch Auditors for the riskiest clusters before you finish reading; it records no reads. Call `directorate_diff` with only the seal, repeatedly, until it says all regions are read. Its columns are old and new line numbers; anchor on the new line (old line, `side: "old"`, for removed code). A long region continues on the next call.
 
 As soon as the file table or the first chunks show a high-risk question (an auth path, a migration, a public contract), dispatch an Auditor for it (step 4) and keep reading. Do not wait until you have read everything.
 

@@ -24,6 +24,7 @@ permissions:
       resource: "*/skills/directorate-lenses/*",
       effect: allow,
     }
+  - { action: directorate_map, resource: "*", effect: allow }
   - { action: directorate_diff, resource: "*", effect: allow }
   - { action: directorate_read, resource: "*", effect: allow }
   - { action: directorate_grep, resource: "*", effect: allow }

@@ -80,6 +80,12 @@ const RULES = {
   ),
 } satisfies Record<Lens, Rule>;
 
+/** The lenses whose risk surface `path` touches: the routing rules that name paths, applied to this one. */
+export const riskSurfaces = (path: string) =>
+  LensSchema.literals.filter(
+    (lens) => (RULES[lens]("deep-audit", [path])?.length ?? 0) > 0
+  );
+
 export class LensRoute extends Schema.Class<
   LensRoute,
   { readonly brand: unique symbol }

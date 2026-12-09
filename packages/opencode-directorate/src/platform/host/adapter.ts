@@ -3,6 +3,7 @@ import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Tool } from "@opencode/schema/tool";
 import {
   Context,
+  Duration,
   Effect,
   HashMap,
   Layer,
@@ -15,7 +16,11 @@ import {
 import { Actor, Agent, agentNamed } from "#agents/agent.ts";
 import { warnUnlessInterrupted } from "#platform/error.ts";
 import { asHook } from "#platform/host/hook-deadline.ts";
-import { ActivationAdmission, Host } from "#platform/host/services.ts";
+import {
+  ActivationAdmission,
+  adaptHostCall,
+  Host,
+} from "#platform/host/services.ts";
 
 type Body<Args extends unknown[], A, R> = (
   ...args: Args
@@ -97,6 +102,49 @@ export class ToolCatalog extends Context.Service<
   Effect.Success<typeof makeActivationCatalog>
 >()("directorate/ToolCatalog") {
   static readonly layer = Layer.effect(ToolCatalog, makeActivationCatalog);
+}
+
+/** A host whose experimental surface offers stateless text generation; older hosts and test doubles omit it. */
+const offersTextGeneration = Schema.is(
+  Schema.Struct({
+    generate: Schema.Struct({ text: Schema.declare(Predicate.isFunction) }),
+  })
+);
+
+/** The longest one stateless generation may take before its caller falls back. */
+export const GENERATION_TIMEOUT = Duration.seconds(20);
+
+const makeHostGeneration = Effect.gen(function* makeHostGeneration() {
+  const host = yield* Host;
+  const supported = offersTextGeneration(host.experimental);
+
+  return {
+    supported,
+    /**
+     * One stateless generation (no session, history, or tools), bounded by {@link GENERATION_TIMEOUT}. None when the
+     * host offers no generation, fails, or runs out of time: callers fall back to what they can build without it.
+     */
+    text: (prompt: string) =>
+      supported
+        ? adaptHostCall("generating text")(
+            host.experimental.generate.text.bind(host.experimental.generate),
+            { prompt }
+          ).pipe(
+            Effect.map(({ text }) => Option.some(text)),
+            Effect.timeoutOption(GENERATION_TIMEOUT),
+            Effect.map(Option.flatten),
+            Effect.orElseSucceed(() => Option.none<string>())
+          )
+        : Effect.succeedNone,
+  };
+});
+
+/** Stateless text generation through the host, as a capability port: no session's context window sees it. */
+export class HostGeneration extends Context.Service<
+  HostGeneration,
+  Effect.Success<typeof makeHostGeneration>
+>()("directorate/HostGeneration") {
+  static readonly layer = Layer.effect(HostGeneration, makeHostGeneration);
 }
 
 const wrapHostHook =

@@ -75,8 +75,8 @@
       "color": "#2f8f5b",
       "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: iterate, standard, deep-audit. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
       "system": {
-        "length": 20449,
-        "sha256": "bcf42291ddb4a7b2648ffcd45eec423f409b7c9c4c666c177e1457d9d19e22b3"
+        "length": 20810,
+        "sha256": "867b249fdd449380eb4a1d39594ce45ca4f6ff28b0d1df4e4eeade0355132667"
       }
     },
     {
@@ -118,6 +118,11 @@
         {
           "action": "external_directory",
           "resource": "*/skills/directorate-lenses/*",
+          "effect": "allow"
+        },
+        {
+          "action": "directorate_map",
+          "resource": "*",
           "effect": "allow"
         },
         {
@@ -206,6 +211,11 @@
           "effect": "allow"
         },
         {
+          "action": "directorate_map",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
           "action": "directorate_diff",
           "resource": "*",
           "effect": "allow"
@@ -245,8 +255,8 @@
       "description": "Independent panel reviewer (Seat) for The Directorate. In a panel review,\nreviews the whole sealed change on its own model under memetic isolation\n(blind to other Seats' entries), files candidate findings in the Directorate\ndossier, and returns a short handoff. Convened by directorate_liaison.\nRead-only. Do not use outside a Directorate panel review.\n",
       "steps": 150,
       "system": {
-        "length": 4191,
-        "sha256": "cf6c5d75ea710efb78e04e82d9a5967f7ef62473a7d8a35192d17201b3767445"
+        "length": 4354,
+        "sha256": "d0dbd5a0efeffe86bdc7d3f5bd14e719a28338781b766532c73ca69452ca63fc"
       }
     },
     {
@@ -398,6 +408,32 @@
     ]
   ],
   "tools": [
+    {
+      "description": "Query the sealed change's Change Map before reading a large change: every changed file ranked by risk (risk surfaces, public API, changed files that import it, size), each in exactly one cluster, with the import edges between changed files. Above a size threshold each cluster carries a summary distilled by stateless model queries outside any session; otherwise summaries are mechanical. With only the seal, returns the overview; pass cluster (C1, C2, …) for that cluster's files. It reads nothing for coverage: read the regions with directorate_diff.",
+      "input": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "cluster": {
+              "type": "string"
+            },
+            "seal": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "seal"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
+      "name": "directorate_map",
+      "options": {
+        "codemode": false
+      }
+    },
     {
       "description": "Read sealed diff regions with old and new line numbers (or whole-file regions for paths targets). With only the seal, returns your next unread chunk; or pass region ids or a file. Long regions continue on the next call; the sealing session's complete reads count toward the coverage gate. A reported seal records nothing: to page a long region of one, pass that region alone with from, the body line its continuation names.",
       "input": {

@@ -31,7 +31,12 @@ import { ReviewCapture } from "../../src/review/capture.ts";
 import { reviewTools, SessionMarkers } from "../../src/review/review.ts";
 import { isToolCall } from "../../src/seal/door.ts";
 import type { ToolCall } from "../../src/seal/door.ts";
-import { readTools, ReviewDoor, SessionRouting } from "../../src/seal/seal.ts";
+import {
+  ChangeMaps,
+  readTools,
+  ReviewDoor,
+  SessionRouting,
+} from "../../src/seal/seal.ts";
 import { configureTool } from "../../src/settings/settings.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { makeTestDir } from "../scratch.ts";
@@ -125,6 +130,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   const layer = Layer.mergeAll(
     Layer.mock(ReviewDoor, toolDoor),
     Layer.mock(ReviewCapture, {}),
+    Layer.mock(ChangeMaps, {}),
     Layer.mock(ReviewObservation, {}),
     Layer.mock(SessionMarkers, {
       clearWith: () => Effect.void,

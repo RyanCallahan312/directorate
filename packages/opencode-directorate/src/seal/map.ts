@@ -1,0 +1,501 @@
+import {
+  Config,
+  Context,
+  Effect,
+  HashMap,
+  Layer,
+  Option,
+  Ref,
+  Schema,
+} from "effect";
+
+import { LensSchema } from "#ledger/entry.ts";
+import { HostGeneration, IO_CONCURRENCY } from "#platform/platform.ts";
+import { Count } from "#platform/stored.ts";
+import { riskSurfaces } from "#review/routing.ts";
+import type { Seal } from "#seal/record.ts";
+import { FileStatusSchema } from "#seal/region.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
+
+const paths = Schema.Array(Schema.String);
+
+/** One changed file as the Change Map ranks it. */
+export class MapFile extends Schema.Class<
+  MapFile,
+  { readonly brand: unique symbol }
+>("directorate/MapFile")({
+  added: Count,
+  callers: paths,
+  excluded: Schema.optional(Schema.String),
+  path: Schema.String,
+  publicApi: Schema.Boolean,
+  regions: Count,
+  removed: Count,
+  risk: Count,
+  status: FileStatusSchema,
+  surfaces: Schema.Array(LensSchema),
+}) {
+  get lines() {
+    return this.added + this.removed;
+  }
+}
+
+export const MapSourceSchema = Schema.Literals(["mechanical", "distilled"]);
+
+const isDistilledSource = Schema.is(MapSourceSchema.pick(["distilled"]));
+
+/** Files reviewed together: one directory's changes, split so no cluster outgrows one micro-query. */
+export class MapCluster extends Schema.Class<
+  MapCluster,
+  { readonly brand: unique symbol }
+>("directorate/MapCluster")({
+  files: paths,
+  id: Schema.String,
+  lines: Count,
+  name: Schema.String,
+  risk: Count,
+  source: MapSourceSchema,
+  summary: Schema.String,
+}) {
+  get isDistilled() {
+    return isDistilledSource(this.source);
+  }
+
+  distilled(summary: string) {
+    return new MapCluster({ ...this, source: "distilled", summary });
+  }
+}
+
+/** An import edge between two changed code files: `caller` imports `callee`. */
+export class CallerEdge extends Schema.Class<
+  CallerEdge,
+  { readonly brand: unique symbol }
+>("directorate/CallerEdge")({
+  callee: Schema.String,
+  caller: Schema.String,
+}) {}
+
+const accountsForEveryFile = (map: {
+  readonly clusters: readonly { readonly files: readonly string[] }[];
+  readonly files: readonly { readonly path: string }[];
+}) => {
+  const clustered = new Set(map.clusters.flatMap((c) => c.files));
+
+  return (
+    clustered.size === map.files.length &&
+    map.clusters.reduce((n, c) => n + c.files.length, 0) === clustered.size &&
+    map.files.every((f) => clustered.has(f.path))
+  );
+};
+
+/**
+ * The queryable outline of a sealed change: every changed file, ranked by risk, in exactly one cluster, with the
+ * public API surfaces it touches and the import edges between changed files.
+ */
+export class ChangeMap extends Schema.Class<
+  ChangeMap,
+  { readonly brand: unique symbol }
+>("directorate/ChangeMap")(
+  Schema.Struct({
+    callerEdges: Schema.Array(CallerEdge),
+    clusters: Schema.Array(MapCluster),
+    files: Schema.Array(MapFile),
+    seal: SealIdSchema,
+    totalLines: Count,
+  }).check(
+    Schema.makeFilter(
+      (map) =>
+        accountsForEveryFile(map) ||
+        "every changed file belongs to exactly one cluster"
+    )
+  )
+) {
+  get publicApi() {
+    return this.files.filter((f) => f.publicApi);
+  }
+
+  get distilledClusters() {
+    return this.clusters.filter((c) => c.isDistilled).length;
+  }
+
+  cluster(id: string) {
+    return this.clusters.find((c) => c.id.toLowerCase() === id.toLowerCase());
+  }
+
+  withClusters(clusters: readonly MapCluster[]) {
+    return ChangeMap.make({ ...this, clusters });
+  }
+}
+
+/** Above this many changed lines, clusters are distilled by stateless host generation. */
+export const DISTILL_LINES = 1500;
+
+const CLUSTER_LINES = 400;
+
+const CLUSTER_FILES = 12;
+
+const EXCERPT_LINES = 240;
+
+const SUMMARY_CHARS = 700;
+
+/** How many paths one list on a rendered line names before it counts the rest. */
+const LISTED_PATHS = 5;
+
+const listed = (names: readonly string[], limit = LISTED_PATHS) =>
+  names.length > limit
+    ? `${names.slice(0, limit).join(", ")} and ${names.length - limit} more`
+    : names.join(", ");
+
+const clusterName = (path: string) => {
+  const dirs = path.split("/").slice(0, -1);
+
+  return dirs.length ? dirs.slice(0, 2).join("/") : ".";
+};
+
+const fileRisk = (
+  lines: number,
+  surfaces: number,
+  publicApi: boolean,
+  callers: number
+) =>
+  3 * surfaces +
+  (publicApi ? 2 : 0) +
+  Math.min(callers, 3) +
+  Math.min(5, Math.ceil(lines / 200));
+
+const byRisk =
+  <T extends { readonly risk: number }>(name: (item: T) => string) =>
+  (a: T, b: T) =>
+    b.risk - a.risk || name(a).localeCompare(name(b));
+
+const edgesOf = (seal: Seal, changed: ReadonlySet<string>) =>
+  Object.entries(seal.delta?.imports ?? {})
+    .filter(([caller]) => changed.has(caller))
+    .flatMap(([caller, callees]) =>
+      callees
+        .filter((callee) => changed.has(callee) && callee !== caller)
+        .map((callee) => CallerEdge.make({ callee, caller }))
+    )
+    .toSorted(
+      (a, b) =>
+        a.caller.localeCompare(b.caller) || a.callee.localeCompare(b.callee)
+    );
+
+const mechanicalSummary = (
+  files: readonly MapFile[],
+  edges: readonly CallerEdge[]
+) => {
+  const added = files.reduce((n, f) => n + f.added, 0);
+  const removed = files.reduce((n, f) => n + f.removed, 0);
+  const surfaces = [...new Set(files.flatMap((f) => f.surfaces))];
+  const api = files.flatMap((f) => (f.publicApi ? [f.path] : []));
+  const inCluster = new Set(files.map((f) => f.path));
+
+  const crossing = edges.filter(
+    (e) => inCluster.has(e.callee) && !inCluster.has(e.caller)
+  );
+
+  return [
+    `${files.length} file${files.length === 1 ? "" : "s"}, +${added} −${removed}`,
+    surfaces.length ? `risk surfaces: ${surfaces.join(", ")}` : "",
+    api.length ? `public API: ${listed(api)}` : "",
+    crossing.length
+      ? `called from: ${listed([...new Set(crossing.map((e) => e.caller))])}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+};
+
+const chunked = (files: readonly MapFile[]) => {
+  const chunks: MapFile[][] = [];
+  let lines = 0;
+
+  for (const file of files) {
+    const last = chunks.at(-1);
+    const size = file.lines;
+
+    if (last && last.length < CLUSTER_FILES && lines + size <= CLUSTER_LINES) {
+      last.push(file);
+      lines += size;
+    } else {
+      chunks.push([file]);
+      lines = size;
+    }
+  }
+
+  return chunks;
+};
+
+/**
+ * The mechanical Change Map of a seal: zero model tokens. Files are ranked by the risk surfaces they touch, whether
+ * they export a public signature, how many changed files import them, and their size; clusters group a directory's
+ * files in risk order and are themselves ranked by total risk.
+ */
+export const mapSeal = (seal: Seal) => {
+  const changed = new Set(seal.files.map((f) => f.path));
+  const edges = edgesOf(seal, changed);
+  const callersOf = Map.groupBy(edges, (e) => e.callee);
+  const regionsOf = Map.groupBy(seal.regions, (r) => r.file);
+
+  const files = seal.files
+    .map((f) => {
+      const callers = (callersOf.get(f.path) ?? []).map((e) => e.caller);
+
+      const surfaces = riskSurfaces(f.path);
+      const publicApi = seal.delta?.exports?.[f.path] !== undefined;
+
+      return MapFile.make({
+        added: f.added,
+        callers,
+        excluded: f.excluded,
+        path: f.path,
+        publicApi,
+        regions: regionsOf.get(f.path)?.length ?? 0,
+        removed: f.removed,
+        risk: fileRisk(
+          f.added + f.removed,
+          surfaces.length,
+          publicApi,
+          callers.length
+        ),
+        status: f.status,
+        surfaces,
+      });
+    })
+    .toSorted(byRisk((f) => f.path));
+
+  const clusters = [...Map.groupBy(files, (f) => clusterName(f.path))]
+    .flatMap(([name, grouped]) =>
+      chunked(grouped).map((chunk, index, all) => ({
+        files: chunk,
+        name: all.length > 1 ? `${name} (${index + 1}/${all.length})` : name,
+      }))
+    )
+    .map(({ files: chunk, name }) => ({
+      chunk,
+      name,
+      risk: chunk.reduce((n, f) => n + f.risk, 0),
+    }))
+    .toSorted(byRisk(({ name }) => name))
+    .map(({ chunk, name, risk }, index) =>
+      MapCluster.make({
+        files: chunk.map((f) => f.path),
+        id: `C${index + 1}`,
+        lines: chunk.reduce((n, f) => n + f.lines, 0),
+        name,
+        risk,
+        source: "mechanical",
+        summary: mechanicalSummary(chunk, edges),
+      })
+    );
+
+  return ChangeMap.make({
+    callerEdges: edges,
+    clusters,
+    files,
+    seal: seal.id,
+    totalLines: files.reduce((n, f) => n + f.lines, 0),
+  });
+};
+
+const excerptOf = (text: string) => {
+  const lines = text.split("\n");
+
+  return lines.length > EXCERPT_LINES
+    ? [
+        ...lines.slice(0, EXCERPT_LINES),
+        `… ${lines.length - EXCERPT_LINES} more lines`,
+      ].join("\n")
+    : text;
+};
+
+const distillPrompt = (cluster: MapCluster, excerpt: string) =>
+  [
+    "Summarize one cluster of a sealed code change for a code reviewer's change map. State facts only: do not judge the code, guess at defects, or give advice.",
+    "Answer in at most five short lines: what changed, the invariants or contracts it touches, public API changes, and which callers it affects.",
+    `Cluster ${cluster.id} · ${cluster.name} · ${cluster.summary}`,
+    `Diff excerpt:\n${excerptOf(excerpt)}`,
+  ].join("\n\n");
+
+const distilledText = (text: string) => {
+  const trimmed = text.trim();
+
+  return trimmed.length > SUMMARY_CHARS
+    ? `${trimmed.slice(0, SUMMARY_CHARS - 1)}…`
+    : trimmed;
+};
+
+/**
+ * Distills each cluster's summary with one stateless host generation over its diff excerpt, at most
+ * `IO_CONCURRENCY` at a time. A map at or below `threshold` lines, a host without generation, and any cluster whose
+ * generation fails, times out, or returns nothing keep the mechanical summary.
+ */
+export const distillChangeMap = Effect.fnUntraced(function* distillChangeMap<
+  E,
+  R,
+>(
+  map: ChangeMap,
+  excerpt: (cluster: MapCluster) => Effect.Effect<string, E, R>,
+  threshold: number,
+  generation: HostGeneration["Service"]
+) {
+  if (!generation.supported || map.totalLines <= threshold) {
+    return map;
+  }
+
+  const clusters = yield* Effect.forEach(
+    map.clusters,
+    (cluster) =>
+      excerpt(cluster).pipe(
+        Effect.orElseSucceed(() => ""),
+        Effect.flatMap((text) => generation.text(distillPrompt(cluster, text))),
+        Effect.map((reply) =>
+          reply.pipe(
+            Option.map(distilledText),
+            Option.filter((summary) => summary.length > 0),
+            Option.match({
+              onNone: () => cluster,
+              onSome: (summary) => cluster.distilled(summary),
+            })
+          )
+        )
+      ),
+    { concurrency: IO_CONCURRENCY }
+  );
+
+  return map.withClusters(clusters);
+});
+
+const OVERVIEW_CLUSTERS = 24;
+
+const OVERVIEW_EDGES = 20;
+
+const OVERVIEW_FILES = 30;
+
+const fileLine = (f: MapFile) =>
+  `- ${f.path} · ${f.status} +${f.added} −${f.removed} · ${f.regions} region${f.regions === 1 ? "" : "s"} · risk ${f.risk}${f.surfaces.length ? ` · ${f.surfaces.join(", ")}` : ""}${f.publicApi ? " · public API" : ""}${f.callers.length ? ` · called from ${listed(f.callers)}` : ""}${f.excluded ? ` · withheld: ${f.excluded}` : ""}`;
+
+const clusterLine = (c: MapCluster) =>
+  `- ${c.id} ${c.name} · ${c.files.length} file${c.files.length === 1 ? "" : "s"}, ${c.lines} lines · risk ${c.risk}${c.isDistilled ? "" : " · mechanical"}\n  ${c.summary.replaceAll("\n", "\n  ")}`;
+
+const more = (shown: number, total: number, what: string) =>
+  total > shown ? [`… ${total - shown} more ${what}`] : [];
+
+/** The map as a bounded page: the overview, or one cluster's files when `clusterId` names one. */
+export const renderChangeMap = (map: ChangeMap, clusterId?: string) => {
+  const head = `[change map ${map.seal} · ${map.files.length} files, ${map.totalLines} changed lines · ${map.files.length} of ${map.files.length} files accounted in ${map.clusters.length} clusters · ${map.distilledClusters ? `${map.distilledClusters} distilled` : "mechanical"}]`;
+
+  if (clusterId !== undefined) {
+    const cluster = map.cluster(clusterId);
+
+    if (!cluster) {
+      return `${head}\nNo cluster ${clusterId}; clusters are C1–C${map.clusters.length}.`;
+    }
+
+    const inCluster = new Set(cluster.files);
+    const files = map.files.filter((f) => inCluster.has(f.path));
+
+    return [
+      head,
+      clusterLine(cluster),
+      "",
+      "Files (highest risk first):",
+      ...files.map(fileLine),
+    ].join("\n");
+  }
+
+  const api = map.publicApi;
+
+  return [
+    head,
+    "Clusters (highest risk first; pass cluster for its files, read regions with directorate_diff file):",
+    ...map.clusters.slice(0, OVERVIEW_CLUSTERS).map(clusterLine),
+    ...more(OVERVIEW_CLUSTERS, map.clusters.length, "clusters"),
+    "",
+    api.length
+      ? `Public API surfaces touched: ${listed(
+          api.map((f) => f.path),
+          OVERVIEW_FILES
+        )}`
+      : "Public API surfaces touched: none",
+    map.callerEdges.length
+      ? `Caller edges (caller → callee): ${map.callerEdges
+          .slice(0, OVERVIEW_EDGES)
+          .map((e) => `${e.caller} → ${e.callee}`)
+          .join(
+            "; "
+          )}${map.callerEdges.length > OVERVIEW_EDGES ? `; … ${map.callerEdges.length - OVERVIEW_EDGES} more` : ""}`
+      : "Caller edges: none between changed files",
+    "",
+    "Highest-risk files:",
+    ...map.files.slice(0, OVERVIEW_FILES).map(fileLine),
+    ...more(OVERVIEW_FILES, map.files.length, "files (see each cluster)"),
+  ].join("\n");
+};
+
+const MAPS_KEPT = 8;
+
+const mapKey = (seal: Seal) => `${seal.id}@${seal.fingerprint}`;
+
+const makeChangeMaps = Effect.gen(function* makeChangeMaps() {
+  const generation = yield* HostGeneration;
+
+  const threshold = yield* Config.Int("DIRECTORATE_MAP_DISTILL_LINES").pipe(
+    Config.withDefault(DISTILL_LINES)
+  );
+
+  const kept = yield* Ref.make(HashMap.empty<string, ChangeMap>());
+  const order = yield* Ref.make<readonly string[]>([]);
+
+  const remember = (key: string, map: ChangeMap) =>
+    Ref.modify(order, (keys) => {
+      const next = [...keys.filter((k) => k !== key), key];
+
+      return [next.slice(0, -MAPS_KEPT), next.slice(-MAPS_KEPT)] as const;
+    }).pipe(
+      Effect.flatMap((dropped) =>
+        Ref.update(kept, (m) =>
+          HashMap.set(HashMap.removeMany(m, dropped), key, map)
+        )
+      )
+    );
+
+  return {
+    /**
+     * The seal's Change Map, distilled once per captured fingerprint and kept in memory: later queries read it
+     * without generating again.
+     */
+    of: <E, R>(
+      seal: Seal,
+      excerpt: (cluster: MapCluster) => Effect.Effect<string, E, R>
+    ) =>
+      Effect.gen(function* changeMapOf() {
+        const key = mapKey(seal);
+        const known = HashMap.get(yield* Ref.get(kept), key);
+
+        if (Option.isSome(known)) {
+          return known.value;
+        }
+
+        const map = yield* distillChangeMap(
+          mapSeal(seal),
+          excerpt,
+          threshold,
+          generation
+        );
+
+        yield* remember(key, map);
+
+        return map;
+      }),
+  };
+});
+
+/** The Diff-Graph as an external store: each seal's Change Map, queried by overview or cluster. */
+export class ChangeMaps extends Context.Service<
+  ChangeMaps,
+  Effect.Success<typeof makeChangeMaps>
+>()("directorate/ChangeMaps") {
+  static readonly layer = Layer.effect(ChangeMaps, makeChangeMaps);
+}

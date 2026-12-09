@@ -99,6 +99,7 @@ test("registers review, export, and settings tools, four hooks, and the settings
     "directorate_ledger_list",
     "directorate_ledger_verdict",
     "directorate_ls",
+    "directorate_map",
     "directorate_note",
     "directorate_read",
     "directorate_report",
@@ -911,6 +912,7 @@ test("registered agents receive their role-specific tool permissions", async () 
     [
       ...read.filter((t) => t !== "directorate_ledger_list"),
       "directorate_ledger_add",
+      "directorate_map",
       "directorate_note",
     ].toSorted()
   );
@@ -924,6 +926,7 @@ test("registered agents receive their role-specific tool permissions", async () 
     [
       ...read.filter((t) => t !== "directorate_ledger_list"),
       "directorate_ledger_add",
+      "directorate_map",
       "directorate_note",
     ].toSorted()
   );

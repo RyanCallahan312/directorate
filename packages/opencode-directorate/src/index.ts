@@ -18,6 +18,7 @@ import { ledgerTools } from "#ledger/ledger.ts";
 import {
   bindHostAdapter,
   Host,
+  HostGeneration,
   Station,
   StationDuties,
   stationDuties,
@@ -40,7 +41,7 @@ import {
   sessionPrefix,
 } from "#review/review.ts";
 import type { SessionMarkers } from "#review/review.ts";
-import { readTools } from "#seal/seal.ts";
+import { ChangeMaps, readTools } from "#seal/seal.ts";
 import type { ReviewDoor, SessionRouting } from "#seal/seal.ts";
 import { configureRpc, configureTool } from "#settings/settings.ts";
 
@@ -106,8 +107,10 @@ const register = Effect.fn("Directorate.register")(function* register(
 });
 
 type Services =
+  | ChangeMaps
   | Platform
   | Host
+  | HostGeneration
   | ActiveSeal
   | ReviewDoor
   | LaunchOrigins
@@ -119,6 +122,8 @@ const productionLayer = (ctx: Plugin.Context) =>
   Station.layer.pipe(
     Layer.provideMerge(reviewLayer),
     Layer.provideMerge(ServerLease.layer),
+    Layer.provideMerge(ChangeMaps.layer),
+    Layer.provideMerge(HostGeneration.layer),
     Layer.provideMerge(Layer.succeed(Host, ctx)),
     Layer.provideMerge(platformLayer)
   ) satisfies Layer.Layer<

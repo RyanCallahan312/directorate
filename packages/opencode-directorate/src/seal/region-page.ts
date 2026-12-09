@@ -260,6 +260,25 @@ const regionBody = Effect.fnUntraced(function* regionBody(
   };
 });
 
+/**
+ * Reads the sealed patch once and returns a reader of region bodies, unpaged and free of any reader's offsets: the
+ * excerpt a Change Map distills.
+ */
+export const regionExcerpts = Effect.fnUntraced(function* regionExcerpts(
+  seal: Seal
+) {
+  const lines = (yield* (yield* CaptureArtifacts).readDiff(seal)).split("\n");
+
+  return (regions: readonly Region[]) =>
+    Effect.forEach(regions, (r) => regionBody(seal, r, lines), {
+      concurrency: IO_CONCURRENCY,
+    }).pipe(
+      Effect.map((bodies) =>
+        bodies.flatMap(({ body, title }) => [title, ...body]).join("\n")
+      )
+    );
+});
+
 export const renderRegions = Effect.fn("Directorate.renderRegions")(
   function* renderRegions(
     seal: Seal,
