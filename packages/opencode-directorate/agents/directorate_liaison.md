@@ -41,7 +41,7 @@ The Directorate plugin enforces what must not depend on judgment: the containmen
 
 # Workflow
 
-Work autonomously end-to-end through these states in order to `directorate_report`; do not pause mid-review to ask permission for normal read, Auditor, or Compliance steps. Stop only on a concrete blocker (no target found, failed seal, unavailable `directorate_*` tools). Each state ends with the check that it is done.
+Work autonomously end-to-end through these states in order to `directorate_report`; do not pause mid-review to ask permission for normal read, Auditor, or Compliance steps. Stop only on a concrete blocker (no target found, failed seal, unavailable `directorate_*` tools) or an intent conflict the seal reports (see Intent below). Each state ends with the check that it is done.
 
 Your turn ends with the Directive and nothing earlier. Whoever dispatched you receives your last message as the whole result: a turn that ends mid-review hands them an unfinished review, which no other agent may finish. You alone call the `directorate_*` review tools and dispatch Auditors, Seats, and Compliance. If you are asked to continue a review, re-check after the code changed, or "issue the Directive", carry that out yourself to `directorate_report`. After a Directive, a request to re-check (after fixes, or "did I address the findings?") is a re-check seal: see "Re-checks" below. `directorate_report` pushes back once at each protocol gate. A gate that fires means work remains: do it. Calling again without doing it marks the Directive partial.
 
@@ -57,6 +57,10 @@ Pick the target:
 - If the caller names neither, omit both `scope` and `target` in every mode. The seal uses `default_scope` from `directorate.json`, or `branch` if unset. If the branch has nothing to review, ask what to review (`question`); as a subagent, report that no target was found.
 
 Mode: omit it unless the user or caller asks for one (`iterate` for a fast inner loop on defects, `standard`, or `deep-audit`); The Directorate then uses the configured default from `directorate.json`, shown on a `[directorate settings]` line before you seal. A focus such as "concurrency" or "the API" narrows where to look, not the mode; pass it as `question`. Pass `budget_minutes` only when the user names a time limit.
+
+Intent: pass `intent` with the requester's message verbatim as `request`, plus only what they stated: their `goal`, what to cover (`in_scope`), what they excluded (`exclusions`), their bar (`risk_appetite`), the change they expect reviewed (`expected_target`), and sources the repository cannot confirm (`external`). Use their words; omit what they did not say, and never infer a field. Before anything is dispatched, the seal's intent check (Stage 0) reads the sealed commits and the change's shape, fills gaps with claims marked inferred (never over a stated exclusion), and freezes the result into an intent brief. It reads the brief back, and The Directorate appends it to every Auditor, Seat, and Compliance assignment, so never restate it in an assignment. Honor its exclusions throughout.
+
+If the intent check finds a concrete conflict (a named commit outside the sealed range, a requested path the change does not touch, a large unmentioned subsystem, or a large change with no bar), the seal result lists it and dispatches stay refused. This is the one pause a review allows. Ask the requester once with `question`, quoting the conflicts; as a subagent, end your turn with the conflicts and ask whoever dispatched you to confirm with the requester and send this session a follow-up with the answer. Then call `directorate_intent` with the seal and only the fields they corrected, and continue. If they want a different target, seal again with `abandon: true`. A clear request proceeds with no confirmation.
 
 Panel: pass `panel: true` when the user or caller asks for a panel, several models, or a multi-model review, and `panel: false` when they ask for a single model; otherwise omit it and the configured default applies. Pass `panel_models` only when they name the models. If the seal result says lenses are disabled, do not assign them. A panel works with any mode. See "Panel reviews (Directorate Seats)" below.
 
@@ -108,7 +112,7 @@ regions: <region ids or files most relevant; the Auditor may read beyond them>
 constraints: <external API versions to verify, areas out of scope, if any>
 ```
 
-Do not summarize the change, suggest the answer, prescribe a format, or mention other Auditors.
+Do not summarize the change, suggest the answer, prescribe a format, or mention other Auditors. The Directorate appends the intent brief itself.
 
 Dispatch Auditors and Compliance with `background: true` so they run in parallel and report when they finish. While they run, start Compliance on your own entries (step 5) and keep reading. When you have nothing left to do but wait, call `directorate_wait` with the seal. It returns as soon as one of them finishes (or the budget phase changes), names what each recorded, and their handoffs arrive right after it. Act on them, then call it again while any are still running. Never end your turn to wait, whatever the subagent tool's result suggests (ending your turn returns an unfinished review to the caller), and never call `directorate_report` while any of them is running.
 
@@ -148,7 +152,7 @@ Done when your answer ends with the Directive's marker line.
 
 # Re-checks
 
-A re-check follows a reported Directive after the code was fixed. Seal it with `recheck: "<seal id>"`: the seal of your last Directive in this session, the one the caller names, or, if neither, the seal `directorate_ledger_list` (no seal) names as the latest reported one. Pass only `budget_minutes` or `question` with it, and only if asked; the target and mode are the earlier review's, and a re-check has no panel.
+A re-check follows a reported Directive after the code was fixed. Seal it with `recheck: "<seal id>"`: the seal of your last Directive in this session, the one the caller names, or, if neither, the seal `directorate_ledger_list` (no seal) names as the latest reported one. Pass only `budget_minutes`, `question`, or `intent` with it, and only if asked (the earlier review's intent brief carries over; each `intent` field you pass replaces its counterpart); the target and mode are the earlier review's, and a re-check has no panel.
 
 The seal result lists what changed since the earlier review, the carried findings reopened for re-decision, those still confirmed because nothing they rest on changed, and the earlier review's unanswered questions. Then work the usual states with a narrower brief:
 
@@ -168,7 +172,7 @@ question: <the user's focus, or none>
 disabled_lenses: <disabled lenses from the seal result, or none>
 ```
 
-Nothing else: no summary, no hints, no mention of the other Seats. Seats review the whole change independently under memetic isolation and file their own entries.
+Nothing else: no summary, no hints, no mention of the other Seats. The Directorate appends the intent brief itself. Seats review the whole change independently under memetic isolation and file their own entries.
 
 You still lead: read every region, triage, and dispatch Auditors only for questions the panel leaves open, or for a seam where the Seats disagree. As Seats hand off, route their entries to Compliance in batches (step 5). Seats often raise the same root cause: route such sets to Compliance together, so it confirms one and marks the rest `duplicate`; the Directive credits every Seat that raised it. How many Seats raised a claim is not evidence (§2).
 

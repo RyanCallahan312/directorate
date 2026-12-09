@@ -79,7 +79,7 @@ Seven live machines use `createEffectActor`. All have Schema-backed protocols, r
 
 `/directorate-review` asks the session to dispatch a Liaison. `directorate_seal` starts containment or opens a recheck of a reported seal; a recheck creates a new seal and carries relevant findings and evidence forward. The review owns the Window and Custody. [`Window`](src/review/window.ts) classifies the budget phase, and [`Agent`](src/agents/agent.ts) determines what each role may do in that phase. Filing is explicit.
 
-**Review.** The bureau composes writer registration, capture, the door, filing, settings, launches and observation. A new capture queues its work by request ID and commits the first seal and ledger as a pair before opening. A restored writer uses `Records.open`, which returns a seal, ledger and store version. In `open`:
+**Review.** The bureau composes writer registration, capture, the door, filing, settings, launches and observation. A new capture queues its work by request ID and commits the first seal and ledger as a pair before opening. Before that commit, Stage 0 ([`review/intent-stage.ts`](src/review/intent-stage.ts)) reads the sealed commits under a deadline, freezes the intent brief and runs the Adaptive Confidence Gate; a concrete conflict leaves Directorate subagent dispatches refused until `directorate_intent` confirms. A restored writer uses `Records.open`, which returns a seal, ledger and store version. In `open`:
 
 - `work` serves the queued transactions and explicit `REPORT` and `ABANDON` requests. The Pump checks the stored version before offering a command. A change to the stored record is restored before the command proceeds.
 - `window` tracks the budget boundaries using the Effect Clock. When the writer receives a new committed view or clock sample, it can reclassify the phase.
@@ -129,6 +129,7 @@ The job body and latch live outside actor context, keyed by request ID. The invo
 | Window and Custody | `review/` | Initialize the budget and owner, mark an interrupted or abandoned review |
 | Dispatches (`children`) | `dispatch/` | Launch, claim, record delivery, settle and return runs through the pure settlement machine |
 | Protocol and Directive | `report/` | Record gate observations, freshness and the filed verdict |
+| Intent brief and gate (`brief`, `intentGate`) | `review/` | Stage 0 formalizes the brief and records any gate pause before the first commit; `directorate_intent` confirms a pause once; Dispatch appends the brief read-only to worker launches |
 | Findings and notes (`ledger.json`) | `ledger/` | File, verify, carry and annotate entries |
 
 Records persists capture artifacts (`diff*.patch`, `snapshot*/`), the pair journal (`commit.json`), and the filed Directive (`report.md`). It also owns the state directory, the 31-day retention policy, the `server.lease` files and exported ZIPs. Settings persists `directorate.json` independently.

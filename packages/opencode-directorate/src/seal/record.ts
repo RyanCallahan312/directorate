@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { Dispatch } from "#dispatch/run.ts";
 import { Count, sortedFields } from "#platform/stored.ts";
 import { Gates, Protocol } from "#report/directive.ts";
+import { Intent } from "#review/brief.ts";
 import { Custody } from "#review/custody.ts";
 import { ModeSchema } from "#review/request.ts";
 import { StoredWindow, Window, windowCheck } from "#review/window.ts";
@@ -73,6 +74,7 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
       ...StoredWindow.fields,
       ...Custody.fields,
       ...Protocol.fields,
+      ...Intent.fields,
       children: list(Dispatch),
       ship: opt(Schema.String),
     })
@@ -102,6 +104,10 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
 
   get pinsCommit() {
     return isCommitImage(this.postImage);
+  }
+
+  get awaitsIntent() {
+    return this.intentGate?.awaiting ?? false;
   }
 
   get window() {
@@ -135,6 +141,10 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
 
   withProtocol(protocol: Partial<typeof Protocol.Type>) {
     return new Seal({ ...this, ...protocol });
+  }
+
+  withIntent(intent: typeof Intent.Type) {
+    return new Seal({ ...this, ...intent });
   }
 
   withDispatches(children: readonly Dispatch[]) {

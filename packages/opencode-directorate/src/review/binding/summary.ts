@@ -4,6 +4,7 @@ import { Compliance, SeatAgent } from "#agents/agent.ts";
 import { seatName } from "#dispatch/run.ts";
 import { currentSeverity } from "#ledger/decide.ts";
 import type { EntryId } from "#ledger/entry.ts";
+import { briefBlock, gateNotice } from "#review/brief.ts";
 import type { prepareRecheckCapture } from "#review/lifecycle/recheck.ts";
 import { lensRoutingLine, routeLenses } from "#review/routing.ts";
 import { coverageSummary } from "#seal/coverage.ts";
@@ -11,6 +12,20 @@ import type { Seal } from "#seal/record.ts";
 
 const endsLine = (seal: Seal) =>
   `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
+
+const briefLines = (seal: Seal) =>
+  [
+    seal.brief
+      ? [
+          "",
+          briefBlock(seal.brief),
+          "The Directorate appends this brief to every Auditor, Seat, and Compliance assignment; do not restate it.",
+        ].join("\n")
+      : undefined,
+    seal.intentGate?.awaiting ? `\n${gateNotice(seal.intentGate)}` : undefined,
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n") || undefined;
 
 const lensesOffLine = (seal: Seal) =>
   seal.lensesOff
@@ -46,6 +61,7 @@ export const sealSummary = (seal: Seal) => {
       seal,
       changedFiles.map((f) => f.path)
     ),
+    briefLines(seal),
     seal.panel && seal.regions.length
       ? `Directorate Seats (${seal.panel.length}): ${seal.panel.map(seatName).join(", ")}. Convene ${seal.panel.length} ${SeatAgent.id} subagents now, in one turn, without a model: The Directorate assigns each launch the next open seat's model.`
       : undefined,
@@ -96,6 +112,7 @@ export const recheckSummary = (
       : undefined,
     lensesOffLine(r.seal),
     routingLine(r.seal, r.files),
+    briefLines(r.seal),
     "",
     `Fingerprint cache: ${r.cache.cached.length} file${r.cache.cached.length === 1 ? "" : "s"} unchanged since the earlier review, ${r.cache.fresh.length} changed or new${r.cache.dropped.length ? `, ${r.cache.dropped.length} no longer in the change` : ""}.`,
     r.cache.callerStale.length

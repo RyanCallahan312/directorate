@@ -17,6 +17,7 @@ import {
   ProcessIdentity,
 } from "#platform/platform.ts";
 import { initialCustody } from "#review/custody.ts";
+import { intentStage, Stage0RequestSchema } from "#review/intent-stage.ts";
 import { hostDirectory, sealId } from "#review/lifecycle/capture.ts";
 import { recheckMinutes } from "#review/request.ts";
 import { Window } from "#review/window.ts";
@@ -105,6 +106,7 @@ export const recheckable = (prior: Seal) =>
 const RecheckRequestSchema = Schema.Struct({
   budgetMinutes: Schema.optional(Schema.Finite),
   id: Schema.optional(SealIdSchema),
+  intent: Schema.optional(Stage0RequestSchema),
   ledger: Ledger,
   owner: Schema.optionalKey(Actor),
   prior: Seal,
@@ -370,11 +372,12 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
   const cache = yield* fileDelta(captured, prior);
   const listed = yield* changedBetween(prior, captured);
 
-  const seal = carryMarks(
+  const marked = carryMarks(
     captured,
     prior,
     (region) => region.isRead && !cache.callerStale.includes(region.file)
   );
+  const seal = input.intent ? yield* intentStage(marked, input.intent) : marked;
 
   const changes = Changes.make({
     ...listed,

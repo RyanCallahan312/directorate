@@ -6,6 +6,7 @@ import { Actor } from "#agents/agent.ts";
 import { GitCommands, Host, ProcessIdentity } from "#platform/platform.ts";
 import { emptyLedger } from "#records/records.ts";
 import { initialCustody } from "#review/custody.ts";
+import { intentStage, Stage0RequestSchema } from "#review/intent-stage.ts";
 import {
   DEFAULT_BUDGET,
   ModeSchema,
@@ -43,6 +44,7 @@ export const hostDirectory = Effect.serviceOption(Host).pipe(
 const SealRequestSchema = Schema.Struct({
   budgetMinutes: Schema.optional(Schema.Finite),
   id: Schema.optional(SealIdSchema),
+  intent: Schema.optional(Stage0RequestSchema),
   lensesOff: Schema.optional(Schema.Array(Schema.String)),
   mode: ModeSchema,
   owner: Schema.optionalKey(Actor),
@@ -97,7 +99,10 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
           beforeCapture
         );
 
-        const seal = yield* withDeltaNode(captured);
+        const withDelta = yield* withDeltaNode(captured);
+        const seal = input.intent
+          ? yield* intentStage(withDelta, input.intent)
+          : withDelta;
 
         return { ledger: emptyLedger, out: seal, seal };
       }).pipe(
