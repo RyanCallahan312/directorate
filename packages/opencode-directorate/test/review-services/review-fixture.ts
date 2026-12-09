@@ -3,8 +3,8 @@ import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
 import { platformLayer } from "../../src/composition.ts";
 import { Host } from "../../src/platform/platform.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { recordFixture } from "../record-fixture.ts";
 import * as scratch from "../scratch.ts";
@@ -19,7 +19,7 @@ export const fixture = () => {
   });
 
   const layer = () =>
-    reviewLayer.pipe(
+    coldReviewLayer.pipe(
       Layer.provideMerge(Layer.succeed(Host, host)),
       Layer.provideMerge(platformLayer),
       Layer.provide(

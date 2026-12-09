@@ -15,7 +15,6 @@ import {
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host } from "../../src/platform/host.ts";
 import { RecordCommit } from "../../src/records/records.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { SessionMarkers } from "../../src/review/session-ports.ts";
 import { readable } from "../../src/seal/content.ts";
 import { coverageSummary } from "../../src/seal/coverage.ts";
@@ -24,6 +23,7 @@ import { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { history } from "../../src/seal/views.ts";
 import { recheckSeal } from "../capture-fixtures.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { recordFixture } from "../record-fixture.ts";
 import {
@@ -462,7 +462,7 @@ test("closing a reported seal keeps the record of a review its Liaison started w
 
       return [afterRace, yield* recordedBy(LEAD)] as const;
     }).pipe(
-      Effect.provide(Layer.fresh(reviewLayer)),
+      Effect.provide(Layer.fresh(coldReviewLayer)),
       Effect.provideService(Host, host)
     )
   );

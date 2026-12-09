@@ -27,7 +27,6 @@ import { Dispatch } from "../../src/dispatch/run.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { Host } from "../../src/platform/platform.ts";
 import { RecordCommit, Records } from "../../src/records/records.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import {
@@ -36,6 +35,7 @@ import {
   SessionRouting,
 } from "../../src/seal/seal.ts";
 import { createSeal } from "../capture-fixtures.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { dispatchConsumer } from "../dispatch-property-support.ts";
 import { makeScratchDir, scopedTest, writeText } from "../effect-test.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
@@ -117,7 +117,7 @@ test(
       );
       assert.deepEqual(yield* launches.launchesBy(LEAD), new Set());
     }).pipe(
-      Effect.provide(reviewLayer),
+      Effect.provide(coldReviewLayer),
       // SAFETY: recording and taking launch origins reaches no host domain.
       Effect.provideService(Host, Object.create(null) as Plugin.Context),
       Effect.provide(testPlatform(state))
@@ -347,7 +347,7 @@ const withDispatch = <A, E>(
         return yield* body({ ...fake, failing, seal: seal.id });
       }).pipe(
         Effect.scoped,
-        Effect.provide(reviewLayer.pipe(Layer.provideMerge(records))),
+        Effect.provide(coldReviewLayer.pipe(Layer.provideMerge(records))),
         Effect.provideService(Host, fake.host)
       );
     }).pipe(Effect.provide(testPlatform(state)));

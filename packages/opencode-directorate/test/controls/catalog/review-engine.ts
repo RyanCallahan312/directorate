@@ -110,9 +110,9 @@ export const reviewEngine = [
     edits: [
       {
         file: "src/dispatch/prep.ts",
-        find: "                prefix: state.snapshot.prefix,",
+        find: "                prefix: built.value.snapshot.prefix,",
         replace:
-          "                prefix: state.snapshot.prefix + request.title,",
+          "                prefix: built.value.snapshot.prefix + request.title,",
       },
     ],
     guards: [
@@ -132,8 +132,8 @@ export const reviewEngine = [
     edits: [
       {
         file: "src/dispatch/prep.ts",
-        find: "        yield* Ref.update(released, HashSet.add(seal.id));\n",
-        replace: "",
+        find: "    if (!kept) {\n      yield* forks.remove(session);\n",
+        replace: "    if (!kept) {\n",
       },
     ],
     guards: [
@@ -147,8 +147,50 @@ export const reviewEngine = [
     ],
     id: "PF2",
     mutation:
-      "release forgets the review, so a fork still being created is adopted afterwards",
+      "a fork that finishes after its review was released is turned away but left in place",
     rule: "a fork created while its review is released is removed as soon as it exists",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/dispatch/prep.ts",
+        find: "      removeSource\n    );",
+        replace: "      () => Effect.void\n    );",
+      },
+    ],
+    guards: [
+      {
+        assertionId: "late-prep-removed",
+        caseId: "prep-release-during-prepare",
+        file: "test/dispatch-services/prep-fork.test.ts",
+        title:
+          "a review released while its first native prep session is being created removes that session once it exists, and no fork follows",
+      },
+    ],
+    id: "PF4",
+    mutation: "a prep session is not owned by its review's Scope",
+    rule: "a prep session created while its review is released is removed as soon as it exists",
+  }),
+  control({
+    edits: [
+      {
+        file: "src/dispatch/prep.ts",
+        find: "          scope: Scope.fork(activation),",
+        replace: "          scope: Scope.make(),",
+      },
+    ],
+    guards: [
+      {
+        assertionId: "activation-removes-prep",
+        caseId: "prep-activation-close",
+        file: "test/dispatch-services/prep-fork.test.ts",
+        title:
+          "closing the activation before the review files removes its prep session and keeps the forks a run may have claimed",
+      },
+    ],
+    id: "PF5",
+    mutation: "a review's prep outlives the activation",
+    rule: "the activation's Scope is the backstop of every review's prep sessions",
   }),
   control({
     edits: [

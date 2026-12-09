@@ -26,10 +26,10 @@ import {
 } from "../../src/records/records.ts";
 import { registerReport } from "../../src/report/filing.ts";
 import { bindings } from "../../src/review/binding.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { SessionMarkers } from "../../src/review/session-ports.ts";
 import { sealIdIn } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { repo, settled } from "../harness.ts";
 import {
   expectInterrupt,
@@ -184,7 +184,7 @@ const scheduledBinding = Effect.fnUntraced(function* scheduledBinding(
   );
 
   const review = yield* Layer.build(
-    reviewLayer.pipe(Layer.provide(Layer.succeedContext(context)))
+    coldReviewLayer.pipe(Layer.provide(Layer.succeedContext(context)))
   );
 
   const markers = Context.get(review, SessionMarkers);

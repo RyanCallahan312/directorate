@@ -26,7 +26,6 @@ import { MailroomTelemetry } from "../../src/platform/mailroom.ts";
 import { Host } from "../../src/platform/platform.ts";
 import type { Mailroom } from "../../src/platform/platform.ts";
 import type { Records } from "../../src/records/records.ts";
-import { reviewLayer } from "../../src/review/bureau.ts";
 import { sessionPrefix } from "../../src/review/review.ts";
 import { SettingsLine } from "../../src/review/settings-line.ts";
 import { Seal } from "../../src/seal/record.ts";
@@ -39,6 +38,7 @@ import {
 import type { Settings } from "../../src/settings/file.ts";
 import { SettingsStore } from "../../src/settings/settings.ts";
 import { settingsUnavailable } from "../../src/settings/store.ts";
+import { coldReviewLayer } from "../cold-prep.ts";
 import { isolatedEnv } from "../env.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
@@ -129,7 +129,7 @@ const prefixed = <A, E>(
       ),
   });
 
-  const layer = reviewLayer.pipe(
+  const layer = coldReviewLayer.pipe(
     Layer.provideMerge(Layer.succeed(Host, host)),
     Layer.provideMerge(Layer.succeed(SettingsStore, store)),
     Layer.provideMerge(platformLayer),
