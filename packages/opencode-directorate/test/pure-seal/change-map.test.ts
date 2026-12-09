@@ -7,11 +7,11 @@ import {
   Context,
   Deferred,
   Effect,
-  Exit,
   Fiber,
   Layer,
   Option,
   Ref,
+  Result,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -26,7 +26,6 @@ import { CaptureArtifacts } from "../../src/records/records.ts";
 import { ContentHashSchema, DeltaNode } from "../../src/seal/graph.ts";
 import {
   ChangeMaps,
-  DISTILL_LINES,
   distillChangeMap,
   mapSeal,
   renderChangeMap,
@@ -100,300 +99,205 @@ const largeSeal = () => {
   });
 };
 
-/** A host whose stateless generation takes a second, records how many run at once, and never answers for `stuck`. */
-const generatingHost = Effect.fnUntraced(function* generatingHost(
-  stuck: string
-) {
-  const running = yield* Ref.make(0);
-  const peak = yield* Ref.make(0);
-  const prompts = yield* Ref.make<readonly string[]>([]);
-
-  const text = Effect.fnUntraced(function* generate({
-    prompt,
-  }: {
-    readonly prompt: string;
-  }) {
-    yield* Ref.update(prompts, (all) => [...all, prompt]);
-    const now = yield* Ref.updateAndGet(running, (n) => n + 1);
-    yield* Ref.update(peak, (p) => Math.max(p, now));
-
-    if (prompt.includes(`Cluster ${stuck} `)) {
-      return yield* Effect.never;
-    }
-
-    yield* Effect.sleep("1 second");
-    yield* Ref.update(running, (n) => n - 1);
-
-    return { text: `  distilled: ${prompt.split("\n")[4] ?? ""}  ` };
-  });
-
-  // SAFETY: the generation port reads only experimental.generate.text from its host.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
-    experimental: { generate: { text } },
-  });
-
-  const generation = yield* HostGeneration.pipe(
-    Effect.provide(
-      HostGeneration.layer.pipe(Layer.provide(Layer.succeed(Host, host)))
-    )
-  );
-
-  return { generation, peak, prompts };
-});
-
-const excerpt = (cluster: MapCluster) =>
-  Effect.succeed(cluster.files.map((f) => `### ${f}`).join("\n"));
-
-test(
-  "[case:change-map-distill] an 8,400-line seal maps every file into one risk-ranked cluster and distills the clusters through bounded, timed stateless generations",
-  scopedTestWith(TestClock.layer())(function* distillsALargeSeal() {
-    const seal = largeSeal();
-    const mapped = yield* Effect.exit(Effect.sync(() => mapSeal(seal)));
-
-    assert.ok(
-      Exit.isSuccess(mapped),
-      "[assert:every-file-accounted] the map builds only when every changed file is in exactly one cluster"
-    );
-
-    const mechanical = mapped.value;
-
-    assert.equal(mechanical.totalLines, 8400);
-    assert.ok(mechanical.totalLines > DISTILL_LINES);
-    assert.deepEqual(
-      mechanical.clusters.flatMap((c) => c.files).toSorted(),
-      seal.files.map((f) => f.path).toSorted(),
-      "every changed file is in exactly one cluster"
-    );
-    assert.match(
-      mechanical.clusters[0]?.name ?? "",
-      /^src\/auth/u,
-      "the security surface with the public API and its callers ranks first"
-    );
-    assert.ok(
-      mechanical.clusters.every((c) => c.lines <= 400),
-      "no cluster outgrows one micro-query"
-    );
-    assert.equal(
-      mechanical.callerEdges.filter((e) => e.callee === "src/auth/file00.ts")
-        .length,
-      seal.files.filter(
-        (f) => !f.path.startsWith("src/auth/") && !f.path.endsWith(".md")
-      ).length
-    );
-
-    const { generation, peak, prompts } = yield* generatingHost("C2");
-
-    const distilling = yield* distillChangeMap(
-      mechanical,
-      excerpt,
-      generation
-    ).pipe(Effect.forkChild);
-
-    // Each step lets the queries that started during the last one reach their own sleeps and deadlines.
-    yield* TestClock.adjust(GENERATION_TIMEOUT).pipe(
-      Effect.repeat({
-        times: 10,
-        until: () => distilling.pollUnsafe() !== undefined,
-      })
-    );
-
-    assert.ok(
-      distilling.pollUnsafe() !== undefined,
-      "[assert:timeout-falls-back] a generation that never answers does not hold the map past its deadline"
-    );
-
-    const map = yield* Fiber.join(distilling);
-    const asked = yield* Ref.get(prompts);
-
-    assert.equal(asked.length, map.clusters.length, "one query per cluster");
-    assert.ok(
-      (yield* Ref.get(peak)) <= IO_CONCURRENCY,
-      "[assert:generation-bounded] no more than IO_CONCURRENCY generations run at once"
-    );
-    assert.ok(
-      map.clusters.length > IO_CONCURRENCY,
-      "more clusters than may run at once"
-    );
-    assert.ok((yield* Ref.get(peak)) > 1, "clusters are queried in parallel");
-    assert.equal(
-      map.cluster("C2")?.isDistilled,
-      false,
-      "a generation past its deadline keeps the mechanical summary"
-    );
-    assert.equal(map.distilledClusters, map.clusters.length - 1);
-    assert.match(map.cluster("C1")?.summary ?? "", /^distilled: Cluster C1 /u);
-    assert.ok(
-      asked.every((prompt) => !/F\d+|finding|candidate/iu.test(prompt)),
-      "queries carry the change, never dossier entries"
-    );
-
-    const overview = renderChangeMap(map);
-
-    assert.match(
-      overview,
-      /42 files, 8400 changed lines · 42 of 42 files accounted in \d+ clusters · \d+ distilled/u
-    );
-    assert.ok(
-      overview.split("\n").length <= 120,
-      "the overview is a bounded page"
-    );
-    assert.match(
-      renderChangeMap(map, "c1"),
-      /^Files \(highest risk first\):$/mu
-    );
-  })
-);
-
-/** A host whose stateless generation records each prompt and answers once `answer` is open. */
-const answeringHost = Effect.fnUntraced(function* answeringHost() {
-  const prompts = yield* Ref.make<readonly string[]>([]);
-  const answer = yield* Deferred.make<true>();
-
-  const text = ({ prompt }: { readonly prompt: string }) =>
-    Ref.update(prompts, (all) => [...all, prompt]).pipe(
-      Effect.andThen(Deferred.await(answer)),
-      Effect.as({ text: "distilled" })
-    );
-
-  // SAFETY: the generation port reads only experimental.generate.text from its host.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
-    experimental: { generate: { text } },
-  });
-
-  return { answer, host, prompts };
-});
-
-/** The ChangeMaps store over `host`, counting each read of the sealed patch. */
-const changeMaps = Effect.fnUntraced(function* changeMaps(
-  host: Plugin.Context
-) {
-  const patchReads = yield* Ref.make(0);
-
-  const maps = yield* Layer.build(
-    ChangeMaps.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          HostGeneration.layer.pipe(Layer.provide(Layer.succeed(Host, host))),
-          Layer.mock(GitCommands, {}),
-          Layer.mock(CaptureArtifacts, {
-            diffFile: () => "diff.patch",
-            readDiff: () =>
-              Ref.update(patchReads, (n) => n + 1).pipe(
-                Effect.as("@@ -1 +1 @@\n-a\n+b")
-              ),
-          })
-        )
-      )
-    )
-  ).pipe(Effect.map(Context.get(ChangeMaps)));
-
-  return { maps, patchReads };
-});
-
-/** A one-file, 3-line seal at `fingerprint`: mapped mechanically, far below the distillation threshold. */
-const smallSeal = (fingerprint: string) =>
+/** A one-file seal at `fingerprint` with `lines` added lines in one hunk. */
+const oneFileSeal = (fingerprint: string, lines = 3) =>
   bareSeal({
     files: [
       FileEntry.make({
-        added: 2,
+        added: lines,
         path: "src/a.ts",
-        removed: 1,
+        removed: 0,
         status: "modified",
       }),
     ],
     fingerprint,
     id: SEAL,
+    regions: [
+      Region.make({
+        file: "src/a.ts",
+        hunkStart: 1,
+        id: "R1",
+        newEnd: lines,
+        newStart: 1,
+        patchEnd: 3,
+        patchStart: 1,
+        readBy: [],
+      }),
+    ],
   });
 
-test(
-  "[case:change-map-single-flight] concurrent queries of one large seal share one distillation: one generation per cluster and one patch read; a later query reads and generates nothing",
-  scopedTest(function* singleFlight() {
-    const { answer, host, prompts } = yield* answeringHost();
-    const { maps, patchReads } = yield* changeMaps(host);
-    const seal = largeSeal();
+/** Same-directory files of `lines` added lines each. */
+const filesIn = (dir: string, sizes: readonly number[]) =>
+  bareSeal({
+    files: sizes.map((added, i) =>
+      FileEntry.make({
+        added,
+        path: `${dir}/f${String(i + 1).padStart(2, "0")}.ts`,
+        removed: 0,
+        status: "modified",
+      })
+    ),
+    id: SEAL,
+  });
 
-    // Both queries start before any generation answers.
-    const query = maps
-      .of(seal)
-      .pipe(Effect.forkChild({ startImmediately: true }));
+const clustersOf = (seal: Seal) =>
+  mapSeal(seal).clusters.map((c) => [c.name, c.files.length, c.lines]);
 
-    const one = yield* query;
-    const two = yield* query;
+// ---------- pure: the mechanical map ----------
 
-    yield* Deferred.succeed(answer, true);
+test("[case:change-map-accounts] the mechanical map of an 8,400-line seal accounts for every changed file in exactly one cluster", () => {
+  const seal = largeSeal();
+  const mapped = Result.try(() => mapSeal(seal));
 
-    const first = yield* Fiber.join(one);
-    const second = yield* Fiber.join(two);
+  assert.ok(
+    Result.isSuccess(mapped),
+    "[assert:every-file-accounted] the map builds only when every changed file is in exactly one cluster"
+  );
+  assert.equal(mapped.success.totalLines, 8400);
+  assert.deepEqual(
+    mapped.success.clusters.flatMap((c) => c.files).toSorted(),
+    seal.files.map((f) => f.path).toSorted()
+  );
+});
 
-    assert.equal(first, second, "both queries get the one map");
-    assert.equal(
-      (yield* Ref.get(prompts)).length,
-      first.clusters.length,
-      "[assert:one-generation-per-cluster] one generation per cluster, however many queries"
-    );
-    assert.equal(yield* Ref.get(patchReads), 1);
+/** Four files: a security file with a public signature imported by two others, an API file, a doc, and a view. */
+const RANKED = [
+  ["src/auth/session.ts", 40, 10],
+  ["src/api/routes.ts", 20, 0],
+  ["src/ui/view.tsx", 5, 5],
+  ["docs/guide.md", 3, 1],
+] as const;
 
-    assert.equal(yield* maps.of(seal), first);
-    assert.equal(
-      yield* Ref.get(patchReads),
-      1,
-      "[assert:hit-reads-no-patch] a kept map reads no patch"
-    );
-    assert.equal((yield* Ref.get(prompts)).length, first.clusters.length);
-  })
-);
+const rankedSeal = () =>
+  bareSeal({
+    delta: DeltaNode.make({
+      baseSha: "base",
+      depth: 0,
+      exports: { "src/auth/session.ts": ContentHashSchema.make("sig") },
+      files: Object.fromEntries(
+        RANKED.map(([p]) => [p, ContentHashSchema.make(p)])
+      ),
+      headSha: "head",
+      id: SEAL,
+      imports: {
+        "src/api/routes.ts": ["src/auth/session.ts"],
+        "src/ui/view.tsx": ["src/auth/session.ts", "src/api/routes.ts"],
+      },
+      postImage: "commit",
+      root: SEAL,
+    }),
+    files: RANKED.map(([path, added, removed]) =>
+      FileEntry.make({ added, path, removed, status: "modified" })
+    ),
+    id: SEAL,
+    regions: RANKED.map(([file], i) =>
+      Region.make({
+        file,
+        id: `R${i + 1}`,
+        newEnd: 2,
+        newStart: 1,
+        patchEnd: 2,
+        patchStart: 1,
+        readBy: [],
+      })
+    ),
+  });
 
-test(
-  "[case:change-map-lazy] a map at or below the threshold, or on a host without generation, reads no patch and generates nothing",
-  scopedTest(function* staysMechanical() {
-    const { host, prompts } = yield* answeringHost();
-    const small = yield* changeMaps(host);
-    const mapped = yield* small.maps.of(smallSeal("f"));
+test("files rank by risk surface, public API, changed callers and size; clusters rank by total risk, ties by name", () => {
+  const map = mapSeal(rankedSeal());
 
-    assert.equal(mapped.distilledClusters, 0);
-    assert.equal(
-      yield* Ref.get(small.patchReads),
-      0,
-      "[assert:mechanical-reads-no-patch] a mechanical map reads no patch"
-    );
+  assert.deepEqual(
+    map.files.map((f) => [f.path, f.risk, f.callers]),
+    [
+      ["src/auth/session.ts", 8, ["src/api/routes.ts", "src/ui/view.tsx"]],
+      ["src/api/routes.ts", 5, ["src/ui/view.tsx"]],
+      ["docs/guide.md", 4, []],
+      ["src/ui/view.tsx", 4, []],
+    ]
+  );
+  assert.deepEqual(
+    map.clusters.map((c) => [c.id, c.name, c.risk]),
+    [
+      ["C1", "src/auth", 8],
+      ["C2", "src/api", 5],
+      ["C3", "docs", 4],
+      ["C4", "src/ui", 4],
+    ]
+  );
+});
 
-    // SAFETY: a host without the experimental surface, as older hosts and the test doubles are.
-    const bare = yield* changeMaps(Object.create(null) as Plugin.Context);
-    const unsupported = yield* bare.maps.of(largeSeal());
+test("the overview lists clusters, public API, caller edges and the riskiest files; a cluster page lists its files", () => {
+  const map = mapSeal(rankedSeal());
+  const head = `[change map ${SEAL} · 4 files, 84 changed lines · 4 of 4 files accounted in 4 clusters · mechanical]`;
 
-    assert.equal(unsupported.distilledClusters, 0);
-    assert.equal(unsupported.files.length, 42);
-    assert.equal(yield* Ref.get(bare.patchReads), 0);
-    assert.deepEqual(yield* Ref.get(prompts), []);
-  })
-);
+  assert.equal(
+    renderChangeMap(map),
+    [
+      head,
+      "Clusters (highest risk first; pass cluster for its files, read regions with directorate_diff file):",
+      "- C1 src/auth · 1 file, 50 lines · risk 8 · mechanical",
+      "  1 file, +40 −10 · risk surfaces: security · public API: src/auth/session.ts · called from: src/api/routes.ts, src/ui/view.tsx",
+      "- C2 src/api · 1 file, 20 lines · risk 5 · mechanical",
+      "  1 file, +20 −0 · risk surfaces: impact · called from: src/ui/view.tsx",
+      "- C3 docs · 1 file, 4 lines · risk 4 · mechanical",
+      "  1 file, +3 −1 · risk surfaces: docs",
+      "- C4 src/ui · 1 file, 10 lines · risk 4 · mechanical",
+      "  1 file, +5 −5 · risk surfaces: ux",
+      "",
+      "Public API surfaces touched: src/auth/session.ts",
+      "Caller edges (caller → callee): src/api/routes.ts → src/auth/session.ts; src/ui/view.tsx → src/api/routes.ts; src/ui/view.tsx → src/auth/session.ts",
+      "",
+      "Highest-risk files:",
+      "- src/auth/session.ts · modified +40 −10 · 1 region · risk 8 · security · public API · called from src/api/routes.ts, src/ui/view.tsx",
+      "- src/api/routes.ts · modified +20 −0 · 1 region · risk 5 · impact · called from src/ui/view.tsx",
+      "- docs/guide.md · modified +3 −1 · 1 region · risk 4 · docs",
+      "- src/ui/view.tsx · modified +5 −5 · 1 region · risk 4 · ux",
+    ].join("\n")
+  );
+  assert.equal(
+    renderChangeMap(map, "c2"),
+    [
+      head,
+      "- C2 src/api · 1 file, 20 lines · risk 5 · mechanical",
+      "  1 file, +20 −0 · risk surfaces: impact · called from: src/ui/view.tsx",
+      "",
+      "Files (highest risk first):",
+      "- src/api/routes.ts · modified +20 −0 · 1 region · risk 5 · impact · called from src/ui/view.tsx",
+    ].join("\n")
+  );
+  assert.equal(
+    renderChangeMap(map, "C9"),
+    `${head}\nNo cluster C9; clusters are C1–C4.`
+  );
+});
 
-test(
-  "[case:change-map-bounded] the store keeps the last eight fingerprints: a ninth evicts the least recently used",
-  scopedTest(function* evicts() {
-    const { host } = yield* answeringHost();
-    const { maps } = yield* changeMaps(host);
-    const seals = Array.from({ length: 9 }, (_, i) => smallSeal(`node-${i}`));
-
-    const isKept = (s: Seal) => maps.cached(s).pipe(Effect.map(Option.isSome));
-
-    yield* Effect.forEach(seals, (s) => maps.of(s), { discard: true });
-
-    const kept = yield* Effect.forEach(seals, isKept, { concurrency: 1 });
-
-    assert.deepEqual(kept, [
-      false,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-    ]);
-  })
-);
+test("a directory's files split into clusters of at most 12 files and 400 lines; one larger file is a cluster of its own", () => {
+  assert.deepEqual(
+    clustersOf(
+      filesIn(
+        "src/x",
+        Array.from({ length: 12 }, () => 10)
+      )
+    ),
+    [["src/x", 12, 120]]
+  );
+  assert.deepEqual(
+    clustersOf(
+      filesIn(
+        "src/x",
+        Array.from({ length: 13 }, () => 10)
+      )
+    ),
+    [
+      ["src/x (1/2)", 12, 120],
+      ["src/x (2/2)", 1, 10],
+    ]
+  );
+  assert.deepEqual(clustersOf(filesIn("src/y", [450, 10])), [
+    ["src/y (1/2)", 1, 450],
+    ["src/y (2/2)", 1, 10],
+  ]);
+});
 
 /** A hunk region at patch lines `patchStart`–`patchEnd`. */
 const hunk = (file: string, id: string, patchStart: number, patchEnd: number) =>
@@ -474,3 +378,294 @@ test("a 5,000-file change still renders the overview as one bounded page", () =>
     `the overview stays one bounded page (${page.length} characters)`
   );
 });
+
+// ---------- fake host: distillation ----------
+
+/** A host whose stateless generation takes a second, records how many run at once, and never answers for `stuck`. */
+const generatingHost = Effect.fnUntraced(function* generatingHost(
+  stuck: string
+) {
+  const running = yield* Ref.make(0);
+  const peak = yield* Ref.make(0);
+  const prompts = yield* Ref.make<readonly string[]>([]);
+
+  const text = Effect.fnUntraced(function* generate({
+    prompt,
+  }: {
+    readonly prompt: string;
+  }) {
+    yield* Ref.update(prompts, (all) => [...all, prompt]);
+    const now = yield* Ref.updateAndGet(running, (n) => n + 1);
+    yield* Ref.update(peak, (p) => Math.max(p, now));
+
+    if (prompt.includes(`Cluster ${stuck} `)) {
+      return yield* Effect.never;
+    }
+
+    yield* Effect.sleep("1 second");
+    yield* Ref.update(running, (n) => n - 1);
+
+    return { text: `  distilled: ${prompt.split("\n")[4] ?? ""}  ` };
+  });
+
+  // SAFETY: the generation port reads only experimental.generate.text from its host.
+  const host = Object.assign(Object.create(null) as Plugin.Context, {
+    experimental: { generate: { text } },
+  });
+
+  const generation = yield* HostGeneration.pipe(
+    Effect.provide(
+      HostGeneration.layer.pipe(Layer.provide(Layer.succeed(Host, host)))
+    )
+  );
+
+  return { generation, peak, prompts };
+});
+
+const excerpt = (cluster: MapCluster) =>
+  Effect.succeed(cluster.files.map((f) => `### ${f}`).join("\n"));
+
+test(
+  "[case:change-map-distill] an 8,400-line map's clusters are distilled through bounded, timed stateless generations",
+  scopedTestWith(TestClock.layer())(function* distillsALargeSeal() {
+    const mechanical = mapSeal(largeSeal());
+    const { generation, peak, prompts } = yield* generatingHost("C2");
+
+    const distilling = yield* distillChangeMap(
+      mechanical,
+      excerpt,
+      generation
+    ).pipe(Effect.forkChild);
+
+    // Each step lets the queries that started during the last one reach their own sleeps and deadlines.
+    yield* TestClock.adjust(GENERATION_TIMEOUT).pipe(
+      Effect.repeat({
+        times: 10,
+        until: () => distilling.pollUnsafe() !== undefined,
+      })
+    );
+
+    assert.ok(
+      distilling.pollUnsafe() !== undefined,
+      "[assert:timeout-falls-back] a generation that never answers does not hold the map past its deadline"
+    );
+
+    const map = yield* Fiber.join(distilling);
+    const asked = yield* Ref.get(prompts);
+
+    assert.equal(asked.length, map.clusters.length, "one query per cluster");
+    assert.ok(
+      (yield* Ref.get(peak)) <= IO_CONCURRENCY,
+      "[assert:generation-bounded] no more than IO_CONCURRENCY generations run at once"
+    );
+    assert.ok(
+      map.clusters.length > IO_CONCURRENCY,
+      "more clusters than may run at once"
+    );
+    assert.ok((yield* Ref.get(peak)) > 1, "clusters are queried in parallel");
+    assert.equal(
+      map.cluster("C2")?.isDistilled,
+      false,
+      "a generation past its deadline keeps the mechanical summary"
+    );
+    assert.equal(map.distilledClusters, map.clusters.length - 1);
+    assert.match(map.cluster("C1")?.summary ?? "", /^distilled: Cluster C1 /u);
+    assert.ok(
+      asked.every((prompt) => !/F\d+|finding|candidate/iu.test(prompt)),
+      "queries carry the change, never dossier entries"
+    );
+  })
+);
+
+test(
+  "a generation that fails yields nothing, and a blank one keeps the cluster's mechanical summary",
+  scopedTest(function* failsOrBlank() {
+    // SAFETY: the generation port reads only experimental.generate.text from its host.
+    const failing = Object.assign(Object.create(null) as Plugin.Context, {
+      experimental: {
+        generate: { text: () => Effect.fail("down") },
+      },
+    });
+
+    const generation = yield* HostGeneration.pipe(
+      Effect.provide(HostGeneration.layer),
+      Effect.provideService(Host, failing)
+    );
+
+    assert.deepEqual(yield* generation.text("p"), Option.none());
+
+    const mechanical = mapSeal(rankedSeal());
+
+    const blank = yield* distillChangeMap(mechanical, excerpt, {
+      supported: true,
+      text: () => Effect.succeedSome("  \n "),
+    });
+
+    assert.deepEqual(blank.clusters, mechanical.clusters);
+  })
+);
+
+// ---------- fake host: the ChangeMaps store ----------
+
+/** A host whose stateless generation records each prompt and answers once `answer` is open. */
+const answeringHost = Effect.fnUntraced(function* answeringHost() {
+  const prompts = yield* Ref.make<readonly string[]>([]);
+  const answer = yield* Deferred.make<true>();
+
+  const text = ({ prompt }: { readonly prompt: string }) =>
+    Ref.update(prompts, (all) => [...all, prompt]).pipe(
+      Effect.andThen(Deferred.await(answer)),
+      Effect.as({ text: "distilled" })
+    );
+
+  // SAFETY: the generation port reads only experimental.generate.text from its host.
+  const host = Object.assign(Object.create(null) as Plugin.Context, {
+    experimental: { generate: { text } },
+  });
+
+  return { answer, host, prompts };
+});
+
+/** The ChangeMaps store over `host`, counting each read of the sealed patch. */
+const changeMaps = Effect.fnUntraced(function* changeMaps(
+  host: Plugin.Context
+) {
+  const patchReads = yield* Ref.make(0);
+
+  const maps = yield* Layer.build(
+    ChangeMaps.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          HostGeneration.layer.pipe(Layer.provide(Layer.succeed(Host, host))),
+          Layer.mock(GitCommands, {}),
+          Layer.mock(CaptureArtifacts, {
+            diffFile: () => "diff.patch",
+            readDiff: () =>
+              Ref.update(patchReads, (n) => n + 1).pipe(
+                Effect.as("@@ -1 +1 @@\n-a\n+b")
+              ),
+          })
+        )
+      )
+    )
+  ).pipe(Effect.map(Context.get(ChangeMaps)));
+
+  return { maps, patchReads };
+});
+
+test(
+  "[case:change-map-threshold] only a map above DIRECTORATE_MAP_DISTILL_LINES (1,500 by default) reads its patch and is distilled",
+  scopedTest(function* threshold() {
+    const { answer, host } = yield* answeringHost();
+
+    yield* Deferred.succeed(answer, true);
+
+    const outcomes = yield* Effect.forEach(
+      [1499, 1500, 1501],
+      (lines) =>
+        Effect.gen(function* outcome() {
+          const { maps, patchReads } = yield* changeMaps(host);
+          const map = yield* maps.of(oneFileSeal(`n${lines}`, lines));
+
+          return [lines, map.distilledClusters, yield* Ref.get(patchReads)];
+        }),
+      { concurrency: 1 }
+    );
+
+    assert.deepEqual(outcomes, [
+      [1499, 0, 0],
+      [1500, 0, 0],
+      [1501, 1, 1],
+    ]);
+  })
+);
+
+test(
+  "[case:change-map-single-flight] concurrent queries of one large seal share one distillation: one generation per cluster and one patch read; a later query reads and generates nothing",
+  scopedTest(function* singleFlight() {
+    const { answer, host, prompts } = yield* answeringHost();
+    const { maps, patchReads } = yield* changeMaps(host);
+    const seal = largeSeal();
+
+    // Both queries start before any generation answers.
+    const query = maps
+      .of(seal)
+      .pipe(Effect.forkChild({ startImmediately: true }));
+
+    const one = yield* query;
+    const two = yield* query;
+
+    yield* Deferred.succeed(answer, true);
+
+    const first = yield* Fiber.join(one);
+    const second = yield* Fiber.join(two);
+
+    assert.equal(first, second, "both queries get the one map");
+    assert.equal(
+      (yield* Ref.get(prompts)).length,
+      first.clusters.length,
+      "[assert:one-generation-per-cluster] one generation per cluster, however many queries"
+    );
+    assert.equal(yield* Ref.get(patchReads), 1);
+
+    assert.equal(yield* maps.of(seal), first);
+    assert.equal(
+      yield* Ref.get(patchReads),
+      1,
+      "[assert:hit-reads-no-patch] a kept map reads no patch"
+    );
+    assert.equal((yield* Ref.get(prompts)).length, first.clusters.length);
+  })
+);
+
+test(
+  "[case:change-map-lazy] a map at or below the threshold, or on a host without generation, reads no patch and generates nothing",
+  scopedTest(function* staysMechanical() {
+    const { host, prompts } = yield* answeringHost();
+    const small = yield* changeMaps(host);
+    const mapped = yield* small.maps.of(oneFileSeal("f"));
+
+    assert.equal(mapped.distilledClusters, 0);
+    assert.equal(
+      yield* Ref.get(small.patchReads),
+      0,
+      "[assert:mechanical-reads-no-patch] a mechanical map reads no patch"
+    );
+
+    // SAFETY: a host without the experimental surface, as older hosts and the test doubles are.
+    const bare = yield* changeMaps(Object.create(null) as Plugin.Context);
+    const unsupported = yield* bare.maps.of(largeSeal());
+
+    assert.equal(unsupported.distilledClusters, 0);
+    assert.equal(unsupported.files.length, 42);
+    assert.equal(yield* Ref.get(bare.patchReads), 0);
+    assert.deepEqual(yield* Ref.get(prompts), []);
+  })
+);
+
+test(
+  "[case:change-map-bounded] the store keeps the last eight fingerprints: a ninth evicts the least recently used",
+  scopedTest(function* evicts() {
+    const { host } = yield* answeringHost();
+    const { maps } = yield* changeMaps(host);
+    const seals = Array.from({ length: 9 }, (_, i) => oneFileSeal(`node-${i}`));
+
+    const isKept = (s: Seal) => maps.cached(s).pipe(Effect.map(Option.isSome));
+
+    yield* Effect.forEach(seals, (s) => maps.of(s), { discard: true });
+
+    const kept = yield* Effect.forEach(seals, isKept, { concurrency: 1 });
+
+    assert.deepEqual(kept, [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  })
+);

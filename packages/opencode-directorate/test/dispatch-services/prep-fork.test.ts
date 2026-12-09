@@ -22,11 +22,16 @@ import { PrepSessions } from "../../src/dispatch/prep.ts";
 import { Dispatch } from "../../src/dispatch/run.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import type { SessionId } from "../../src/platform/host-id.ts";
-import { Host, SessionForks } from "../../src/platform/platform.ts";
+import {
+  ForkRequest,
+  Host,
+  SessionForks,
+} from "../../src/platform/platform.ts";
 import { CaptureArtifacts } from "../../src/records/records.ts";
 import { FileEntry, Region } from "../../src/seal/region.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { ChangeMaps } from "../../src/seal/seal.ts";
+import { seedingRecords, seedingSessions } from "../blackbox/doubles.ts";
 import { runScoped, scopedTest } from "../effect-test.ts";
 import { bareSeal } from "../fixtures.ts";
 import { verifyLogs } from "../logs.ts";
@@ -117,21 +122,16 @@ const claimedBy = (session: SessionId) =>
  * A host that creates, seeds, and removes sessions, optionally forks them natively, and can hold the next create or
  * synthetic until the test lets it go.
  */
-const seedingHost = Effect.fnUntraced(function* seedingHost(
-  native?: "child" | "grandchild",
-  activation?: Scope.Scope
+const sessionHost = Effect.fnUntraced(function* sessionHost(
+  native?: "child" | "grandchild"
 ) {
-  const created = yield* Ref.make<
-    readonly { id: string; parentID?: string; agent?: string }[]
-  >([]);
+  const records = seedingRecords();
 
   const seeded = yield* Ref.make<
     readonly { sessionID: string; text: string }[]
   >([]);
 
-  const removed = yield* Ref.make<readonly string[]>([]);
   const forked = yield* Ref.make<readonly string[]>([]);
-  const diffReads = yield* Ref.make(0);
 
   const holds = yield* Ref.make<{
     create?: Deferred.Deferred<true>;
@@ -154,19 +154,7 @@ const seedingHost = Effect.fnUntraced(function* seedingHost(
   });
 
   const session = {
-    create: Effect.fnUntraced(function* create(input: {
-      agent?: string;
-      parentID?: string;
-    }) {
-      const id = `ses_fork${(yield* Ref.get(created)).length + 1}`;
-
-      yield* Ref.update(created, (all) => [...all, { ...input, id }]);
-      yield* held("create", id);
-
-      return { id, parentID: input.parentID };
-    }),
-    remove: ({ sessionID }: { sessionID: string }) =>
-      Ref.update(removed, (all) => [...all, sessionID]),
+    ...seedingSessions(records, "ses_fork", ({ id }) => held("create", id)),
     synthetic: Effect.fnUntraced(function* synthetic(input: {
       sessionID: string;
       text: string;
@@ -193,12 +181,38 @@ const seedingHost = Effect.fnUntraced(function* seedingHost(
     session,
   });
 
+  const hold = Effect.fnUntraced(function* holdNext(
+    step: "create" | "synthetic"
+  ) {
+    const gate = yield* Deferred.make<true>();
+
+    yield* Ref.update(holds, (h) => ({ ...h, [step]: gate }));
+
+    return gate;
+  });
+
+  const forks = yield* SessionForks.pipe(
+    Effect.provide(SessionForks.layer),
+    Effect.provideService(Host, host)
+  );
+
+  return { ...records, forked, forks, hold, host, reached, seeded };
+});
+
+/** The PrepSessions service of an activation over a {@link sessionHost}, counting each read of the sealed patch. */
+const seedingHost = Effect.fnUntraced(function* seedingHost(
+  native?: "child" | "grandchild",
+  activation?: Scope.Scope
+) {
+  const sessions = yield* sessionHost(native);
+  const diffReads = yield* Ref.make(0);
+
   // The activation's services live as long as the test's scope, as the plugin's live as long as the activation.
   const prep = yield* Layer.build(
     PrepSessions.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          SessionForks.layer.pipe(Layer.provide(Layer.succeed(Host, host))),
+          Layer.succeed(SessionForks, sessions.forks),
           // No Change Map was queried yet: prep maps the seal itself.
           Layer.mock(ChangeMaps, { cached: () => Effect.succeedNone }),
           Layer.mock(CaptureArtifacts, {
@@ -214,17 +228,7 @@ const seedingHost = Effect.fnUntraced(function* seedingHost(
     Effect.map(Context.get(PrepSessions))
   );
 
-  const hold = Effect.fnUntraced(function* holdNext(
-    step: "create" | "synthetic"
-  ) {
-    const gate = yield* Deferred.make<true>();
-
-    yield* Ref.update(holds, (h) => ({ ...h, [step]: gate }));
-
-    return gate;
-  });
-
-  return { created, diffReads, forked, hold, prep, reached, removed, seeded };
+  return { ...sessions, diffReads, prep };
 });
 
 const auditor = (title: string) => ({
@@ -264,7 +268,7 @@ test(
     );
     assert.equal(yield* Ref.get(host.diffReads), 1, "one prep per review node");
     assert.deepEqual(
-      (yield* Ref.get(host.created)).map((c) => [c.parentID, c.agent]),
+      host.created.map((c) => [c.parentID, c.agent]),
       [
         [LEAD, "directorate_auditor"],
         [LEAD, "directorate_seat"],
@@ -288,32 +292,94 @@ test(
   })
 );
 
+const forkOf = (source?: SessionId) =>
+  ForkRequest.make({
+    agent: "directorate_auditor",
+    parent: LEAD,
+    prefix: "prefix",
+    source,
+    title: "Auditor · a",
+  });
+
+const SOURCE = SessionIdSchema.make("ses_prep");
+
 test(
-  "the native fork is used once it forks into a child of the launching session; a fork under the prep session is removed and seeded instead",
-  scopedTest(function* nativeFork() {
-    const child = yield* seedingHost("child");
-    const seal = sealAt("node-1");
-    const native = yield* child.prep.seed(seal, auditor("Auditor · a"));
-    const created = yield* Ref.get(child.created);
+  "SessionForks forks the prep session natively once the fork is a child of the launching session, and creates nothing",
+  scopedTest(function* nativeChild() {
+    const host = yield* sessionHost("child");
 
-    assert.deepEqual(native, Option.some("ses_native1"));
     assert.deepEqual(
-      created.map((c) => c.id),
-      ["ses_fork1"],
-      "only the prep session is created; the fork comes from it"
+      yield* host.forks.fork(forkOf(SOURCE)),
+      Option.some("ses_native1")
     );
-    assert.deepEqual(yield* Ref.get(child.forked), ["ses_fork1"]);
-
-    const grandchild = yield* seedingHost("grandchild");
-    const fallback = yield* grandchild.prep.seed(seal, auditor("Auditor · a"));
-
-    assert.deepEqual(fallback, Option.some("ses_fork2"));
-    assert.deepEqual(yield* Ref.get(grandchild.removed), ["ses_native1"]);
+    assert.deepEqual(yield* Ref.get(host.forked), [SOURCE]);
+    assert.deepEqual(host.created, []);
   })
 );
 
 test(
-  "[case:prep-release-cleanup] releasing a review mid-fork removes the pending fork, the unclaimed forks, and nothing a run claimed; aborting a fork removes what it created",
+  "SessionForks removes a native fork under the prep session and seeds a child of the launching session instead",
+  scopedTest(function* nativeGrandchild() {
+    const host = yield* sessionHost("grandchild");
+
+    assert.deepEqual(
+      yield* host.forks.fork(forkOf(SOURCE)),
+      Option.some("ses_fork1")
+    );
+    assert.deepEqual(host.removed, ["ses_native1"]);
+    assert.deepEqual(host.created, [
+      {
+        agent: "directorate_auditor",
+        id: "ses_fork1",
+        parentID: LEAD,
+        title: "Auditor · a",
+      },
+    ]);
+    assert.deepEqual(yield* Ref.get(host.seeded), [
+      { sessionID: "ses_fork1", text: "prefix" },
+    ]);
+  })
+);
+
+test(
+  "SessionForks prepares a prep session only on a host that forks natively",
+  scopedTest(function* prepares() {
+    const native = yield* sessionHost("child");
+    const seeding = yield* sessionHost();
+
+    assert.deepEqual(
+      yield* native.forks.prepare(LEAD, "Directorate prep", "prefix"),
+      Option.some("ses_fork1")
+    );
+    assert.deepEqual(yield* Ref.get(native.seeded), [
+      { sessionID: "ses_fork1", text: "prefix" },
+    ]);
+    assert.deepEqual(
+      yield* seeding.forks.prepare(LEAD, "Directorate prep", "prefix"),
+      Option.none()
+    );
+    assert.deepEqual(seeding.created, []);
+  })
+);
+
+test(
+  "SessionForks removes a session it created when the fork is interrupted while its prefix is seeded",
+  scopedTest(function* interrupted() {
+    const host = yield* sessionHost();
+    const synthetic = yield* host.hold("synthetic");
+    const forking = yield* host.forks.fork(forkOf()).pipe(Effect.forkChild);
+    const created = yield* Deferred.await(host.reached);
+
+    yield* Fiber.interrupt(forking);
+    yield* Deferred.succeed(synthetic, true);
+
+    assert.deepEqual(host.removed, [created]);
+    assert.deepEqual(yield* Ref.get(host.seeded), []);
+  })
+);
+
+test(
+  "[case:prep-release-cleanup] releasing a review mid-fork removes the pending fork and the unclaimed forks, and nothing a run claimed",
   scopedTest(function* releaseMidFork() {
     const host = yield* seedingHost();
     const seal = sealAt("node-1");
@@ -340,7 +406,7 @@ test(
     const adopted = yield* Fiber.join(pending);
 
     assert.deepEqual(
-      (yield* Ref.get(host.removed)).toSorted(),
+      host.removed.toSorted(),
       [unclaimed, pendingId].toSorted(),
       "[assert:release-leaves-no-fork] every fork no run claimed is removed, including one still being created"
     );
@@ -349,24 +415,7 @@ test(
     assert.ok(
       Option.isNone(yield* host.prep.seed(seal, auditor("Auditor · d")))
     );
-    assert.equal(
-      (yield* Ref.get(host.created)).length,
-      3,
-      "nothing is created after release"
-    );
-
-    const aborted = yield* seedingHost();
-    const synthetic = yield* aborted.hold("synthetic");
-
-    const seeding = yield* aborted.prep
-      .seed(seal, auditor("Auditor · e"))
-      .pipe(Effect.forkChild);
-
-    const abortedId = yield* Deferred.await(aborted.reached);
-
-    yield* Fiber.interrupt(seeding);
-    yield* Deferred.succeed(synthetic, true);
-    assert.deepEqual(yield* Ref.get(aborted.removed), [abortedId]);
+    assert.equal(host.created.length, 3, "nothing is created after release");
   })
 );
 
@@ -393,7 +442,7 @@ test(
 
     assert.deepEqual(yield* Fiber.join(seeding), Option.none());
     assert.deepEqual(
-      yield* Ref.get(host.removed),
+      host.removed,
       [source],
       "[assert:late-prep-removed] the prep session created after release is removed, before release returns"
     );
@@ -413,7 +462,7 @@ test(
 
     assert.deepEqual(fork, Option.some("ses_native1"));
     assert.deepEqual(
-      yield* Ref.get(host.removed),
+      host.removed,
       ["ses_fork1"],
       "[assert:activation-removes-prep] the activation's close removes the prep session and leaves the fork"
     );
@@ -490,8 +539,8 @@ test("[case:prep-fork-property] for any interleaving of concurrent seeds and a r
           );
           yield* Fiber.join(seeds);
 
-          const created = (yield* Ref.get(host.created)).map((c) => c.id);
-          const removed = new Set(yield* Ref.get(host.removed));
+          const created = host.created.map((c) => c.id);
+          const removed = new Set(host.removed);
           const kept = new Set(done.map((s) => s.sessionID));
 
           const texts = new Set(

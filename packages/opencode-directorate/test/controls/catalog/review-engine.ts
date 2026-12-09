@@ -13,7 +13,7 @@ const changeMapGuard = (assertionId: string) => ({
   caseId: "change-map-distill",
   file: "test/pure-seal/change-map.test.ts",
   title:
-    "an 8,400-line seal maps every file into one risk-ranked cluster and distills the clusters through bounded, timed stateless generations",
+    "an 8,400-line map's clusters are distilled through bounded, timed stateless generations",
 });
 
 export const reviewEngine = [
@@ -100,7 +100,15 @@ export const reviewEngine = [
         replace: "    .slice(1)\n    .flatMap(([name, grouped]) =>",
       },
     ],
-    guards: [changeMapGuard("every-file-accounted")],
+    guards: [
+      {
+        assertionId: "every-file-accounted",
+        caseId: "change-map-accounts",
+        file: "test/pure-seal/change-map.test.ts",
+        title:
+          "the mechanical map of an 8,400-line seal accounts for every changed file in exactly one cluster",
+      },
+    ],
     id: "CM3",
     mutation: "one directory's files fall out of every cluster",
     rule: "the Change Map accounts for every changed file in exactly one cluster",
@@ -140,7 +148,7 @@ export const reviewEngine = [
         caseId: "prep-release-cleanup",
         file: "test/dispatch-services/prep-fork.test.ts",
         title:
-          "releasing a review mid-fork removes the pending fork, the unclaimed forks, and nothing a run claimed; aborting a fork removes what it created",
+          "releasing a review mid-fork removes the pending fork and the unclaimed forks, and nothing a run claimed",
       },
     ],
     id: "PF2",
