@@ -1,8 +1,17 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Effect, FileSystem, Path, Ref, Result, Schema } from "effect";
+import {
+  DateTime,
+  Effect,
+  FileSystem,
+  Path,
+  Ref,
+  Result,
+  Schema,
+} from "effect";
 
+import { Ledger } from "../../src/ledger/entry.ts";
 import { UnreadableFile } from "../../src/platform/git/command.ts";
 import { CaptureDrift, retryCaptureOnDrift } from "../../src/seal/capture.ts";
 import {
@@ -14,20 +23,26 @@ import {
   readable,
   Withheld,
 } from "../../src/seal/content.ts";
+import { coverageSummary } from "../../src/seal/coverage.ts";
 import { assemble } from "../../src/seal/diff.ts";
 import { checkEvidence } from "../../src/seal/evidence.ts";
 import { InvalidRead } from "../../src/seal/history.ts";
 import { AnchorRejected } from "../../src/seal/quote.ts";
 import { RawDiff } from "../../src/seal/raw-diff.ts";
-import { Anchor } from "../../src/seal/region.ts";
+import { Seal } from "../../src/seal/record.ts";
+import { Anchor, Region } from "../../src/seal/region.ts";
+import { TargetMismatch } from "../../src/seal/target-parity.ts";
 import { history, listFiles, readLines } from "../../src/seal/views.ts";
-import { createSeal } from "../capture-fixtures.ts";
+import { createSeal, recheckSeal } from "../capture-fixtures.ts";
 import { scopedTest, writeText, writeTree } from "../effect-test.ts";
 import { fixtureGit } from "../git-fixture.ts";
 import { expectFailure } from "../machine-protocol.ts";
 import {
   captureLocal,
+  confirmedBy,
+  entry,
   lead,
+  refuter,
   scopedReviewTest,
   scratchRepo,
 } from "../review-support.ts";
@@ -190,6 +205,115 @@ test(
     assert.ok(Result.isFailure(result));
     assert.strictEqual(result.failure, stopped);
     assert.equal(yield* Ref.get(attempts), 2);
+  })
+);
+
+const reportedAfterReading = (seal: Seal) =>
+  Seal.make({
+    ...seal,
+    regions: seal.regions.map((r) =>
+      Region.make({ ...r, ownerRead: true, readBy: ["owner"] })
+    ),
+    reportedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+  });
+
+test(
+  "a literal-SHA re-check after a fix commit fails closed instead of carrying reads silently; an explicit target advances it with honest receipts",
+  scopedReviewTest(function* literalShaRecheck() {
+    const path = yield* Path.Path;
+
+    const dir = yield* scratchRepo({
+      "src/a.ts": "export const a = 1\n",
+      "src/b.ts": "export const b = 1\n",
+    });
+
+    yield* writeTree(dir, {
+      "src/a.ts": "export const a = 2\n",
+      "src/b.ts": "export const b = 2\n",
+    });
+    g(dir, "commit", "-qam", "change");
+
+    const sealed = yield* createSeal({
+      mode: "default",
+      owner: lead,
+      repo: dir,
+      target: { commit: "HEAD", kind: "commit" },
+    });
+
+    const prior = reportedAfterReading(sealed);
+
+    const ledger = Ledger.make({
+      entries: [
+        entry("F1", {
+          anchor: at("src/a.ts", 1),
+          evidence: ["src/a.ts:1"],
+          quote: "export const a = 2",
+          severity: "important",
+          status: "confirmed",
+          verdicts: [confirmedBy(refuter, ["src/a.ts:1"])],
+        }),
+      ],
+      notes: [],
+    });
+
+    yield* writeText(path.join(dir, "src/a.ts"), "export const a = 3\n");
+    g(dir, "commit", "-qam", "fix");
+    const fix = g(dir, "rev-parse", "HEAD").trim();
+
+    const refused = expectFailure(
+      yield* Effect.exit(recheckSeal({ ledger, owner: lead, prior })),
+      Schema.is(TargetMismatch)
+    );
+
+    assert.match(
+      refused.message,
+      new RegExp(
+        `pins commit ${prior.headSha.slice(0, 10)}, but HEAD is now ${fix.slice(0, 10)}`,
+        "u"
+      )
+    );
+
+    const crossed = expectFailure(
+      yield* Effect.exit(
+        recheckSeal({ ledger, owner: lead, prior, target: { kind: "local" } })
+      ),
+      Schema.is(TargetMismatch)
+    );
+
+    assert.match(
+      crossed.message,
+      /sealed a commit; this target seals the working tree/u
+    );
+
+    const advanced = yield* recheckSeal({
+      ledger,
+      owner: lead,
+      prior,
+      target: { base: prior.baseSha, head: "HEAD", kind: "range" },
+    });
+
+    assert.ok(advanced.advanced);
+    assert.equal(advanced.seal.headSha, fix);
+    assert.equal(advanced.seal.baseSha, prior.baseSha);
+    assert.deepEqual(advanced.files, ["src/a.ts"]);
+    assert.deepEqual(advanced.reopened, ["F1"]);
+
+    const cov = coverageSummary(advanced.seal);
+
+    const byFile = (f: string) =>
+      advanced.seal.regions.filter((region) => region.file === f);
+
+    assert.ok(byFile("src/a.ts").every((region) => region.awaitsOwnerReview));
+    assert.deepEqual(
+      cov.inherited.map((region) => [region.file, region.inherited]),
+      byFile("src/b.ts").map((region) => [region.file, prior.id])
+    );
+    assert.equal(cov.fresh, 0);
+    assert.equal(cov.read, cov.inherited.length);
+    assert.deepEqual(
+      cov.unread.map((region) => region.file),
+      byFile("src/a.ts").map((region) => region.file)
+    );
   })
 );
 

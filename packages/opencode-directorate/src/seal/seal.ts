@@ -7,6 +7,8 @@ export {
 
 export { checkQuote, inDependencyDir, readable } from "#seal/content.ts";
 
+export { fileDelta, withDeltaNode } from "#seal/delta.ts";
+
 export { checkEvidence, depsOf } from "#seal/evidence.ts";
 
 export { currentFingerprint, FreshnessUnchecked } from "#seal/freshness.ts";

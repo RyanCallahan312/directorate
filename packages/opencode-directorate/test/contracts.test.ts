@@ -49,7 +49,7 @@ const settingsRoundTrip = (text: string) =>
 
 const contracts = [
   {
-    current: ["seal.v2.json"],
+    current: ["seal.v2.json", "seal.lineage.json"],
     name: "seal.json",
     normalized: ["seal.json"],
     roundTrip: sealRoundTrip,

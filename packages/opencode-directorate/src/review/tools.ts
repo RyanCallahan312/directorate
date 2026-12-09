@@ -9,7 +9,6 @@ import { InvalidRequest } from "#review/request.ts";
 
 const RECHECK_DISALLOWED_OPTIONS = [
   "scope",
-  "target",
   "mode",
   "panel",
   "panel_models",
@@ -29,7 +28,7 @@ const invalidSealRequest = (input: typeof SealInputSchema.Type) => {
   ) {
     return new InvalidRequest({
       message:
-        "A re-check reuses the earlier review's target and mode, without a panel. Pass recheck with only budget_minutes, question, or abandon.",
+        "A re-check reuses the earlier review's mode, without a panel, and its target unless you pass target to advance it. Pass recheck with only target, budget_minutes, question, or abandon.",
     });
   }
 };

@@ -8,6 +8,7 @@ import { readsOf } from "#records/reads.ts";
 import { openRecordFiles } from "#records/record-files.ts";
 import type { RecordFiles } from "#records/record-files.ts";
 import type { Revision } from "#seal/door.ts";
+import type { DeltaNode } from "#seal/graph.ts";
 import type { SealId } from "#seal/seal-id.ts";
 
 export { diffName, generationOf, snapshotName } from "#records/artifacts.ts";
@@ -51,6 +52,28 @@ const createReview =
       )
     );
 
+const LINEAGE_MAX_NODES = 64;
+
+const lineageOf = (load: ReturnType<typeof readsOf>["load"]) => {
+  const nodeOf = (id: SealId) =>
+    load(id).pipe(
+      Effect.map((seal) => seal.delta),
+      Effect.catchTag("SealNotFound", () => Effect.undefined)
+    );
+
+  return Effect.fn("Records.lineage")(function* lineage(id: SealId) {
+    const nodes: DeltaNode[] = [];
+    let node = yield* nodeOf(id);
+
+    while (node !== undefined && nodes.length < LINEAGE_MAX_NODES) {
+      nodes.push(node);
+      node = node.parent === undefined ? undefined : yield* nodeOf(node.parent);
+    }
+
+    return nodes;
+  });
+};
+
 const make = Effect.gen(function* make() {
   const fs = yield* FileSystem.FileSystem;
   const files = yield* openRecordFiles;
@@ -86,7 +109,7 @@ const make = Effect.gen(function* make() {
   return {
     artifacts,
     discovery,
-    records: { ...reads, root: files.root },
+    records: { ...reads, lineage: lineageOf(reads.load), root: files.root },
     revisions: { commit },
     creation: { create: createReview(fs, files) },
     settlement: { settle: journal.applyPendingJournal },

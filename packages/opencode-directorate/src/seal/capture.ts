@@ -300,12 +300,27 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
   }
 );
 
-export const changedBetween = (seal: Seal, captured: Seal) =>
-  seal.pinsCommit
-    ? changesSinceSeal(seal, captured)
-    : Effect.succeed(
-        Changes.make({
-          baseMoved: false,
-          files: changedSignatures(seal.sigs ?? {}, captured.sigs ?? {}),
-        })
-      );
+export const changedBetween = Effect.fn("Directorate.changedBetween")(
+  function* changedBetween(seal: Seal, captured: Seal) {
+    if (seal.pinsCommit) {
+      return yield* changesSinceSeal(seal, captured);
+    }
+
+    const files = changedSignatures(seal.sigs ?? {}, captured.sigs ?? {});
+
+    if (captured.baseSha === seal.baseSha) {
+      return Changes.make({ baseMoved: false, files });
+    }
+
+    const bases = yield* (yield* GitListing).diffNames(
+      seal.repo,
+      seal.baseSha,
+      captured.baseSha
+    );
+
+    return Changes.make({
+      baseMoved: true,
+      files: [...new Set([...files, ...bases])].toSorted(),
+    });
+  }
+);

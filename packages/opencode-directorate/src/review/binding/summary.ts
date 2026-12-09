@@ -87,13 +87,20 @@ export const recheckSummary = (
 
   return [
     `Containment sealed \`${r.seal.id}\`, a re-check of \`${earlier.id}\` (${r.seal.mode}): ${r.seal.description}.`,
-    `${endsLine(r.seal)} · ${r.seal.regions.length} regions, ${cov.read} already read in the earlier review and unchanged · ${cov.unread.length} to read · budget ${r.seal.budgetMinutes} min.`,
+    r.advanced
+      ? `Target advanced from the earlier review's ${endsLine(earlier)} (${earlier.description}).`
+      : undefined,
+    `${endsLine(r.seal)} · ${r.seal.regions.length} regions, ${cov.inherited.length} inherited (read in an earlier review and unchanged) · ${cov.unread.length} to read · budget ${r.seal.budgetMinutes} min.`,
     earlier.panel
       ? "The earlier review had a panel; a re-check runs without Directorate Seats."
       : undefined,
     lensesOffLine(r.seal),
     routingLine(r.seal, r.files),
     "",
+    `Fingerprint cache: ${r.cache.cached.length} file${r.cache.cached.length === 1 ? "" : "s"} unchanged since the earlier review, ${r.cache.fresh.length} changed or new${r.cache.dropped.length ? `, ${r.cache.dropped.length} no longer in the change` : ""}.`,
+    r.cache.callerStale.length
+      ? `Caller-stale (unchanged, but they import code whose exported signature changed: ${r.cache.signatureMoved.join(", ")}); read them again: ${r.cache.callerStale.join(", ")}`
+      : undefined,
     r.files.length
       ? `Changed since the earlier review: ${r.files.join(", ")}`
       : "Nothing changed since the earlier review: its findings stand unless a change elsewhere fixes one.",

@@ -192,6 +192,7 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
     owner: a,
     prior: earlier,
     question: request.question,
+    target: request.target,
   });
 
   const r = yield* capture.capture(id, attempt, latch);

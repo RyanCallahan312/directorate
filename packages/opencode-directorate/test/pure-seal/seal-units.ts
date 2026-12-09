@@ -46,9 +46,16 @@ import {
 } from "../../src/seal/page-budget.ts";
 import { RawDiff } from "../../src/seal/raw-diff.ts";
 import { pageRegions } from "../../src/seal/region-page.ts";
-import { Anchor, Changes, readerOf, Region } from "../../src/seal/region.ts";
+import {
+  Anchor,
+  Changes,
+  FileEntry,
+  readerOf,
+  Region,
+} from "../../src/seal/region.ts";
 import { LineRef } from "../../src/seal/repo-path.ts";
 import { endsPair } from "../../src/seal/resolved-ends.ts";
+import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { Target } from "../../src/seal/target.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
@@ -148,6 +155,110 @@ test("coverage keeps reader receipts separate from owner obligations and coerces
   assert.equal(
     dispose(owned, ["a"], "skipped", "not assessed").seal.regions[0]?.isRead,
     false
+  );
+});
+
+test("inherited receipts stay inherited until the owner reads or disposes the region; coverage splits fresh, inherited, context-limited, and excluded", () => {
+  const origin = SealIdSchema.make("directorate-20251231000000-eeeeee");
+
+  const earlier = bareSeal({
+    id: origin,
+    regions: [
+      coverageRegion("kept", { key: "k1", ownerRead: true, readBy: ["owner"] }),
+      coverageRegion("assessed", {
+        disposition: "reviewed",
+        key: "k2",
+        readBy: [scoutSession],
+      }),
+    ],
+  });
+
+  const carried = carryMarks(
+    bareSeal({
+      files: [
+        FileEntry.make({
+          added: 1,
+          excluded: "binary",
+          path: "img.png",
+          removed: 0,
+          status: "binary",
+        }),
+      ],
+      regions: [
+        coverageRegion("kept", { key: "k1" }),
+        coverageRegion("assessed", { key: "k2" }),
+        coverageRegion("partial", { key: "k3" }),
+        coverageRegion("fresh", { key: "k4" }),
+      ],
+    }),
+    earlier,
+    (prior) => prior.isRead
+  );
+
+  assert.deepEqual(
+    carried.regions.map((r) => r.inherited),
+    [origin, origin, undefined, undefined]
+  );
+
+  const owner = readerOf(leadSession, carried.ownerSession);
+
+  const shown = markShown(
+    carried,
+    [
+      Shown.make({ complete: false, id: "partial", next: 3 }),
+      Shown.make({ complete: true, id: "fresh", next: 0 }),
+    ],
+    owner
+  );
+
+  const summary = coverageSummary(shown);
+
+  assert.deepEqual(
+    [
+      summary.fresh,
+      summary.inherited.map((r) => r.id),
+      summary.contextLimited.map((r) => r.id),
+      summary.excluded.map((f) => f.path),
+      summary.read,
+    ],
+    [1, ["kept", "assessed"], ["partial"], ["img.png"], 3]
+  );
+
+  const reread = markShown(
+    shown,
+    [Shown.make({ complete: true, id: "kept", next: 0 })],
+    owner
+  );
+
+  assert.equal(reread.regions[0]?.inherited, undefined);
+  assert.equal(
+    markShown(
+      shown,
+      [Shown.make({ complete: true, id: "kept", next: 0 })],
+      readerOf(scoutSession, shown.ownerSession)
+    ).regions[0]?.inherited,
+    origin,
+    "another reader's receipt does not refresh the owner's inherited one"
+  );
+  assert.equal(
+    dispose(shown, ["assessed"], "reviewed", "re-assessed").seal.regions[1]
+      ?.inherited,
+    undefined
+  );
+
+  const again = carryMarks(
+    bareSeal({
+      id: SealIdSchema.make("directorate-20260102000000-ffffff"),
+      regions: [coverageRegion("kept", { key: "k1" })],
+    }),
+    shown,
+    (prior) => prior.isRead
+  );
+
+  assert.equal(
+    again.regions[0]?.inherited,
+    origin,
+    "a receipt inherited twice names the review that read it"
   );
 });
 
