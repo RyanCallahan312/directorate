@@ -10,6 +10,7 @@ import {
   Path,
   Schema,
 } from "effect";
+import { systemError } from "effect/PlatformError";
 
 import { platformLayer } from "../../src/composition.ts";
 import { migrateRecords, migrationStamp } from "../../src/records/migrate.ts";
@@ -53,6 +54,12 @@ const decodeSeal = Schema.decodeSync(SealJson);
 const SECOND = SealIdSchema.make("directorate-20260302100000-00bead");
 const LATE = "directorate-20260303100000-00face";
 const DAMAGED = "directorate-20260304100000-00dead";
+
+const ListDenied = Schema.TaggedStruct("PermissionDenied", {
+  method: Schema.String,
+  module: Schema.String,
+  pathOrDescriptor: Schema.String,
+});
 
 const withId = (text: string, id: string) =>
   JSON.stringify({ ...JSON.parse(text), id }, null, 2);
@@ -165,6 +172,97 @@ test(
       "deep-audit"
     );
     assert.equal(yield* fs.exists(at(migrationStamp)), true);
+  })
+);
+
+test(
+  "a state root that cannot be listed is warned about, left unstamped, and migrated on the next boot",
+  scopedTest(function* unlistableRoot() {
+    expectWarnings(
+      /could not list the reviews under .+state; the next boot retries/u
+    );
+
+    const fs = yield* FileSystem.FileSystem;
+    const { at, run } = yield* platformAt();
+
+    yield* writeText(at(LEGACY, "seal.json"), legacySeal);
+
+    const unlistable = FileSystem.FileSystem.of({
+      ...fs,
+      readDirectory: (path, options) =>
+        path === at()
+          ? Effect.fail(
+              systemError(
+                ListDenied.make({
+                  method: "readDirectory",
+                  module: "FileSystem",
+                  pathOrDescriptor: path,
+                })
+              )
+            )
+          : fs.readDirectory(path, options),
+    });
+
+    yield* run(
+      migrateRecords().pipe(
+        Effect.provideService(FileSystem.FileSystem, unlistable)
+      )
+    );
+
+    assert.equal(yield* readText(at(LEGACY, "seal.json")), legacySeal);
+    assert.equal(yield* fs.exists(at(migrationStamp)), false);
+
+    yield* run(migrateRecords());
+
+    assert.equal(
+      decodeSeal(yield* readText(at(LEGACY, "seal.json"))).mode,
+      "deep-audit"
+    );
+    assert.equal(yield* fs.exists(at(migrationStamp)), true);
+  })
+);
+
+test(
+  "a malformed pending journal is warned about and leaves the root unstamped until it is repaired",
+  scopedTest(function* malformedJournal() {
+    expectWarnings(
+      /could not migrate seal directorate-20260302100000-00bead; the next boot retries it: Cannot classify .+commit\.json: not a seal and ledger pair/u
+    );
+
+    const fs = yield* FileSystem.FileSystem;
+    const { at, run } = yield* platformAt();
+
+    yield* writeText(at(SECOND, "seal.json"), withId(currentSeal, SECOND));
+    yield* writeText(at(SECOND, "commit.json"), '{"seal":');
+
+    yield* run(migrateRecords());
+
+    assert.equal(yield* readText(at(SECOND, "commit.json")), '{"seal":');
+    assert.equal(yield* fs.exists(at(migrationStamp)), false);
+
+    yield* fs.remove(at(SECOND, "commit.json"));
+    yield* run(migrateRecords());
+
+    assert.equal(yield* fs.exists(at(migrationStamp)), true);
+  })
+);
+
+test(
+  "a damaged seal.json under a pending journal does not hold the stamp: the journal is authoritative",
+  scopedTest(function* damagedSealUnderJournal() {
+    const { at, run } = yield* platformAt();
+
+    yield* writeText(at(SECOND, "seal.json"), "{");
+    yield* writeText(
+      at(SECOND, "commit.json"),
+      JSON.stringify({ ledger, seal: withId(currentSeal, SECOND) })
+    );
+
+    yield* run(migrateRecords());
+
+    assert.deepEqual(JSON.parse(yield* readText(at(migrationStamp))), {
+      records: 2,
+    });
   })
 );
 

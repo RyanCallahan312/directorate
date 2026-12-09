@@ -17,6 +17,7 @@ import {
 
 import { platformLayer } from "../../src/composition.ts";
 import { GitCommands } from "../../src/platform/platform.ts";
+import type { Settings } from "../../src/settings/file.ts";
 import { SettingsStore } from "../../src/settings/settings.ts";
 import { SettingsChanged } from "../../src/settings/store.ts";
 import {
@@ -337,6 +338,57 @@ test(
     assert.equal(error._tag, "SettingsChanged");
     assert.match(error.message, /changed since this dialog opened/u);
     assert.match(yield* readText(at), /"standard"/u);
+  })
+);
+
+/** A save checked against a released settings file, bounded so a save waiting on its own permit fails instead of hanging. */
+const saveOverLegacy = Effect.fnUntraced(function* saveOverLegacy(
+  previous: Settings
+) {
+  const { join } = yield* Path.Path;
+
+  const { dir, withPlatform } = yield* fresh((d) => ({
+    DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+  }));
+
+  const at = join(dir, "directorate.json");
+  yield* writeText(at, '{"mode":"full"}\n');
+
+  const result = yield* withPlatform(
+    SettingsStore.use((store) =>
+      store.write("global", dir, { mode: "standard" }, previous)
+    )
+  ).pipe(
+    Effect.result,
+    Effect.timeoutOrElse({
+      duration: "10 seconds",
+      orElse: () => Effect.die(new Error("the save waited on its own permit")),
+    })
+  );
+
+  return { result, text: yield* readText(at) };
+});
+
+test(
+  "a save checked against released settings text migrates it under the save's own permit, then saves",
+  scopedTest(function* saveOverMatchingLegacy() {
+    const { result, text } = yield* saveOverLegacy({ mode: "deep-audit" });
+
+    assert.ok(Result.isSuccess(result), "the save lands");
+    assert.equal(text, '{\n  "mode": "standard"\n}\n');
+  })
+);
+
+test(
+  "a stale save checked against released settings text is refused, leaving the file migrated",
+  scopedTest(function* refuseStaleOverLegacy() {
+    const { result, text } = yield* saveOverLegacy({ mode: "iterate" });
+
+    assert.ok(
+      Result.isFailure(result) && result.failure instanceof SettingsChanged,
+      "the save is refused: the file differs from the dialog's read"
+    );
+    assert.equal(text, '{\n  "mode": "deep-audit"\n}\n');
   })
 );
 
