@@ -1,3 +1,4 @@
+import "./review-services/directive-relay.test.ts";
 import "./review-services/review-actor-port.test.ts";
 import "./review-services/review-actor.test.ts";
 import "./review-services/review-capture-commit.test.ts";

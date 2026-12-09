@@ -5,6 +5,7 @@ import { Compliance } from "#agents/agent.ts";
 import type { ReviewObservation } from "#dispatch/ports.ts";
 import {
   dispatchName,
+  isDispatchFailed,
   outstandingDispatches,
   perSession,
 } from "#dispatch/run.ts";
@@ -27,14 +28,15 @@ export const finishedSince = (waiting: readonly Dispatch[], seal: Seal) => {
   );
 };
 
+/** Entries a Compliance run that has not failed was given: going, or verified. */
 const routedToCompliance = (seal: Seal) =>
   new Set(
     seal.children.flatMap((c) =>
-      Compliance.is(c.agent) ? entryIdsIn(c.prompt) : []
+      Compliance.is(c.agent) && !isDispatchFailed(c) ? entryIdsIn(c.prompt) : []
     )
   );
 
-/** Streamed leads still open and named in no Compliance run: ready for verification now. */
+/** Streamed leads still open and named in no Compliance run but a failed one: ready for verification now. */
 export const unroutedLeads = (seal: Seal, ledger: Ledger) => {
   const routed = routedToCompliance(seal);
 

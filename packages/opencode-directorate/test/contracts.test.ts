@@ -12,7 +12,7 @@ import { migrateSealText } from "../src/records/migrate.ts";
 import {
   directiveMarker,
   directiveMarkers,
-  withDirective,
+  withDirectives,
 } from "../src/report/relay-marker.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
@@ -295,7 +295,7 @@ test("[case:directive-marker] the Directive marker: callers' histories keep its 
   const directive = "**Directive** costs $& and $1 `$'`";
 
   assert.equal(
-    withDirective(`Preface.\n\n${marker}`, seal, directive),
+    withDirectives(`Preface.\n\n${marker}`, new Map([[seal, directive]])),
     `Preface.\n\n${directive}`,
     "[assert:directive-byte-for-byte] the relayed Directive is the filed text, byte for byte"
   );
