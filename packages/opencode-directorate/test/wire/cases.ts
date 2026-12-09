@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
 
+import { Option } from "effect";
+
+import { migrateSealText } from "../../src/records/migrate.ts";
+import { migrateSettingsText } from "../../src/settings/migrate.ts";
 import type { WireCase, WireFormat } from "./protocol.ts";
 
 // Only these shipped values are historical inputs. Normalization goldens and unrelated fixtures can evolve.
@@ -48,7 +52,15 @@ const canonicalOutput: Record<
   >
 > = {
   downgrade: {},
-  upgrade: {},
+  // The candidate migrates released records at boot and released settings on load (V2 modes).
+  upgrade: {
+    seal: {
+      reader: (text) => Option.getOrElse(migrateSealText(text), () => text),
+    },
+    settings: {
+      reader: (text) => Option.getOrElse(migrateSettingsText(text), () => text),
+    },
+  },
 };
 
 export const expectedOutput = (
@@ -92,10 +104,11 @@ export const wireCases: readonly ExpectedCase[] = [
   stored("seal", "seal.json"),
   stored("ledger", "ledger.json"),
   stored("settings", "directorate.json"),
+  // The released writer normalizes without migrating; directorate.sparse.expected.json is the V2 golden.
   stored(
     "settings",
     "directorate.sparse.json",
-    "directorate.sparse.expected.json"
+    "directorate.sparse.released.json"
   ),
   stored(
     "settings",

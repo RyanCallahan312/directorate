@@ -288,10 +288,10 @@ export const refuter = Actor.make({
   session: SessionIdSchema.make("ses_ref"),
 });
 
-export const captureLocal = (dir: string, mode: Mode = "default") =>
+export const captureLocal = (dir: string, mode: Mode = "standard") =>
   createSeal({ mode, owner: lead, repo: dir, target: { kind: "local" } });
 
-export const local = (dir: string, mode: Mode = "default") =>
+export const local = (dir: string, mode: Mode = "standard") =>
   run(captureLocal(dir, mode));
 
 /** Fixture timestamp. */

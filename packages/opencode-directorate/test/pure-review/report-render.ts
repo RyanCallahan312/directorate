@@ -19,6 +19,7 @@ import type { VerdictKindSchema } from "../../src/ledger/entry.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { assess, Directive } from "../../src/report/directive.ts";
 import { renderReport } from "../../src/report/render.ts";
+import type { Mode } from "../../src/review/request.ts";
 import {
   OUTPUT_MAX_BYTES,
   OUTPUT_MAX_LINES,
@@ -649,4 +650,100 @@ test("re-check Directive: names the earlier seal, marks findings still present o
     render([Entry.make({ ...still, status: "open", verdicts: [] })], "partial"),
     new RegExp(`verified as F3 in \`${earlier}\`, not re-checked`, "u")
   );
+});
+
+const advisoryEntry = (
+  id: string,
+  kind: "test-gap" | "quality",
+  severity: "blocking" | "important" | "minor"
+) =>
+  reportEntry(id, {
+    kind,
+    lens: kind === "quality" ? "quality" : "tests",
+    severity,
+    status: "confirmed",
+    title: `advisory ${id}`,
+    verdicts: [Verdict.make({ ...confirmedBy(compliance, ["a:1"]), severity })],
+  });
+
+test("Advisory Notes: confirmed test gaps and quality items never set the verdict headline", () => {
+  const seal = bareSeal({ createdAt: T0, deadline: T0 });
+
+  const render = (entries: Entry[]) =>
+    renderReport({
+      ledger: Ledger.make({ entries, notes: [] }),
+      reasons: [],
+      seal,
+      status: "complete",
+    });
+
+  const advisoryOnly = render([
+    advisoryEntry("F1", "test-gap", "blocking"),
+    advisoryEntry("F2", "quality", "important"),
+  ]);
+
+  assert.match(
+    advisoryOnly,
+    /Directorate Directive: <Approved\/Tolerated> — No Anomalies Verified/u
+  );
+  assert.match(advisoryOnly, / 0 verified, 2 advisory, 0 refuted/u);
+  assert.doesNotMatch(advisoryOnly, /### Verdict Findings/u);
+  assert.match(
+    advisoryOnly,
+    /### Advisory Notes\n_[^\n]*never set the verdict\._\nA1\. \*\*\[Blocking\] advisory F1\*\* — `src\/math\.ts:2` · test-gap · tests$/mu
+  );
+  assert.match(advisoryOnly, /^A2\. \*\*\[Important\] advisory F2\*\*/mu);
+
+  const mixed = render([
+    advisoryEntry("F1", "test-gap", "blocking"),
+    reportEntry("F2", {
+      status: "confirmed",
+      verdicts: [
+        Verdict.make({
+          ...confirmedBy(compliance, ["a:1"]),
+          severity: "minor",
+        }),
+      ],
+    }),
+  ]);
+
+  assert.match(
+    mixed,
+    /Directorate Directive: <Minor Revisions\/Tolerated with Notes>/u
+  );
+  assert.match(
+    mixed,
+    /### Verdict Findings\n1\. \*\*\[Minor\] title F2\*\*[\s\S]*### Advisory Notes\n[^\n]*\nA1\. \*\*\[Blocking\] advisory F1\*\*/u
+  );
+});
+
+test("Advisory Notes: each mode caps the notes it renders and counts the rest", () => {
+  const entries = Array.from({ length: 25 }, (_, i) =>
+    advisoryEntry(`F${i + 1}`, "quality", "minor")
+  );
+
+  const render = (mode: Mode) =>
+    renderReport({
+      ledger: Ledger.make({ entries, notes: [] }),
+      reasons: [],
+      seal: bareSeal({ createdAt: T0, deadline: T0, mode }),
+      status: "complete",
+    });
+
+  for (const [mode, cap] of [
+    ["iterate", 3],
+    ["standard", 8],
+    ["deep-audit", 20],
+  ] as const) {
+    const md = render(mode);
+    assert.equal(md.match(/^A\d+\. /gmu)?.length, cap, mode);
+    assert.match(
+      md,
+      new RegExp(
+        `^_${25 - cap} more advisory notes beyond the ${mode} cap of ${cap} stay in the dossier`,
+        "mu"
+      )
+    );
+    assert.match(md, /<Approved\/Tolerated> — No Anomalies Verified/u);
+  }
 });

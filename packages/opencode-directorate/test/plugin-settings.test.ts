@@ -59,7 +59,7 @@ test(
       pick("Default review scope"),
       pick("local"),
       pick("Default mode"),
-      pick("full"),
+      pick("deep-audit"),
       pick("Panel by default"),
       pick("On"),
       pick("Directorate Seats (panel models)"),
@@ -80,9 +80,9 @@ test(
       pick("Move up"),
       esc,
       pick("Time budgets"),
-      pick("full"),
+      pick("deep-audit"),
       () => "500",
-      pick("full"),
+      pick("deep-audit"),
       () => "45",
       esc,
       pick("Disabled lenses"),
@@ -110,10 +110,10 @@ test(
     assert.deepEqual(t.alerts, []);
     assert.match(present(t.toasts[0]?.message), /"500" is not 2–240 minutes/u);
     assert.deepEqual(JSON.parse(yield* readText(globalSettings)), {
-      budget_minutes: { full: 45 },
+      budget_minutes: { "deep-audit": 45 },
       default_scope: "local",
       lenses: { disabled: ["docs"] },
-      mode: "full",
+      mode: "deep-audit",
       panel: {
         enabled: true,
         models: [
@@ -125,7 +125,7 @@ test(
     assert.equal(t.toasts[1]?.variant, "success");
     assert.equal(
       present(t.toasts[1]?.message),
-      `<Filed/Saved> ${globalSettings}. Effective: mode full · scope local · panel on · panel models prov/beta, prov/alpha#xhigh · budgets full 45 min · lenses off docs.`
+      `<Filed/Saved> ${globalSettings}. Effective: mode deep-audit · scope local · panel on · panel models prov/beta, prov/alpha#xhigh · budgets deep-audit 45 min · lenses off docs.`
     );
   })
 );
@@ -149,9 +149,9 @@ test(
           return pick("Local Jurisdiction (This project)")(x);
         },
         pick("Default mode"),
-        pick("full"),
+        pick("deep-audit"),
         pick("Time budgets"),
-        pick("full"),
+        pick("deep-audit"),
         (x) => {
           assert.match(
             present(x.description),
@@ -160,7 +160,7 @@ test(
 
           return "30";
         },
-        pick("default"),
+        pick("standard"),
         () => "unset",
         esc,
         (x) => {
@@ -183,12 +183,12 @@ test(
       JSON.parse(
         yield* readText(path.join(dir, ".opencode", "directorate.json"))
       ),
-      { budget_minutes: { full: 30 }, mode: "full" }
+      { budget_minutes: { "deep-audit": 30 }, mode: "deep-audit" }
     );
     assert.equal(d.toasts[0]?.variant, "success");
     assert.equal(
       present(d.toasts[0]?.description),
-      `<Filed/Saved> ${path.join(dir, ".opencode", "directorate.json")}. Effective: mode full · budgets full 30 min.`
+      `<Filed/Saved> ${path.join(dir, ".opencode", "directorate.json")}. Effective: mode deep-audit · budgets deep-audit 30 min.`
     );
 
     // The app's select has no disabled options: in the home directory, "Local Jurisdiction (This project)" is left out.
@@ -222,7 +222,7 @@ test(
     const { client } = yield* Effect.promise(() => harness(dir));
     yield* writeText(
       globalSettings,
-      JSON.stringify({ lenses: { disabled: ["ux"] }, mode: "code-quality" })
+      JSON.stringify({ lenses: { disabled: ["ux"] }, mode: "standard" })
     );
     yield* writeText(
       path.join(dir, ".opencode", "directorate.json"),
@@ -238,7 +238,7 @@ test(
 
         assert.equal(
           by["Default mode"],
-          "unset: code-quality",
+          "unset: standard",
           "an unset key shows what it falls back to"
         );
         assert.equal(by["Disabled lenses"], "ux");
@@ -277,10 +277,7 @@ test(
       { lenses: { disabled: [] } },
       "an empty list still overrides the global one"
     );
-    assert.match(
-      present(t.toasts[0]?.message),
-      /Effective: mode code-quality\.$/u
-    );
+    assert.match(present(t.toasts[0]?.message), /Effective: mode standard\.$/u);
 
     // Escape with unsaved changes asks first; keeping them returns to the menu.
     const before = yield* readText(globalSettings);
@@ -288,7 +285,7 @@ test(
     const u = tui(client, dir, [
       pick("Global Charter"),
       pick("Default mode"),
-      pick("full"),
+      pick("deep-audit"),
       esc,
       () => false,
       esc,
@@ -326,10 +323,13 @@ test(
     const { write } = h.client.rpc(DirectorateRpc);
     assert.ok(write);
     yield* Effect.promise(() =>
-      assert.rejects(write({ scope: "project", settings: { mode: "full" } }), {
-        message: /^No project settings here/u,
-        type: "rejected",
-      })
+      assert.rejects(
+        write({ scope: "project", settings: { mode: "deep-audit" } }),
+        {
+          message: /^No project settings here/u,
+          type: "rejected",
+        }
+      )
     );
     assert.equal(
       yield* readText(globalSettings),
@@ -355,9 +355,9 @@ test(
     const dir = repo();
     const { call } = yield* Effect.promise(() => harness(dir));
     yield* writeText(path.join(dir, ".opencode/directorate.json"), "{invalid");
-    yield* writeText(globalSettings, '{"mode":"full"}\n');
+    yield* writeText(globalSettings, '{"mode":"deep-audit"}\n');
 
-    for (const settings of [{ mode: "default" }, {}]) {
+    for (const settings of [{ mode: "standard" }, {}]) {
       yield* Effect.promise(() =>
         assert.rejects(
           call(
@@ -369,7 +369,7 @@ test(
           /is not valid Directorate settings/u
         )
       );
-      assert.equal(yield* readText(globalSettings), '{"mode":"full"}\n');
+      assert.equal(yield* readText(globalSettings), '{"mode":"deep-audit"}\n');
     }
   })
 );
@@ -386,12 +386,12 @@ test(
 
     const input = {
       scope: "global",
-      settings: { mode: "full" },
+      settings: { mode: "deep-audit" },
     } satisfies WriteInput;
 
     yield* Effect.promise(() =>
       assert.rejects(write({ ...input, previous: { mode: "unsupported" } }), {
-        message: 'Expected "default" | "code-quality" | "full"',
+        message: 'Expected "iterate" | "standard" | "deep-audit"',
       })
     );
     assert.equal(yield* fs.exists(globalSettings), false);
@@ -399,7 +399,7 @@ test(
     const saved = yield* Effect.promise(() => write(input));
 
     const expected = {
-      effective: "mode full",
+      effective: "mode deep-audit",
       path: globalSettings,
       removed: false,
     } satisfies WriteResult;
@@ -434,7 +434,7 @@ test(
         staleWrite({
           previous: {},
           scope: "global",
-          settings: { budget_minutes: { full: 80 } },
+          settings: { budget_minutes: { "deep-audit": 80 } },
         }),
         { message: /changed since this dialog opened/u, type: "rejected" }
       )
@@ -507,7 +507,7 @@ test(
 );
 
 test(
-  "the example settings use the built-in full panel budget",
+  "the example settings use the built-in deep-audit panel budget",
   scopedTest(function* usesExampleBudget() {
     const path = yield* Path.Path;
     const { call } = yield* Effect.promise(() => harness(repo()));
@@ -526,7 +526,10 @@ test(
 
     assert.match(
       content,
-      new RegExp(`budget ${DEFAULT_BUDGET.full * PANEL_BUDGET_FACTOR} min`, "u")
+      new RegExp(
+        `budget ${DEFAULT_BUDGET["deep-audit"] * PANEL_BUDGET_FACTOR} min`,
+        "u"
+      )
     );
   })
 );
@@ -596,8 +599,8 @@ test(
         action: "write",
         scope: "global",
         settings: {
-          budget_minutes: { "code-quality": 12 },
-          mode: "code-quality",
+          budget_minutes: { iterate: 12 },
+          mode: "iterate",
           panel: {
             enabled: true,
             models: [
@@ -635,7 +638,7 @@ test(
     );
     assert.match(
       p,
-      /"disabled": \[\n\s+"ux"[\s\S]*\nEffective settings: mode code-quality · panel off · panel models prov\/alpha#xhigh, prov\/beta · budgets code-quality 12 min · lenses off ux, docs/u
+      /"disabled": \[\n\s+"ux"[\s\S]*\nEffective settings: mode iterate · panel off · panel models prov\/alpha#xhigh, prov\/beta · budgets iterate 12 min · lenses off ux, docs/u
     );
 
     const contentResult21 = yield* Effect.promise(() =>
@@ -657,7 +660,7 @@ test(
     yield* Effect.promise(() => present(hooks["session.context"])(ctx));
     assert.match(
       present(ctx.system[0]?.text),
-      /^\[directorate settings\] mode code-quality · panel off/u
+      /^\[directorate settings\] mode iterate · panel off/u
     );
 
     // Configured mode, budget, and lenses; the project turned the panel off, and a request turns it back on.
@@ -679,7 +682,7 @@ test(
       Effect.map(Schema.decodeUnknownSync(SealJson))
     );
 
-    assert.equal(record.mode, "code-quality");
+    assert.equal(record.mode, "iterate");
 
     // The settings system line stays identical after sealing—even if directorate.json changes mid-review—so the KV-cache prefix holds.
     const ctxAfter: SessionHookEvent = {
@@ -695,7 +698,7 @@ test(
       cfg({
         action: "write",
         scope: "project",
-        settings: { mode: "full" },
+        settings: { mode: "deep-audit" },
       })
     );
 
@@ -750,7 +753,7 @@ test(
     const contentResult23 = yield* Effect.promise(() =>
       call("directorate_seal", {
         abandon: true,
-        mode: "default",
+        mode: "standard",
         target: { kind: "local" },
       })
     );
@@ -812,7 +815,11 @@ test(
       assert.rejects(
         call(
           "directorate_configure",
-          { action: "write", scope: "global", settings: { mode: "full" } },
+          {
+            action: "write",
+            scope: "global",
+            settings: { mode: "deep-audit" },
+          },
           "build",
           "cfg"
         ),

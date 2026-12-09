@@ -4,7 +4,7 @@ Contents: Where defects hide (States · Actions · Accessibility · Responsivene
 
 Ask: can people, including keyboard and assistive-technology users, and the scripts that drive a CLI, complete the flow and recover when it fails?
 
-Scope: user-facing interfaces: web and mobile UIs, CLIs, and messages and errors that people read. A user who cannot complete or recover from a supported flow is a defect in every mode; polish is a full-mode quality item.
+Scope: user-facing interfaces: web and mobile UIs, CLIs, and messages and errors that people read. A user who cannot complete or recover from a supported flow is a defect in every mode; polish is a quality item in deep-audit mode.
 
 ## Where defects hide
 
@@ -66,8 +66,8 @@ The user (and their device or assistive technology), the step they cannot comple
 
 ## By mode
 
-- **default and code-quality:** blocked or unrecoverable flows, lost input, double submits, inaccessible primary actions, and misleading CLI exit codes, as defects.
-- **full:** consistency with the design system, copy clarity, secondary accessibility improvements, and responsive polish, as quality items.
+- **iterate and standard:** blocked or unrecoverable flows, lost input, double submits, inaccessible primary actions, and misleading CLI exit codes, as defects.
+- **deep-audit:** consistency with the design system, copy clarity, secondary accessibility improvements, and responsive polish, as quality items.
 
 ## Seams
 

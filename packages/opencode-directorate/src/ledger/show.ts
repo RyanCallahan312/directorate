@@ -67,6 +67,9 @@ export const entryRow = (seal: Seal, e: Entry, brief: boolean) =>
         `quote:\n\`\`\`\n${e.quote}\n\`\`\``,
         `trigger: ${e.trigger}`,
         `consequence: ${e.consequence}`,
+        e.risk
+          ? `risk: ${e.risk.impact} · ${e.risk.triggerRealism} · ${e.risk.blastRadius}${e.risk.rootCause ? ` · root cause: ${e.risk.rootCause}` : ""}${e.isGateAdvised ? " · advisory (no Compliance decision needed)" : ""}`
+          : "",
         `evidence: ${e.evidence.join(", ")}`,
         e.fix ? `fix: ${e.fix}` : "",
         e.brief ? `brief: ${e.brief}` : "",

@@ -7,6 +7,7 @@ import type { Directive } from "#report/directive.ts";
 import {
   finding,
   findingOrder,
+  renderAdvisory,
   renderCandidates,
   renderFindings,
   renderRefuted,
@@ -28,6 +29,13 @@ const projectDossier = (ledger: Ledger) => {
     .map(finding)
     .toSorted(findingOrder);
 
+  const verdict = confirmed.filter(({ e }) => !e.isAdvisory);
+
+  const advisory = [
+    ...confirmed.filter(({ e }) => e.isAdvisory),
+    ...ledger.gateAdvised.map(finding).toSorted(findingOrder),
+  ];
+
   const leads = unresolved(ledger);
   const refuted = ledger.entries.filter((e) => e.isRefuted);
   const resolved = ledger.entries.filter((e) => e.isResolved);
@@ -36,7 +44,7 @@ const projectDossier = (ledger: Ledger) => {
     ledger.entries.filter((e) => e.isDuplicate).length -
     leads.filter((e) => e.isDuplicate).length;
 
-  return { confirmed, leads, merged, refuted, resolved };
+  return { advisory, leads, merged, refuted, resolved, verdict };
 };
 
 const headingLines = (
@@ -48,12 +56,12 @@ const headingLines = (
 ) => {
   const { seal } = input;
   const { status } = directive;
-  const { confirmed, leads, merged, refuted, resolved } = dossier;
-  const verdict = directive.verdictHeadline(confirmed[0]?.sev, resolved.length);
+  const { advisory, leads, merged, refuted, resolved, verdict } = dossier;
+  const headline = directive.verdictHeadline(verdict[0]?.sev, resolved.length);
 
   const out = [
-    `**Directorate Directive: ${verdict}** · status: **${status}** · mode: ${seal.mode}`,
-    `Containment: ${seal.description} · seal \`${seal.id}\`${seal.recheckOf ? ` · re-check of \`${seal.recheckOf}\`` : ""} · fingerprint \`${seal.fingerprint.slice(0, 12)}\` · regions ${cov.read}/${cov.total} observed${cov.assessed ? ` (${cov.assessed} by disposition)` : ""}${cov.skimmed.length ? `, ${cov.skimmed.length} skimmed` : ""}${cov.skipped.length ? `, ${cov.skipped.length} skipped` : ""} · ${confirmed.length} verified${seal.recheckOf ? `, ${resolved.length} resolved` : ""}, ${refuted.length} refuted, ${merged} merged, ${leads.length} unverified`,
+    `**Directorate Directive: ${headline}** · status: **${status}** · mode: ${seal.mode}`,
+    `Containment: ${seal.description} · seal \`${seal.id}\`${seal.recheckOf ? ` · re-check of \`${seal.recheckOf}\`` : ""} · fingerprint \`${seal.fingerprint.slice(0, 12)}\` · regions ${cov.read}/${cov.total} observed${cov.assessed ? ` (${cov.assessed} by disposition)` : ""}${cov.skimmed.length ? `, ${cov.skimmed.length} skimmed` : ""}${cov.skipped.length ? `, ${cov.skipped.length} skipped` : ""} · ${verdict.length} verified${advisory.length ? `, ${advisory.length} advisory` : ""}${seal.recheckOf ? `, ${resolved.length} resolved` : ""}, ${refuted.length} refuted, ${merged} merged, ${leads.length} unverified`,
   ];
 
   if (panel) {
@@ -107,13 +115,14 @@ export const renderDirectiveMarkdown = (
 
   const out = headingLines(directive, input, dossier, cov, panel);
 
-  const { confirmed, leads, refuted, resolved } = dossier;
+  const { advisory, leads, refuted, resolved, verdict } = dossier;
 
   out.push(
-    ...renderFindings(seal, who, roots, confirmed, panel),
+    ...renderFindings(seal, who, roots, verdict, panel),
+    ...renderAdvisory(seal, who, roots, advisory, panel),
     ...renderCandidates(seal, who, resolved, leads),
     ...renderRefuted(who, refuted),
-    ...renderSeats(ledger, confirmed, panel)
+    ...renderSeats(ledger, verdict, advisory, panel)
   );
 
   const nr = outsideContainment(seal, ledger, cov);

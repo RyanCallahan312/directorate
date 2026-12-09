@@ -332,7 +332,7 @@ test("a failing finalizer and log assertion still close the next scope and clear
 
 const seal = async (h: Harness) => {
   const sealed = await h.call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "auto" },
   });
 
@@ -349,7 +349,7 @@ test("two Location activations share the state root and the host store: each lis
   // The second activation reads the first's review from the shared state root.
   const listed = await second.call("directorate_ledger_list", { seal: id });
 
-  assert.match(listed.content, new RegExp(`^seal ${id} · default`, "u"));
+  assert.match(listed.content, new RegExp(`^seal ${id} · standard`, "u"));
   assert.match(listed.content, /No entries\./u);
 });
 
@@ -362,7 +362,7 @@ test("a reload closes the old activation and the new one resumes its review; an 
 
   const read = await reloaded.call("directorate_ledger_list", { seal: id });
 
-  assert.match(read.content, new RegExp(`^seal ${id} · default`, "u"));
+  assert.match(read.content, new RegExp(`^seal ${id} · standard`, "u"));
 
   const overlapped = await reload(reloaded, true);
   const again = await overlapped.call("directorate_ledger_list", { seal: id });

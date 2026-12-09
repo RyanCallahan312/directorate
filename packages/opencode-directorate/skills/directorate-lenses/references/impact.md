@@ -63,8 +63,8 @@ The consumer at `path:line` (or the external contract with its URL or publicatio
 
 ## By mode
 
-- **code-quality:** duplicated contracts (two schemas for one payload), leaked internals, an unnecessarily public API, scattered configuration.
-- **full:** missing deprecation path, changelog or migration notes for a public break.
+- **standard:** duplicated contracts (two schemas for one payload), leaked internals, an unnecessarily public API, scattered configuration.
+- **deep-audit:** missing deprecation path, changelog or migration notes for a public break.
 
 ## Seams
 

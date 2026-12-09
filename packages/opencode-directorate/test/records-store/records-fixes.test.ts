@@ -139,7 +139,7 @@ test(
     const at = join(dir, "directorate.json");
     const lock = `${at}.lock`;
 
-    const write = (mode: "full" | "code-quality") =>
+    const write = (mode: "deep-audit" | "standard") =>
       withPlatform(
         SettingsStore.use((s) => s.write("global", dir, { mode })).pipe(
           Effect.timeout("5 seconds")
@@ -155,16 +155,16 @@ test(
         token: "x",
       })
     );
-    yield* write("full");
-    assert.match(yield* readText(at), /"full"/u);
+    yield* write("deep-audit");
+    assert.match(yield* readText(at), /"deep-audit"/u);
 
     // A lock without a holder record, left long ago. Saves no longer take the lock, so it is left alone.
     yield* fs.remove(join(lock, "holder"));
     const old = new Date((yield* Clock.currentTimeMillis) - 60 * 60_000);
     yield* fs.utimes(lock, old, old);
-    yield* write("code-quality");
+    yield* write("standard");
     assert.equal(yield* fs.exists(lock), true);
-    assert.match(yield* readText(at), /"code-quality"/u);
+    assert.match(yield* readText(at), /"standard"/u);
   })
 );
 
@@ -1052,7 +1052,7 @@ test(
           out: undefined,
         });
         yield* SettingsStore.use((s) =>
-          s.write("global", dir, { mode: "full" })
+          s.write("global", dir, { mode: "deep-audit" })
         );
       })
     );
@@ -1062,7 +1062,7 @@ test(
       "ledger.json",
       "seal.json",
     ]);
-    assert.equal(yield* readText(at), '{\n  "mode": "full"\n}\n');
+    assert.equal(yield* readText(at), '{\n  "mode": "deep-audit"\n}\n');
     assert.deepEqual(
       (yield* fs.readDirectory(dir)).filter((n) =>
         n.startsWith(".directorate-")

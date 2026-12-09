@@ -14,7 +14,7 @@ test("a read from another Location serves the stored seal and leaves the review 
   const there = await harness(repo(), "lockless");
 
   const sealed = await here.call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -38,7 +38,7 @@ test("every lockless read from another Location (the reading tools, the ledger l
   const there = await harness(repo(), "lockless-all");
 
   const sealed = await here.call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 

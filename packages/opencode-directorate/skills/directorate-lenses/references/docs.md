@@ -2,7 +2,7 @@
 
 Ask: after this change, are documented contracts, commands, examples, and setup steps still true?
 
-Scope: README files, API references (for example OpenAPI or GraphQL descriptions), CLI help text, env and config tables, examples, runbooks, changelogs and migration notes, and comments that state a contract. A doc that now makes a user's workflow fail is a defect in every mode; completeness and polish are full-mode quality items.
+Scope: README files, API references (for example OpenAPI or GraphQL descriptions), CLI help text, env and config tables, examples, runbooks, changelogs and migration notes, and comments that state a contract. A doc that now makes a user's workflow fail is a defect in every mode; completeness and polish are quality items in deep-audit mode.
 
 ## Where defects hide
 
@@ -43,8 +43,8 @@ The doc line at `path:line`, the code it now contradicts at `path:line`, and wha
 
 ## By mode
 
-- **default and code-quality:** docs that make a documented workflow fail.
-- **full:** completeness (new features undocumented, missing migration notes, missing examples for new public APIs), as quality items.
+- **iterate and standard:** docs that make a documented workflow fail.
+- **deep-audit:** completeness (new features undocumented, missing migration notes, missing examples for new public APIs), as quality items.
 
 ## Seams
 

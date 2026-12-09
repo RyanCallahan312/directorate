@@ -10,8 +10,21 @@ type Compatibility = Record<PromiseName, true | Replacement>;
 /** Released layout for wire/restart checks and the committed offline host witness. */
 export const releasePin = {
   compatibility: {
-    downgrade: true,
-    export: true,
+    downgrade: {
+      title:
+        "V2 modes are a one-way migration: every released seal and settings input migrates once, idempotently, to a record this revision reads",
+      verify: async () => {
+        const { verifyOneWayMigration } = await import("./wire/migration.ts");
+        verifyOneWayMigration();
+      },
+    },
+    export: {
+      title: "a released review exports completely as its migrated V2 record",
+      verify: async () => {
+        const { verifyMigratedExport } = await import("./wire/migration.ts");
+        await verifyMigratedExport();
+      },
+    },
     hotOverlap: {
       title:
         "upgrade requires restart; prior filed reviews remain readable and exportable",

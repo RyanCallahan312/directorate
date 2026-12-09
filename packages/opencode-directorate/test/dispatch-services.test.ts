@@ -6,4 +6,5 @@ import "./dispatch-services/dispatch-wait.test.ts";
 import "./dispatch-services/mailroom-pump-disposition.test.ts";
 import "./dispatch-services/review-activation-policy.test.ts";
 import "./dispatch-services/settings-prefix.test.ts";
+import "./dispatch-services/single-lens-policy.test.ts";
 import "./dispatch-services/tool-name.test.ts";

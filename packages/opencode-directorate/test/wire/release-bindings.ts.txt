@@ -1,5 +1,5 @@
 // Installed as bindings.ts only beside the source from release-pin.ts. Drop this adapter when that layout expires.
-import { Arbitrary, Schema, Struct } from "effect";
+import { Arbitrary, Effect, Option, Schema, Struct } from "effect";
 import { LedgerJson } from "../../src/feature/ledger/entry.ts";
 import { SettingsJson, SettingsSchema } from "../../src/feature/settings/file.ts";
 import { SealJson } from "../../src/seal/record.ts";
@@ -20,6 +20,10 @@ export {
   StateRoot,
 } from "../../src/records/records.ts";
 export { exportReview } from "../../src/records/export.ts";
+
+// The released layout predates the V2 storage migration: it reads records as they are.
+export const migrateSealText = (_text: string) => Option.none<string>();
+export const migrateRecords = () => Effect.void;
 
 // Model strings are filtered by the release codec; give its generator valid inputs.
 const settings = Arbitrary.all({

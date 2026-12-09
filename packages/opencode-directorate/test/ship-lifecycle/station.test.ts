@@ -165,7 +165,7 @@ test("a second server's activation stands by: hooks are inert, a tool and a comm
 
     await assert.rejects(
       h.call("directorate_seal", {
-        mode: "default",
+        mode: "standard",
         target: { kind: "local" },
       }),
       elsewhere
@@ -197,7 +197,7 @@ test("a second server's activation stands by: hooks are inert, a tool and a comm
     await settled(adjust);
 
     const sealed = await h.call("directorate_seal", {
-      mode: "default",
+      mode: "standard",
       target: { kind: "local" },
     });
 
@@ -216,7 +216,7 @@ test("a server that loses its lease stops every writer at once and stands by, na
     const h = await load(repo());
 
     const sealed = await h.call("directorate_seal", {
-      mode: "default",
+      mode: "standard",
       target: { kind: "local" },
     });
 
@@ -250,7 +250,7 @@ test("a server whose lease vanished stops every writer and stands by until its n
     const h = await load(repo());
 
     const sealed = await h.call("directorate_seal", {
-      mode: "default",
+      mode: "standard",
       target: { kind: "local" },
     });
 
@@ -305,7 +305,7 @@ test("a dropped subscription resumes live delivery after 5 seconds without settl
     const h = await load(repo());
 
     const sealed = await h.call("directorate_seal", {
-      mode: "default",
+      mode: "standard",
       target: { kind: "local" },
     });
 
@@ -314,7 +314,7 @@ test("a dropped subscription resumes live delivery after 5 seconds without settl
     await h.launch(
       "c1",
       "directorate_auditor",
-      "seal: x\nquestion: q1",
+      "lens: correctness\nseal: x\nquestion: q1",
       "a",
       "running"
     );
@@ -358,7 +358,7 @@ const reviewHolder = (seal: string) =>
 /** Seals a review on `h` and brings its writer up there. */
 const openReview = async (h: Harness) => {
   const sealed = await h.call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -427,7 +427,7 @@ test(
 
     const opened = yield* Effect.promise(() =>
       h.call("directorate_seal", {
-        mode: "default",
+        mode: "standard",
         target: { kind: "local" },
       })
     );
@@ -509,7 +509,7 @@ test("the successor handles live Dispatch events after the previous writer close
   await h.launch(
     "c1",
     "directorate_auditor",
-    "seal: x\nquestion: q1",
+    "lens: correctness\nseal: x\nquestion: q1",
     "a",
     "running"
   );

@@ -27,11 +27,107 @@ import {
   readSealJson,
 } from "../plugin-support.ts";
 
+test("risk-budget gate: directorate_ledger_add drops below-bar claims, merges same-root candidates across workers, and records advisory ones without Compliance", async () => {
+  const { call } = await harness(repo());
+
+  const sealed = await call("directorate_seal", {
+    mode: "standard",
+    target: { kind: "local" },
+  });
+
+  const seal = sealOf(sealed.content);
+
+  const ledgerAt = async () => {
+    const text = await Bun.file(path.join(state, seal, "ledger.json")).text();
+
+    return Schema.decodeSync(LedgerJson)(text);
+  };
+
+  const card = {
+    blast_radius: "module",
+    impact: "broken-today",
+    root_cause: "Unchecked divisor",
+    trigger_realism: "proven-caller",
+  };
+
+  await assert.rejects(
+    call(
+      "directorate_ledger_add",
+      add(seal, { ...card, trigger_realism: "hypothetical" }),
+      "directorate_auditor",
+      "scout"
+    ),
+    /hypothetical trigger: below the standard risk bar\. Not recorded/u
+  );
+  await assert.rejects(
+    call(
+      "directorate_ledger_add",
+      add(seal, { impact: "broken-today" }),
+      "directorate_auditor",
+      "scout"
+    ),
+    /needs impact, trigger_realism, and blast_radius together/u
+  );
+  const untouched = await ledgerAt();
+  assert.deepEqual(untouched.entries, []);
+
+  const first = await call(
+    "directorate_ledger_add",
+    add(seal, card),
+    "directorate_auditor",
+    "scout"
+  );
+
+  assert.match(first.content, /^Recorded F1 \(open\)\./mu);
+
+  const twin = await call(
+    "directorate_ledger_add",
+    add(seal, { ...card, root_cause: "unchecked  DIVISOR" }),
+    "directorate_auditor",
+    "second-scout"
+  );
+
+  assert.match(twin.content, /Recorded F2 as a duplicate of F1/u);
+
+  const advised = await call(
+    "directorate_ledger_add",
+    add(seal, {
+      ...card,
+      impact: "regression-risk",
+      root_cause: "Fragile divisor check",
+      trigger_realism: "boundary-input",
+    }),
+    "directorate_auditor",
+    "scout"
+  );
+
+  assert.match(
+    advised.content,
+    /Recorded F3 \(open, advisory: regression risk without a proven caller\)/u
+  );
+
+  const { entries } = await ledgerAt();
+
+  assert.deepEqual(
+    entries.map((e) => [
+      e.id,
+      e.status,
+      e.latestDuplicateTarget,
+      e.isGateAdvised,
+    ]),
+    [
+      ["F1", "open", undefined, false],
+      ["F2", "duplicate", "F1", false],
+      ["F3", "open", undefined, true],
+    ]
+  );
+});
+
 test("ownership: only the sealing session may cover or report", async () => {
   const { call } = await harness(repo());
 
   const contentResult2 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -125,7 +221,7 @@ test("deciding a duplicate root through the verdict tool persists reopened desce
   const { call } = await harness(repo());
 
   const { content } = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -179,7 +275,7 @@ test("full flow: children registered at launch, gates, compliance confirms, repo
   const { S, call, launch, interrupted } = await harness(repo());
 
   const contentResult3 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -193,7 +289,7 @@ test("full flow: children registered at launch, gates, compliance confirms, repo
   const finish = await launch(
     "call-1",
     "directorate_auditor",
-    "seal: x\nquestion: Is y ever zero?",
+    "lens: correctness\nseal: x\nquestion: Is y ever zero?",
     "child1",
     "running"
   );
@@ -308,7 +404,7 @@ test("[case:panel-reply-privacy] panel: seats assigned at launch, separate reads
   const models = ["prov/alpha#high", "prov/beta", "other/gamma#xhigh"];
   await assert.rejects(
     call("directorate_seal", {
-      mode: "default",
+      mode: "standard",
       panel_models: ["no-provider"],
       target: { kind: "local" },
     }),
@@ -316,7 +412,7 @@ test("[case:panel-reply-privacy] panel: seats assigned at launch, separate reads
   );
 
   const contentResult9 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     panel_models: models,
     target: { kind: "local" },
   });
@@ -591,7 +687,7 @@ test("panel: true seats the default models; a seat named a model by the Liaison 
   const { S, call, hooks } = await harness(repo());
 
   const contentResult17 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     panel: true,
     target: { kind: "local" },
   });
@@ -620,7 +716,7 @@ test("panel: true seats the default models; a seat named a model by the Liaison 
 
   const contentResult18 = await call("directorate_seal", {
     abandon: true,
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -635,7 +731,7 @@ test("gates fire again for new gaps: a new entry after an acknowledged open gate
   const { call } = await harness(repo());
 
   const contentResult25 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -679,7 +775,7 @@ test("a completed report closes the ledger", async () => {
   const { call } = await harness(repo());
 
   const contentResult27 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -697,7 +793,7 @@ test("child events: a late subagent result preserves completion and failure over
   const { S, call, launch, bus } = await harness(repo());
 
   const contentResult28 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -708,7 +804,7 @@ test("child events: a late subagent result preserves completion and failure over
   const fin1 = await launch(
     "c1",
     "directorate_auditor",
-    "seal: x\nquestion: q1",
+    "lens: correctness\nseal: x\nquestion: q1",
     "a",
     "running"
   );
@@ -722,7 +818,7 @@ test("child events: a late subagent result preserves completion and failure over
   const fin2 = await launch(
     "c2",
     "directorate_auditor",
-    "seal: x\nquestion: q2",
+    "lens: correctness\nseal: x\nquestion: q2",
     "b",
     "running"
   );
@@ -747,7 +843,7 @@ test("directorate_note answered: only the Liaison settles a failed Auditor's exa
   const { S, call, launch, bus } = await harness(repo());
 
   const contentResult = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -758,7 +854,7 @@ test("directorate_note answered: only the Liaison settles a failed Auditor's exa
   const fin = await launch(
     "c1",
     "directorate_auditor",
-    "seal: x\nquestion: q2",
+    "lens: correctness\nseal: x\nquestion: q2",
     "b",
     "running"
   );
@@ -799,7 +895,7 @@ test("directorate_note answered: a failed run that is not an Auditor's has no qu
   const { S, call, launch, bus } = await harness(repo());
 
   const contentResult = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -834,7 +930,7 @@ test("directorate_wait: the Liaison waits in its turn until a run finishes, and 
   const { S, call, launch, bus } = await harness(repo());
 
   const contentResult30 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -848,7 +944,7 @@ test("directorate_wait: the Liaison waits in its turn until a run finishes, and 
   await launch(
     "c1",
     "directorate_auditor",
-    "seal: x\nquestion: q1",
+    "lens: correctness\nseal: x\nquestion: q1",
     "a",
     "running"
   );
@@ -972,7 +1068,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
   const { S, call, launch, bus, hooks, followUp } = await harness(repo());
 
   const contentResult35 = await call("directorate_seal", {
-    mode: "default",
+    mode: "standard",
     target: { kind: "local" },
   });
 
@@ -1115,7 +1211,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
   await launch(
     "c4",
     "directorate_auditor",
-    "seal: x\nquestion: q",
+    "lens: correctness\nseal: x\nquestion: q",
     "a",
     "running"
   );
@@ -1146,7 +1242,15 @@ test("a queued terminal event from a background run cannot finish an undelivered
 
   const agent = "directorate_auditor";
   const sessionID = S("a");
-  const first = await launch("first", agent, "question: first", "a", "running");
+
+  const first = await launch(
+    "first",
+    agent,
+    "lens: correctness\nquestion: first",
+    "a",
+    "running"
+  );
+
   await first();
   const next = await followUp("next", agent, "a", "question: next");
 
@@ -1178,7 +1282,7 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
 
     const contentResult38 = await call("directorate_seal", {
       budget_minutes: 10,
-      mode: "default",
+      mode: "standard",
       target: { kind: "local" },
     });
 
@@ -1187,7 +1291,7 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
     await launch(
       "c1",
       "directorate_auditor",
-      "seal: x\nquestion: q1",
+      "lens: correctness\nseal: x\nquestion: q1",
       "a",
       "running"
     );

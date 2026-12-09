@@ -31,7 +31,7 @@ A finding needs an actor less trusted than the authority it reaches (anonymous u
 
 - **blocking:** reading or writing another tenant's records; an unauthenticated route reaching data or actions; any path that accepts an unverified identity or another user's; SQL or shell injection from request input; secrets in responses or production logs; an unverified webhook that moves money.
 - **important:** a lower role sees fields reserved for a higher one; a check that depends on a client-side value but needs an uncommon state; personal data newly written to logs; an SSRF limited to a non-sensitive internal service.
-- **minor:** low-sensitivity internal ids in logs; a defense-in-depth gap where the primary control is verified (full mode only).
+- **minor:** low-sensitivity internal ids in logs; a defense-in-depth gap where the primary control is verified (deep-audit only).
 - **not a finding:** no less-trusted actor reaches the sink.
 
 ## Not a finding
@@ -50,8 +50,8 @@ The actor, what they control, the path from their input to the sink or resource,
 
 ## By mode
 
-- **code-quality:** validation duplicated across entry points; implicit actor context; APIs where unsafe use is easier than safe use.
-- **full:** threat-model gaps, dependency lifecycle, and defense in depth with a concrete benefit (never claimed as an exploitable vulnerability).
+- **standard:** validation duplicated across entry points; implicit actor context; APIs where unsafe use is easier than safe use.
+- **deep-audit:** threat-model gaps, dependency lifecycle, and defense in depth with a concrete benefit (never claimed as an exploitable vulnerability).
 
 ## Seams
 

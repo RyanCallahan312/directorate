@@ -73,10 +73,10 @@
         }
       ],
       "color": "#2f8f5b",
-      "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: default, code-quality, full. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
+      "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: iterate, standard, deep-audit. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
       "system": {
-        "length": 17764,
-        "sha256": "a5da9fcb7feb2d00348e9a9c63389bb184134dcee038a8bb9c3594ace3680afa"
+        "length": 18020,
+        "sha256": "038373765cf885bddfce53b83a10b92bcacff83c68fa39d26856621a556fb84f"
       }
     },
     {
@@ -160,8 +160,8 @@
       "description": "Field investigator for The Directorate. Answers one falsifiable question\nabout a sealed change through one lens, files candidate findings in the\nDirectorate dossier as it finds them, and returns a short handoff. Dispatched\nby directorate_liaison. Read-only.\nDo not use for whole-change reviews or final verdicts.\n",
       "steps": 80,
       "system": {
-        "length": 3629,
-        "sha256": "eeae2b174f0a8bf744d3c2e342065b3fc6f32e29729b5d8a2800387df449b573"
+        "length": 3882,
+        "sha256": "8be61523fb2aea7927aba8f7f5cd54cacd732adf336fb0f862bd3e77c07c968f"
       }
     },
     {
@@ -245,8 +245,8 @@
       "description": "Independent panel reviewer (Seat) for The Directorate. In a panel review,\nreviews the whole sealed change on its own model under memetic isolation\n(blind to other Seats' entries), files candidate findings in the Directorate\ndossier, and returns a short handoff. Convened by directorate_liaison.\nRead-only. Do not use outside a Directorate panel review.\n",
       "steps": 150,
       "system": {
-        "length": 3856,
-        "sha256": "006003a6bbef172d0fb4329aaa9dd019cf8fe6aad7616d017321939dc8da00c5"
+        "length": 3957,
+        "sha256": "af02726a02259fd3a15d48a8777d0eb223bba749d8f2c681ddbd828721eefb0c"
       }
     },
     {
@@ -377,8 +377,8 @@
       "name": "directorate-lenses",
       "path": "skills/directorate-lenses/SKILL.md",
       "content": {
-        "length": 13911,
-        "sha256": "5236113c264bea1148bd1ebb6f0255002bce4ab5ac0d3408701279f65d888828"
+        "length": 16181,
+        "sha256": "eeb059be92830fd9c99dd942e6d9d3ef8ad0a169a3c1e85df70f0588e0a068b7"
       }
     }
   ],
@@ -655,6 +655,15 @@
               "type": "string",
               "description": "What goes wrong, for whom (or, for quality, the concrete benefit and tradeoff)."
             },
+            "blast_radius": {
+              "type": "string",
+              "enum": [
+                "local",
+                "module",
+                "cross-boundary"
+              ],
+              "description": "Risk card: how far the consequence reaches (one function, its module, or across a contract or trust boundary)."
+            },
             "evidence": {
               "type": "array",
               "items": {
@@ -666,6 +675,15 @@
             "fix": {
               "type": "string",
               "description": "Smallest safe correction plus the test scenario that would catch it."
+            },
+            "impact": {
+              "type": "string",
+              "enum": [
+                "broken-today",
+                "regression-risk",
+                "maintainability"
+              ],
+              "description": "Risk card: broken-today (wrong behavior on the sealed code), regression-risk (correct today, a plausible change breaks it), or maintainability (shape only). Pass with trigger_realism and blast_radius."
             },
             "kind": {
               "type": "string",
@@ -698,6 +716,10 @@
             "path": {
               "type": "string"
             },
+            "root_cause": {
+              "type": "string",
+              "description": "Risk card: the root cause in a few words. Candidates with the same file, anchor, and root cause merge before Compliance."
+            },
             "quote": {
               "type": "string",
               "description": "Exact code at the anchor: at least one full line."
@@ -728,6 +750,15 @@
             "trigger": {
               "type": "string",
               "description": "Concrete input, state, timing, or actor that makes it happen."
+            },
+            "trigger_realism": {
+              "type": "string",
+              "enum": [
+                "proven-caller",
+                "boundary-input",
+                "hypothetical"
+              ],
+              "description": "Risk card: proven-caller (a caller on the sealed code reaches it), boundary-input (input at a trust boundary), or hypothetical."
             }
           },
           "required": [
@@ -940,17 +971,17 @@
                 "budget_minutes": {
                   "type": "object",
                   "properties": {
-                    "code-quality": {
+                    "deep-audit": {
                       "type": "number",
                       "minimum": 2,
                       "maximum": 240
                     },
-                    "default": {
+                    "iterate": {
                       "type": "number",
                       "minimum": 2,
                       "maximum": 240
                     },
-                    "full": {
+                    "standard": {
                       "type": "number",
                       "minimum": 2,
                       "maximum": 240
@@ -996,9 +1027,9 @@
                 "mode": {
                   "type": "string",
                   "enum": [
-                    "default",
-                    "code-quality",
-                    "full"
+                    "iterate",
+                    "standard",
+                    "deep-audit"
                   ],
                   "description": "Review mode when the request names none."
                 },
@@ -1112,11 +1143,11 @@
             "mode": {
               "type": "string",
               "enum": [
-                "default",
-                "code-quality",
-                "full"
+                "iterate",
+                "standard",
+                "deep-audit"
               ],
-              "description": "Omit to use the configured default (directorate.json), else default."
+              "description": "Omit to use the configured default (directorate.json), else standard."
             },
             "panel": {
               "type": "boolean",

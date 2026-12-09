@@ -8,6 +8,7 @@ import {
   Layer,
   LogLevel,
   Logger,
+  Option,
   Path,
   Result,
   Schema,
@@ -16,6 +17,8 @@ import { badArgument } from "effect/PlatformError";
 
 import {
   LedgerJson,
+  migrateRecords,
+  migrateSealText,
   platformLayer,
   RecordCommit,
   RecordCreation,
@@ -27,6 +30,11 @@ import {
 import type { PairChange } from "./protocol.ts";
 
 const decodeSeal = Schema.decodeSync(SealJson);
+
+/** The id of a stored seal text, read as this revision's storage would after its boot migration. */
+const sealIdOf = (text: string) =>
+  decodeSeal(Option.getOrElse(migrateSealText(text), () => text)).id;
+
 const decodeLedger = Schema.decodeSync(LedgerJson);
 const encodeSeal = Schema.encodeSync(SealJson);
 const encodeLedger = Schema.encodeSync(LedgerJson);
@@ -62,7 +70,8 @@ export const reopenPair = (change: PairChange) =>
   Effect.runPromise(
     Effect.gen(function* observePair() {
       const records = yield* Records;
-      const { id } = decodeSeal(change.seal);
+      yield* migrateRecords();
+      const id = sealIdOf(change.seal);
       const { ledger, seal } = yield* records.open(id);
       const publication = yield* ReportReader;
 
@@ -185,7 +194,9 @@ export const readPair = (change: PairChange) =>
     Effect.gen(function* readAndRepair() {
       const records = yield* Records;
       const { join } = yield* Path.Path;
-      const { id } = decodeSeal(change.seal);
+      // Invariant: a reader serves records only after its boot migration, as the Station runs it.
+      yield* migrateRecords();
+      const id = sealIdOf(change.seal);
       const source = join(change.root, id);
       const before = yield* bytesAt(source);
       const { ledger: loadedLedger, seal: record } = yield* records.open(id);

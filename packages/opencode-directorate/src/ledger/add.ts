@@ -1,14 +1,23 @@
 import type { Tool } from "@opencode/schema/tool";
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 
 import { Auditor, SeatAgent } from "#agents/agent.ts";
 import { nearby } from "#ledger/decide.ts";
 import {
+  BlastRadiusSchema,
   Entry,
+  ImpactClassSchema,
   KindSchema,
   LensSchema,
+  RiskCard,
   SeveritySchema,
+  TriggerRealismSchema,
 } from "#ledger/entry.ts";
+import {
+  admitCandidate,
+  GateDecisionSchema,
+  riskGate,
+} from "#ledger/risk-gate.ts";
 import type { DefineLedgerTool } from "#ledger/tools.ts";
 import {
   actorFromToolContext,
@@ -49,6 +58,12 @@ const AddInput = Schema.Struct({
     description:
       "What goes wrong, for whom (or, for quality, the concrete benefit and tradeoff).",
   }),
+  blast_radius: optional(
+    BlastRadiusSchema.annotate({
+      description:
+        "Risk card: how far the consequence reaches (one function, its module, or across a contract or trust boundary).",
+    })
+  ),
   evidence: strArr
     .check(
       Schema.isMinLength(1, {
@@ -66,10 +81,22 @@ const AddInput = Schema.Struct({
         "Smallest safe correction plus the test scenario that would catch it.",
     })
   ),
+  impact: optional(
+    ImpactClassSchema.annotate({
+      description:
+        "Risk card: broken-today (wrong behavior on the sealed code), regression-risk (correct today, a plausible change breaks it), or maintainability (shape only). Pass with trigger_realism and blast_radius.",
+    })
+  ),
   kind: KindSchema,
   lens: LensSchema,
   line: positiveInt,
   path: RepoPath,
+  root_cause: optional(
+    str.annotate({
+      description:
+        "Risk card: the root cause in a few words. Candidates with the same file, anchor, and root cause merge before Compliance.",
+    })
+  ),
   quote: str.annotate({
     description: "Exact code at the anchor: at least one full line.",
   }),
@@ -85,7 +112,47 @@ const AddInput = Schema.Struct({
     description:
       "Concrete input, state, timing, or actor that makes it happen.",
   }),
+  trigger_realism: optional(
+    TriggerRealismSchema.annotate({
+      description:
+        "Risk card: proven-caller (a caller on the sealed code reaches it), boundary-input (input at a trust boundary), or hypothetical.",
+    })
+  ),
 });
+
+const isDropped = GateDecisionSchema.isAnyOf(["Drop"]);
+
+const riskCard = (input: typeof AddInput.Type) => {
+  const { blast_radius, impact, root_cause, trigger_realism } = input;
+
+  if (!impact && !trigger_realism && !blast_radius) {
+    return Effect.succeed(Option.none<RiskCard>());
+  }
+
+  return impact && trigger_realism && blast_radius
+    ? Effect.succeedSome(
+        RiskCard.make({
+          blastRadius: blast_radius,
+          impact,
+          rootCause: root_cause,
+          triggerRealism: trigger_realism,
+        })
+      )
+    : new EntryRejected({
+        reason:
+          "a risk card needs impact, trigger_realism, and blast_radius together; pass all three or none.",
+      });
+};
+
+const recordedLine = (entry: Entry, decision: typeof GateDecisionSchema.Type) =>
+  GateDecisionSchema.match(decision, {
+    Advise: ({ reason }) =>
+      `Recorded ${entry.id} (open, advisory: ${reason}). It renders as an Advisory Note and needs no Compliance decision.`,
+    Drop: () => "",
+    Merge: ({ of }) =>
+      `Recorded ${entry.id} as a duplicate of ${of} (same file, anchor, and root cause); deciding ${of} decides it.`,
+    Verify: () => `Recorded ${entry.id} (open).`,
+  });
 
 const candidateAnchor = Effect.fnUntraced(function* candidateAnchor(
   seal: Seal,
@@ -124,6 +191,7 @@ const executeLedgerAdd = function* executeLedgerAdd(
         const { seal } = review;
 
         const verifiedAnchor = yield* candidateAnchor(seal, input);
+        const risk = Option.getOrUndefined(yield* riskCard(input));
 
         const evidence = yield* checkEvidence(seal, input.evidence);
         const ledger = yield* review.ledger;
@@ -143,6 +211,7 @@ const executeLedgerAdd = function* executeLedgerAdd(
           lens: input.lens,
           quote: input.quote,
           raisedBy: by,
+          risk,
           severity: input.severity,
           status: "open",
           title: input.title,
@@ -150,16 +219,24 @@ const executeLedgerAdd = function* executeLedgerAdd(
           verdicts: [],
         });
 
+        const decision = riskGate(seal.mode, ledger, entry);
+
+        if (isDropped(decision)) {
+          return yield* new EntryRejected({
+            reason: `${decision.reason}. Not recorded: returning none is the expected baseline when no claim meets the mode's risk bar.`,
+          });
+        }
+
         const moved =
           verifiedAnchor.line === input.line
             ? ""
             : ` Anchor moved to line ${verifiedAnchor.line}, where the quote is.`;
 
         return {
-          ledger: ledger.filed(entry),
+          ledger: admitCandidate(ledger, entry, decision),
           out: yield* withBudgetFooter(
             seal,
-            `Recorded ${entry.id} (open).${moved}${near.length ? ` Nearby entries: ${near.map((e) => `${e.id} "${e.title}" (${e.status})`).join("; ")}. If it is the same root cause, say so in your handoff.` : ""}`,
+            `${recordedLine(entry, decision)}${moved}${near.length ? ` Nearby entries: ${near.map((e) => `${e.id} "${e.title}" (${e.status})`).join("; ")}. If it is the same root cause, say so in your handoff.` : ""}`,
             by
           ),
         };

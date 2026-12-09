@@ -8,6 +8,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  Option,
   Path,
   Predicate,
   Result,
@@ -23,6 +24,8 @@ import {
   ActiveSeal,
   exportReview,
   Host,
+  migrateRecords,
+  migrateSealText,
   RecordSettlement,
   SealJson,
 } from "./bindings.ts";
@@ -104,7 +107,11 @@ export const exportArchive = (
       const { join } = yield* Path.Path;
       const fs = yield* FileSystem.FileSystem;
       yield* TestClock.setTime(Date.parse("2026-03-04T12:30:00Z"));
-      const { id } = yield* Schema.decodeEffect(SealJson)(text);
+
+      const { id } = yield* Schema.decodeEffect(SealJson)(
+        Option.getOrElse(migrateSealText(text), () => text)
+      );
+
       const output = join(root, "exports");
 
       if (request.op === "archive") {
@@ -136,6 +143,8 @@ export const exportArchive = (
         );
       }
 
+      // Invariant: an export follows the boot migration, as the Station runs it before tools.
+      yield* migrateRecords();
       const { settle } = yield* RecordSettlement;
 
       // SAFETY: exportReview only reads app.version on the Host port.

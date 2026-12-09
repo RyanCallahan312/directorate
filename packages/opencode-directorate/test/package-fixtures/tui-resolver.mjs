@@ -66,7 +66,7 @@ if (mode === "plain") {
 } else {
   const commands = [];
   const location = { directory: import.meta.dirname };
-  const choices = ["Global Charter", "Default mode", "full", "Save"];
+  const choices = ["Global Charter", "Default mode", "deep-audit", "Save"];
   const notices = [];
   let writes = 0;
 
@@ -81,7 +81,7 @@ if (mode === "plain") {
             assert.deepEqual(at, { location });
 
             return Promise.resolve({
-              effective: "default",
+              effective: "standard",
               files: { global: "/fixture/directorate.json" },
               global: {},
               models: [],
@@ -93,12 +93,12 @@ if (mode === "plain") {
             assert.deepEqual(input, {
               previous: {},
               scope: "global",
-              settings: { mode: "full" },
+              settings: { mode: "deep-audit" },
             });
             writes += 1;
 
             return Promise.resolve({
-              effective: "full",
+              effective: "deep-audit",
               path: "/fixture/directorate.json",
               removed: false,
             });

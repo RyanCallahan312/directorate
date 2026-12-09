@@ -118,7 +118,10 @@ test("[case:standby-settings-rpc] a standby server's settings RPC refuses to rea
       yield* fs.makeDirectory(path.dirname(globalSettings), {
         recursive: true,
       });
-      yield* fs.writeFileString(globalSettings, '{\n  "mode": "full"\n}\n');
+      yield* fs.writeFileString(
+        globalSettings,
+        '{\n  "mode": "deep-audit"\n}\n'
+      );
       const before = yield* fs.readFileString(globalSettings);
 
       yield* plantForeign;
@@ -129,9 +132,9 @@ test("[case:standby-settings-rpc] a standby server's settings RPC refuses to rea
       const [write] = yield* Effect.promise(() =>
         Promise.allSettled([
           present(rpc["write"])({
-            previous: { mode: "full" },
+            previous: { mode: "deep-audit" },
             scope: "global",
-            settings: { mode: "code-quality" },
+            settings: { mode: "standard" },
           }),
         ])
       );

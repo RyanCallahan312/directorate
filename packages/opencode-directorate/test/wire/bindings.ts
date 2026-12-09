@@ -19,6 +19,8 @@ export {
   LeaseGranted as Granted,
 } from "../../src/records/lease/protocol.ts";
 
+export { migrateRecords, migrateSealText } from "../../src/records/migrate.ts";
+
 export {
   ActiveSeal,
   RecordCommit,

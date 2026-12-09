@@ -1,8 +1,8 @@
-# quality (code-quality and full only)
+# quality (standard and deep-audit only)
 
 Ask: is there a simpler, more local design that keeps exactly the same behavior, and is it worth the change?
 
-Scope: implementation quality of the changed code: reuse of existing primitives, removal of unneeded machinery, cohesion, coupling, and clarity. Every item is kind `quality`, needs a concrete benefit and its tradeoff, and is at most important (usually minor). In default mode this lens records nothing; a defect found here is recorded as a defect under its proper lens.
+Scope: implementation quality of the changed code: reuse of existing primitives, removal of unneeded machinery, cohesion, coupling, and clarity. Every item is kind `quality`, needs a concrete benefit and its tradeoff, and is at most important (usually minor). In iterate mode this lens records nothing; a defect found here is recorded as a defect under its proper lens.
 
 ## Where improvements hide
 
@@ -60,8 +60,8 @@ The existing primitive or second copy at `path:line` (or in the installed versio
 
 ## By mode
 
-- **code-quality:** everything above, for the changed code.
-- **full:** the same bar across the reviewed scope, plus consistency with the repository's established patterns.
+- **standard:** everything above, for the changed code.
+- **deep-audit:** the same bar across the reviewed scope, plus consistency with the repository's established patterns.
 
 ## Seams
 

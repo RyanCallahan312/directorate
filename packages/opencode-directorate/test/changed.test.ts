@@ -417,8 +417,15 @@ test("direct and transitive runtime consumers are selected, and controls fall ba
     [
       "test/stored/seal.json",
       "test/contracts.test.ts",
+      "test/records-store/records-migration.test.ts",
+      "test/plugin-lifecycle/plugin-root.test.ts",
+    ],
+    [
+      "test/stored/seal.v2.json",
+      "test/contracts.test.ts",
       "test/git-tools/seal-aggregate.test.ts",
       "test/records-store/records-journal.test.ts",
+      "test/records-store/records-migration.test.ts",
     ],
     ["test/stored/surface.json", "test/surface.test.ts"],
     ["directorate.example.json", "test/plugin-settings.test.ts"],

@@ -58,6 +58,7 @@ export {
 export {
   actorFromToolContext,
   bindHostAdapter,
+  HookRefused,
   isSubagentTool,
   optional,
   positiveInt,

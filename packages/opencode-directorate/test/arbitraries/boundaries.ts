@@ -276,6 +276,10 @@ const classified = [
   "json:StoredLease",
   "json:PendingCommit",
   "json:SealJson",
+  // V2 migrators: legacy seal and settings readers, and the Records layout stamp.
+  "json:parseLegacySeal",
+  "json:parseLegacySettings",
+  "json:StampJson",
 ] as const;
 
 // Resolve aliases by type, including a function held under a different property name.

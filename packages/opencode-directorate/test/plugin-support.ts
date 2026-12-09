@@ -64,17 +64,21 @@ export const enqueueOrdinary = async (
 };
 
 interface AddFindingOverrides {
+  blast_radius?: string;
   brief?: string;
   consequence?: string;
   evidence?: string[];
+  impact?: string;
   kind?: string;
   lens?: string;
   line?: number;
   path?: string;
   quote?: string;
+  root_cause?: string;
   severity?: string;
   title?: string;
   trigger?: string;
+  trigger_realism?: string;
 }
 
 export const add = (seal: string, o: AddFindingOverrides = {}) => ({
@@ -597,7 +601,7 @@ export const openReview = async (h: Harness, session = "lead") => {
 
   const sealed = await h.call(
     "directorate_seal",
-    { mode: "default", target: { kind: "local" } },
+    { mode: "standard", target: { kind: "local" } },
     LIAISON,
     session
   );

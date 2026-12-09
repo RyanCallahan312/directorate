@@ -31,7 +31,7 @@ Answer these from the file table and the first regions before choosing anything:
 | Deleted code, tests, or configuration | impact, tests | What depended on it? Which behavior lost its only test? |
 | Tests only | tests | Were assertions weakened, skipped, or made unable to fail? |
 | New dependency or version bump | security, impact, quality | Is the risky API reachable? Does a breaking change in its changelog hit our calls? Does an existing primitive already do this? |
-| New helper, abstraction, or refactor (code-quality, full) | quality, architecture | Does existing code already do this? Did ownership or dependency direction move? |
+| New helper, abstraction, or refactor (standard, deep-audit) | quality, architecture | Does existing code already do this? Did ownership or dependency direction move? |
 | Docs, README, examples, help text | docs | Do the commands and examples still run against the code? |
 | Prompts, skills (`SKILL.md`), agent definitions, `.mcp.json`, tool permissions | security, correctness | Can untrusted content steer a tool with more authority than its author, or does the change break pinned model/API contracts? |
 
@@ -53,7 +53,7 @@ Check these yourself or send a question for them; no single lens owns them:
 - One question and one lens per Auditor. Make it answerable with yes or no, and name the suspected guard or sink at `path:line`.
   - Good: "Can a non-owner reach `updateInvoice` through `POST /invoices/batch` without the owner check at `invoices.ts:88`?"
   - Bad: "Check the security of the invoice changes."
-- Typical counts: default, 0 to 2 Auditors. In code-quality, add a quality question when the change adds machinery. In full, add architecture, ops, docs, and ux questions where the change touches them.
+- Typical counts: iterate, 0 to 1 Auditors; standard, 0 to 2, adding a quality question when the change adds machinery; deep-audit, add architecture, ops, docs, and ux questions where the change touches them. Every Auditor gets exactly one lens.
 - A lens you did not choose is not a gap. A seam you did not check is: if it could change the verdict and you cannot check it, record a `directorate_note` kind `limit`.
 - When an Auditor's handoff names an adjacent question, send another Auditor only if its answer could change the verdict; otherwise note it.
 

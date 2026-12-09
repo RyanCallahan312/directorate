@@ -7,7 +7,8 @@ import { Option, Schema, SchemaAST } from "effect";
 
 // ---------- Stored codecs under test ----------
 // Moving a codec updates only these import paths; nothing below depends on where the schemas live.
-import { LedgerJson } from "../src/ledger/entry.ts";
+import { Entry, KindSchema, LedgerJson } from "../src/ledger/entry.ts";
+import { migrateSealText } from "../src/records/migrate.ts";
 import {
   directiveMarker,
   directiveMarkers,
@@ -16,6 +17,7 @@ import {
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { normalizeSettings, SettingsJson } from "../src/settings/file.ts";
+import { migrateSettingsText } from "../src/settings/migrate.ts";
 
 // ---------- end stored codecs ----------
 
@@ -23,37 +25,50 @@ const read = (name: string) =>
   readFileSync(new URL(`stored/${name}`, import.meta.url), "utf-8");
 
 /** What each contract's reader and writer do to stored text, end to end. */
+// Records migrates a legacy seal at boot (src/records/migrate.ts) before any read.
 const sealRoundTrip = (text: string) =>
-  Schema.encodeSync(SealJson)(Schema.decodeSync(SealJson)(text));
+  Schema.encodeSync(SealJson)(
+    Schema.decodeSync(SealJson)(
+      Option.getOrElse(migrateSealText(text), () => text)
+    )
+  );
 
 const ledgerRoundTrip = (text: string) =>
   Schema.encodeSync(LedgerJson)(Schema.decodeSync(LedgerJson)(text));
 
-// src/settings/store.ts reads with excess keys rejected, normalizes before writing, and ends the file with a newline.
+// src/settings/store.ts migrates legacy keys, reads with excess keys rejected, normalizes before writing, and ends the file with a newline.
 const settingsRoundTrip = (text: string) =>
   `${Schema.encodeSync(SettingsJson)(
     normalizeSettings(
-      Schema.decodeSync(SettingsJson)(text, { onExcessProperty: "error" })
+      Schema.decodeSync(SettingsJson)(
+        Option.getOrElse(migrateSettingsText(text), () => text),
+        { onExcessProperty: "error" }
+      )
     )
   )}\n`;
 
 const contracts = [
   {
-    current: ["seal.json"],
+    current: ["seal.v2.json"],
     name: "seal.json",
+    normalized: ["seal.json"],
     roundTrip: sealRoundTrip,
     stored: SealJson.to.ast,
   },
   {
-    current: ["ledger.json"],
+    current: ["ledger.json", "ledger.risk.json"],
     name: "ledger.json",
     roundTrip: ledgerRoundTrip,
     stored: LedgerJson.to.ast,
   },
   {
-    current: ["directorate.json"],
+    current: ["directorate.v2.json"],
     name: "directorate.json",
-    normalized: ["directorate.sparse.json", "directorate.empty-sections.json"],
+    normalized: [
+      "directorate.json",
+      "directorate.sparse.json",
+      "directorate.empty-sections.json",
+    ],
     roundTrip: settingsRoundTrip,
     stored: SettingsJson.to.ast,
   },
@@ -240,7 +255,7 @@ test("directorate.json: an explicit empty panel seat list is rejected before nor
 
 test("seal.json: the root re-applies the Window check, so a deadline before createdAt does not decode", () => {
   const createdAt = "2026-03-01T10:00:00.000Z";
-  const stored = { ...JSON.parse(read("seal.json")), createdAt };
+  const stored = { ...JSON.parse(read("seal.v2.json")), createdAt };
   const decode = Schema.decodeSync(SealJson);
 
   assert.throws(
@@ -278,5 +293,73 @@ test("[case:directive-marker] the Directive marker: callers' histories keep its 
     withDirective(`Preface.\n\n${marker}`, seal, directive),
     `Preface.\n\n${directive}`,
     "[assert:directive-byte-for-byte] the relayed Directive is the filed text, byte for byte"
+  );
+});
+
+test("ledger.json: every stored kind is either verdict-bearing or advisory, and only defects bear the verdict", () => {
+  const ledger = Schema.decodeSync(LedgerJson)(read("ledger.json"));
+  const [entry] = ledger.entries;
+  assert.ok(entry);
+
+  assert.deepEqual(
+    Object.fromEntries(
+      KindSchema.literals.map((kind) => [
+        kind,
+        new Entry({ ...entry, kind }).isAdvisory,
+      ])
+    ),
+    { defect: false, quality: true, "test-gap": true }
+  );
+});
+
+test("seal.json: a legacy mode migrates once and stays migrated; a current seal is left alone", () => {
+  const legacy = read("seal.json");
+  const migrated = Option.getOrThrow(migrateSealText(legacy));
+
+  assert.match(migrated, /"mode": "deep-audit"/u);
+  assert.ok(Option.isNone(migrateSealText(migrated)));
+  assert.ok(Option.isNone(migrateSealText(read("seal.v2.json"))));
+  assert.throws(
+    () => Schema.decodeSync(SealJson)(legacy),
+    /Expected "iterate" \| "standard" \| "deep-audit"/u,
+    "no runtime alias: only the migrator reads a legacy mode"
+  );
+});
+
+test("directorate.json: legacy modes and budget keys migrate to V2, and V2 settings are left alone", () => {
+  const cases = [
+    [{ mode: "default" }, { mode: "standard" }],
+    [{ mode: "code-quality" }, { mode: "standard" }],
+    [{ mode: "full" }, { mode: "deep-audit" }],
+    [
+      { budget_minutes: { "code-quality": 30, default: 25, full: 90 } },
+      { budget_minutes: { "deep-audit": 90, standard: 25 } },
+    ],
+    [
+      { budget_minutes: { "code-quality": 30 } },
+      { budget_minutes: { standard: 30 } },
+    ],
+    [
+      { budget_minutes: { default: 25, standard: 15 } },
+      { budget_minutes: { standard: 15 } },
+    ],
+  ] as const;
+
+  for (const [legacy, expected] of cases) {
+    assert.deepEqual(
+      parseJson(settingsRoundTrip(JSON.stringify(legacy))),
+      expected,
+      JSON.stringify(legacy)
+    );
+  }
+
+  assert.ok(Option.isNone(migrateSettingsText(read("directorate.v2.json"))));
+  assert.ok(Option.isNone(migrateSettingsText("not json")));
+  assert.throws(
+    () =>
+      Schema.decodeSync(SettingsJson)('{"mode":"full"}', {
+        onExcessProperty: "error",
+      }),
+    /Expected "iterate" \| "standard" \| "deep-audit"/u
   );
 });

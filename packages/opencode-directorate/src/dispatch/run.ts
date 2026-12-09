@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { DispatchableIdSchema, SeatAgent } from "#agents/agent.ts";
 import type { Actor } from "#agents/agent.ts";
+import { LensSchema } from "#ledger/entry.ts";
 import {
   CallIdSchema,
   MessageIdSchema,
@@ -46,6 +47,8 @@ export class Dispatch extends Schema.Class<
   description: opt(Schema.String),
   endedAt: opt(Time),
   followUp: opt(FollowUpSchema),
+  /** The one lens a specialist was dispatched with; never more than one. */
+  lens: opt(LensSchema),
   model: opt(Schema.String),
   prompt: Schema.String,
   session: opt(SessionIdSchema),

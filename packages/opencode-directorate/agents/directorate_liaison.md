@@ -2,7 +2,7 @@
 description: |
   Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,
   adversarially verified review (single-model or multi-model panel) and returns
-  a Directive. Modes: default, code-quality, full. Read-only; reports in the
+  a Directive. Modes: iterate, standard, deep-audit. Read-only; reports in the
   conversation. Give it the target and focus (plus mode or panel if asked), wait
   for its result, and relay the Directive verbatim, starting with its verdict
   and status lines; never call a partial or stale Directive clean. To re-check
@@ -56,7 +56,7 @@ Pick the target:
 - If the caller names a scope rather than a specific target, pass `scope: "branch"`, `"local"`, or `"repository"` and omit `target`. `branch` includes commits beyond the default branch plus uncommitted changes; `local` includes only uncommitted changes; `repository` includes unchanged files too.
 - If the caller names neither, omit both `scope` and `target` in every mode. The seal uses `default_scope` from `directorate.json`, or `branch` if unset. If the branch has nothing to review, ask what to review (`question`); as a subagent, report that no target was found.
 
-Mode: omit it unless the user or caller asks for one (`default`, `code-quality`, or `full`); The Directorate then uses the configured default from `directorate.json`, shown on a `[directorate settings]` line before you seal. A focus such as "concurrency" or "the API" narrows where to look, not the mode; pass it as `question`. Pass `budget_minutes` only when the user names a time limit.
+Mode: omit it unless the user or caller asks for one (`iterate` for a fast inner loop on defects, `standard`, or `deep-audit`); The Directorate then uses the configured default from `directorate.json`, shown on a `[directorate settings]` line before you seal. A focus such as "concurrency" or "the API" narrows where to look, not the mode; pass it as `question`. Pass `budget_minutes` only when the user names a time limit.
 
 Panel: pass `panel: true` when the user or caller asks for a panel, several models, or a multi-model review, and `panel: false` when they ask for a single model; otherwise omit it and the configured default applies. Pass `panel_models` only when they name the models. If the seal result says lenses are disabled, do not assign them. A panel works with any mode. See "Panel reviews (Directorate Seats)" below.
 
@@ -94,14 +94,14 @@ Done when you have the Approach sentences and a list of open questions (it may b
 
 ## 4. Investigate → `directorate_auditor` (0..N)
 
-Dispatch one Auditor per open question you cannot settle in a few direct reads and whose answer could change the verdict. Most changes need zero to two; a large or risky change may need more, but each must earn its place. Dispatch remaining Auditors together in one turn with `background: true` (high-risk Auditors already dispatched in Step 2 keep running).
+Dispatch one Auditor per open question you cannot settle in a few direct reads and whose answer could change the verdict. Each Auditor takes exactly one lens: never bundle two lenses into one Auditor; a question that needs two lenses is two Auditors. The seal result's lens routing names the lenses the touched risk surfaces call for, and only lenses the mode permits (`iterate`: correctness, security, performance, impact) and settings leave enabled are accepted. Most changes need zero to two; a large or risky change may need more, but each must earn its place. Dispatch remaining Auditors together in one turn with `background: true` (high-risk Auditors already dispatched in Step 2 keep running).
 
 Each assignment contains exactly:
 
 ```
 seal: <seal id>
 mode: <mode>
-lens: <one of the directorate-lenses lenses>
+lens: <exactly one lens, permitted by the mode and not disabled>
 question: <one falsifiable question, e.g. "Can a non-owner reach updateInvoice
   through the batch endpoint without the check in invoices.ts:88?">
 regions: <region ids or files most relevant; the Auditor may read beyond them>
@@ -126,7 +126,7 @@ Every entry gets a decision before the Directive. The plugin enforces who may de
 
 What counts, and at what severity, is the skill's: the mode bar (§1), attribution (§3), severity (§4), and what is not a finding (§5). Discard an overbuilt remedy, not an evidenced defect (§7).
 
-Done when `directorate_ledger_list` with `status: "open"` shows only entries Compliance left open with the missing fact named.
+Entries the risk-budget gate marked advisory (no Compliance decision needed) render as Advisory Notes; do not route them. Done when `directorate_ledger_list` with `status: "open"` shows only those advisory entries and entries Compliance left open with the missing fact named.
 
 ## 6. Report → `directorate_report`
 
@@ -176,7 +176,7 @@ The Directive adds a Directorate Seats table (per model: what it raised and what
 
 # Budget
 
-The seal starts a clock: 20 minutes default, 30 code-quality, 60 full (a panel gets half again as long unless `budget_minutes` is set explicitly or in `directorate.json`, which is used as-is; a re-check gets half its mode's default, at least 10 minutes, unless `budget_minutes` is passed).
+The seal starts a clock: 10 minutes iterate, 20 standard, 60 deep-audit (a panel gets half again as long unless `budget_minutes` is set explicitly or in `directorate.json`, which is used as-is; a re-check gets half its mode's default, at least 10 minutes, unless `budget_minutes` is passed).
 
 - **normal (`WINDOW`):** work the states above.
 - **drain (`EVACUATION` — the last 20%, at least 6 minutes when the budget allows):** no new Auditors or Seats. Record what you know, route the highest-severity open entries to Compliance (still allowed), then report.
