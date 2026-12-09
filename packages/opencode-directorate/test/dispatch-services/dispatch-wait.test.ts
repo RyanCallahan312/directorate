@@ -45,6 +45,7 @@ import {
   Records,
 } from "../../src/records/records.ts";
 import type { ActiveSeal } from "../../src/records/records.ts";
+import { filedDirectiveReply } from "../../src/report/relay-marker.ts";
 import { reviewLayer } from "../../src/review/bureau.ts";
 import { budget } from "../../src/review/window.ts";
 import type { ToolCall } from "../../src/seal/door.ts";
@@ -428,10 +429,7 @@ test("directorate_wait returns the Directive once the review is reported", () =>
 
       assert.equal(
         yield* settled(fiber),
-        JSON.stringify({
-          content:
-            "This review has a filed Directive. Output it verbatim:\n\nthe Directive",
-        })
+        JSON.stringify({ content: filedDirectiveReply(id, "the Directive") })
       );
     })
   ));

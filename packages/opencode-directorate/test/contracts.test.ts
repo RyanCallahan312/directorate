@@ -8,7 +8,13 @@ import { Option, Schema, SchemaAST } from "effect";
 // ---------- Stored codecs under test ----------
 // Moving a codec updates only these import paths; nothing below depends on where the schemas live.
 import { LedgerJson } from "../src/ledger/entry.ts";
+import {
+  directiveMarker,
+  directiveMarkers,
+  withDirective,
+} from "../src/report/relay-marker.ts";
 import { SealJson } from "../src/seal/record.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { normalizeSettings, SettingsJson } from "../src/settings/file.ts";
 
 // ---------- end stored codecs ----------
@@ -249,4 +255,28 @@ test("seal.json: the root re-applies the Window check, so a deadline before crea
   const spent = JSON.stringify({ ...stored, deadline: createdAt });
 
   assert.deepEqual(parseJson(sealRoundTrip(spent)), parseJson(spent));
+});
+
+test("[case:directive-marker] the Directive marker: callers' histories keep its spelling, and it relays the filed Directive byte for byte", () => {
+  const seal = SealIdSchema.make("directorate-20260101000000-aaaaaa");
+  const marker = directiveMarker(seal);
+
+  assert.equal(
+    marker,
+    '<directorate-directive seal="directorate-20260101000000-aaaaaa" />'
+  );
+  assert.deepEqual(directiveMarkers(`Preface.\n\n${marker}\n`), [seal]);
+  assert.deepEqual(
+    directiveMarkers('<directorate-directive seal="not-a-seal" />'),
+    []
+  );
+
+  // Replacement patterns in the Directive are text, not instructions.
+  const directive = "**Directive** costs $& and $1 `$'`";
+
+  assert.equal(
+    withDirective(`Preface.\n\n${marker}`, seal, directive),
+    `Preface.\n\n${directive}`,
+    "[assert:directive-byte-for-byte] the relayed Directive is the filed text, byte for byte"
+  );
 });

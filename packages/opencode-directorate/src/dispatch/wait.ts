@@ -12,6 +12,7 @@ import {
 import { actorFromToolContext, str } from "#platform/platform.ts";
 import type { DefineTool, Host } from "#platform/platform.ts";
 import { Records, ReportReader, sealIdOf } from "#records/records.ts";
+import { filedDirectiveReply } from "#report/relay-marker.ts";
 import { budget, isLocked } from "#review/window.ts";
 import { ReviewDoor, ToolCall, withBudgetFooter } from "#seal/seal.ts";
 
@@ -69,7 +70,10 @@ export const waitTool = (
 
       if (seal.reportedAt) {
         return {
-          content: `This review has a filed Directive. Output it verbatim:\n\n${yield* ReportReader.use((reports) => reports.readReport(seal.id))}`,
+          content: filedDirectiveReply(
+            seal.id,
+            yield* ReportReader.use((reports) => reports.readReport(seal.id))
+          ),
         };
       }
 

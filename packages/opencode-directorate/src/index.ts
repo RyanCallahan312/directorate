@@ -31,7 +31,7 @@ import {
   stationLease,
 } from "#records/records.ts";
 import type { ActiveSeal } from "#records/records.ts";
-import { registerReport } from "#report/report.ts";
+import { registerDirectiveRelay, registerReport } from "#report/report.ts";
 import {
   reviewLayer,
   reviewCommand,
@@ -69,6 +69,7 @@ const registerHost = function* registerHost(host: Plugin.Context) {
   yield* host.tool.transform(toolList);
 
   yield* registerDispatch();
+  yield* registerDirectiveRelay();
   yield* sessionPrefix();
   yield* registerAccess();
 };

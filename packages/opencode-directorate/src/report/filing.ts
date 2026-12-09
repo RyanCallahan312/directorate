@@ -14,6 +14,7 @@ import {
 } from "#report/directive.ts";
 import type { Freshness } from "#report/directive.ts";
 import { heldBeforeFreshness, heldDrift } from "#report/gates.ts";
+import { filedDirectiveReply } from "#report/relay-marker.ts";
 import { ReportSchema } from "#report/render.ts";
 import { abandoned, AbandonRefused } from "#review/custody.ts";
 import { budget } from "#review/window.ts";
@@ -222,7 +223,7 @@ export const registerReport = Effect.fnUntraced(function* registerReport() {
   ) => {
     tool({
       description:
-        "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become findings. Output the returned markdown verbatim.",
+        "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become findings. Once filed, it returns the Directive and the marker line to end your answer with; the Directorate relays the Directive to your caller in its place.",
       *execute(input, c, name) {
         const sealId = yield* sealIdOf(input.seal, "door");
 
@@ -241,7 +242,7 @@ export const registerReport = Effect.fnUntraced(function* registerReport() {
           synthesis: input.synthesis,
         });
 
-        return { content: md };
+        return { content: filedDirectiveReply(sealId, md) };
       },
       input: Schema.Struct({
         approach: optional(

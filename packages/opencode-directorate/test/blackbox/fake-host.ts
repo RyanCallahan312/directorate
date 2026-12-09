@@ -200,6 +200,13 @@ export interface ToolAfterEvent {
   tool: string;
 }
 
+/** The host always hands a session prompt hook the request's messages; a test may leave them out. */
+const withMessages = (event: SessionHookEvent) => {
+  event.messages ??= [];
+
+  return event;
+};
+
 /** The hooks the plugin registered, as a test calls them: absent until the plugin registers one. */
 export interface Hooks {
   readonly "permission.evaluate":
@@ -377,7 +384,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
       ? undefined
       : (event: SessionHookEvent) =>
           inTurn("system" in event ? handlers : handlers.slice(-1), (handler) =>
-            run(handler(event))
+            run(handler(withMessages(event)))
           );
   };
 
@@ -397,7 +404,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
       return (
         handler &&
         (async (event: SessionHookEvent) => {
-          await handler(event);
+          await handler(withMessages(event));
         })
       );
     },

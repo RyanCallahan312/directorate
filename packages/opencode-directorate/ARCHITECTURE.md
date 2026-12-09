@@ -105,7 +105,7 @@ An explicit filing evaluates the gates. A hold can commit related evidence and a
 
 **Ledger (Dossier).** Owns `Ledger`, findings, verdicts and notes, with named transitions and role-based decision authority. Findings carried into a recheck retain their provenance. A finding's status uses one class with common fields.
 
-**Report (Directive).** Owns gates, verdict and rendering. `directorate_report` and explicit replacement abandonment reach filing through the Review door. A passing report publishes `report.md` and the reported seal; the closing Review runs best-effort session cleanup.
+**Report (Directive).** Owns gates, verdict and rendering. `directorate_report` and explicit replacement abandonment reach filing through the Review door. A passing report publishes `report.md` and the reported seal; the closing Review runs best-effort session cleanup. Once filed, `directorate_report` and `directorate_wait` hand the Liaison the Directive with its marker line, `<directorate-directive seal="…" />`, to end its answer with. Report's session hooks relay the filed Directive from `report.md` in place of that marker when the caller's model reads a Liaison's result, only for a reported seal that Liaison owns, so no model types the Directive out on its way to the caller.
 
 **Settings.** Owns `directorate.json`, scope precedence, GUI-safe editing and RPC, and the server-side `SettingsStore`. Saves share one process-wide permit per canonical path and refuse a stale edit. The RPC passes the Station gate. Settings resolves request overrides before project and global values, then uses each owning slice's defaults.
 

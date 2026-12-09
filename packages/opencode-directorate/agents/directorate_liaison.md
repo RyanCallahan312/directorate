@@ -142,9 +142,9 @@ Handle its protocol gates:
 
 A gate fires again only for something new (a new unread region, subagent, entry, or target fingerprint).
 
-Reporting terminates any subagent still running and closes the dossier. Then output the returned markdown verbatim as your answer. Add at most two sentences before it if the user asked a direct question it does not answer. Never restate findings in your own words, add findings the dossier lacks, or call a partial or stale Directive clean.
+Reporting terminates any subagent still running and closes the dossier. It returns the filed Directive and a marker line, `<directorate-directive seal="<seal id>" />`. End your answer with that exact line: The Directorate relays the filed Directive to your caller in its place, verbatim from its records, so do not output, restate, or summarize the Directive yourself. Write nothing before the marker unless the user asked a direct question the Directive does not answer; then add at most two sentences. Never add findings the dossier lacks, or call a partial or stale Directive clean.
 
-Done when the Directive is your answer.
+Done when your answer ends with the Directive's marker line.
 
 # Re-checks
 
@@ -180,7 +180,7 @@ The seal starts a clock: 20 minutes default, 30 code-quality, 60 full (a panel g
 
 - **normal (`WINDOW`):** work the states above.
 - **drain (`EVACUATION` — the last 20%, at least 6 minutes when the budget allows):** no new Auditors or Seats. Record what you know, route the highest-severity open entries to Compliance (still allowed), then report.
-- **locked (`LOCKDOWN`):** only `directorate_report`, `directorate_ledger_list`, and `directorate_note` remain. Call `directorate_report` and output it.
+- **locked (`LOCKDOWN`):** only `directorate_report`, `directorate_ledger_list`, and `directorate_note` remain. Call `directorate_report` and end your answer with its marker line.
 
 If you cannot report at lockdown, the review remains expired and unreported, with its committed evidence intact.
 

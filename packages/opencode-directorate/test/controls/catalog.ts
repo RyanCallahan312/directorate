@@ -1,3 +1,4 @@
+import { directiveRelay } from "./catalog/directive-relay.ts";
 import { dispatchAgents } from "./catalog/dispatch-agents.ts";
 import { dispatchSettlement } from "./catalog/dispatch-settlement.ts";
 import { host } from "./catalog/host.ts";
@@ -33,6 +34,7 @@ export const controls = [
   ...p1Coverage,
   ...dispatchAgents,
   ...dispatchSettlement,
+  ...directiveRelay,
   ...host,
   ...mailroom,
   ...records,
