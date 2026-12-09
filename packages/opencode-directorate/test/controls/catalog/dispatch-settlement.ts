@@ -1,12 +1,6 @@
 import { control } from "../control.ts";
 
-const lineageGuard = {
-  assertionId: "host-settles-only-its-own-runs",
-  caseId: "host-settlement-lineage",
-  file: "test/dispatch-services/dispatch-wait.test.ts",
-  title:
-    "directorate_wait never settles from the host a continuation, a reused session, or an execution that is not the run's own",
-};
+const SETTLEMENT_TABLE = "test/pure-platform/dispatch-host-settlement.ts";
 
 export const dispatchSettlement = [
   control({
@@ -38,7 +32,20 @@ export const dispatchSettlement = [
         replace: "          true",
       },
     ],
-    guards: [lineageGuard],
+    guards: [
+      {
+        assertionId: "follow-up-settles-from-its-own-events",
+        caseId: "host-settles-follow-up",
+        file: SETTLEMENT_TABLE,
+        title: "settledFromHostEnds a delivered follow-up",
+      },
+      {
+        assertionId: "shared-session-settles-from-its-own-events",
+        caseId: "host-settles-shared-session",
+        file: SETTLEMENT_TABLE,
+        title: "settledFromHostEnds a run whose session an earlier run used",
+      },
+    ],
     id: "HS2",
     mutation:
       "the host settles follow-ups and runs that share their session like fresh runs",
@@ -52,7 +59,14 @@ export const dispatchSettlement = [
         replace: "",
       },
     ],
-    guards: [lineageGuard],
+    guards: [
+      {
+        assertionId: "foreign-execution-is-not-its-run",
+        caseId: "host-settles-foreign-parent",
+        file: SETTLEMENT_TABLE,
+        title: "settledFromHostEnds an execution under another session",
+      },
+    ],
     id: "HS3",
     mutation:
       "the host settles a run from a session that is not a child of the review's owner",
@@ -66,7 +80,14 @@ export const dispatchSettlement = [
         replace: "DateTime.isLessThanOrEqualTo(busy, idle)",
       },
     ],
-    guards: [lineageGuard],
+    guards: [
+      {
+        assertionId: "same-millisecond-is-no-end",
+        caseId: "host-end-same-millisecond",
+        file: SETTLEMENT_TABLE,
+        title: "hostExecutionEnd an end in the millisecond of the last start",
+      },
+    ],
     id: "HS4",
     mutation:
       "a host end in the same millisecond as the last start counts as the session at rest",

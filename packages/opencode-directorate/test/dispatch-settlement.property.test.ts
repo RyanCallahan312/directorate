@@ -39,7 +39,6 @@ import {
   scenarios,
   TickStep,
   TraceStepSchema,
-  TurnStep,
 } from "./blackbox/dispatch-scenarios.ts";
 import type {
   EndingSchema,
@@ -1132,17 +1131,6 @@ test("a look at the host settles a fresh run whose end the plugin missed, but ne
           step: EndStep.make({ ending: "succeeded", session: "A" }),
         }),
       ];
-
-      // In one millisecond the host's record cannot tell an end from a start that follows it: no look settles it.
-      const sameMillisecond = yield* runScenario({
-        after: [],
-        before: [
-          TurnStep.make({ ending: "succeeded", session: "A", told: false }),
-          LookStep.make({}),
-        ],
-      });
-
-      assert.equal(statuses(sameMillisecond.rows)["c1"], "running @ses_a");
 
       const alone = yield* runScenario({
         after: [],

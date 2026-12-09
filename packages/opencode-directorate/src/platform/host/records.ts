@@ -111,7 +111,9 @@ export class HostExecutionEnd extends Schema.Class<
 
 // Invariant: a start may share the millisecond of the previous end, so only an end strictly after the last start
 // shows the session at rest; an interrupted execution may resume after a restart and is never an end here.
-export const hostExecutionEnd = (session: Session.Info) => {
+export const hostExecutionEnd = (
+  session: Pick<Session.Info, "outcome" | "parentID" | "time">
+) => {
   const { busy, idle } = session.time;
   const { outcome } = session;
 

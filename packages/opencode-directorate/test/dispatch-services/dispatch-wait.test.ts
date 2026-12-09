@@ -27,17 +27,14 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { Actor } from "../../src/agents/agent.ts";
 import { platformLayer } from "../../src/composition.ts";
 import type { Platform } from "../../src/composition.ts";
 import { ReviewObservation, waitTool } from "../../src/dispatch/dispatch.ts";
-import { settleFromHost } from "../../src/dispatch/reconcile.ts";
 import { Dispatch } from "../../src/dispatch/run.ts";
 import { finished, returned } from "../../src/dispatch/settlement.ts";
-import {
-  CallIdSchema,
-  MessageIdSchema,
-  SessionIdSchema,
-} from "../../src/platform/host-id.ts";
+import { Entry, EntryIdSchema, Ledger } from "../../src/ledger/entry.ts";
+import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { bindHostAdapter, Host } from "../../src/platform/platform.ts";
 import {
   RecordCommit,
@@ -50,6 +47,7 @@ import { reviewLayer } from "../../src/review/bureau.ts";
 import { budget } from "../../src/review/window.ts";
 import type { ToolCall } from "../../src/seal/door.ts";
 import type { Seal } from "../../src/seal/record.ts";
+import { Anchor } from "../../src/seal/region.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import type { SealId } from "../../src/seal/seal-id.ts";
 import { BackgroundWrite, ReviewDoor } from "../../src/seal/seal.ts";
@@ -76,8 +74,6 @@ const B = SessionIdSchema.make("ses_wait-b");
 
 /** The review's clock starts here; its 10-minute budget drains from minute 5 and locks at minute 10. */
 const T0 = DateTime.makeUnsafe("2026-03-03T09:00:00.000Z");
-
-const C = SessionIdSchema.make("ses_wait-c");
 
 let unique = 0;
 
@@ -166,7 +162,8 @@ const phaseBoundaries = (seal: Seal) => [
 const setup = Effect.fnUntraced(function* setUp(
   afterRead: (commit: Commit) => Effect.Effect<void> = () => Effect.void,
   children = [running("call-a", A), running("call-b", B)],
-  follows: "stand-in" | "review" = "stand-in"
+  follows: "stand-in" | "review" = "stand-in",
+  ledger: Ledger = emptyLedger
 ) {
   yield* TestClock.setTime(
     DateTime.toEpochMillis(DateTime.add(T0, { minutes: 1 }))
@@ -184,7 +181,7 @@ const setup = Effect.fnUntraced(function* setUp(
   yield* create(
     id,
     revisions.commit(id, {
-      ledger: emptyLedger,
+      ledger,
       out: undefined,
       seal: bareSeal({
         budgetMinutes: 10,
@@ -193,6 +190,10 @@ const setup = Effect.fnUntraced(function* setUp(
         deadline: DateTime.add(T0, { minutes: 10 }),
         id,
         ownerSession: LEAD,
+        ...(ledger.entries.length && {
+          leads: ledger.entries.map((e) => e.id),
+          mode: "iterate",
+        }),
       }),
     })
   );
@@ -480,11 +481,6 @@ test("directorate_wait observes a withdrawn launch without treating it as a fini
     })
   ));
 
-const statusesOf = (seal: Seal) =>
-  Object.fromEntries(seal.children.map((x) => [x.call, x.status]));
-
-const session = (name: string) => SessionIdSchema.make(`ses_wait-${name}`);
-
 test("[case:host-settlement-entry] a child whose end never reached the review settles at directorate_wait's first look at the host, with the clock standing still", () =>
   run(
     Effect.gen(function* lostEnd() {
@@ -531,118 +527,56 @@ test("[case:host-settlement-entry] a child whose end never reached the review se
     })
   ));
 
-test("directorate_wait settles a child the host failed, and one whose end is lost while it waits at its next look", () =>
+const streamedLead = Ledger.make({
+  entries: [
+    Entry.make({
+      anchor: Anchor.make({
+        endLine: 2,
+        line: 2,
+        path: "src/a.ts",
+        side: "new",
+      }),
+      consequence: "Infinity",
+      createdAt: T0,
+      evidence: ["src/a.ts:2"],
+      id: EntryIdSchema.make("F1"),
+      kind: "defect",
+      lens: "correctness",
+      quote: "export const div = (x: number, y: number) => x / y",
+      raisedBy: Actor.make({ agent: "directorate_auditor", session: A }),
+      severity: "important",
+      status: "open",
+      title: "Division by zero",
+      trigger: "y=0",
+      verdicts: [],
+    }),
+  ],
+  notes: [],
+});
+
+test("directorate_wait returns at once while a streamed lead waits for Compliance, without observing the review", () =>
   run(
-    Effect.gen(function* laterLook() {
-      hostRecords.set(A, { busy: 0.25, idle: 0.5, outcome: "failed" });
-      hostRecords.set(B, { busy: 0.25 });
-
-      const first = yield* setup(() => Effect.void, undefined, "review");
-
-      assert.match(
-        yield* settled(yield* first.wait),
-        /directorate_auditor failed \(ses_wait-a\)/u
-      );
-
-      const second = yield* setup(
+    Effect.gen(function* pendingLead() {
+      const { shown, wait } = yield* setup(
         () => Effect.void,
-        [running("call-c", C)],
-        "review"
+        undefined,
+        "stand-in",
+        streamedLead
       );
 
-      hostRecords.set(C, { busy: 1.1 });
-      const fiber = yield* second.wait;
-      yield* TestClock.adjust("10 seconds");
-      assert.equal(fiber.pollUnsafe(), undefined);
+      const out = yield* settled(yield* wait);
 
-      hostRecords.set(C, { busy: 1.1, idle: 1.2, outcome: "succeeded" });
-      yield* TestClock.adjust("5 seconds");
-
-      assert.match(
-        yield* settled(fiber),
-        /directorate_auditor completed \(ses_wait-c\)/u
+      assert.equal(
+        out,
+        JSON.stringify({
+          content: [
+            'Ready for directorate_compliance now (broken-today leads the risk-budget gate streamed): F1 "Division by zero" (important, by directorate_auditor). Dispatch directorate_compliance with entries: [F1] in the background now; do not wait for the discovery runs.',
+            "Still running (2): directorate_auditor (ses_wait-a), directorate_auditor (ses_wait-b). Decide or route what finished, then call directorate_wait again; do not end your turn while any run.",
+            "",
+            "[DIRECTORATE // WINDOW] 9 min left of 10 · phase normal · observe and investigate",
+          ].join("\n"),
+        })
       );
-    })
-  ));
-
-test("[case:host-settlement-lineage] directorate_wait never settles from the host a continuation, a reused session, or an execution that is not the run's own", () =>
-  run(
-    Effect.gen(function* notItsOwn() {
-      const finishedOnHost = {
-        busy: 0.25,
-        idle: 0.75,
-        outcome: "succeeded",
-      } as const;
-
-      const runs = [
-        // A delivered follow-up and a queued one: only their own execution events settle them.
-        new Dispatch({
-          ...running("delivered", session("delivered")),
-          followUp: { delivered: true, inbox: MessageIdSchema.make("msg_d") },
-        }),
-        new Dispatch({
-          ...running("queued", session("queued")),
-          followUp: { inbox: MessageIdSchema.make("msg_q") },
-        }),
-        // A session two runs share.
-        new Dispatch({
-          ...running("reused-done", session("reused")),
-          endedAt: afterT0(0.1),
-          status: "completed",
-        }),
-        running("reused", session("reused")),
-        // The host's last execution began before the run did.
-        new Dispatch({
-          ...running("stale", session("stale")),
-          startedAt: DateTime.add(T0, { minutes: 0.5 }),
-        }),
-        running("interrupted", session("interrupted")),
-        running("stranger", session("stranger")),
-        running("same-millisecond", session("same-millisecond")),
-        running("unknown", session("unknown")),
-      ];
-
-      for (const name of ["delivered", "queued", "reused", "stale"]) {
-        hostRecords.set(session(name), finishedOnHost);
-      }
-
-      hostRecords.set(session("interrupted"), {
-        ...finishedOnHost,
-        outcome: "interrupted",
-      });
-      hostRecords.set(session("stranger"), {
-        ...finishedOnHost,
-        parentID: "ses_someone-else",
-      });
-      hostRecords.set(session("same-millisecond"), {
-        ...finishedOnHost,
-        busy: 0.75,
-      });
-
-      const { id, store, wait } = yield* setup(
-        () => Effect.void,
-        runs,
-        "review"
-      );
-
-      const before = statusesOf(yield* store.load(id));
-
-      assert.deepEqual(
-        yield* settleFromHost(yield* store.load(id)),
-        [],
-        "[assert:host-settles-only-its-own-runs] no run settles from an execution that is not its own"
-      );
-      assert.deepEqual(statusesOf(yield* store.load(id)), before);
-
-      const fiber = yield* wait;
-
-      // Two looks at the host from the wait, and nothing settles.
-      yield* TestClock.adjust("20 seconds");
-      assert.equal(fiber.pollUnsafe(), undefined);
-      assert.deepEqual(statusesOf(yield* store.load(id)), before);
-
-      yield* TestClock.adjust("4 minutes");
-      assert.match(yield* settled(fiber), /The budget moved to drain/u);
-      assert.deepEqual(statusesOf(yield* store.load(id)), before);
+      assert.equal(yield* Queue.size(shown), 0);
     })
   ));

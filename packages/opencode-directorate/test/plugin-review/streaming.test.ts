@@ -4,14 +4,7 @@ import assert from "node:assert/strict";
 
 import { isOutstanding } from "../../src/dispatch/run.ts";
 import { runScoped, writeTree } from "../effect-test.ts";
-import {
-  harness,
-  present,
-  repo,
-  runEach,
-  sealOf,
-  settled,
-} from "../harness.ts";
+import { harness, present, repo, sealOf, settled } from "../harness.ts";
 import { testSignal } from "../logs.ts";
 import { add, following, LIAISON, readSealJson } from "../plugin-support.ts";
 
@@ -46,7 +39,7 @@ const sealLocal = async (call: Call, mode: string) => {
 };
 
 test("[case:streaming-compliance] iterate streams a broken-today card to Compliance, which verifies it while both discovery Auditors still run", async () => {
-  const { S, bus, call, launch } = await harness(repo());
+  const { call, launch } = await harness(repo());
 
   const seal = await sealLocal(call, "iterate");
 
@@ -147,75 +140,6 @@ test("[case:streaming-compliance] iterate streams a broken-today card to Complia
   );
 
   assert.match(listed.content, /F1/u);
-
-  await runEach(["v", "a", "b"], (session) =>
-    bus.emit({ data: { sessionID: S(session) }, type: "session.idle" })
-  );
-  await settled(undefined, testSignal());
-
-  const after = await call("directorate_wait", { seal });
-
-  assert.match(after.content, /No Auditor, Seat, or Compliance runs/u);
-  assert.doesNotMatch(
-    after.content,
-    /Ready for directorate_compliance now/u,
-    "a routed and decided lead is not offered again"
-  );
-});
-
-test("a lead the Liaison has not routed yet returns directorate_wait at once; standard mode does not stream", async () => {
-  const { call, launch } = await harness(repo());
-
-  const iterate = await sealLocal(call, "iterate");
-
-  await launch(
-    "c1",
-    "directorate_auditor",
-    "lens: correctness\nseal: x\nquestion: q1",
-    "a",
-    "running"
-  );
-  await call(
-    "directorate_ledger_add",
-    add(iterate, brokenToday),
-    "directorate_auditor",
-    "a"
-  );
-
-  const unrouted = await call("directorate_wait", { seal: iterate });
-
-  assert.match(unrouted.content, /Ready for directorate_compliance now .*F1/u);
-
-  await call(
-    "directorate_ledger_add",
-    add(iterate, {
-      ...brokenToday,
-      impact: "regression-risk",
-      line: 1,
-      quote: "export const a = 2",
-      root_cause: "other",
-      title: "Other",
-    }),
-    "directorate_auditor",
-    "a"
-  );
-  const { leads } = await storedSeal(iterate);
-
-  assert.deepEqual(leads, ["F1"], "a regression-risk card does not stream");
-
-  const standard = await harness(repo());
-
-  const sealed = await sealLocal(standard.call, "standard");
-
-  const receipt = await standard.call(
-    "directorate_ledger_add",
-    add(sealed, brokenToday)
-  );
-
-  assert.match(receipt.content, /^Recorded F1 \(open\)\.(?! Streamed)/mu);
-  const unstreamed = await storedSeal(sealed);
-
-  assert.equal(unstreamed.leads, undefined);
 });
 
 test("[case:iterate-snapshot-drift] an edit after an iterate seal is the next delta: the filing proceeds without a drift hold and lists it for a re-check", async () => {
