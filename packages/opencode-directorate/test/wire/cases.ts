@@ -41,7 +41,7 @@ type CanonicalOutput = "writer" | "reader";
 
 /** Optional fields newer than the pinned release, which its reader drops when it rewrites a candidate seal. */
 const unreleasedRegionFields = ["inherited"];
-const unreleasedRootFields = Array.of<string>();
+const unreleasedRootFields = ["delta"];
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json);
 

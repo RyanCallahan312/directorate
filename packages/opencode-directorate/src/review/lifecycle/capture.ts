@@ -14,7 +14,12 @@ import {
 import { Window } from "#review/window.ts";
 import { Seal } from "#seal/record.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
-import { capture, resolveEnds, retryCaptureOnDrift } from "#seal/seal.ts";
+import {
+  capture,
+  resolveEnds,
+  retryCaptureOnDrift,
+  withDeltaNode,
+} from "#seal/seal.ts";
 import { Target } from "#seal/target.ts";
 
 export const sealId = Effect.fnUntraced(function* sealId(
@@ -69,7 +74,7 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
       attempt: Effect.gen(function* attempt() {
         const ends = yield* resolveEnds(top, Target.make(input.target));
 
-        const seal = yield* capture(
+        const captured = yield* capture(
           Seal.open(
             {
               baseSha: ends.baseSha,
@@ -91,6 +96,8 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
           ends.scope,
           beforeCapture
         );
+
+        const seal = yield* withDeltaNode(captured);
 
         return { ledger: emptyLedger, out: seal, seal };
       }).pipe(

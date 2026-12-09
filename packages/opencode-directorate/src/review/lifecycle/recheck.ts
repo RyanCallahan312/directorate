@@ -21,6 +21,7 @@ import { hostDirectory, sealId } from "#review/lifecycle/capture.ts";
 import { recheckMinutes } from "#review/request.ts";
 import { Window } from "#review/window.ts";
 import { carryMarks } from "#seal/coverage.ts";
+import { FileDelta } from "#seal/graph.ts";
 import { Seal } from "#seal/record.ts";
 import { Changes, isBaseSide, isSealedSide } from "#seal/region.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
@@ -29,10 +30,12 @@ import {
   changedBetween,
   currentFingerprint,
   depsOf,
+  fileDelta,
   inDependencyDir,
   readable,
   resolveEnds,
   retryCaptureOnDrift,
+  withDeltaNode,
 } from "#seal/seal.ts";
 import {
   isAdvanced,
@@ -118,6 +121,7 @@ const RecheckSeedSchema = Schema.Struct({
 
 const RecheckEvidenceSchema = Schema.Struct({
   ...CaptureEvidenceSchema.fields,
+  cache: FileDelta,
   liveDependencies: Schema.Array(Schema.String),
   parity: ParitySchema,
   seal: Seal,
@@ -302,6 +306,7 @@ const finishRecheck = (
     ledger,
     out: {
       advanced: isAdvanced(evidence.parity),
+      cache: evidence.cache,
       files: changes.listed,
       kept: carried.flatMap((c) => (c.kept ? [c.entry.id] : [])),
       ledger,
@@ -329,7 +334,7 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
     ? yield* explicitRecheckEnds(prior, input.target)
     : yield* resolveRecheckEnds(prior);
 
-  const captured = yield* capture(
+  const sealed = yield* capture(
     Seal.open(
       {
         ...ends,
@@ -347,10 +352,20 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
     beforeCapture
   );
 
-  const changes = yield* changedBetween(prior, captured);
+  const captured = yield* withDeltaNode(sealed, prior);
+  const cache = yield* fileDelta(captured, prior);
+  const listed = yield* changedBetween(prior, captured);
   const seal = carryMarks(captured, prior, (region) => region.isRead);
 
+  const changes = Changes.make({
+    ...listed,
+    files: [
+      ...new Set([...listed.files, ...cache.fresh, ...cache.dropped]),
+    ].toSorted(),
+  });
+
   return finishRecheck(prior, input.ledger, {
+    cache,
     captured,
     changes,
     liveDependencies: yield* installedDependenciesNeedingRecheck(

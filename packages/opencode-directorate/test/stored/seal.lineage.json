@@ -50,6 +50,19 @@
   "deleted": [
     "src/removed.ts"
   ],
+  "delta": {
+    "baseSha": "1111111111111111111111111111111111111111",
+    "depth": 1,
+    "files": {
+      "src/added.ts": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "src/modified.ts": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "headSha": "3333333333333333333333333333333333333333",
+    "id": "directorate-20260101000000-c0c0c0",
+    "parent": "directorate-20251231000000-eeeeee",
+    "postImage": "worktree",
+    "root": "directorate-20251231000000-eeeeee"
+  },
   "description": "branch feature against main",
   "directive": {
     "reasons": [

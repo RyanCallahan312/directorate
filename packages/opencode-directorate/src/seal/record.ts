@@ -6,6 +6,8 @@ import { Gates, Protocol } from "#report/directive.ts";
 import { Custody } from "#review/custody.ts";
 import { ModeSchema } from "#review/request.ts";
 import { StoredWindow, Window, windowCheck } from "#review/window.ts";
+import { DiffGraphLineage } from "#seal/graph.ts";
+import type { DeltaNode } from "#seal/graph.ts";
 import { FileEntry, Region } from "#seal/region.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
 import { isCommitImage, PostImageSchema, Target } from "#seal/target.ts";
@@ -44,6 +46,7 @@ class Containment extends Schema.Class<
   sortedFields({
     ...Pins.fields,
     ...Captured.fields,
+    ...DiffGraphLineage.fields,
     gen: Count,
     refreshes: Count,
   })
@@ -54,6 +57,10 @@ class Containment extends Schema.Class<
 
   withRegions(regions: readonly Region[]) {
     return Containment.make({ ...this, regions });
+  }
+
+  withDelta(delta: DeltaNode) {
+    return Containment.make({ ...this, delta });
   }
 }
 

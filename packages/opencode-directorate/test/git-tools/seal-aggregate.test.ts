@@ -6,11 +6,20 @@ import { DateTime, Schema, SchemaIssue } from "effect";
 import { Gates } from "../../src/report/directive.ts";
 import { SealInputSchema } from "../../src/review/binding/protocol.ts";
 import { Custody } from "../../src/review/custody.ts";
+import {
+  ContentHashSchema,
+  DeltaNode,
+  FileDelta,
+} from "../../src/seal/graph.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { Target, TargetKindSchema } from "../../src/seal/target.ts";
 
 const fixture = await Bun.file(
   new URL("../stored/seal.json", import.meta.url)
+).text();
+
+const lineageFixture = await Bun.file(
+  new URL("../stored/seal.lineage.json", import.meta.url)
 ).text();
 
 const decodeSeal = Schema.decodeUnknownSync(SealJson);
@@ -137,4 +146,61 @@ test("stored Target keeps legacy optional keys distinct from the model's missing
       [kind === "paths", kind === "commit", kind === "pr", kind === "range"]
     );
   }
+});
+
+test("a seal's lineage node survives every field-group rebuild and the stored codec, and stays optional for legacy records", () => {
+  const seal = decodeSeal(lineageFixture);
+  const node = seal.delta;
+
+  assert.ok(node);
+  assert.equal(seal.withContainment(seal.containment).delta, node);
+  assert.equal(
+    seal.withContainment(seal.containment.withRegions(seal.regions)).delta,
+    node
+  );
+  assert.equal(seal.withWindow(seal.window).delta, node);
+  assert.equal(seal.withCustody({ pid: 1 }).delta, node);
+  assert.equal(seal.withProtocol({}).delta, node);
+  assert.equal(seal.withDispatches([]).delta, node);
+  assert.deepEqual(decodeSeal(encodeSeal(seal)).delta, node);
+
+  const { delta, ...legacy } = JSON.parse(lineageFixture);
+
+  assert.ok(delta);
+  assert.equal(decodeSeal(JSON.stringify(legacy)).delta, undefined);
+});
+
+const hash = (c: string) => ContentHashSchema.make(c.repeat(64));
+
+test("a lineage node's file delta caches equal hashes, reads changed or new files fresh, and lists files that left the change", () => {
+  const prior = decodeSeal(lineageFixture).delta;
+
+  assert.ok(prior);
+
+  const node = DeltaNode.make({
+    ...prior,
+    files: {
+      "src/added.ts": hash("a"),
+      "src/modified.ts": hash("c"),
+      "src/new.ts": hash("d"),
+    },
+  });
+
+  assert.deepEqual(
+    node.deltaFrom(
+      DeltaNode.make({
+        ...prior,
+        files: { ...prior.files, "src/gone.ts": hash("e") },
+      })
+    ),
+    FileDelta.make({
+      cached: ["src/added.ts"],
+      dropped: ["src/gone.ts"],
+      fresh: ["src/modified.ts", "src/new.ts"],
+    })
+  );
+  assert.deepEqual(node.deltaFrom(prior).fresh, [
+    "src/modified.ts",
+    "src/new.ts",
+  ]);
 });

@@ -86,6 +86,7 @@ export const recheckSummary = (
       : undefined,
     lensesOffLine(r.seal),
     "",
+    `Fingerprint cache: ${r.cache.cached.length} file${r.cache.cached.length === 1 ? "" : "s"} unchanged since the earlier review, ${r.cache.fresh.length} changed or new${r.cache.dropped.length ? `, ${r.cache.dropped.length} no longer in the change` : ""}.`,
     r.files.length
       ? `Changed since the earlier review: ${r.files.join(", ")}`
       : "Nothing changed since the earlier review: its findings stand unless a change elsewhere fixes one.",
