@@ -1,6 +1,7 @@
 import { DateTime } from "effect";
 import type { Stream } from "effect";
 
+import { Compliance } from "#agents/agent.ts";
 import type { ReviewObservation } from "#dispatch/ports.ts";
 import {
   dispatchName,
@@ -8,7 +9,9 @@ import {
   perSession,
 } from "#dispatch/run.ts";
 import type { Dispatch } from "#dispatch/run.ts";
-import type { Ledger } from "#ledger/entry.ts";
+import { currentSeverity } from "#ledger/decide.ts";
+import { entryIdsIn } from "#ledger/entry.ts";
+import type { Entry, Ledger } from "#ledger/entry.ts";
 import { isLocked } from "#review/window.ts";
 import type { Phase } from "#review/window.ts";
 import type { Seal } from "#seal/record.ts";
@@ -24,14 +27,48 @@ export const finishedSince = (waiting: readonly Dispatch[], seal: Seal) => {
   );
 };
 
+const routedToCompliance = (seal: Seal) =>
+  new Set(
+    seal.children.flatMap((c) =>
+      Compliance.is(c.agent) ? entryIdsIn(c.prompt) : []
+    )
+  );
+
+/** Streamed leads still open and named in no Compliance run: ready for verification now. */
+export const unroutedLeads = (seal: Seal, ledger: Ledger) => {
+  const routed = routedToCompliance(seal);
+
+  return (seal.leads ?? []).flatMap((id) => {
+    const entry = ledger.entries.find((e) => e.id === id);
+
+    return entry?.isOpen && !routed.has(id) ? [entry] : [];
+  });
+};
+
+const streamedSince = (start: Seal, seal: Seal) =>
+  (seal.leads?.length ?? 0) > (start.leads?.length ?? 0);
+
 export const isWaitReady = (
+  start: Seal,
   waiting: readonly Dispatch[],
   phase: Phase,
   seen: Stream.Success<ReturnType<ReviewObservation["Service"]["observe"]>>
 ) =>
   seen.seal.reportedAt !== undefined ||
   seen.phase !== phase ||
+  streamedSince(start, seen.seal) ||
   finishedSince(waiting, seen.seal).length > 0;
+
+/** Tells the Liaison to verify streamed leads now, while discovery runs continue. */
+export const readyLeadsLine = (leads: readonly Entry[]) =>
+  `Ready for ${Compliance.id} now (broken-today leads the risk-budget gate streamed): ${leads
+    .map(
+      (e) =>
+        `${e.id} "${e.title}" (${currentSeverity(e)}, by ${e.raisedBy.agent})`
+    )
+    .join(
+      "; "
+    )}. Dispatch ${Compliance.id} with entries: [${leads.map((e) => e.id).join(", ")}] in the background now; do not wait for the discovery runs.`;
 
 const recordedInRound = (ledger: Ledger, run: Dispatch) => {
   const since = (at: DateTime.Utc) =>
@@ -67,6 +104,7 @@ export const waitSummary = (
   phaseNow: Phase
 ) => {
   const still = perSession(outstandingDispatches(seal));
+  const ready = unroutedLeads(seal, ledger);
 
   const lines = perSession(finished).map(
     (x) =>
@@ -80,6 +118,10 @@ export const waitSummary = (
       lines.push(
         `The budget moved to ${phaseNow}; follow the budget line below.`
       );
+    }
+
+    if (ready.length) {
+      lines.push(readyLeadsLine(ready));
     }
 
     lines.push(

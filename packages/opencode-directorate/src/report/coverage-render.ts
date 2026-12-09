@@ -124,8 +124,12 @@ export const outsideContainment = (
   }
 
   if (seal.staleFiles?.length) {
+    const files = seal.staleFiles.map((f) => `\`${f}\``).join(", ");
+
     nr.push(
-      `- Containment drift (changed after sealing and not re-verified): ${seal.staleFiles.map((f) => `\`${f}\``).join(", ")}`
+      seal.queuesDriftAsDelta
+        ? `- Next delta (edited after this snapshot was sealed; a re-check reads them fresh): ${files}`
+        : `- Containment drift (changed after sealing and not re-verified): ${files}`
     );
   }
 

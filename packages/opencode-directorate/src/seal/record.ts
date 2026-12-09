@@ -1,11 +1,12 @@
 import { Schema } from "effect";
 
 import { Dispatch } from "#dispatch/run.ts";
+import { StreamedLeads } from "#ledger/leads.ts";
 import { Count, sortedFields } from "#platform/stored.ts";
 import { Gates, Protocol } from "#report/directive.ts";
 import { Intent } from "#review/brief.ts";
 import { Custody } from "#review/custody.ts";
-import { ModeSchema } from "#review/request.ts";
+import { isIterate, ModeSchema } from "#review/request.ts";
 import { StoredWindow, Window, windowCheck } from "#review/window.ts";
 import { DiffGraphLineage } from "#seal/graph.ts";
 import type { DeltaNode } from "#seal/graph.ts";
@@ -75,6 +76,7 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
       ...Custody.fields,
       ...Protocol.fields,
       ...Intent.fields,
+      ...StreamedLeads.fields,
       children: list(Dispatch),
       ship: opt(Schema.String),
     })
@@ -104,6 +106,14 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
 
   get pinsCommit() {
     return isCommitImage(this.postImage);
+  }
+
+  /**
+   * Invariant: an iterate review reads the immutable snapshot its lineage node pinned, so an edit after sealing is
+   * the next node's delta: filing records it for a re-check to read fresh, without a drift hold.
+   */
+  get queuesDriftAsDelta() {
+    return isIterate(this.mode) && this.delta !== undefined;
   }
 
   get awaitsIntent() {
@@ -145,6 +155,10 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
 
   withIntent(intent: typeof Intent.Type) {
     return new Seal({ ...this, ...intent });
+  }
+
+  withLeads(leads: typeof StreamedLeads.Type) {
+    return new Seal({ ...this, ...leads });
   }
 
   withDispatches(children: readonly Dispatch[]) {

@@ -2,6 +2,7 @@ import { Match, Schema } from "effect";
 
 import {
   EntryIdSchema,
+  isBrokenToday,
   isHypothetical,
   isMaintainability,
   Verdict,
@@ -32,6 +33,29 @@ const KEEPS_BELOW_BAR = Schema.Record(ModeSchema, BarSchema).make({
   iterate: { hypothetical: false, maintainability: false },
   standard: { hypothetical: false, maintainability: true },
 });
+
+/** Modes whose gate streams a verdict-bearing candidate to Compliance before discovery ends. */
+const STREAMS_COMPLIANCE = Schema.Record(ModeSchema, Schema.Boolean).make({
+  "deep-audit": false,
+  iterate: true,
+  standard: false,
+});
+
+const isVerify = GateDecisionSchema.isAnyOf(["Verify"]);
+
+/**
+ * Whether the gate streams a candidate to Compliance the moment it is filed: a broken-today risk card bound for
+ * verification, in a mode that streams.
+ */
+export const streamsToCompliance = (
+  mode: Mode,
+  candidate: Entry,
+  decision: GateDecision
+) =>
+  STREAMS_COMPLIANCE[mode] &&
+  isVerify(decision) &&
+  candidate.risk !== undefined &&
+  isBrokenToday(candidate.risk.impact);
 
 const sameRoot = (candidate: Entry, key: string) => (e: Entry) =>
   !e.isRefuted &&

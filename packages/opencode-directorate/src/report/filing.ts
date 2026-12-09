@@ -223,7 +223,7 @@ export const registerReport = Effect.fnUntraced(function* registerReport() {
   ) => {
     tool({
       description:
-        "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become findings. Once filed, it returns the Directive and the marker line to end your answer with; the Directorate relays the Directive to your caller in its place.",
+        "Issue the final Directorate Directive. Protocol gates push back once for each new gap (unread regions, missing Seats, subagents still running, containment drift, unverified entries); calling again proceeds and records the gap. Renders the directive from the dossier: only verified entries become Verdict Findings, and entries the risk-budget gate routed past Compliance render as capped Advisory Notes that never set the verdict. Once filed, it returns the Directive and the marker line to end your answer with; the Directorate relays the Directive to your caller in its place.",
       *execute(input, c, name) {
         const sealId = yield* sealIdOf(input.seal, "door");
 

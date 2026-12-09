@@ -48,6 +48,10 @@ export const ImpactClassSchema = Schema.Literals([
   "maintainability",
 ]);
 
+export const isBrokenToday = Schema.is(
+  ImpactClassSchema.pick(["broken-today"])
+);
+
 export const isMaintainability = Schema.is(
   ImpactClassSchema.pick(["maintainability"])
 );

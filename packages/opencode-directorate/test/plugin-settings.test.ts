@@ -841,3 +841,65 @@ test(
     assert.ok(content.includes(`×${PANEL_BUDGET_FACTOR} for panels`));
   })
 );
+
+test(
+  "[case:v2-settings-ui-migration] a pre-V2 directorate.json migrates before the TUI wizard opens, which offers only V2 modes, and its saved iterate default seals the next review",
+  scopedTest(function* migratesThroughTheWizard() {
+    yield* writeText(
+      globalSettings,
+      '{"budget_minutes":{"code-quality":15,"full":45},"mode":"code-quality"}\n'
+    );
+
+    const dir = repo();
+    const h = yield* Effect.promise(() => harness(dir));
+
+    const t = tui(h.client, dir, [
+      pick("Global Charter"),
+      (d) => {
+        const described = Object.fromEntries(
+          (d.options ?? []).map((o) => [o.title, o.description])
+        );
+
+        assert.equal(described["Default mode"], "standard");
+        assert.equal(
+          described["Time budgets"],
+          "iterate 10 · standard 15 · deep-audit 45 min",
+          "legacy budgets reach the wizard under their V2 modes"
+        );
+
+        return pick("Default mode")(d);
+      },
+      (d) => {
+        assert.deepEqual(
+          (d.options ?? [])
+            .map((o) => o.title)
+            .filter((title) => !/unset|inherit/iu.test(title)),
+          ["iterate", "standard", "deep-audit"],
+          "[assert:wizard-offers-v2-modes] the mode picker offers only V2 modes"
+        );
+
+        return pick("iterate")(d);
+      },
+      pick("Save"),
+    ]);
+
+    yield* Effect.promise(t.run);
+    assert.equal(t.left(), 0);
+    assert.deepEqual(t.alerts, []);
+    assert.deepEqual(JSON.parse(yield* readText(globalSettings)), {
+      budget_minutes: { "deep-audit": 45, standard: 15 },
+      mode: "iterate",
+    });
+
+    const { content } = yield* Effect.promise(() =>
+      h.call("directorate_seal", { target: { kind: "local" } })
+    );
+
+    const sealed = yield* readText(`${state}/${sealOf(content)}/seal.json`);
+
+    const { budgetMinutes, mode } = Schema.decodeSync(SealJson)(sealed);
+
+    assert.equal(mode, "iterate");
+    assert.equal(budgetMinutes, DEFAULT_BUDGET.iterate);
+  })
+);

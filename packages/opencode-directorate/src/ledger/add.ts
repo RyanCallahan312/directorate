@@ -13,10 +13,12 @@ import {
   SeveritySchema,
   TriggerRealismSchema,
 } from "#ledger/entry.ts";
+import { streamedLead } from "#ledger/leads.ts";
 import {
   admitCandidate,
   GateDecisionSchema,
   riskGate,
+  streamsToCompliance,
 } from "#ledger/risk-gate.ts";
 import type { DefineLedgerTool } from "#ledger/tools.ts";
 import {
@@ -144,14 +146,21 @@ const riskCard = (input: typeof AddInput.Type) => {
       });
 };
 
-const recordedLine = (entry: Entry, decision: typeof GateDecisionSchema.Type) =>
+const recordedLine = (
+  entry: Entry,
+  decision: typeof GateDecisionSchema.Type,
+  streamed: boolean
+) =>
   GateDecisionSchema.match(decision, {
     Advise: ({ reason }) =>
       `Recorded ${entry.id} (open, advisory: ${reason}). It renders as an Advisory Note and needs no Compliance decision.`,
     Drop: () => "",
     Merge: ({ of }) =>
       `Recorded ${entry.id} as a duplicate of ${of} (same file, anchor, and root cause); deciding ${of} decides it.`,
-    Verify: () => `Recorded ${entry.id} (open).`,
+    Verify: () =>
+      streamed
+        ? `Recorded ${entry.id} (open). Streamed to Compliance as a broken-today lead: it is verified while you keep investigating.`
+        : `Recorded ${entry.id} (open).`,
   });
 
 const candidateAnchor = Effect.fnUntraced(function* candidateAnchor(
@@ -227,6 +236,8 @@ const executeLedgerAdd = function* executeLedgerAdd(
           });
         }
 
+        const streamed = streamsToCompliance(seal.mode, entry, decision);
+
         const moved =
           verifiedAnchor.line === input.line
             ? ""
@@ -234,9 +245,12 @@ const executeLedgerAdd = function* executeLedgerAdd(
 
         return {
           ledger: admitCandidate(ledger, entry, decision),
+          ...(streamed && {
+            seal: seal.withLeads(streamedLead(seal, entry.id)),
+          }),
           out: yield* withBudgetFooter(
             seal,
-            `${recordedLine(entry, decision)}${moved}${near.length ? ` Nearby entries: ${near.map((e) => `${e.id} "${e.title}" (${e.status})`).join("; ")}. If it is the same root cause, say so in your handoff.` : ""}`,
+            `${recordedLine(entry, decision, streamed)}${moved}${near.length ? ` Nearby entries: ${near.map((e) => `${e.id} "${e.title}" (${e.status})`).join("; ")}. If it is the same root cause, say so in your handoff.` : ""}`,
             by
           ),
         };

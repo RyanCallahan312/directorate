@@ -12,6 +12,8 @@ export const ModeSchema = Schema.Literals([
 
 export type Mode = typeof ModeSchema.Type;
 
+export const isIterate = Schema.is(ModeSchema.pick(["iterate"]));
+
 export const DEFAULT_MODE = ModeSchema.make("standard");
 
 export const DEFAULT_BUDGET = Schema.Record(ModeSchema, Schema.Finite).make({

@@ -19,6 +19,7 @@ import {
   admitCandidate,
   GateDecisionSchema,
   riskGate,
+  streamsToCompliance,
 } from "../../src/ledger/risk-gate.ts";
 import type { GateDecision } from "../../src/ledger/risk-gate.ts";
 import { SessionIdSchema } from "../../src/platform/host-id.ts";
@@ -322,4 +323,45 @@ test("risk gate: advised entries skip Compliance, render as unverified Advisory 
     /raised by directorate_auditor, routed past Compliance by its risk card$/mu
   );
   assert.doesNotMatch(md, /### Unverified Leads/u);
+});
+
+test("risk gate: only iterate streams, and only a broken-today card bound for Compliance", () => {
+  const streamed = ModeSchema.literals.flatMap((mode) =>
+    ImpactClassSchema.literals.flatMap((impact) =>
+      TriggerRealismSchema.literals.flatMap((realism) => {
+        const entry = candidate("F1", card(impact, realism));
+
+        return streamsToCompliance(mode, entry, riskGate(mode, empty, entry))
+          ? [`${mode}:${impact}:${realism}`]
+          : [];
+      })
+    )
+  );
+
+  assert.deepEqual(streamed, [
+    "iterate:broken-today:proven-caller",
+    "iterate:broken-today:boundary-input",
+  ]);
+
+  const uncarded = candidate("F2", undefined);
+
+  assert.equal(
+    streamsToCompliance(
+      "iterate",
+      uncarded,
+      riskGate("iterate", empty, uncarded)
+    ),
+    false,
+    "a candidate without a risk card is verified, not streamed"
+  );
+
+  const root = candidate("F3", card("broken-today", "proven-caller", "same"));
+  const twin = candidate("F4", card("broken-today", "proven-caller", "same"));
+  const filed = admitCandidate(empty, root, riskGate("iterate", empty, root));
+
+  assert.equal(
+    streamsToCompliance("iterate", twin, riskGate("iterate", filed, twin)),
+    false,
+    "a merged duplicate is settled by its root's decision, not streamed again"
+  );
 });
