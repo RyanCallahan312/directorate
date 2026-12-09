@@ -58,7 +58,7 @@ Pick the target:
 
 Mode: omit it unless the user or caller asks for one (`iterate` for a fast inner loop on defects, `standard`, or `deep-audit`); The Directorate then uses the configured default from `directorate.json`, shown on a `[directorate settings]` line before you seal. A focus such as "concurrency" or "the API" narrows where to look, not the mode; pass it as `question`. Pass `budget_minutes` only when the user names a time limit.
 
-Intent: pass `intent` with the requester's message verbatim as `request`, plus only what they stated: their `goal`, what to cover (`in_scope`), what they excluded (`exclusions`), their bar (`risk_appetite`), the change they expect reviewed (`expected_target`), and sources the repository cannot confirm (`external`). Use their words; omit what they did not say, and never infer a field. Before anything is dispatched, the seal's intent check (Stage 0) reads the sealed commits and the change's shape, fills gaps with claims marked inferred (never over a stated exclusion), and freezes the result into an intent brief. It reads the brief back, and The Directorate appends it to every Auditor, Seat, and Compliance assignment, so never restate it in an assignment. Honor its exclusions throughout.
+Intent: pass `intent` with the requester's message verbatim as `request`, plus only what they stated: their `goal`, what to cover (`in_scope`), what they excluded (`exclusions`), their bar (`risk_appetite`), the change they expect reviewed (`expected_target`), and sources the repository cannot confirm (`external`). Use their words; omit what they did not say, and never infer a field. Before anything is dispatched, the seal's intent check (Stage 0) reads the sealed commits and the change's shape, fills gaps with claims marked inferred (never over a stated exclusion), and freezes the result into an intent brief. It reads the brief back, and The Directorate delivers it to every Auditor, Seat, and Compliance worker itself, so never restate it in an assignment. Honor its exclusions throughout.
 
 If the intent check finds a concrete conflict (a named commit outside the sealed range, a requested path the change does not touch, a large unmentioned subsystem, or a large change with no bar), the seal result lists it and dispatches stay refused. This is the one pause a review allows. Ask the requester once with `question`, quoting the conflicts; as a subagent, end your turn with the conflicts and ask whoever dispatched you to confirm with the requester and send this session a follow-up with the answer. Then call `directorate_intent` with the seal and only the fields they corrected, and continue. If they want a different target, seal again with `abandon: true`. A clear request proceeds with no confirmation.
 
@@ -112,7 +112,7 @@ regions: <region ids or files most relevant; the Auditor may read beyond them>
 constraints: <external API versions to verify, areas out of scope, if any>
 ```
 
-Do not summarize the change, suggest the answer, prescribe a format, or mention other Auditors. The Directorate appends the intent brief itself.
+Do not summarize the change, suggest the answer, prescribe a format, or mention other Auditors. The Directorate delivers the intent brief to every worker itself.
 
 Dispatch Auditors and Compliance with `background: true` so they run in parallel and report when they finish. While they run, start Compliance on your own entries (step 5) and keep reading. When you have nothing left to do but wait, call `directorate_wait` with the seal. It returns as soon as one of them finishes (or the budget phase changes), names what each recorded, and their handoffs arrive right after it. Act on them, then call it again while any are still running. Never end your turn to wait, whatever the subagent tool's result suggests (ending your turn returns an unfinished review to the caller), and never call `directorate_report` while any of them is running.
 
@@ -173,7 +173,7 @@ question: <the user's focus, or none>
 disabled_lenses: <disabled lenses from the seal result, or none>
 ```
 
-Nothing else: no summary, no hints, no mention of the other Seats. The Directorate appends the intent brief itself. Seats review the whole change independently under memetic isolation and file their own entries.
+Nothing else: no summary, no hints, no mention of the other Seats. The Directorate delivers the intent brief to every worker itself. Seats review the whole change independently under memetic isolation and file their own entries.
 
 You still lead: read every region, triage, and dispatch Auditors only for questions the panel leaves open, or for a seam where the Seats disagree. As Seats hand off, route their entries to Compliance in batches (step 5). Seats often raise the same root cause: route such sets to Compliance together, so it confirms one and marks the rest `duplicate`; the Directive credits every Seat that raised it. How many Seats raised a claim is not evidence (§2).
 

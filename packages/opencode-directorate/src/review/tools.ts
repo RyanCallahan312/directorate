@@ -98,7 +98,7 @@ const intentTool = (tool: DefineTool<ReviewDoor>) => {
               out: yield* withBudgetFooter(
                 next,
                 brief
-                  ? `Intent confirmed; dispatches are open. The Directorate appends this brief to every Auditor, Seat, and Compliance assignment:\n\n${briefBlock(brief)}`
+                  ? `Intent confirmed; dispatches are open. The Directorate delivers this brief to every Auditor, Seat, and Compliance worker:\n\n${briefBlock(brief)}`
                   : "Intent confirmed; dispatches are open. No intent was stated, so assignments carry no brief.",
                 actor
               ),

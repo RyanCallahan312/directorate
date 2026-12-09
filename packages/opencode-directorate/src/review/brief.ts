@@ -246,7 +246,7 @@ const briefRows = (brief: IntentBrief) =>
 
 export const BRIEF_HEADING = "[intent brief · read-only · frozen at sealing]";
 
-/** The block The Directorate appends to every worker assignment: the brief alone, never the dossier. */
+/** The brief as every worker receives it: the brief alone, never the dossier. */
 export const briefBlock = (brief: IntentBrief) =>
   [
     BRIEF_HEADING,

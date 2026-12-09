@@ -20,7 +20,7 @@ const briefLines = (seal: Seal) =>
       ? [
           "",
           briefBlock(seal.brief),
-          "The Directorate appends this brief to every Auditor, Seat, and Compliance assignment; do not restate it.",
+          "The Directorate delivers this brief to every Auditor, Seat, and Compliance worker itself; do not restate it.",
         ].join("\n")
       : undefined,
     seal.intentGate?.awaiting ? `\n${gateNotice(seal.intentGate)}` : undefined,
