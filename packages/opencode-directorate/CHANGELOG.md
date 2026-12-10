@@ -1,5 +1,11 @@
 # @rc312/opencode-directorate
 
+## 0.4.2
+
+### Patch Changes
+
+- Support OpenCode 2.5.1 and its matching plugin and schema packages.
+
 ## 0.4.1
 
 ### Patch Changes
