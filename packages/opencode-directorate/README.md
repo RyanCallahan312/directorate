@@ -72,6 +72,10 @@ Run `/directorate-export` (optionally with a seal ID or filter like `everything 
 
 Retained reviews expire after 31 days; exported ZIPs are kept separately. **Exports are unredacted** (they include raw code snapshots, prompts, and transcripts)—inspect before sharing.
 
+### From Codex
+
+The Codex CLI, the Codex IDE extension, and Codex in the ChatGPT desktop app run the same review through [`@rc312/codex-directorate`](https://github.com/RyanCallahan312/directorate/tree/main/packages/codex-directorate#readme). It is an MCP server whose `directorate_review` tool sends `/directorate-review` to this OpenCode install and returns the Directive.
+
 ## How a review works
 
 ```mermaid

@@ -1,0 +1,27 @@
+{
+  "name": "directorate",
+  "version": "0.1.0",
+  "description": "Evidence-gated code review by The Directorate, run in OpenCode",
+  "author": {
+    "name": "Ryan Callahan",
+    "url": "https://github.com/RyanCallahan312"
+  },
+  "homepage": "https://github.com/RyanCallahan312/directorate/tree/main/packages/codex-directorate",
+  "repository": "https://github.com/RyanCallahan312/directorate",
+  "license": "MIT",
+  "keywords": ["code-review", "opencode", "directorate"],
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "The Directorate",
+    "shortDescription": "Evidence-gated code review, run in OpenCode",
+    "longDescription": "Adds the directorate_review tool. It sends /directorate-review to your OpenCode, where The Directorate seals the change, reads every region in scope, verifies each finding in a separate session, and files a Directive. Requires OpenCode with @rc312/opencode-directorate installed, and Node.js 22 or later.",
+    "developerName": "Ryan Callahan",
+    "category": "Coding",
+    "websiteURL": "https://github.com/RyanCallahan312/directorate",
+    "defaultPrompt": [
+      "Run a Directorate review of my local changes.",
+      "Run a Directorate review of this branch in iterate mode.",
+      "Re-check the last Directive after my fixes."
+    ]
+  }
+}

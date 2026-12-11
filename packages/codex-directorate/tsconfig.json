@@ -1,0 +1,106 @@
+{
+  "$schema": "../../node_modules/@effect/tsgo/schema.json",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "composite": false,
+    "incremental": false,
+    "declaration": false,
+    "declarationMap": false,
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": false,
+    "resolveJsonModule": true,
+    "types": ["node"],
+    "noEmit": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "ignoreEffectSuggestionsInTscExitCode": false,
+        "diagnosticSeverity": {
+          "globalErrorInEffectCatch": "error",
+          "globalErrorInEffectFailure": "error",
+          "layerMergeAllWithDependencies": "error",
+          "leakingRequirements": "error",
+          "promiseAllInEffect": "error",
+          "promiseInEffectSuccess": "error",
+          "promiseRaceInEffect": "error",
+          "schemaClassMissingBrand": "error",
+          "schemaNumber": "error",
+          "unknownInEffectCatch": "error",
+          "unsafeEffectTypeAssertion": "error"
+        },
+        "overrides": [
+          {
+            "include": [
+              "src/**/*.ts",
+              "src/**/*.tsx",
+              "src/**/*.mts",
+              "src/**/*.cts"
+            ],
+            "options": {
+              "diagnosticSeverity": {
+                "abortControllerInEffect": "error",
+                "anyUnknownInErrorContext": "error",
+                "cryptoRandomUUIDInEffect": "error",
+                "effectTryWithoutCatch": "error",
+                "extendsNativeError": "error",
+                "globalDateInEffect": "error",
+                "globalFetchInEffect": "error",
+                "globalJsonInEffect": "error",
+                "globalRandomInEffect": "error",
+                "globalTimersInEffect": "error",
+                "missingConcurrencyOption": "error",
+                "newPromise": "error",
+                "processEnvInEffect": "error",
+                "serviceNotAsClass": "error"
+              }
+            }
+          },
+          {
+            "include": ["src/main.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeFileSystem",
+                "@effect/platform-node/NodePath",
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeStdio",
+                "@effect/platform-node-shared/NodeChildProcessSpawner"
+              ]
+            }
+          },
+          {
+            "include": ["src/opencode.ts"],
+            "options": { "allowedUnstableApis": ["effect/process"] }
+          },
+          {
+            "include": ["src/review.ts"],
+            "options": { "allowedUnstableApis": ["effect/Path"] }
+          },
+          {
+            "include": ["src/server.ts"],
+            "options": { "allowedUnstableApis": ["effect/Path", "effect/ai"] }
+          },
+          {
+            "include": ["test/**/*.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeFileSystem",
+                "@effect/platform-node/NodePath",
+                "@effect/platform-node-shared/NodeChildProcessSpawner",
+                "@effect/vitest#it",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/PlatformError",
+                "effect/ai",
+                "effect/process"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "include": ["src/**/*", "test/**/*", "vite.config.ts", "vitest.config.ts"]
+}

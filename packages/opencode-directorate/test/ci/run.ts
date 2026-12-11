@@ -24,6 +24,7 @@ import { testPath } from "./git-path.ts";
 
 const pkg = path.resolve(import.meta.dirname, "../..");
 const root = path.resolve(pkg, "../..");
+const codex = path.resolve(root, "packages/codex-directorate");
 
 const testEnv = {
   DIRECTORATE_DISPATCH_SEED: undefined,
@@ -507,6 +508,9 @@ const ci = all(
       1
     ),
     bun("Engineering policy — patched typecheck", "typecheck", pkg),
+    // The strict runner's summary arrives on stderr.
+    bun("Product — Codex server tests", "test", codex, false),
+    bun("Engineering policy — Codex server typecheck", "typecheck", codex),
     bun("Engineering policy — tools typecheck", "check:tools"),
     bun("Engineering policy — Effect skill", "check:effect-skill", root, false),
   ],

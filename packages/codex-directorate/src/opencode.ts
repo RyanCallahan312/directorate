@@ -1,0 +1,460 @@
+import {
+  Config,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Schema,
+  Stream,
+} from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+export const SessionIdSchema = Schema.String.check(
+  Schema.isPattern(/^ses_\w+$/u)
+).pipe(Schema.brand("SessionId"));
+
+export type SessionId = typeof SessionIdSchema.Type;
+
+export class OpenCodeUnavailable extends Schema.TaggedError<
+  OpenCodeUnavailable,
+  { readonly brand: unique symbol }
+>()("OpenCodeUnavailable", { message: Schema.String }) {}
+
+const isMissingCommand = Schema.is(Schema.Literal("CommandNotFoundError"));
+
+const isSettledForm = Schema.is(
+  Schema.Literals(["FormAlreadySettledError", "FormNotFoundError"])
+);
+
+const isNotFound = Schema.is(Schema.Literal("NotFoundError"));
+
+export class ApiRejected extends Schema.TaggedError<
+  ApiRejected,
+  { readonly brand: unique symbol }
+>()("ApiRejected", {
+  kind: Schema.String,
+  message: Schema.String,
+  operation: Schema.String,
+}) {
+  get commandMissing() {
+    return isMissingCommand(this.kind);
+  }
+
+  formAlreadySettled(form: string) {
+    // Compat: older servers report a generic not-found error naming the form.
+    return (
+      isSettledForm(this.kind) ||
+      (isNotFound(this.kind) && this.message === `Form not found: ${form}`)
+    );
+  }
+}
+
+export class UnexpectedReply extends Schema.TaggedError<
+  UnexpectedReply,
+  { readonly brand: unique symbol }
+>()("UnexpectedReply", {
+  message: Schema.String,
+  operation: Schema.String,
+}) {}
+
+export const isOpenCodeFailure = Schema.is(
+  Schema.Union([ApiRejected, OpenCodeUnavailable, UnexpectedReply])
+);
+
+/** One `opencode api` invocation: an OpenAPI operation, its path and query parameters, and a JSON body. */
+class ApiCall extends Schema.Class<ApiCall, { readonly brand: unique symbol }>(
+  "codex-directorate/ApiCall"
+)({
+  body: Schema.optionalKey(Schema.String),
+  deadline: Schema.optionalKey(Schema.Duration),
+  operation: Schema.String,
+  params: Schema.Record(Schema.String, Schema.String),
+}) {}
+
+const CALL_DEADLINE = Duration.seconds(30);
+
+// Why: a command waits for the plugin's activation and, on a standby server, for Directorate's own admission.
+const COMMAND_DEADLINE = Duration.seconds(150);
+
+const CHILD_PAGE = "200";
+const MESSAGE_PAGE = "50";
+
+const decodeRejection = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      kind: Schema.optionalKey(Schema.Unknown),
+      message: Schema.optionalKey(Schema.Unknown),
+    }).pipe(Schema.encodeKeys({ kind: "_tag" }))
+  )
+);
+
+const SessionRefSchema = Schema.Struct({ id: SessionIdSchema });
+
+const SessionSchema = Schema.Struct({
+  id: SessionIdSchema,
+  location: Schema.Struct({ directory: Schema.String }),
+});
+
+const JobSchema = Schema.Struct({
+  childSessionID: Schema.optionalKey(SessionIdSchema),
+  sessionID: SessionIdSchema,
+});
+
+// Compat: a form that belongs to no session carries the sentinel "global" where a session id would be.
+const FormSchema = Schema.Struct({
+  id: Schema.String,
+  sessionID: Schema.String,
+});
+
+const CreateSessionSchema = Schema.fromJsonString(
+  Schema.Struct({
+    location: Schema.Struct({ directory: Schema.String }),
+    title: Schema.String,
+  })
+);
+
+const RunCommandSchema = Schema.fromJsonString(
+  Schema.Struct({ name: Schema.String, text: Schema.String })
+);
+
+const encodeCreateSession = Schema.encodeEffect(CreateSessionSchema);
+const encodeRunCommand = Schema.encodeEffect(RunCommandSchema);
+
+const TextPartSchema = Schema.Struct({
+  text: Schema.String,
+  type: Schema.Literal("text"),
+});
+
+const AssistantMessageSchema = Schema.Struct({
+  content: Schema.Array(
+    Schema.Union([TextPartSchema, Schema.Struct({ type: Schema.String })])
+  ),
+  id: Schema.String,
+  type: Schema.Literal("assistant"),
+});
+
+const OutcomeSchema = Schema.Literals(["succeeded", "failed", "interrupted"]);
+
+const IdleMessageSchema = Schema.Struct({
+  error: Schema.optionalKey(Schema.Struct({ message: Schema.String })),
+  id: Schema.String,
+  outcome: OutcomeSchema,
+  type: Schema.Literal("idle"),
+});
+
+const UserMessageSchema = Schema.Struct({
+  id: Schema.String,
+  type: Schema.Literal("user"),
+});
+
+const MessageSchema = Schema.Union([
+  AssistantMessageSchema,
+  IdleMessageSchema,
+  UserMessageSchema,
+  Schema.Struct({ id: Schema.String, type: Schema.String }),
+]);
+
+export type Message = typeof MessageSchema.Type;
+
+const MessagePageSchema = Schema.Struct({
+  cursor: Schema.Struct({
+    next: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+  data: Schema.Array(MessageSchema),
+});
+
+const isTextPart = Schema.is(TextPartSchema);
+
+export const isAssistantMessage = Schema.is(AssistantMessageSchema);
+export const isIdleMessage = Schema.is(IdleMessageSchema);
+export const isUserMessage = Schema.is(UserMessageSchema);
+export const isSucceeded = Schema.is(OutcomeSchema.pick(["succeeded"]));
+
+export const messageText = (message: typeof AssistantMessageSchema.Type) =>
+  message.content
+    .flatMap((part) => (isTextPart(part) ? [part.text] : []))
+    .join("")
+    .trim();
+
+const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+  stream.pipe(Stream.decodeText(), Stream.mkString);
+
+const make = Effect.gen(function* makeOpenCode() {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const executable = yield* Config.String("DIRECTORATE_OPENCODE_BIN").pipe(
+    Config.withDefault("opencode")
+  );
+
+  const unavailable = (reason: string) =>
+    new OpenCodeUnavailable({
+      message: `Could not run \`${executable} api\`: ${reason}. Install OpenCode, or set DIRECTORATE_OPENCODE_BIN to its absolute path.`,
+    });
+
+  const run = Effect.fn("OpenCode.spawn")(function* run(request: ApiCall) {
+    const child = yield* spawner.spawn(
+      ChildProcess.make(
+        executable,
+        [
+          "api",
+          request.operation,
+          ...Object.entries(request.params).flatMap(([name, value]) => [
+            "--param",
+            `${name}=${value}`,
+          ]),
+          ...(request.body === undefined ? [] : ["--data", request.body]),
+        ],
+        {
+          extendEnv: true,
+          forceKillAfter: "1 second",
+          shell: false,
+          stdin: "ignore",
+        }
+      )
+    );
+
+    const { exitCode, stderr, stdout } = yield* Effect.all(
+      {
+        exitCode: child.exitCode,
+        stderr: text(child.stderr),
+        stdout: text(child.stdout),
+      },
+      { concurrency: 3 }
+    );
+
+    if (exitCode === 0) {
+      return stdout;
+    }
+
+    const rejection = Option.getOrUndefined(decodeRejection(stdout));
+
+    return yield* new ApiRejected({
+      kind: Predicate.isString(rejection?.kind)
+        ? rejection.kind
+        : "UnknownError",
+      message: Predicate.isString(rejection?.message)
+        ? rejection.message
+        : stdout.trim() || stderr.trim() || `exited with code ${exitCode}`,
+      operation: request.operation,
+    });
+  });
+
+  const tell = Effect.fn("OpenCode.call")(function* tell(request: ApiCall) {
+    return yield* run(request).pipe(
+      Effect.scoped,
+      Effect.catchTag("PlatformError", (failure) =>
+        Effect.fail(unavailable(failure.message))
+      ),
+      Effect.timeoutOrElse({
+        duration: request.deadline ?? CALL_DEADLINE,
+        orElse: () =>
+          Effect.fail(
+            unavailable(`${request.operation} did not answer in time`)
+          ),
+      })
+    );
+  });
+
+  const ask = Effect.fn("OpenCode.decodeReply")(function* ask<A, I>(
+    request: ApiCall,
+    schema: Schema.Codec<A, I>
+  ) {
+    const reply = yield* tell(request);
+
+    return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(
+      reply
+    ).pipe(
+      Effect.mapError(
+        (issue) =>
+          new UnexpectedReply({
+            message: issue.message,
+            operation: request.operation,
+          })
+      )
+    );
+  });
+
+  const messagePage = Effect.fn("OpenCode.messagePage")(
+    (session: SessionId, cursor: Option.Option<string>) =>
+      ask(
+        ApiCall.make({
+          operation: "session.message.list",
+          params: {
+            limit: MESSAGE_PAGE,
+            sessionID: session,
+            ...Option.match(cursor, {
+              onNone: () => ({ order: "desc" }),
+              onSome: (next) => ({ cursor: next }),
+            }),
+          },
+        }),
+        MessagePageSchema
+      )
+  );
+
+  return {
+    childSessions: Effect.fn("OpenCode.childSessions")(function* childSessions(
+      session: SessionId
+    ) {
+      const { data } = yield* ask(
+        ApiCall.make({
+          operation: "session.list",
+          params: { limit: CHILD_PAGE, parentID: session },
+        }),
+        Schema.Struct({ data: Schema.Array(SessionRefSchema) })
+      );
+
+      return data.map((child) => child.id);
+    }),
+
+    /** Background jobs in the session's tree that are running or whose result the owner has not consumed. */
+    backgroundJobs: Effect.fn("OpenCode.backgroundJobs")(
+      function* backgroundJobs(session: SessionId) {
+        const { data } = yield* ask(
+          ApiCall.make({
+            operation: "experimental.job.list",
+            params: { descendants: "true", sessionID: session },
+          }),
+          Schema.Struct({ data: Schema.Array(JobSchema) })
+        );
+
+        return data;
+      }
+    ),
+
+    createSession: Effect.fn("OpenCode.createSession")(function* createSession(
+      directory: string,
+      title: string
+    ) {
+      const { data } = yield* ask(
+        ApiCall.make({
+          body: yield* encodeCreateSession({
+            location: { directory },
+            title,
+          }).pipe(Effect.orDie),
+          operation: "session.create",
+          params: {},
+        }),
+        Schema.Struct({ data: SessionSchema })
+      );
+
+      return data;
+    }),
+
+    /** Declines a form on the asker's behalf. A form someone else already settled stays as it is. */
+    declineForm: Effect.fn("OpenCode.declineForm")(function* declineForm(
+      session: string,
+      form: string,
+      message: string
+    ) {
+      yield* tell(
+        ApiCall.make({
+          operation: "session.form.cancel",
+          params: { formID: form, message, sessionID: session },
+        })
+      ).pipe(
+        Effect.catchTag("ApiRejected", (failure) =>
+          failure.formAlreadySettled(form) ? Effect.void : Effect.fail(failure)
+        )
+      );
+    }),
+
+    /** The session's messages from the newest back to its latest user prompt, inclusive. */
+    latestExchange: (session: SessionId) =>
+      Stream.paginate(Option.none<string>(), (cursor) =>
+        Effect.map(
+          messagePage(session, cursor),
+          (page) =>
+            [
+              page.data,
+              Option.map(Option.fromNullishOr(page.cursor.next), Option.some),
+            ] as const
+        )
+      ).pipe(
+        Stream.takeUntil(isUserMessage),
+        Stream.withSpan("OpenCode.latestExchange")
+      ),
+
+    /** Every form awaiting an answer in the directory, whichever session asked. */
+    openForms: Effect.fn("OpenCode.openForms")(function* openForms(
+      directory: string
+    ) {
+      const { data } = yield* ask(
+        ApiCall.make({
+          operation: "form.list",
+          params: { "location[directory]": directory },
+        }),
+        Schema.Struct({ data: Schema.Array(FormSchema) })
+      );
+
+      return data;
+    }),
+
+    queuedInputs: Effect.fn("OpenCode.queuedInputs")(function* queuedInputs(
+      session: SessionId
+    ) {
+      const { data } = yield* ask(
+        ApiCall.make({
+          operation: "session.inbox.list",
+          params: { sessionID: session },
+        }),
+        Schema.Struct({ data: Schema.Array(Schema.Struct({})) })
+      );
+
+      return data.length;
+    }),
+
+    runCommand: Effect.fn("OpenCode.runCommand")(function* runCommand(
+      session: SessionId,
+      name: string,
+      argumentsText: string
+    ) {
+      yield* tell(
+        ApiCall.make({
+          body: yield* encodeRunCommand({
+            name,
+            text: argumentsText,
+          }).pipe(Effect.orDie),
+          deadline: COMMAND_DEADLINE,
+          operation: "session.command",
+          params: { sessionID: session },
+        })
+      );
+    }),
+
+    session: Effect.fn("OpenCode.session")(function* session(id: SessionId) {
+      const { data } = yield* ask(
+        ApiCall.make({
+          operation: "session.get",
+          params: { sessionID: id },
+        }),
+        Schema.Struct({ data: SessionSchema })
+      );
+
+      return data;
+    }),
+
+    runningSessions: Effect.fn("OpenCode.runningSessions")(
+      function* runningSessions() {
+        const { data } = yield* ask(
+          ApiCall.make({ operation: "session.active", params: {} }),
+          Schema.Struct({
+            data: Schema.Record(Schema.String, Schema.Struct({})),
+          })
+        );
+
+        return new Set(Object.keys(data));
+      }
+    ),
+  };
+});
+
+/** OpenCode's running server, reached through the `opencode api` command: the one seam for this package's I/O. */
+export class OpenCode extends Context.Service<
+  OpenCode,
+  Effect.Success<typeof make>
+>()("codex-directorate/OpenCode") {
+  static readonly layer = Layer.effect(OpenCode, make);
+}

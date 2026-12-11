@@ -31,6 +31,7 @@ Work from the narrowest check outward; do not run full suites while iterating on
    - Format and lint touched paths only: `bun run oxfmt <path>` and `bun run oxlint <path>`.
    - Run one test file or case: `bun run --cwd packages/opencode-directorate test:file ./test/<path> [-t "<title>"]`.
    - Run tests reached by your diff: `bun run --cwd packages/opencode-directorate test:changed` (use `HEAD` for only uncommitted changes; add `--all` to include the deferred release and compiler checks). Preview with `bun test/changed.ts` from the package.
+   - When editing the Codex server (`packages/codex-directorate`): `bun run --cwd packages/codex-directorate test` (~1s) and `bun run --cwd packages/codex-directorate typecheck`.
    - When editing `tools/` or lint rules: `bun run test:tools` (~2s) or `node --test 'tools/oxlint/directorate/**/*.test.ts'`.
 2. **Pre-handoff verification:**
    - `bun run lint` runs full format and Oxlint checks; `bun run typecheck` checks TypeScript and Effect diagnostics across the package and `tools/`.

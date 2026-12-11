@@ -1,0 +1,42 @@
+{
+  "name": "@rc312/codex-directorate",
+  "version": "0.0.0",
+  "description": "Run The Directorate's evidence-gated code review from Codex",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RyanCallahan312/directorate.git",
+    "directory": "packages/codex-directorate"
+  },
+  "bin": {
+    "codex-directorate": "./dist/codex-directorate.js"
+  },
+  "files": [
+    "dist/codex-directorate.js"
+  ],
+  "type": "module",
+  "imports": {
+    "#*": "./src/*"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vite build",
+    "prepack": "bun run build",
+    "test": "vitest run",
+    "typecheck": "effect-tsgo tsc --noEmit"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

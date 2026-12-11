@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "directorate": {
+      "command": "npx",
+      "args": ["-y", "@rc312/codex-directorate@latest"],
+      "startup_timeout_sec": 60,
+      "tool_timeout_sec": 300
+    }
+  }
+}

@@ -17,6 +17,9 @@ const sourceRoot = "packages/opencode-directorate/src";
 const testRoot = "packages/opencode-directorate/test";
 const sourceExecutables = `${sourceRoot}/**/*.${executableExtensions}`;
 const testExecutables = `${testRoot}/**/*.${executableExtensions}`;
+const codexSourceRoot = "packages/codex-directorate/src";
+const codexSourceExecutables = `${codexSourceRoot}/**/*.${executableExtensions}`;
+const codexTestExecutables = `packages/codex-directorate/test/**/*.${executableExtensions}`;
 
 const allowedFacades = [
   "agents/agents.ts",
@@ -54,7 +57,10 @@ export default defineConfig({
   overrides: [
     {
       // The modeling rules of packages/opencode-directorate/src/AGENTS.md that a syntax tree can check.
-      files: [`${sourceRoot}/**/*.{ts,tsx,cts,mts}`],
+      files: [
+        `${sourceRoot}/**/*.{ts,tsx,cts,mts}`,
+        `${codexSourceRoot}/**/*.{ts,tsx,cts,mts}`,
+      ],
       rules: {
         "directorate/no-agent-id-in-string": "error",
         "directorate/no-target-outside-machine": "error",
@@ -131,6 +137,7 @@ export default defineConfig({
         "packages/opencode-directorate/test/inmemory-runtime/**/*.ts",
         "packages/opencode-directorate/test/sync.ts",
         "packages/opencode-directorate/test/xstate-effect/**/*.ts",
+        codexTestExecutables,
       ],
       rules: { "strict/no-raw-time": "error" },
     },
@@ -143,6 +150,7 @@ export default defineConfig({
         "packages/opencode-directorate/test/machines/fixtures/**/*.{ts,cts,mts}",
         "packages/opencode-directorate/test/machine-routing/driver.test.ts",
         "packages/opencode-directorate/test/xstate-effect/**/*.ts",
+        codexTestExecutables,
       ],
       rules: { "directorate/no-target-outside-machine": "error" },
     },
@@ -154,7 +162,18 @@ export default defineConfig({
       },
     },
     {
-      files: [testExecutables, `tools/**/*.${executableExtensions}`],
+      files: [codexSourceExecutables],
+      rules: {
+        "directorate/module-boundaries": "error",
+        "strict/prefer-source-imports": ["error", { rootDir: codexSourceRoot }],
+      },
+    },
+    {
+      files: [
+        testExecutables,
+        codexTestExecutables,
+        `tools/**/*.${executableExtensions}`,
+      ],
       rules: {
         "strict/no-manual-test-process-control": [
           "error",
@@ -166,12 +185,19 @@ export default defineConfig({
       files: [
         `${sourceRoot}/**/*.{ts,tsx,cts,mts}`,
         "packages/opencode-directorate/test/**/*.{ts,tsx,cts,mts}",
+        `${codexSourceRoot}/**/*.{ts,tsx,cts,mts}`,
+        "packages/codex-directorate/test/**/*.{ts,tsx,cts,mts}",
       ],
       rules: { "directorate/no-inline-machine-effect": "error" },
     },
     {
       // Native waits and raw promises bypass Effect's Clock, TestClock, Deferred, Latch, and interruption semantics.
-      files: [sourceExecutables, testExecutables],
+      files: [
+        sourceExecutables,
+        testExecutables,
+        codexSourceExecutables,
+        codexTestExecutables,
+      ],
       rules: {
         "eslint/no-restricted-globals": [
           "error",
@@ -241,7 +267,12 @@ export default defineConfig({
     },
     {
       // Enforce the Node built-in boundary policy independently of timer overrides.
-      files: [sourceExecutables, testExecutables],
+      files: [
+        sourceExecutables,
+        testExecutables,
+        codexSourceExecutables,
+        codexTestExecutables,
+      ],
       rules: {
         "strict/no-node-builtins": [
           "error",

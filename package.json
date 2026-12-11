@@ -42,6 +42,7 @@
   "catalog": {
     "@effect/platform-node": "4.1.0",
     "@effect/platform-node-shared": "4.1.0",
+    "@effect/vitest": "4.1.0",
     "@opencode/plugin": "2.5.1",
     "@opencode/schema": "2.5.1",
     "@types/node": "24.19.4",
@@ -51,6 +52,7 @@
     "typescript": "7.1.0-beta",
     "vite": "8.4.1",
     "vite-plugin-solid": "2.11.17",
+    "vitest": "5.1.2",
     "xstate": "6.0.0-beta.5"
   }
 }
