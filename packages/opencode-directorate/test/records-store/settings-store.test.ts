@@ -68,7 +68,7 @@ test(
     );
 
     assert.deepEqual(loaded.files, {
-      project: join(project, ".opencode", "directorate.json"),
+      project: join(project, ".opencode", "directorate.jsonc"),
     });
     assert.deepEqual(loaded.global, {});
 
@@ -143,7 +143,7 @@ test(
     );
 
     assert.equal(out.removed, true);
-    assert.equal(out.path, join(project, ".opencode", "directorate.json"));
+    assert.equal(out.path, join(project, ".opencode", "directorate.jsonc"));
     assert.equal(yield* fs.exists(join(project, ".opencode")), false);
   })
 );
@@ -164,7 +164,7 @@ test(
 
     const { config, dir, withPlatform } = yield* fresh((d) => ({
       // The global file through a symlinked directory; the project file below is the same file by its real path.
-      DIRECTORATE_SETTINGS: join(d, "link", ".opencode", "directorate.json"),
+      DIRECTORATE_SETTINGS: join(d, "link", ".opencode", "directorate.jsonc"),
     }));
 
     const real = join(dir, "real");
@@ -223,7 +223,7 @@ test(
 
         assert.equal(
           (yield* store.file("global", real)) ?? "",
-          paths.join(dir, "link", ".opencode", "directorate.json")
+          paths.join(dir, "link", ".opencode", "directorate.jsonc")
         );
 
         const first = yield* Effect.forkChild(
@@ -268,7 +268,7 @@ test(
       "renamed",
     ]);
     assert.match(
-      yield* readText(join(real, ".opencode", "directorate.json")),
+      yield* readText(join(real, ".opencode", "directorate.jsonc")),
       /"standard"/u
     );
   })
@@ -611,5 +611,110 @@ test(
     assert.ok(Result.isFailure(result));
     assert.match(result.failure.message, /unrecognized/u);
     assert.ok(result.failure.cause instanceof Error);
+  })
+);
+
+test(
+  "JSONC saves preserve comments through nested edits, removal and a comment-only external edit",
+  scopedTest(function* annotatedSettings() {
+    const { join } = yield* Path.Path;
+    const { dir, withPlatform } = yield* fresh(() => ({}));
+    const at = join(dir, ".opencode", "directorate.jsonc");
+
+    const original = [
+      "// Project defaults",
+      "{",
+      '  "mode": "standard", // Review cadence',
+      '  "panel": { /* panel notes */ "enabled": true // Panel toggle',
+      "  },",
+      '  "lenses": { "disabled": ["ux", /* revisit docs */ "docs",] },',
+      '  "budget_minutes": { /* legacy budget note */ "standard": 30 },',
+      '  "default_scope": "local" // Default target',
+      "}",
+      "// End of settings",
+      "",
+    ].join("\n");
+
+    yield* writeText(at, original);
+
+    yield* withPlatform(
+      SettingsStore.use((store) =>
+        Effect.gen(function* save() {
+          const { project } = yield* store.load(dir);
+          assert.equal(project.panel?.enabled, true);
+
+          const annotated = original.replace(
+            "panel notes",
+            "added while dialog was open"
+          );
+
+          yield* writeText(at, annotated);
+          yield* store.write("project", dir, project, project);
+          assert.equal(yield* readText(at), annotated);
+
+          const settings: Settings = {
+            mode: "iterate",
+            panel: { enabled: false, models: [{ model: "prov/one" }] },
+            lenses: { disabled: ["ux"] },
+            default_scope: "local",
+          };
+
+          yield* store.write("project", dir, settings, project);
+          assert.deepEqual((yield* store.load(dir)).project, settings);
+          const written = yield* readText(at);
+
+          assert.match(written, /"enabled": false, \/\/ Panel toggle/u);
+
+          for (const comment of [
+            "// Project defaults",
+            "// Review cadence",
+            "/* added while dialog was open */",
+            "/* revisit docs */",
+            "/* legacy budget note */",
+            "// End of settings",
+          ]) {
+            assert.equal(written.split(comment).length, 2, comment);
+          }
+        })
+      )
+    );
+  })
+);
+
+test(
+  "an existing global JSON file migrates with its comments and is never shadowed by a second filename",
+  scopedTest(function* annotatedLegacySettings() {
+    const { join } = yield* Path.Path;
+
+    const { dir, withPlatform } = yield* fresh((root) => ({
+      OPENCODE_CONFIG_DIR: root,
+    }));
+
+    const old = join(dir, "directorate.json");
+    const current = join(dir, "directorate.jsonc");
+    yield* writeText(
+      old,
+      '{ /* my budget */ "budget_minutes": { "default": 15 }, "mode": "full" }'
+    );
+
+    yield* withPlatform(
+      SettingsStore.use((store) =>
+        Effect.gen(function* migrate() {
+          const { files, global } = yield* store.load(dir);
+          assert.equal(files.global, old);
+          assert.deepEqual(global, {
+            budget_minutes: { standard: 15 },
+            mode: "deep-audit",
+          });
+          assert.match(yield* readText(old), /\/\* my budget \*\//u);
+          yield* writeText(current, "// newer\n{}");
+          assert.match(
+            (yield* Effect.flip(store.write("global", dir, {}))).message,
+            /Both .* exist/u
+          );
+          assert.equal(yield* readText(current), "// newer\n{}");
+        })
+      )
+    );
   })
 );

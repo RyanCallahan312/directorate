@@ -211,7 +211,7 @@ const candidateAnchor = Effect.fnUntraced(function* candidateAnchor(
 ) {
   if (seal.lensesOff?.includes(input.lens)) {
     return yield* new EntryRejected({
-      reason: `the ${input.lens} lens is disabled for this review (directorate.json). File it under the lens it also fits, or leave it.`,
+      reason: `the ${input.lens} lens is disabled for this review (directorate.jsonc). File it under the lens it also fits, or leave it.`,
     });
   }
 

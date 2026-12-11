@@ -29,7 +29,7 @@ export const SealInputSchema = Schema.Struct({
   mode: optional(
     ModeSchema.annotate({
       description:
-        "Omit to use the configured default (directorate.json), else standard.",
+        "Omit to use the configured default (directorate.jsonc), else standard.",
     })
   ),
   panel: optional(

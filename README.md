@@ -23,7 +23,7 @@ See [`AGENTS.md`](AGENTS.md) and [`packages/opencode-directorate/test/README.md`
 
 Run `bun run build`, then add `<repo>/packages/opencode-directorate` to `plugins` and set `experimental.subagent_depth` to at least `2` (`3` recommended) in `~/.config/opencode/opencode.jsonc` (or a local `opencode.jsonc`). Launch `opencode` from any Git repository (or run `/reload` after edits; re-run `bun run build` first after TUI or Desktop settings UI edits, and restart OpenCode when switching plugin versions).
 
-Try `/directorate-review --scope local` or “Use The Directorate to review my local changes in standard mode with one model.” Use `/directorate-configure` to change global or project settings (this repository's project overrides live in `.opencode/directorate.json`).
+Try `/directorate-review --scope local` or “Use The Directorate to review my local changes in standard mode with one model.” Use `/directorate-configure` to change global or project settings (this repository's project overrides live in `.opencode/directorate.jsonc`).
 
 ## Dogfood in Codex
 

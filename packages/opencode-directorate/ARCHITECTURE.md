@@ -16,7 +16,7 @@ Directorate organizes its Effect Schema–first model into vertical slices. `Sea
 | `dispatch/` | Feature | Subagent launches, settlement, panel seats, and `directorate_wait` |
 | `ledger/` | Feature | Dossier findings, verdicts, notes, and ledger tools |
 | `report/` | Feature | Protocol gates, Directive verdict and rendering, and filing |
-| `settings/` | Feature | `directorate.json` schema/store, configure wizard, tool, and RPC |
+| `settings/` | Feature | `directorate.jsonc` schema/store, configure wizard, tool, and RPC |
 | `seal/` | Aggregate | `Seal` root, Containment, target capture/freshness, coverage, and read tools |
 | `records/` | Seam | Repository, pair journal, artifacts, retention, export, and server lease |
 | `platform/` | Seam | Git, Host adapter, claims, session hints, Mailroom, Pump, Activation, and Station |
@@ -107,7 +107,7 @@ An explicit filing evaluates the gates. A hold can commit related evidence and a
 
 **Report (Directive).** Owns gates, verdict and rendering. `directorate_report` and explicit replacement abandonment reach filing through the Review door. A passing report publishes `report.md` and the reported seal; the closing Review runs best-effort session cleanup. Once filed, `directorate_report` and `directorate_wait` hand the Liaison the Directive with its marker line, `<directorate-directive seal="…" />`, to end its answer with. Report's session hooks relay the filed Directive from `report.md` in place of that marker when the caller's model reads a Liaison's result, only for a reported seal that Liaison owns, so no model types the Directive out on its way to the caller.
 
-**Settings.** Owns `directorate.json`, scope precedence, GUI-safe editing and RPC, and the server-side `SettingsStore`. Saves share one process-wide permit per canonical path and refuse a stale edit. The RPC passes the Station gate. Settings resolves request overrides before project and global values, then uses each owning slice's defaults. Loading a pre-V2 file migrates its mode and budget keys in place (`settings/migrate.ts`) under the same permit as saves.
+**Settings.** Owns `directorate.jsonc`, scope precedence, GUI-safe editing and RPC, and the server-side `SettingsStore`. Saves share one process-wide permit per canonical path and refuse a stale edit. The RPC passes the Station gate. Settings resolves request overrides before project and global values, then uses each owning slice's defaults. Loading a pre-V2 file migrates its mode and budget keys in place (`settings/migrate.ts`) under the same permit as saves.
 
 ## Ownership
 
@@ -133,7 +133,7 @@ The job body and latch live outside actor context, keyed by request ID. The invo
 | Streamed leads (`leads`) | `ledger/` | In `iterate`, the risk-budget gate appends each broken-today candidate it sends to verification as it is filed |
 | Findings and notes (`ledger.json`) | `ledger/` | File, verify, carry and annotate entries |
 
-Records persists capture artifacts (`diff*.patch`, `snapshot*/`), the pair journal (`commit.json`), and the filed Directive (`report.md`). It also owns the state directory, the 31-day retention policy, the `server.lease` files and exported ZIPs. Settings persists `directorate.json` independently.
+Records persists capture artifacts (`diff*.patch`, `snapshot*/`), the pair journal (`commit.json`), and the filed Directive (`report.md`). It also owns the state directory, the 31-day retention policy, the `server.lease` files and exported ZIPs. Settings persists `directorate.jsonc` independently.
 
 ### Invariant W: commit, then adopt
 

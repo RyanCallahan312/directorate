@@ -64,7 +64,7 @@ Run `/directorate-configure` in the TUI or OpenCode Desktop (or pick **Configure
 - **Panel (Directorate Seats):** multi-model panel on/off, seat models, and thinking levels
 - **Guardrails:** time budgets (10 minutes for `iterate`, 20 for `standard`, 60 for `deep-audit`) and disabled review lenses
 
-Settings are stored in your OpenCode config directory (default `~/.config/opencode/directorate.json`) and `<repo>/.opencode/directorate.json` (project overrides, key by key). See [`directorate.example.json`](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/directorate.example.json) for an example.
+Settings are stored in your OpenCode config directory (default `~/.config/opencode/directorate.jsonc`) and `<repo>/.opencode/directorate.jsonc` (project overrides, key by key). New files use JSONC: line and block comments and trailing commas are supported. Updating settings preserves comments; saving an empty scope removes its file. An existing `directorate.json` is read and updated in place. Keep only one filename per scope, or set `DIRECTORATE_SETTINGS` to an explicit global file. See [`directorate.example.json`](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/directorate.example.json) for an example.
 
 ### `/directorate-export` — Export a review
 

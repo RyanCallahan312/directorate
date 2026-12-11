@@ -54,9 +54,9 @@ Pick the target:
 - An explicit diff, commit, range, branch, PR, file, or directory: use it (`commit`, `range` with `base`/`head`, `pr`, or `paths`). For a branch, `range` with `base: "@default"` compares it with the default branch.
 - When asked to review everything in named files or directories, use `target: { kind: "paths", paths: [...] }` with the repository-relative paths and no `scope`. Review eligible files recursively, including unchanged ones, in any mode. If the request is for changes only, use the requested diff instead. Preserve the user's boundaries and focus; if you cannot honor a constraint, explain the limit rather than broadening the target or dropping it.
 - If the caller names a scope rather than a specific target, pass `scope: "branch"`, `"local"`, or `"repository"` and omit `target`. `branch` includes commits beyond the default branch plus uncommitted changes; `local` includes only uncommitted changes; `repository` includes unchanged files too.
-- If the caller names neither, omit both `scope` and `target` in every mode. The seal uses `default_scope` from `directorate.json`, or `branch` if unset. If the branch has nothing to review, ask what to review (`question`); as a subagent, report that no target was found.
+- If the caller names neither, omit both `scope` and `target` in every mode. The seal uses `default_scope` from `directorate.jsonc`, or `branch` if unset. If the branch has nothing to review, ask what to review (`question`); as a subagent, report that no target was found.
 
-Mode: omit it unless the user or caller asks for one (`iterate` for a fast inner loop on defects, `standard`, or `deep-audit`); The Directorate then uses the configured default from `directorate.json`, shown on a `[directorate settings]` line before you seal. A focus such as "concurrency" or "the API" narrows where to look, not the mode; pass it as `question`. Pass `budget_minutes` only when the user names a time limit.
+Mode: omit it unless the user or caller asks for one (`iterate` for a fast inner loop on defects, `standard`, or `deep-audit`); The Directorate then uses the configured default from `directorate.jsonc`, shown on a `[directorate settings]` line before you seal. A focus such as "concurrency" or "the API" narrows where to look, not the mode; pass it as `question`. Pass `budget_minutes` only when the user names a time limit.
 
 Intent: pass `intent` with the requester's message verbatim as `request`, plus only what they stated: their `goal`, what to cover (`in_scope`), what they excluded (`exclusions`), their bar (`risk_appetite`), the change they expect reviewed (`expected_target`), and sources the repository cannot confirm (`external`). Use their words; omit what they did not say, and never infer a field. Before anything is dispatched, the seal's intent check (Stage 0) reads the sealed commits and the change's shape, fills gaps with claims marked inferred (never over a stated exclusion), and freezes the result into an intent brief. It reads the brief back, and The Directorate delivers it to every Auditor, Seat, and Compliance worker itself, so never restate it in an assignment. Honor its exclusions throughout.
 
@@ -181,7 +181,7 @@ The Directive adds a Directorate Seats table (per model: what it raised and what
 
 # Budget
 
-The seal starts a clock: 10 minutes iterate, 20 standard, 60 deep-audit (a panel gets half again as long unless `budget_minutes` is set explicitly or in `directorate.json`, which is used as-is; a re-check gets half its mode's default, at least 10 minutes, unless `budget_minutes` is passed).
+The seal starts a clock: 10 minutes iterate, 20 standard, 60 deep-audit (a panel gets half again as long unless `budget_minutes` is set explicitly or in `directorate.jsonc`, which is used as-is; a re-check gets half its mode's default, at least 10 minutes, unless `budget_minutes` is passed).
 
 - **normal (`WINDOW`):** work the states above.
 - **drain (`EVACUATION` — the last 20%, at least 6 minutes when the budget allows):** no new Auditors or Seats. Record what you know, route the highest-severity open entries to Compliance (still allowed), then report.

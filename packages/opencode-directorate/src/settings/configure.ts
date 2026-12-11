@@ -265,7 +265,7 @@ export const configureTool = (
 ) => {
   tool({
     description:
-      "Show or write Directorate settings (directorate.json): default review scope and mode, panel on/off and its models (Directorate Seats) with thinking levels, time budgets, and disabled lenses. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.json; project: <repo>/.opencode/directorate.json) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
+      "Show or write Directorate settings (directorate.jsonc): default review scope and mode, panel on/off and its models (Directorate Seats) with thinking levels, time budgets, and disabled lenses. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.jsonc; project: <repo>/.opencode/directorate.jsonc) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
     execute: executeConfigure,
     harness: false,
     input: ConfigureInput,

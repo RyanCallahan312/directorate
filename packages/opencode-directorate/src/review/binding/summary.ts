@@ -30,7 +30,7 @@ const briefLines = (seal: Seal) =>
 
 const lensesOffLine = (seal: Seal) =>
   seal.lensesOff
-    ? `Lenses disabled by directorate.json: ${seal.lensesOff.join(", ")}. Do not assign them; entries under them are rejected.`
+    ? `Lenses disabled by directorate.jsonc: ${seal.lensesOff.join(", ")}. Do not assign them; entries under them are rejected.`
     : undefined;
 
 const routingLine = (seal: Seal, paths: readonly string[]) =>

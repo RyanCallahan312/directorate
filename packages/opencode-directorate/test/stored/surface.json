@@ -75,8 +75,8 @@
       "color": "#2f8f5b",
       "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: iterate, standard, deep-audit. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
       "system": {
-        "length": 21631,
-        "sha256": "5dc1d5933ac5288799826f10afc11c2f84ba5d562673c9132dad8d8cad850bf7"
+        "length": 21634,
+        "sha256": "3a2b1bdf89ca6cb78d26ef3d6ee838ee1a7d7686c29890495d98b7081f27af9d"
       }
     },
     {
@@ -255,8 +255,8 @@
       "description": "Independent panel reviewer (Seat) for The Directorate. In a panel review,\nreviews the whole sealed change on its own model under memetic isolation\n(blind to other Seats' entries), files candidate findings in the Directorate\ndossier, and returns a short handoff. Convened by directorate_liaison.\nRead-only. Do not use outside a Directorate panel review.\n",
       "steps": 150,
       "system": {
-        "length": 4769,
-        "sha256": "ac7fee553f52d063fe60bc7309943bb215dc1604222f16ce8d0342ed810e1b95"
+        "length": 4770,
+        "sha256": "a80ca0b705f0c16ca7e282a6521c7c9f67c6df6a6e8cf962ae0c59d2e357da88"
       }
     },
     {
@@ -387,8 +387,8 @@
       "name": "directorate-lenses",
       "path": "skills/directorate-lenses/SKILL.md",
       "content": {
-        "length": 16181,
-        "sha256": "eeb059be92830fd9c99dd942e6d9d3ef8ad0a169a3c1e85df70f0588e0a068b7"
+        "length": 16182,
+        "sha256": "d4fc39281858b66fc946420a17975fffce3f9ef3b9477fd46f729112825ac102"
       }
     }
   ],
@@ -976,7 +976,7 @@
       }
     },
     {
-      "description": "Show or write Directorate settings (directorate.json): default review scope and mode, panel on/off and its models (Directorate Seats) with thinking levels, time budgets, and disabled lenses. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.json; project: <repo>/.opencode/directorate.json) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
+      "description": "Show or write Directorate settings (directorate.jsonc): default review scope and mode, panel on/off and its models (Directorate Seats) with thinking levels, time budgets, and disabled lenses. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.jsonc; project: <repo>/.opencode/directorate.jsonc) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1227,7 +1227,7 @@
                 "standard",
                 "deep-audit"
               ],
-              "description": "Omit to use the configured default (directorate.json), else standard."
+              "description": "Omit to use the configured default (directorate.jsonc), else standard."
             },
             "panel": {
               "type": "boolean",

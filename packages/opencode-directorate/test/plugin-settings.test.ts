@@ -49,7 +49,7 @@ test("Desktop configuration stops when its plugin is unloaded during a dialog", 
 });
 
 test(
-  "/directorate-configure in the TUI: a slash and palette command whose dialogs write directorate.json through the RPC",
+  "/directorate-configure in the TUI: a slash and palette command whose dialogs write directorate.jsonc through the RPC",
   scopedTest(function* savesFromTui() {
     const dir = repo();
     const { client } = yield* Effect.promise(() => harness(dir));
@@ -181,14 +181,14 @@ test(
     assert.deepEqual(d.alerts, []);
     assert.deepEqual(
       JSON.parse(
-        yield* readText(path.join(dir, ".opencode", "directorate.json"))
+        yield* readText(path.join(dir, ".opencode", "directorate.jsonc"))
       ),
       { budget_minutes: { "deep-audit": 30 }, mode: "deep-audit" }
     );
     assert.equal(d.toasts[0]?.variant, "success");
     assert.equal(
       present(d.toasts[0]?.description),
-      `<Filed/Saved> ${path.join(dir, ".opencode", "directorate.json")}. Effective: mode deep-audit · budgets deep-audit 30 min.`
+      `<Filed/Saved> ${path.join(dir, ".opencode", "directorate.jsonc")}. Effective: mode deep-audit · budgets deep-audit 30 min.`
     );
 
     // The app's select has no disabled options: in the home directory, "Local Jurisdiction (This project)" is left out.
@@ -225,7 +225,7 @@ test(
       JSON.stringify({ lenses: { disabled: ["ux"] }, mode: "standard" })
     );
     yield* writeText(
-      path.join(dir, ".opencode", "directorate.json"),
+      path.join(dir, ".opencode", "directorate.jsonc"),
       JSON.stringify({ panel: { models: [{ model: "prov/off" }] } })
     );
 
@@ -272,7 +272,7 @@ test(
     );
     assert.deepEqual(
       JSON.parse(
-        yield* readText(path.join(dir, ".opencode", "directorate.json"))
+        yield* readText(path.join(dir, ".opencode", "directorate.jsonc"))
       ),
       { lenses: { disabled: [] } },
       "an empty list still overrides the global one"
@@ -343,7 +343,7 @@ test(
     yield* Effect.promise(b.run);
     assert.match(
       present(b.alerts[0]?.message),
-      /directorate\.json is not valid Directorate settings/u
+      /directorate\.jsonc is not valid Directorate settings/u
     );
   })
 );
@@ -354,7 +354,7 @@ test(
     const path = yield* Path.Path;
     const dir = repo();
     const { call } = yield* Effect.promise(() => harness(dir));
-    yield* writeText(path.join(dir, ".opencode/directorate.json"), "{invalid");
+    yield* writeText(path.join(dir, ".opencode/directorate.jsonc"), "{invalid");
     yield* writeText(globalSettings, '{"mode":"deep-audit"}\n');
 
     for (const settings of [{ mode: "standard" }, {}]) {
@@ -493,7 +493,7 @@ test(
       scope: "project",
       settings: { budget_minutes: {}, lenses: { disabled: [] }, panel: {} },
     });
-    const project = path.join(dir, ".opencode", "directorate.json");
+    const project = path.join(dir, ".opencode", "directorate.jsonc");
     assert.deepEqual(JSON.parse(yield* readText(project)), {
       lenses: { disabled: [] },
     });
@@ -634,7 +634,7 @@ test(
     const p = contentResult20.content;
 
     assert.ok(
-      p.startsWith(`Wrote ${path.join(dir, ".opencode", "directorate.json")}:`)
+      p.startsWith(`Wrote ${path.join(dir, ".opencode", "directorate.jsonc")}:`)
     );
     assert.match(
       p,
@@ -674,7 +674,7 @@ test(
     const out = contentResult22.content;
 
     assert.match(out, /budget 12 min/u, "a configured budget is used as-is");
-    assert.match(out, /Lenses disabled by directorate.json: ux, docs/u);
+    assert.match(out, /Lenses disabled by directorate.jsonc: ux, docs/u);
     assert.match(out, /Directorate Seats \(2\): alpha#xhigh, beta/u);
     const seal = sealOf(out);
 
@@ -684,7 +684,7 @@ test(
 
     assert.equal(record.mode, "iterate");
 
-    // The settings system line stays identical after sealing—even if directorate.json changes mid-review—so the KV-cache prefix holds.
+    // The settings system line stays identical after sealing—even if directorate.jsonc changes mid-review—so the KV-cache prefix holds.
     const ctxAfter: SessionHookEvent = {
       agent: "directorate_liaison",
       sessionID: S("lead"),
@@ -778,17 +778,17 @@ test(
 
     assert.match(contentResult24.content, /Removed/u);
     yield* writeText(
-      path.join(dir, ".opencode", "directorate.json"),
+      path.join(dir, ".opencode", "directorate.jsonc"),
       `{ "mode": "fast" }`
     );
     yield* Effect.promise(() =>
       assert.rejects(
         cfg({ action: "show" }),
-        /directorate\.json is not valid Directorate settings/u
+        /directorate\.jsonc is not valid Directorate settings/u
       )
     );
     yield* writeText(
-      path.join(dir, ".opencode", "directorate.json"),
+      path.join(dir, ".opencode", "directorate.jsonc"),
       `{ "lense": { "disabled": ["ux"] } }`
     );
     yield* Effect.promise(() =>
@@ -808,7 +808,7 @@ test(
     const path = yield* Path.Path;
     const dir = repo();
     const { call } = yield* Effect.promise(() => harness(dir));
-    const project = path.join(dir, ".opencode/directorate.json");
+    const project = path.join(dir, ".opencode/directorate.jsonc");
     yield* writeText(project, "{invalid");
 
     yield* Effect.promise(() =>
@@ -843,7 +843,7 @@ test(
 );
 
 test(
-  "[case:v2-settings-ui-migration] a pre-V2 directorate.json migrates before the TUI wizard opens, keeps its budgets under V2 modes through a save, and its saved iterate default seals the next review",
+  "[case:v2-settings-ui-migration] a pre-V2 directorate.jsonc migrates before the TUI wizard opens, keeps its budgets under V2 modes through a save, and its saved iterate default seals the next review",
   scopedTest(function* migratesThroughTheWizard() {
     yield* writeText(
       globalSettings,

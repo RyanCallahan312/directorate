@@ -40,7 +40,7 @@ const SCOPE_TITLES = Schema.Record(SettingsScopeSchema, Schema.String).make({
 export const NO_GLOBAL_FILE = "(no global config directory)";
 
 export const NO_PROJECT_FILE =
-  "none here: this project's .opencode/directorate.json is the global file";
+  "none here: this project's .opencode/directorate.jsonc is the global file";
 
 const selectScope = (dialog: Dialogs, now: SettingsView) =>
   dialog.select<SettingsScope>({

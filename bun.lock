@@ -43,6 +43,7 @@
         "@effect/platform-node-shared": "catalog:",
         "@opencode/schema": "catalog:",
         "@xstate/effect": "catalog:",
+        "jsonc-parser": "^3.3.1",
         "xstate": "catalog:",
       },
       "devDependencies": {

@@ -80,19 +80,19 @@ test("the global settings file follows OpenCode configuration and the native hom
   assert.equal(await settingsFile(all), "/x/directorate.json");
   assert.equal(
     await settingsFile({ ...all, DIRECTORATE_SETTINGS: "" }),
-    join("/x/oc", "directorate.json")
+    join("/x/oc", "directorate.jsonc")
   );
   assert.equal(
     await settingsFile({ HOME: "/x/home", XDG_CONFIG_HOME: "/x/xdg" }),
-    join("/x/xdg", "opencode", "directorate.json")
+    join("/x/xdg", "opencode", "directorate.jsonc")
   );
   assert.equal(
     await settingsFile({ HOME: "/x/home" }),
-    join("/x/home", ".config", "opencode", "directorate.json")
+    join("/x/home", ".config", "opencode", "directorate.jsonc")
   );
   assert.equal(
     await settingsFile({ USERPROFILE: "/x/windows" }),
-    join("/x/windows", ".config", "opencode", "directorate.json")
+    join("/x/windows", ".config", "opencode", "directorate.jsonc")
   );
 });
 

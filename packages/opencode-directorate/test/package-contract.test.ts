@@ -411,6 +411,7 @@ const serverDependencies = [
   ["@effect/platform-node", "@effect/platform-node/NodeFileSystem", "../.."],
   ["@opencode/schema", "@opencode/schema/package.json", ".."],
   ["@xstate/effect", "@xstate/effect", "../.."],
+  ["jsonc-parser", "jsonc-parser/package.json", ".."],
   ["xstate", "xstate/package.json", ".."],
 ] as const;
 
