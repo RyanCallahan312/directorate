@@ -25,6 +25,12 @@ import { testPath } from "./git-path.ts";
 const pkg = path.resolve(import.meta.dirname, "../..");
 const root = path.resolve(pkg, "../..");
 
+const mcpWorkspaces = [
+  "packages/directorate-mcp",
+  "packages/codex-directorate",
+  "plugins/claude-directorate",
+];
+
 const testEnv = {
   DIRECTORATE_DISPATCH_SEED: undefined,
   DIRECTORATE_DISPATCH_SHARD: undefined,
@@ -507,6 +513,16 @@ const ci = all(
       1
     ),
     bun("Engineering policy — patched typecheck", "typecheck", pkg),
+    // Turbo and Vitest print their summaries on stderr.
+    bun("Engineering policy — client boundaries", "boundaries", root, false),
+    ...mcpWorkspaces.flatMap((workspace) => {
+      const cwd = path.resolve(root, workspace);
+
+      return [
+        bun(`Product — ${workspace} tests`, "test", cwd, false),
+        bun(`Engineering policy — ${workspace} typecheck`, "typecheck", cwd),
+      ];
+    }),
     bun("Engineering policy — tools typecheck", "check:tools"),
     bun("Engineering policy — Effect skill", "check:effect-skill", root, false),
   ],

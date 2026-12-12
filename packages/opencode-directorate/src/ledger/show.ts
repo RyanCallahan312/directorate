@@ -86,7 +86,7 @@ export const entryRow = (seal: Seal, e: Entry, brief: boolean) =>
 export const sealHeader = (seal: Seal, ledger: Ledger, now: DateTime.Utc) => {
   const cov = coverageSummary(seal);
 
-  return `seal ${seal.id} · ${seal.mode} · base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree"} · read ${cov.read}/${cov.total} · notes ${ledger.notes.length} · ${sealStatus(seal, now)}`;
+  return `seal ${seal.id} · ${seal.mode} · base ${seal.baseLabel} · head ${seal.headLabel} · read ${cov.read}/${cov.total} · notes ${ledger.notes.length} · ${sealStatus(seal, now)}`;
 };
 
 const LedgerDisplaySchema = Schema.Struct({

@@ -153,7 +153,7 @@ const renderDiffPage = Effect.fnUntraced(function* renderDiffPage(
 
   const read = seal.reportedAt ? seal : markShown(seal, shown, reader);
   const notShown = [...omitted, ...picked.slice(shown.length).map((r) => r.id)];
-  const head = `[seal ${seal.id} · base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree"} · columns: old line, new line]`;
+  const head = `[seal ${seal.id} · base ${seal.baseLabel} · head ${seal.headLabel} · columns: old line, new line]`;
   const tail = diffTail(coverageSummary(read), shown, notShown, reader.owner);
 
   return {
@@ -221,7 +221,7 @@ const fileTool = (tool: ReadTool) => {
 const filesTool = (tool: ReadTool) => {
   tool({
     description:
-      "List file names at the seal (the head tree for commit, range, and PR seals; the base tree plus the changes captured at sealing for local and paths seals), optionally under one directory. Withheld files are marked. A dependency directory (node_modules, vendor, venv, …) with nothing sealed is listed one level from disk, with each link's resolved target: use it to find installed files for directorate_read instead of guessing paths.",
+      "List file names at the seal (the pinned revision or the base tree plus captured index or working-tree changes), optionally under one directory. Withheld files are marked. A dependency directory (node_modules, vendor, venv, …) with nothing sealed is listed one level from disk, with each link's resolved target: use it to find installed files for directorate_read instead of guessing paths.",
     *execute(input, c) {
       const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,
@@ -242,7 +242,7 @@ const filesTool = (tool: ReadTool) => {
 const grepTool = (tool: ReadTool) => {
   tool({
     description:
-      "Search code with git grep (extended regex unless fixed; literal paths; no pager or shell). Commit, range, and PR seals search the sealed head; local and paths seals search the live tree, so confirm deciding lines with directorate_read.",
+      "Search code with git grep (extended regex unless fixed; literal paths; no pager or shell). Searches the pinned revision with any captured index and working-tree changes applied. Confirm deciding lines with directorate_read.",
     *execute(input, c) {
       const seal = yield* (yield* ReviewDoor).sealFor(
         c.sessionID,

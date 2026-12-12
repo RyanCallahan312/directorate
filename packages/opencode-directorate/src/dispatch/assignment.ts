@@ -105,7 +105,7 @@ export const assignedLens = (
 
   if (seal.lensesOff?.includes(lens)) {
     return refuse(
-      `The ${lens} lens is disabled for this review (directorate.json); use ${choices}. Nothing was dispatched.`
+      `The ${lens} lens is disabled for this review (directorate.jsonc); use ${choices}. Nothing was dispatched.`
     );
   }
 

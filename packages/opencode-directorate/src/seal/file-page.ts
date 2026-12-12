@@ -19,7 +19,7 @@ const readSourceLabel = (
   }
 
   if (isBaseSide(side)) {
-    return `base ${seal.baseSha.slice(0, 10)}`;
+    return `base ${seal.baseLabel}`;
   }
 
   if (seal.pinsCommit) {
@@ -27,10 +27,10 @@ const readSourceLabel = (
   }
 
   if (outsideWorktreeScope(seal, path)) {
-    return `base ${seal.baseSha.slice(0, 10)} (outside the sealed scope; working tree not captured)`;
+    return `base ${seal.baseSha.slice(0, 10)} (outside the sealed scope; ${seal.pinsIndex ? "index" : "working tree"} not captured)`;
   }
 
-  return "sealed post-image";
+  return seal.pinsIndex ? "sealed index" : "sealed post-image";
 };
 
 const firstLinePreview = (

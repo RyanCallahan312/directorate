@@ -1,6 +1,6 @@
 {
   "name": "@rc312/opencode-directorate",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Evidence-gated code review for OpenCode",
   "license": "MIT",
   "repository": {
@@ -45,6 +45,7 @@
     "@effect/platform-node-shared": "catalog:",
     "@opencode/schema": "catalog:",
     "@xstate/effect": "catalog:",
+    "jsonc-parser": "^3.3.1",
     "xstate": "catalog:"
   },
   "devDependencies": {

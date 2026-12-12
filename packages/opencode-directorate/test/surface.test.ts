@@ -156,6 +156,39 @@ test("the host-facing surface matches test/stored/surface.json", async () => {
   }
 });
 
+test("the registered seal input accepts scoped diffs and rejects null or escaping selection filters", async () => {
+  const input = await captureToolInput("directorate_seal");
+  assert.ok(input);
+  const decode = Schema.decodeUnknownSync(input);
+  assert.deepEqual(decode({}), {});
+
+  const scope = {
+    scope: "unstaged",
+    paths: ["src"],
+    exclude: ["src/lib"],
+    includeUntracked: true,
+  };
+
+  assert.deepEqual(decode(scope), scope);
+
+  for (const key of Object.keys(scope)) {
+    assert.throws(() => decode({ [key]: null }));
+  }
+
+  assert.throws(() => decode({ exclude: ["../outside"] }));
+  assert.throws(() =>
+    decode({ target: { kind: "range", paths: ["/absolute"] } })
+  );
+  const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject);
+
+  const properties = jsonObject(
+    Schema.toJsonSchemaDocument(input).schema["properties"]
+  );
+
+  assert.equal(jsonObject(properties["includeUntracked"])["type"], "boolean");
+  assert.equal(jsonObject(properties["exclude"])["type"], "array");
+});
+
 test("directorate_export_list accepts an omitted before cursor and rejects null", async () => {
   const input = await captureToolInput("directorate_export_list");
   assert.ok(input, "directorate_export_list is registered");

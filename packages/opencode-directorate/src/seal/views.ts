@@ -7,6 +7,7 @@ import {
   isDeletedSignature,
   isDirectory,
 } from "#platform/platform.ts";
+import { CaptureArtifacts } from "#records/records.ts";
 import {
   fromSecrets,
   inDependencyDir,
@@ -15,6 +16,7 @@ import {
   isWithheld,
   NotInSeal,
 } from "#seal/content.ts";
+import { storesBytes } from "#seal/images.ts";
 import { clip, fitting } from "#seal/page-budget.ts";
 import type { Seal } from "#seal/record.ts";
 
@@ -38,42 +40,85 @@ export const grepSealed = Effect.fn("Directorate.grepSealed")(
   ) {
     const scope = scopeOf(opts.paths) ?? [];
     const translate = !opts.fixed && /\\\|/u.test(pattern);
-    const commit = seal.pinsCommit;
-
-    const args = [
-      "grep",
-      "-n",
-      "--null",
-      "-I",
-      "--no-color",
-      "--no-textconv",
-      opts.fixed ? "-F" : "-E",
-      ...(opts.ignoreCase ? ["-i"] : []),
-      "-e",
-      translate ? pattern.replaceAll("\\|", "|") : pattern,
-      commit ? seal.headSha : "--untracked",
-      "--",
-      ...scope,
-    ];
-
-    const out = yield* (yield* GitCommands).run(seal.repo, args, [0, 1]);
+    const git = yield* GitCommands;
+    const store = yield* CaptureArtifacts;
     const copied = fromSecrets(seal);
+    const revision = seal.pinsCommit ? seal.headSha : seal.baseSha;
+    const snapshot = seal.sigs ?? {};
+    const indexed = seal.target.fromIndex ? (seal.baseSigs ?? {}) : {};
 
-    const rows = out
-      .split("\n")
-      .filter(Boolean)
-      .flatMap((l) => {
-        const [name = "", line = "", ...text] = l.split("\0");
-        const file = commit ? name.slice(seal.headSha.length + 1) : name;
+    const search = (
+      directory: string,
+      accepts: (file: string) => boolean,
+      rev?: string
+    ) =>
+      git
+        .run(
+          directory,
+          [
+            "grep",
+            "-n",
+            "--null",
+            "-I",
+            "--no-color",
+            "--no-textconv",
+            ...(rev ? [] : ["--no-index"]),
+            opts.fixed ? "-F" : "-E",
+            ...(opts.ignoreCase ? ["-i"] : []),
+            "-e",
+            translate ? pattern.replaceAll("\\|", "|") : pattern,
+            ...(rev ? [rev] : []),
+            "--",
+            ...scope,
+          ],
+          [0, 1]
+        )
+        .pipe(
+          Effect.map((out) =>
+            out
+              .split("\n")
+              .filter(Boolean)
+              .flatMap((row) => {
+                const [name = "", line = "", ...text] = row.split("\0");
+                const file = rev ? name.slice(rev.length + 1) : name;
 
-        return isWithheld(seal, file, "new", copied)
-          ? []
-          : [clip(`${file}:${line}:${text.join("\0")}`, 300)];
-      });
+                if (!accepts(file)) {
+                  return [];
+                }
 
+                return isWithheld(seal, file, "new", copied)
+                  ? []
+                  : [clip(`${file}:${line}:${text.join("\0")}`, 300)];
+              })
+          )
+        );
+
+    const inSnapshot = (p: string) => Object.hasOwn(snapshot, p);
+    const inIndex = (p: string) => Object.hasOwn(indexed, p);
+
+    const results = yield* Effect.all(
+      [
+        search(seal.repo, (p) => !inSnapshot(p) && !inIndex(p), revision),
+        ...(Object.keys(snapshot).length
+          ? [search(store.snapDir(seal), inSnapshot)]
+          : []),
+        ...(Object.entries(indexed).some(([path, sig]) =>
+          storesBytes(path, sig)
+        )
+          ? [search(store.baseDir(seal), (p) => inIndex(p) && !inSnapshot(p))]
+          : []),
+      ],
+      { concurrency: 3 }
+    );
+
+    const rows = results.flat();
     const shown = rows.slice(0, Math.min(300, fitting(rows)));
 
-    return `${commit ? `searched head ${seal.headSha.slice(0, 10)}` : "searched the live working tree (equals the seal unless files changed since; confirm deciding lines with directorate_read)"} · ${rows.length} matches${translate ? " · translated \\| to | (patterns are extended regex)" : ""}\n${shown.join("\n")}${rows.length > shown.length ? `\n… ${rows.length - shown.length} more; narrow the pattern or paths` : ""}`;
+    const image = seal.pinsCommit
+      ? `head ${revision.slice(0, 10)}`
+      : `sealed ${seal.pinsIndex ? "index" : "working tree"}`;
+
+    return `searched ${image} · ${rows.length} matches${translate ? " · translated \\| to | (patterns are extended regex)" : ""}\n${shown.join("\n")}${rows.length > shown.length ? `\n… ${rows.length - shown.length} more; narrow the pattern or paths` : ""}`;
   }
 );
 
@@ -160,11 +205,22 @@ export const listFiles = Effect.fn("Directorate.listFiles")(function* listFiles(
 
   const gone = new Set(seal.deleted);
 
+  const indexed = seal.target.fromIndex
+    ? Object.entries(seal.baseSigs ?? {})
+    : [];
+
+  for (const [path, sig] of indexed) {
+    if (isDeletedSignature(sig) && !Object.hasOwn(seal.sigs ?? {}, path)) {
+      gone.add(path);
+    }
+  }
+
   const names = seal.pinsCommit
     ? yield* filesAtRevision(seal.headSha)
     : [
         ...new Set([
           ...(yield* filesAtRevision(seal.baseSha)),
+          ...indexed.map(([path]) => path),
           ...Object.entries(seal.sigs ?? {}).flatMap(([p, sig]) =>
             isDeletedSignature(sig) ? [] : [p]
           ),

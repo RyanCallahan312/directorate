@@ -1,9 +1,8 @@
 import { Result, Schema } from "effect";
 
-import { scopeOf } from "#exclusions.ts";
-import { sha256, Worktree } from "#platform/platform.ts";
+import { sha256 } from "#platform/platform.ts";
 import type { PullRequest } from "#platform/platform.ts";
-import { isCommitImage, PostImageSchema, Target } from "#seal/target.ts";
+import { isIndexImage, PostImageSchema, Target } from "#seal/target.ts";
 
 export class InvalidTarget extends Schema.TaggedError<
   InvalidTarget,
@@ -38,51 +37,63 @@ export class CommitPair extends Schema.Class<
   }
 }
 
-export class Comparison extends Schema.Class<
-  Comparison,
-  { readonly brand: unique symbol }
->("directorate/Comparison")({
-  ...CommitPairSchema.fields,
-  postImage: PostImageSchema,
-  scope: Schema.optional(Schema.Array(Schema.String)),
-}) {
-  fingerprint(repo: string) {
-    return isCommitImage(this.postImage)
-      ? CommitPair.make(this).fingerprint()
-      : Worktree.use((wt) => wt.fingerprint(repo, this.baseSha, this.scope));
-  }
-}
-
-export const endsFingerprint = (
-  repo: string,
-  ends: typeof Comparison.Encoded
-) => Comparison.make(ends).fingerprint(repo);
-
 export class Ends extends Schema.Class<Ends, { readonly brand: unique symbol }>(
   "directorate/Ends"
 )({
-  baseSha: Comparison.fields.baseSha,
+  baseSha: CommitPairSchema.fields.baseSha,
   baseTip: Schema.optional(Schema.String),
   description: Schema.String,
-  headSha: Comparison.fields.headSha,
-  postImage: Comparison.fields.postImage,
-  scope: Comparison.fields.scope,
+  headSha: CommitPairSchema.fields.headSha,
+  postImage: PostImageSchema,
   target: Target,
 }) {
+  described() {
+    const { target } = this;
+
+    const restrictions = [
+      target.scope && !target.wholeFiles
+        ? `under ${target.scope.join(", ")}`
+        : undefined,
+      target.exclude?.length
+        ? `excluding ${target.exclude.join(", ")}`
+        : undefined,
+      target.includeUntracked === false ? "tracked files only" : undefined,
+      target.includeUntracked === true
+        ? "including untracked files"
+        : undefined,
+    ].filter(Boolean);
+
+    return restrictions.length
+      ? Ends.make({
+          ...this,
+          description: [this.description, ...restrictions].join(" · "),
+        })
+      : this;
+  }
+
   static local(head: string, target: Target) {
+    const sha = head.slice(0, 10);
+
+    const fromCommit = isIndexImage(target.postImage)
+      ? `staged changes (HEAD ${sha} → index)`
+      : `local changes (staged, unstaged${target.untracked ? ", untracked" : ""}) vs HEAD ${sha}`;
+
+    const description = target.fromIndex
+      ? "unstaged changes (index → working tree)"
+      : fromCommit;
+
     return Ends.make({
       baseSha: head,
-      description: `local changes (staged, unstaged, untracked) vs HEAD ${head.slice(0, 10)}`,
+      description,
       headSha: head,
-      postImage: "worktree",
-      scope: scopeOf(target.paths),
+      postImage: target.postImage,
       target,
     });
   }
 
-  static beforeFirstCommit(head: string, dirty: boolean) {
+  static beforeFirstCommit(head: string, dirty: boolean, target: Target) {
     return dirty
-      ? Result.succeed(Ends.local(head, Target.make({ kind: "local" })))
+      ? Result.succeed(Ends.local(head, target))
       : Result.fail(
           new InvalidTarget({
             message:
@@ -95,7 +106,8 @@ export class Ends extends Schema.Class<Ends, { readonly brand: unique symbol }>(
     pair: CommitPair,
     defaultBranch: string,
     ahead: number,
-    dirty: boolean
+    dirty: boolean,
+    target: Target
   ) {
     if (!dirty && !ahead) {
       return Result.fail(
@@ -104,8 +116,6 @@ export class Ends extends Schema.Class<Ends, { readonly brand: unique symbol }>(
         })
       );
     }
-
-    const target = Target.make({ kind: "local" });
 
     return Result.succeed(
       ahead
@@ -121,14 +131,13 @@ export class Ends extends Schema.Class<Ends, { readonly brand: unique symbol }>(
   }
 
   static paths(head: string, target: Target) {
-    const scope = scopeOf(target.paths);
+    const { scope } = target;
 
     return Ends.make({
       baseSha: head,
-      description: `files under ${(scope ?? ["the whole repository"]).join(", ")} at HEAD ${head.slice(0, 10)} plus working-tree edits`,
+      description: `files under ${(scope ?? ["the whole repository"]).join(", ")} at ${target.head ?? "HEAD"} ${head.slice(0, 10)}${target.head ? "" : " plus working-tree edits"}`,
       headSha: head,
-      postImage: "worktree",
-      scope,
+      postImage: target.postImage,
       target,
     });
   }
@@ -139,14 +148,16 @@ export class Ends extends Schema.Class<Ends, { readonly brand: unique symbol }>(
       description: `commit ${pair.headSha.slice(0, 10)}`,
       headSha: pair.headSha,
       postImage: "commit",
-      target: Target.make({ ...target, commit: pair.headSha }),
+      target: Target.make({ ...target, head: undefined, commit: pair.headSha }),
     });
   }
 
   static range(pair: CommitPair, target: Target, base: string, head: string) {
     return Ends.make({
       baseSha: pair.baseSha,
-      description: `${base}...${head} (merge-base ${pair.label})`,
+      description: target.direct
+        ? `${base}..${head} (${pair.label})`
+        : `${base}...${head} (merge-base ${pair.label})`,
       headSha: pair.headSha,
       postImage: "commit",
       target: Target.make({ ...target, base }),

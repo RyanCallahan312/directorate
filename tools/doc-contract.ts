@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -228,36 +228,27 @@ interface WorkspacePackage {
   readonly scripts: ReadonlySet<string>;
 }
 
-const discoverWorkspaces = (repoRoot: string): readonly WorkspacePackage[] => {
-  const packagesDir = path.join(repoRoot, "packages");
+const discoverWorkspaces = (
+  repoRoot: string,
+  patterns: readonly string[]
+): readonly WorkspacePackage[] =>
+  patterns.flatMap((pattern) => {
+    const manifests = new Bun.Glob(`${pattern}/package.json`).scanSync({
+      absolute: true,
+      cwd: repoRoot,
+    });
 
-  if (!existsSync(packagesDir)) {
-    return [];
-  }
+    return [...manifests].map((file) => {
+      const dir = path.dirname(file);
+      const manifest = decodePackageManifest(readFileSync(file, "utf-8"));
 
-  return readdirSync(packagesDir, { withFileTypes: true }).flatMap((entry) => {
-    if (!entry.isDirectory()) {
-      return [];
-    }
-
-    const dir = path.join(packagesDir, entry.name);
-    const manifestPath = path.join(dir, "package.json");
-
-    if (!existsSync(manifestPath)) {
-      return [];
-    }
-
-    const manifest = decodePackageManifest(readFileSync(manifestPath, "utf-8"));
-
-    return [
-      {
+      return {
         dir,
-        name: manifest.name ?? entry.name,
+        name: manifest.name ?? path.basename(dir),
         scripts: new Set(Object.keys(manifest.scripts ?? {})),
-      },
-    ];
+      };
+    });
   });
-};
 
 const extractTurboRunTasks = (command: string): readonly string[] => {
   const tasks: string[] = [];
@@ -401,7 +392,12 @@ export const verifyDocumentedScripts = (
   );
 
   const rootScripts = new Map(Object.entries(rootManifest.scripts ?? {}));
-  const workspaces = discoverWorkspaces(repoRoot);
+
+  const workspaces = discoverWorkspaces(
+    repoRoot,
+    rootManifest.workspaces ?? []
+  );
+
   const turboPath = path.join(repoRoot, "turbo.json");
 
   const turboTasks = existsSync(turboPath)

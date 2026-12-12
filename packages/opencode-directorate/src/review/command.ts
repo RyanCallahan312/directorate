@@ -4,19 +4,28 @@ import { Effect } from "effect";
 
 import { Liaison } from "#agents/agent.ts";
 import { submitHostPrompt } from "#platform/platform.ts";
-import { InvalidRequest, recheckFlag, reviewRequest } from "#review/request.ts";
+import {
+  hasSelectionFlag,
+  InvalidRequest,
+  recheckFlag,
+  reviewRequest,
+} from "#review/request.ts";
+import type { SettingsStore } from "#settings/settings.ts";
 
-export const reviewCommand = (host: Plugin.Context) =>
+export const reviewCommand = (
+  host: Plugin.Context,
+  settings: SettingsStore["Service"]
+) =>
   ({
     description:
-      "Start a Directorate review [request, --scope branch|local|repository, or --recheck <seal>]",
+      "Start a Directorate review [request, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]",
     execute: ({ delivery, prompt, sessionID }) => {
       const recheck = recheckFlag(prompt.text);
 
       if (recheck) {
         const { rest, seal } = recheck;
 
-        if (rest.startsWith("=")) {
+        if (rest.startsWith("=") || hasSelectionFlag(rest)) {
           return Effect.fail(
             new InvalidRequest({
               message:
@@ -41,7 +50,14 @@ export const reviewCommand = (host: Plugin.Context) =>
       }
 
       return Effect.gen(function* submitReviewPrompt() {
-        const text = yield* reviewRequest(prompt.text);
+        const names = settings.load(host.location.directory).pipe(
+          Effect.map(({ effective }) => Object.keys(effective.scopes ?? {})),
+          Effect.mapError(
+            (cause) => new InvalidRequest({ message: cause.message })
+          )
+        );
+
+        const text = yield* reviewRequest(prompt.text, names);
         yield* submitHostPrompt(host, { ...prompt, delivery, sessionID, text });
       });
     },

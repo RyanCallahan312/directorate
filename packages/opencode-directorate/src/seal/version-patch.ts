@@ -1,10 +1,19 @@
 import { Bytes, Effect, FileSystem, Path, Schema } from "effect";
 
 import { exclusionReason } from "#exclusions.ts";
-import { GitCommands, Worktree } from "#platform/platform.ts";
+import {
+  GitCommands,
+  isDeletedSignature,
+  recordedFile,
+  Worktree,
+} from "#platform/platform.ts";
 import type { LiveEntry } from "#platform/platform.ts";
+import { CaptureArtifacts } from "#records/records.ts";
 import { shown } from "#seal/diff.ts";
+import { isWithheldSignature, isIndexedBlob } from "#seal/images.ts";
 import type { Piece } from "#seal/raw-diff.ts";
+import type { Seal } from "#seal/record.ts";
+import { InvalidTarget } from "#seal/resolved-ends.ts";
 
 const rewriteDiffHeader = (line: string, from: string, to: string): string => {
   if (line.startsWith("--- ")) {
@@ -257,3 +266,83 @@ export const unwatchedPiece = Effect.fn("Directorate.unwatchedPiece")(
     );
   }
 );
+
+const recordedVersion = Effect.fnUntraced(function* recordedVersion(
+  path: string,
+  signature: string,
+  bytes: Effect.Effect<Uint8Array | undefined>
+) {
+  if (isDeletedSignature(signature)) {
+    return;
+  }
+
+  const buf = yield* bytes;
+
+  if (!buf) {
+    return yield* new InvalidTarget({
+      message: `Cannot read the captured version of ${path}.`,
+    });
+  }
+
+  return Version.make(recordedFile(signature, buf));
+});
+
+const excludedPiece = Effect.fnUntraced(function* excludedPiece(
+  seal: Seal,
+  path: string,
+  signature: string,
+  next: string | undefined
+) {
+  const old = !isDeletedSignature(signature);
+
+  const now =
+    next === undefined
+      ? (yield* baseMode(seal.repo, seal.baseSha, path)) !== undefined
+      : !isDeletedSignature(next);
+
+  if (!old && !now) {
+    return;
+  }
+
+  if (next && now && isIndexedBlob(signature) && !isWithheldSignature(next)) {
+    const entry = yield* (yield* Worktree).entry(seal.repo, path);
+
+    if (yield* entry.matchesBlob(signature)) {
+      return;
+    }
+  }
+
+  return { code: changeCode(old, now), lines: [], path } satisfies Piece;
+});
+
+export const baselinePiece = Effect.fnUntraced(function* baselinePiece(
+  seal: Seal,
+  path: string,
+  signature: string,
+  next: string | undefined
+) {
+  if (signature === next && !isWithheldSignature(signature)) {
+    return;
+  }
+
+  if (exclusionReason(path) || isWithheldSignature(signature)) {
+    return yield* excludedPiece(seal, path, signature, next);
+  }
+
+  const store = yield* CaptureArtifacts;
+
+  const old = yield* recordedVersion(
+    path,
+    signature,
+    store.readBase(seal, path)
+  );
+
+  const now =
+    next === undefined
+      ? yield* baseVersion(seal.repo, seal.baseSha, path)
+      : yield* recordedVersion(path, next, store.readSnapshot(seal, path));
+
+  const lines = yield* versionPatch(seal.repo, path, old, now);
+
+  return lines && { code: changeCode(Boolean(old), Boolean(now)), lines, path };
+});

@@ -598,6 +598,8 @@ const changeMaps = Effect.fnUntraced(function* changeMaps(
           Layer.mock(GitCommands, {}),
           Layer.mock(CaptureArtifacts, {
             diffFile: () => "diff.patch",
+            snapDir: () => "snapshot",
+            baseDir: () => "base",
             readDiff: () =>
               Ref.update(patchReads, (n) => n + 1).pipe(
                 Effect.as("@@ -1 +1 @@\n-a\n+b")

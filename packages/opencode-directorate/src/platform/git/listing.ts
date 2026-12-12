@@ -107,13 +107,16 @@ const make = Effect.gen(function* make() {
     );
 
   const worktreeListing = Effect.fnUntraced(
-    function* worktreeListing(repo: string, paths?: readonly string[]) {
+    function* worktreeListing(
+      repo: string,
+      paths: readonly string[] | undefined,
+      untracked: boolean
+    ) {
       const combined = yield* Effect.result(
         git.execGit(repo, [
           "ls-files",
           "--cached",
-          "--others",
-          "--exclude-standard",
+          ...(untracked ? ["--others", "--exclude-standard"] : []),
           "-v",
           "-s",
           "-z",
@@ -126,7 +129,7 @@ const make = Effect.gen(function* make() {
         return parseListing(decodeUtf8(combined.success));
       }
 
-      if (!isChildStdoutOverflow(combined.failure)) {
+      if (!untracked || !isChildStdoutOverflow(combined.failure)) {
         return yield* lsFilesFailed(combined.failure.message);
       }
 
@@ -144,27 +147,38 @@ const make = Effect.gen(function* make() {
 
   const listedWorktree = Effect.fnUntraced(function* listedWorktree(
     repo: string,
-    base: string,
-    paths?: readonly string[]
+    base: string | undefined,
+    paths: readonly string[] | undefined,
+    untracked: boolean
   ) {
     const { additionalUntracked, flagged } = yield* worktreeListing(
       repo,
-      paths
+      paths,
+      untracked
     );
 
     if (!flagged.length) {
       return { additionalUntracked, hidden: [] };
     }
 
-    const entries = baseTreeEntries(
-      yield* git.run(repo, [
-        "ls-tree",
-        "-z",
-        base,
-        "--",
-        ...flagged.map((f) => f.path),
-      ])
-    );
+    const entries =
+      base === undefined
+        ? new Map(
+            flagged.map((f) => {
+              const [mode = "", oid = ""] = f.indexed.split(" ");
+
+              return [f.path, { mode, oid }] as const;
+            })
+          )
+        : baseTreeEntries(
+            yield* git.run(repo, [
+              "ls-tree",
+              "-z",
+              base,
+              "--",
+              ...flagged.map((f) => f.path),
+            ])
+          );
 
     const changed = yield* Effect.filter(
       flagged,
@@ -213,8 +227,9 @@ const make = Effect.gen(function* make() {
 
   const changes = Effect.fn("Git.changes")(function* changes(
     repo: string,
-    base: string,
-    paths?: readonly string[]
+    base: string | undefined,
+    paths?: readonly string[],
+    untracked = true
   ) {
     const [tracked, listing] = yield* Effect.all(
       [
@@ -223,23 +238,17 @@ const make = Effect.gen(function* make() {
           "--name-status",
           "-z",
           "--no-renames",
-          base,
+          ...(base === undefined ? [] : [base]),
           "--",
           ...(paths ?? []),
         ]),
-        listedWorktree(repo, base, paths),
+        listedWorktree(repo, base, paths, untracked),
       ],
       { concurrency: 2 }
     );
 
     return postImageChanges(tracked, listing);
   });
-
-  const changedNames = (
-    repo: string,
-    base: string,
-    paths?: readonly string[]
-  ) => changes(repo, base, paths).pipe(Effect.map((c) => c.names));
 
   const diffNames = (repo: string, a: string, b: string) =>
     a === b
@@ -249,7 +258,6 @@ const make = Effect.gen(function* make() {
           .pipe(Effect.map(listingFields));
 
   return {
-    changedNames,
     changes,
     diffNames,
     untracked: listUnignoredUntracked,

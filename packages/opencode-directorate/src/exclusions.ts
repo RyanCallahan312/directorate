@@ -1,3 +1,5 @@
+import { Schema } from "effect";
+
 const LOCKFILES_EXCLUDED_FROM_DIFF =
   /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|go\.sum|Gemfile\.lock|composer\.lock|flake\.lock)$/u;
 
@@ -43,3 +45,19 @@ export const scopeOf = (paths?: readonly string[]) => {
 
 export const inScope = (p: string, scope?: readonly string[]) =>
   !scope?.length || scope.some((d) => p === d || p.startsWith(`${d}/`));
+
+export class FileSelection extends Schema.Class<
+  FileSelection,
+  { readonly brand: unique symbol }
+>("directorate/FileSelection")({
+  paths: Schema.optional(Schema.Array(Schema.String)),
+  exclude: Schema.optional(Schema.Array(Schema.String)),
+  untracked: Schema.Boolean,
+}) {
+  includes(path: string) {
+    return (
+      inScope(path, this.paths) &&
+      !(this.exclude?.length && inScope(path, this.exclude))
+    );
+  }
+}

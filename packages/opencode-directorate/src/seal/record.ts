@@ -12,7 +12,12 @@ import { DiffGraphLineage } from "#seal/graph.ts";
 import type { DeltaNode } from "#seal/graph.ts";
 import { FileEntry, Region } from "#seal/region.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
-import { isCommitImage, PostImageSchema, Target } from "#seal/target.ts";
+import {
+  isCommitImage,
+  isIndexImage,
+  PostImageSchema,
+  Target,
+} from "#seal/target.ts";
 
 const list = Schema.Array;
 const opt = Schema.optional;
@@ -34,6 +39,7 @@ const Pins = Schema.Struct({
 });
 
 const Captured = Schema.Struct({
+  baseSigs: opt(Schema.Record(Schema.String, Schema.String)),
   deleted: list(Schema.String),
   files: list(FileEntry),
   fingerprint: Schema.String,
@@ -102,6 +108,28 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
       refreshes: 0,
       regions: [],
     });
+  }
+
+  get pinsIndex() {
+    return isIndexImage(this.postImage);
+  }
+
+  get baseLabel() {
+    if (this.target.fromIndex) {
+      return "sealed index";
+    }
+
+    return this.target.fromSeal
+      ? (this.target.since ?? "earlier seal")
+      : this.baseSha.slice(0, 12);
+  }
+
+  get headLabel() {
+    if (this.pinsIndex) {
+      return "sealed index";
+    }
+
+    return this.pinsCommit ? this.headSha.slice(0, 12) : "working tree";
   }
 
   get pinsCommit() {

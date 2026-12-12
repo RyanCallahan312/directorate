@@ -90,7 +90,7 @@ const ledgerWithRisk = JSON.stringify({
 
 const contracts = [
   {
-    current: [fixture("seal.v2.json")],
+    current: [fixture("seal.v2.json"), fixture("seal.since.json")],
     name: "seal.json",
     normalized: [{ expected: migratedSeal, name: "seal.json" }],
     roundTrip: sealRoundTrip,
@@ -107,7 +107,10 @@ const contracts = [
     stored: LedgerJson.to.ast,
   },
   {
-    current: [fixture("directorate.v2.json")],
+    current: [
+      fixture("directorate.v2.json"),
+      fixture("directorate.scopes.json"),
+    ],
     name: "directorate.json",
     normalized: [
       golden("directorate.json"),

@@ -1,6 +1,6 @@
 # Directorate
 
-The Directorate is an evidence-gated code review plugin for OpenCode. See the [`@rc312/opencode-directorate` package](packages/opencode-directorate/README.md) for installation and usage.
+The Directorate is an evidence-gated code review plugin for OpenCode. See the [`@rc312/opencode-directorate` package](packages/opencode-directorate/README.md) for installation and usage. [Codex](packages/codex-directorate/README.md) and [Claude Code](plugins/claude-directorate/README.md) each bundle an MCP server using the [shared review implementation](packages/directorate-mcp) to send `/directorate-review` to OpenCode.
 
 See the [changelog](packages/opencode-directorate/CHANGELOG.md) for release notes.
 
@@ -11,7 +11,7 @@ Install Git and run `mise install` to install the pinned Bun and Node.js version
 ```sh
 bun install --frozen-lockfile
 bun run check       # lint, format check, build, typecheck, fast tests, tools tests, and control checks
-bun run build       # build the Desktop and TUI plugin bundles
+bun run build       # build the Desktop and TUI plugin bundles and both MCP servers
 bun run typecheck   # TypeScript and Effect language-service diagnostics
 bun run format      # apply formatting and safe lint fixes
 bun run ci          # full local verification gate before merge
@@ -23,11 +23,29 @@ See [`AGENTS.md`](AGENTS.md) and [`packages/opencode-directorate/test/README.md`
 
 Run `bun run build`, then add `<repo>/packages/opencode-directorate` to `plugins` and set `experimental.subagent_depth` to at least `2` (`3` recommended) in `~/.config/opencode/opencode.jsonc` (or a local `opencode.jsonc`). Launch `opencode` from any Git repository (or run `/reload` after edits; re-run `bun run build` first after TUI or Desktop settings UI edits, and restart OpenCode when switching plugin versions).
 
-Try `/directorate-review --scope local` or “Use The Directorate to review my local changes in standard mode with one model.” Use `/directorate-configure` to change global or project settings (this repository's project overrides live in `.opencode/directorate.json`).
+Try `/directorate-review --scope local` or “Use The Directorate to review my local changes in standard mode with one model.” Use `/directorate-configure` to change global or project settings (this repository's project overrides live in `.opencode/directorate.jsonc`).
+
+## Dogfood in Codex
+
+Run `bun run build`, then register `<repo>/packages/codex-directorate/dist/codex-directorate.js` as an MCP server in `~/.codex/config.toml`, as the [package's development notes](packages/codex-directorate/README.md#development) show. Ask Codex to “run a Directorate review of my local changes”; the review appears in OpenCode as a session titled **Directorate review (Codex)**.
+
+This repository is also a Codex plugin marketplace ([`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json)). Its `directorate` plugin ([`plugins/directorate`](plugins/directorate/.mcp.json)) starts the published npm package, not the local build.
+
+## Dogfood in Claude Code
+
+From the repository root, launch Claude Code with the local plugin and server:
+
+```sh
+bun run --cwd plugins/claude-directorate build
+chmod +x plugins/claude-directorate/dist/claude-directorate.js
+DIRECTORATE_MCP_PACKAGE="$PWD/plugins/claude-directorate" claude --plugin-dir "$PWD/plugins/claude-directorate"
+```
+
+Run `/directorate:review --scope local`. To use the [marketplace plugin](plugins/claude-directorate/README.md) with the published server instead, run `/plugin install directorate --marketplace RyanCallahan312/directorate` in Claude Code.
 
 ## Workspace conventions
 
-Add workspace packages under `packages/`. TypeScript packages can extend `tsconfig.base.json`.
+Add workspace packages under `packages/` or `plugins/`. The Claude Code and Codex workspaces each own their entry point, session title, and npm bundle. Put shared review behavior in the private `packages/directorate-mcp` workspace. `bun run boundaries` checks Turbo's dependency rules and scans client files for cross-references, including MCP launch commands and documentation. TypeScript packages can extend `tsconfig.base.json`.
 
 Use `bun run typecheck` for TypeScript and Effect language-service diagnostics (`effect-tsgo`; suggestions also fail exit code). The root Oxlint config enables Ultracite, Effect, `@xstate/effect`, and Directorate modeling and module-boundary rules (`tools/oxlint/directorate/`), and the [`effect-ts` agent skill](.agents/skills/effect-ts/SKILL.md) documents the installed Effect 4 API and conventions. Shared dependency versions live in the root `package.json` under `catalog`. Use `"catalog:"` in each manifest that needs one, then run `bun install` after changing a catalog version.
 
@@ -49,4 +67,4 @@ The command prints an absolute tarball path and a receipt path under `.cache/`. 
 bun run prepare:release --publish "$RECEIPT"
 ```
 
-Publication rechecks the clean commit, required stages, and archive digest before passing the same tarball to npm. For a local scratch install, use `bun add /absolute/path/to/the-verified.tgz`. The [OpenCode installation instructions](packages/opencode-directorate/README.md#install) are for the published npm package.
+Publication rechecks the clean commit, required stages, and archive digest before passing the same tarball to npm. The receipt covers `@rc312/opencode-directorate` only: the `@rc312/codex-directorate` and `@rc312/claude-directorate` bundles share the changesets and full local CI and are published separately. For a local scratch install, use `bun add /absolute/path/to/the-verified.tgz`. The [OpenCode installation instructions](packages/opencode-directorate/README.md#install) are for the published npm package.

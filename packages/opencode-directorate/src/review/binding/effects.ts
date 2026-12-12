@@ -26,6 +26,7 @@ import {
   StartInputSchema,
   ValidatedBindingSchema,
 } from "#review/binding/protocol.ts";
+import type { SealInput } from "#review/binding/protocol.ts";
 import { recheckSummary, sealSummary } from "#review/binding/summary.ts";
 import { ReviewCapture } from "#review/capture.ts";
 import { AbandonRefused } from "#review/custody.ts";
@@ -35,10 +36,17 @@ import {
   recheckable,
   ReviewConflict,
 } from "#review/lifecycle/recheck.ts";
-import { DEFAULT_REVIEW_SCOPE, REVIEW_SCOPE_TARGET } from "#review/request.ts";
+import {
+  DEFAULT_REVIEW_SCOPE,
+  REVIEW_SCOPE_TARGET,
+  InvalidRequest,
+  isReviewScope,
+} from "#review/request.ts";
 import { SessionMarkers } from "#review/session-ports.ts";
 import type { Seal } from "#seal/record.ts";
 import { DistillLines, SessionRouting, withBudgetFooter } from "#seal/seal.ts";
+import { Target } from "#seal/target.ts";
+import type { Settings } from "#settings/file.ts";
 import { resolve } from "#settings/file.ts";
 import { SettingsStore } from "#settings/settings.ts";
 
@@ -215,6 +223,61 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
   });
 });
 
+const presetTarget = Effect.fnUntraced(function* presetTarget(
+  request: SealInput,
+  settings: Settings
+) {
+  if (request.target) {
+    return Target.make(request.target);
+  }
+
+  const name = request.scope ?? settings.default_scope ?? DEFAULT_REVIEW_SCOPE;
+
+  if (isReviewScope(name)) {
+    return Target.make(REVIEW_SCOPE_TARGET[name]);
+  }
+
+  const scopes = settings.scopes ?? {};
+  const named = Object.hasOwn(scopes, name) ? scopes[name] : undefined;
+
+  if (!named) {
+    return yield* new InvalidRequest({
+      message: `Unknown review scope "${name}". Check directorate.jsonc.`,
+    });
+  }
+
+  const { scope, ...filters } = named;
+
+  return Target.make({ ...REVIEW_SCOPE_TARGET[scope], ...filters });
+});
+
+const requestedTarget = Effect.fnUntraced(function* requestedTarget(
+  request: SealInput,
+  settings: Settings
+) {
+  const target = yield* presetTarget(request, settings);
+
+  if (
+    request.includeUntracked !== undefined &&
+    request.target?.includeUntracked !== undefined
+  ) {
+    return yield* new InvalidRequest({
+      message: "Pass includeUntracked only once.",
+    });
+  }
+
+  const selection = Target.make({
+    ...target,
+    paths: request.paths,
+    exclude: request.exclude,
+    includeUntracked: request.includeUntracked ?? target.includeUntracked,
+  });
+
+  return yield* Effect.fromResult(selection.within(target)).pipe(
+    Effect.mapError((message) => new InvalidRequest({ message }))
+  );
+});
+
 const captureFresh = Effect.fnUntraced(function* captureFresh(
   input: OpenInput,
   latch: CaptureLatch
@@ -259,11 +322,7 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
     panel,
     question: focus,
     repo,
-    target: request.target ?? {
-      kind: REVIEW_SCOPE_TARGET[
-        request.scope ?? configured.default_scope ?? DEFAULT_REVIEW_SCOPE
-      ],
-    },
+    target: yield* requestedTarget(request, configured),
   });
 
   const seal = yield* capture.capture(id, attempt, latch);

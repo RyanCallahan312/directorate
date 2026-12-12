@@ -1,0 +1,21 @@
+{
+  "default_scope": "draft",
+  "scopes": {
+    "backend": {
+      "scope": "branch",
+      "paths": [
+        "src"
+      ],
+      "exclude": [
+        "src/generated"
+      ]
+    },
+    "precommit": {
+      "scope": "staged"
+    },
+    "draft": {
+      "scope": "unstaged",
+      "includeUntracked": true
+    }
+  }
+}

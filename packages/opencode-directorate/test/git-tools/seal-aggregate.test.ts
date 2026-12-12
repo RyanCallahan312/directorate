@@ -120,7 +120,16 @@ test("stored Target keeps legacy optional keys distinct from the model's missing
     assert.deepEqual(encodeTarget(absent), { kind });
     assert.deepEqual(decodeInput({ target: { kind } }), { target: { kind } });
 
-    for (const key of ["base", "commit", "head", "paths", "pr"]) {
+    for (const key of [
+      "base",
+      "commit",
+      "head",
+      "paths",
+      "pr",
+      "exclude",
+      "includeUntracked",
+      "since",
+    ]) {
       const input = { [key]: undefined, kind };
       const present = optionalTarget(input).valueOrUndefined;
 
@@ -139,7 +148,12 @@ test("stored Target keeps legacy optional keys distinct from the model's missing
         absent.isPullRequest,
         absent.isRange,
       ],
-      [kind === "paths", kind === "commit", kind === "pr", kind === "range"]
+      [
+        kind === "paths",
+        kind === "commit",
+        kind === "pr",
+        kind === "range" || kind === "compare",
+      ]
     );
   }
 });

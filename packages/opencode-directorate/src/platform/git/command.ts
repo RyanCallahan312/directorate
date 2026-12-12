@@ -92,8 +92,8 @@ const make = Effect.gen(function* make() {
     env: Record<string, string>
   ) => run(repo, args, [0], env);
 
-  const blob = (repo: string, rev: string, path: string) =>
-    runChildCommand("git", ["-C", repo, "cat-file", "blob", `${rev}:${path}`], {
+  const readBlob = (repo: string, rev: string, path: string, object: string) =>
+    runChildCommand("git", ["-C", repo, "cat-file", "blob", object], {
       env: gitEnv(),
       timeout: GIT_TIMEOUT,
     }).pipe(
@@ -164,7 +164,10 @@ const make = Effect.gen(function* make() {
     );
 
   return {
-    blob,
+    blob: (repo: string, rev: string, path: string) =>
+      readBlob(repo, rev, path, `${rev}:${path}`),
+    indexedBlob: (repo: string, oid: string, path: string) =>
+      readBlob(repo, oid, path, oid),
     execGit,
     hasCommit,
     indexMode,

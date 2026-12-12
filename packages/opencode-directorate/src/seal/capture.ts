@@ -1,8 +1,9 @@
 import { Effect, Predicate, Schema } from "effect";
 
-import { exclusionReason, scopeOf } from "#exclusions.ts";
+import { exclusionReason } from "#exclusions.ts";
 import {
   GitCommands,
+  GitHistory,
   GitListing,
   IO_CONCURRENCY,
   isDeletedSignature,
@@ -14,12 +15,27 @@ import { CaptureArtifacts } from "#records/records.ts";
 import { captureWholeFiles } from "#seal/capture-paths.ts";
 import { assemble, buildRegions } from "#seal/diff.ts";
 import type { Current } from "#seal/freshness.ts";
+import {
+  captureIndex,
+  copyBaseline,
+  imageFingerprint,
+  isWithheldSignature,
+  withheldOrigin,
+  observedFingerprint,
+  observedSignatures,
+  selectedCommitFingerprint,
+} from "#seal/images.ts";
 import { RawDiff } from "#seal/raw-diff.ts";
 import type { Piece } from "#seal/raw-diff.ts";
 import type { Seal } from "#seal/record.ts";
 import { Changes } from "#seal/region.ts";
-import { endsFingerprint } from "#seal/resolved-ends.ts";
-import { untrackedPiece, unwatchedPiece } from "#seal/version-patch.ts";
+import { CommitPair } from "#seal/resolved-ends.ts";
+import { isWorktreeImage } from "#seal/target.ts";
+import {
+  baselinePiece,
+  untrackedPiece,
+  unwatchedPiece,
+} from "#seal/version-patch.ts";
 
 const RAW_DIFF = [
   "diff",
@@ -64,19 +80,85 @@ export const retryCaptureOnDrift =
       )
     );
 
+const patchEnds = (seal: Seal) => {
+  if (seal.pinsCommit) {
+    return [seal.baseSha, seal.headSha];
+  }
+
+  if (seal.pinsIndex) {
+    return ["--cached", "--ita-invisible-in-index", seal.baseSha];
+  }
+
+  return seal.target.fromIndex ? [] : [seal.baseSha];
+};
+
+/** Git forgets the origin of a rename when a pathspec selects only its destination. */
+const withheldOrigins = Effect.fnUntraced(function* withheldOrigins(
+  seal: Seal
+) {
+  const { target } = seal;
+  const origins = new Map<string, string>();
+
+  if (target.usesIndex || (!target.restricted && !target.fromSeal)) {
+    return origins;
+  }
+
+  const git = yield* GitCommands;
+  const ends = patchEnds(seal);
+
+  const fields = (yield* git.run(seal.repo, [
+    "diff",
+    "--name-status",
+    "-z",
+    "-M",
+    "--diff-filter=R",
+    ...ends,
+    "--",
+  ])).split("\0");
+
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    const from = fields[i + 1];
+    const to = fields[i + 2];
+
+    if (from && to && exclusionReason(from)) {
+      origins.set(to, from);
+    }
+  }
+
+  return origins;
+});
+
 const readTrackedPatch = Effect.fnUntraced(function* readTrackedPatch(
   git: typeof GitCommands.Service,
-  seal: Seal,
-  scope: readonly string[] | undefined
+  seal: Seal
 ) {
-  return yield* decodeRawDiff(
-    yield* git.run(
-      seal.repo,
-      seal.pinsCommit
-        ? [...RAW_DIFF, seal.baseSha, seal.headSha]
-        : [...RAW_DIFF, seal.baseSha, "--", ...(scope ?? [])]
-    )
-  ).pipe(
+  const { target } = seal;
+  const { files } = target;
+
+  const args = [
+    ...RAW_DIFF,
+    ...(target.fromSeal ? ["--no-renames"] : []),
+    ...patchEnds(seal),
+    "--",
+  ];
+
+  const paths = files.paths ?? [];
+
+  // Why: exclude before Git generates the patch, retaining rename detection inside the selection.
+  const raw = files.exclude?.length
+    ? yield* git.runWithEnv(
+        seal.repo,
+        [
+          ...args,
+          ...paths.map((p) => `:(literal)${p}`),
+          ...files.exclude.map((p) => `:(exclude,literal)${p}`),
+        ],
+        { GIT_LITERAL_PATHSPECS: "0" }
+      )
+    : yield* git.run(seal.repo, [...args, ...paths]);
+
+  return yield* decodeRawDiff(raw).pipe(
+    Effect.map((pieces) => pieces.filter((p) => files.includes(p.path))),
     Effect.mapError((e) =>
       seal.pinsCommit
         ? new CaptureFailed({
@@ -103,16 +185,30 @@ const pathsGitReadDifferently = (
 
 const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
   seal: Seal,
-  scope: readonly string[] | undefined,
   unwatched: readonly string[],
-  sigs: Readonly<Record<string, string>> | undefined
+  sigs: Readonly<Record<string, string>> | undefined,
+  baseSigs: Readonly<Record<string, string>> | undefined
 ) {
   const git = yield* GitCommands;
-  const tracked = yield* readTrackedPatch(git, seal, scope);
+  const { target } = seal;
+  const overlay = target.fromSeal ? (baseSigs ?? {}) : {};
+  const selected = target.files;
 
-  const untracked = seal.pinsCommit
-    ? []
-    : yield* (yield* GitListing).untracked(seal.repo, scope);
+  const tracked = (yield* readTrackedPatch(git, seal)).filter(
+    (p) => !Object.hasOwn(overlay, p.path)
+  );
+
+  const untracked = target.untracked
+    ? (yield* (yield* GitListing).untracked(seal.repo, target.scope)).filter(
+        (p) => selected.includes(p) && !Object.hasOwn(overlay, p)
+      )
+    : [];
+
+  const prior = yield* Effect.forEach(
+    Object.entries(overlay),
+    ([path, sig]) => baselinePiece(seal, path, sig, sigs?.[path]),
+    { concurrency: IO_CONCURRENCY }
+  );
 
   const untrackedNames = new Set(untracked);
 
@@ -128,7 +224,12 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
     { concurrency: IO_CONCURRENCY }
   );
 
-  const rediffNames = pathsGitReadDifferently(tracked, unwatched, sigs);
+  const rediffNames = pathsGitReadDifferently(
+    tracked,
+    unwatched.filter((p) => !Object.hasOwn(overlay, p)),
+    sigs
+  );
+
   const misread = tracked.filter((p) => rediffNames.has(p.path));
 
   const rediffed = yield* Effect.forEach(
@@ -140,18 +241,44 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
           : []
       ),
     ],
-    ({ path, removed }) =>
-      unwatchedPiece(seal.repo, path, seal.baseSha, removed),
+    Effect.fnUntraced(function* rediff({ path, removed }) {
+      const indexed = target.fromIndex ? baseSigs?.[path] : undefined;
+
+      return indexed
+        ? yield* baselinePiece(seal, path, indexed, sigs?.[path])
+        : yield* unwatchedPiece(seal.repo, path, seal.baseSha, removed);
+    }),
     { concurrency: IO_CONCURRENCY }
   );
 
-  const { text, files, lines } = assemble([
+  const pieces = [
+    ...prior.filter(Predicate.isNotUndefined),
     ...tracked.filter(
       (p) => replacements.get(p.path) !== p && !rediffNames.has(p.path)
     ),
     ...extra.filter(Predicate.isNotUndefined),
     ...rediffed.filter(Predicate.isNotUndefined),
-  ]);
+  ];
+
+  const origins = yield* withheldOrigins(seal);
+
+  const { text, files, lines } = assemble(
+    pieces.map((piece) => {
+      const oldPath =
+        origins.get(piece.path) ??
+        withheldOrigin(baseSigs?.[piece.path]) ??
+        withheldOrigin(sigs?.[piece.path]);
+
+      if (oldPath) {
+        return { ...piece, oldPath };
+      }
+
+      return isWithheldSignature(baseSigs?.[piece.path]) ||
+        isWithheldSignature(sigs?.[piece.path])
+        ? { ...piece, lines: [] }
+        : piece;
+    })
+  );
 
   const regions = yield* buildRegions(files, lines);
 
@@ -185,37 +312,52 @@ const signAndSnapshot = (
 
 export const capture = Effect.fn("Directorate.capture")(function* capture(
   seal: Seal,
-  scope: readonly string[] | undefined,
-  beforeCapture?: () => Effect.Effect<void>
+  beforeCapture?: () => Effect.Effect<void>,
+  prior?: Seal
 ) {
   const store = yield* CaptureArtifacts;
   const wt = yield* Worktree;
-  const top = seal.repo;
-  const worktree = !seal.pinsCommit;
   yield* store.resetSnapshot(seal);
+  const { target } = seal;
+  const index = target.usesIndex ? yield* captureIndex(seal) : undefined;
+
+  const baseline = target.fromIndex ? index : undefined;
+
+  const baseSigs = target.fromSeal
+    ? yield* copyBaseline(seal, prior)
+    : baseline;
 
   const {
     gone,
     hidden,
     names: changed,
-  } = worktree
-    ? yield* (yield* GitListing).changes(top, seal.baseSha, scope)
+  } = isWorktreeImage(seal.postImage)
+    ? yield* wt.changes(
+        seal.repo,
+        target.fromIndex ? undefined : seal.baseSha,
+        target.files
+      )
     : { gone: new Set<string>(), hidden: [], names: [] };
 
   const signed = yield* signAndSnapshot(store, wt, seal, changed, gone);
+
+  const post = seal.pinsIndex ? index : Object.fromEntries(signed);
+  const sigs = seal.pinsCommit ? undefined : post;
 
   if (beforeCapture) {
     yield* beforeCapture();
   }
 
-  const sigs = worktree ? Object.fromEntries(signed) : undefined;
-
-  const { text, files, regions } = seal.target.wholeFiles
-    ? yield* captureWholeFiles(top, scope, new Set(changed))
-    : yield* captureDiff(seal, scope, hidden, sigs);
+  const { text, files, regions } = target.wholeFiles
+    ? yield* captureWholeFiles(seal, new Set(changed))
+    : yield* captureDiff(seal, hidden, sigs, baseSigs);
 
   yield* Effect.forEach(
-    files.filter((f) => f.oldPath && exclusionReason(f.oldPath)),
+    files.filter(
+      (f) =>
+        (f.oldPath && exclusionReason(f.oldPath)) ||
+        isWithheldSignature(baseSigs?.[f.path])
+    ),
     (f) => store.dropSnapshot(seal, f.path),
     { concurrency: 1, discard: true }
   );
@@ -223,28 +365,43 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
 
   const deleted = [
     ...new Set([
-      ...signed.filter(([, sig]) => isDeletedSignature(sig)).map(([f]) => f),
+      ...Object.entries(sigs ?? {})
+        .filter(([, sig]) => isDeletedSignature(sig))
+        .map(([f]) => f),
       ...(seal.target.wholeFiles
         ? files.filter((f) => f.isDeleted).map((f) => f.path)
         : []),
     ]),
   ].toSorted();
 
-  const fingerprint = yield* endsFingerprint(top, {
-    baseSha: seal.baseSha,
-    headSha: seal.headSha,
-    postImage: seal.postImage,
-    scope,
-  });
+  const fingerprint = seal.pinsCommit
+    ? yield* selectedCommitFingerprint(seal.repo, CommitPair.make(seal), target)
+    : yield* observedFingerprint(seal, seal.baseSha, baseSigs);
 
-  if (sigs && (yield* wt.fingerprintOf(seal.baseSha, sigs)) !== fingerprint) {
+  if (sigs && (yield* imageFingerprint(seal, sigs, baseSigs)) !== fingerprint) {
     return yield* new CaptureDrift({
       reason: "files changed between signing and the closing fingerprint",
     });
   }
 
+  if (
+    target.usesIndex &&
+    (yield* (yield* GitHistory).head(seal.repo)) !== seal.baseSha
+  ) {
+    return yield* new CaptureDrift({
+      reason: "HEAD moved during index capture",
+    });
+  }
+
   return seal.withContainment(
-    seal.containment.captured({ deleted, files, fingerprint, regions, sigs })
+    seal.containment.captured({
+      baseSigs,
+      deleted,
+      files,
+      fingerprint,
+      regions,
+      sigs,
+    })
   );
 });
 
@@ -255,6 +412,20 @@ const changedSignatures = (
   [...new Set([...Object.keys(before), ...Object.keys(after)])]
     .filter((path) => before[path] !== after[path])
     .toSorted();
+
+const mutableChanges = (
+  seal: Seal,
+  sigs: Readonly<Record<string, string>>,
+  baseSigs?: Readonly<Record<string, string>>
+) => {
+  const base = changedSignatures(seal.baseSigs ?? {}, baseSigs ?? {});
+  const files = changedSignatures(seal.sigs ?? {}, sigs);
+
+  return Changes.make({
+    baseMoved: base.length > 0,
+    files: [...new Set([...files, ...base])].toSorted(),
+  });
+};
 
 export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
   function* changesSinceSeal(
@@ -270,16 +441,36 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
     }
 
     if (!seal.pinsCommit) {
+      const { sigs, baseSigs } = yield* observedSignatures(
+        seal.repo,
+        cur.baseSha,
+        seal.target
+      );
+
+      const changes = mutableChanges(
+        seal,
+        sigs,
+        seal.target.fromSeal ? seal.baseSigs : baseSigs
+      );
+
+      if (cur.baseSha === seal.baseSha) {
+        return changes;
+      }
+
+      const moved = yield* (yield* GitListing).diffNames(
+        seal.repo,
+        seal.baseSha,
+        cur.baseSha
+      );
+
       return Changes.make({
-        baseMoved: false,
-        files: changedSignatures(
-          seal.sigs ?? {},
-          yield* (yield* Worktree).sigs(
-            seal.repo,
-            seal.baseSha,
-            scopeOf(seal.target.paths)
-          )
-        ),
+        baseMoved: true,
+        files: [
+          ...new Set([
+            ...changes.files,
+            ...moved.filter((p) => seal.target.includes(p)),
+          ]),
+        ].toSorted(),
       });
     }
 
@@ -295,7 +486,9 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
 
     return Changes.make({
       baseMoved: cur.baseSha !== seal.baseSha,
-      files: [...new Set([...heads, ...bases])].toSorted(),
+      files: [...new Set([...heads, ...bases])]
+        .filter((p) => seal.target.includes(p))
+        .toSorted(),
     });
   }
 );
@@ -306,10 +499,16 @@ export const changedBetween = Effect.fn("Directorate.changedBetween")(
       return yield* changesSinceSeal(seal, captured);
     }
 
-    const files = changedSignatures(seal.sigs ?? {}, captured.sigs ?? {});
+    const changes = mutableChanges(
+      seal,
+      captured.sigs ?? {},
+      captured.baseSigs
+    );
+
+    const { files } = changes;
 
     if (captured.baseSha === seal.baseSha) {
-      return Changes.make({ baseMoved: false, files });
+      return changes;
     }
 
     const bases = yield* (yield* GitListing).diffNames(
@@ -320,7 +519,9 @@ export const changedBetween = Effect.fn("Directorate.changedBetween")(
 
     return Changes.make({
       baseMoved: true,
-      files: [...new Set([...files, ...bases])].toSorted(),
+      files: [
+        ...new Set([...files, ...bases.filter((p) => seal.target.includes(p))]),
+      ].toSorted(),
     });
   }
 );

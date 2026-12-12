@@ -1,5 +1,13 @@
 # @rc312/opencode-directorate
 
+## 0.5.0
+
+### Minor Changes
+
+- 2878271: Review staged, unstaged, or committed changes independently. Narrow any comparison with literal paths and exclusions, save named scopes, review whole files at a revision, or start a fresh comparison since a previous seal.
+
+- 43e04ae: Save new settings in `directorate.jsonc` and preserve comments when updating settings. Existing `directorate.json` files continue to work in place.
+
 ## 0.4.2
 
 ### Patch Changes

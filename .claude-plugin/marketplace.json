@@ -1,0 +1,16 @@
+{
+  "name": "directorate",
+  "description": "The Directorate's evidence-gated code review for Claude Code",
+  "owner": {
+    "name": "Ryan Callahan",
+    "url": "https://github.com/RyanCallahan312"
+  },
+  "plugins": [
+    {
+      "name": "directorate",
+      "source": "./plugins/claude-directorate",
+      "description": "Evidence-gated code review by The Directorate, run in OpenCode",
+      "category": "development"
+    }
+  ]
+}

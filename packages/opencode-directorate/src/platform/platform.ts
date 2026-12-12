@@ -40,6 +40,8 @@ export {
   isDeletedSignature,
   isDirectory,
   isFile,
+  recordedFile,
+  recordedLinkTarget,
   Worktree,
 } from "#platform/git/worktree.ts";
 

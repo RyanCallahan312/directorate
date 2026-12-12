@@ -107,7 +107,7 @@ export const state = mkdtempSync(path.join(tmpdir(), "directorate-state-"));
 
 // A global file inside a project's .opencode (as with OPENCODE_CONFIG_DIR=~/.opencode): <state>/home has no project file.
 export const home = path.join(state, "home");
-export const globalSettings = path.join(home, ".opencode", "directorate.json");
+export const globalSettings = path.join(home, ".opencode", "directorate.jsonc");
 
 const env = isolatedEnv(state, globalSettings);
 

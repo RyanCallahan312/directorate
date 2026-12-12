@@ -5,9 +5,14 @@ import { LensSchema } from "#ledger/entry.ts";
 import {
   DEFAULT_MODE,
   ModeSchema,
+  isReviewScope,
+  isScopeName,
+  ScopeSelectorSchema,
+  supportsUntracked,
   ReviewScopeSchema,
 } from "#review/request.ts";
 import { BudgetMinutesSchema } from "#review/window.ts";
+import { RepoPath, RepoScope } from "#seal/repo-path.ts";
 
 export const SettingsScopeSchema = Schema.Literals(["global", "project"]);
 
@@ -28,6 +33,31 @@ export const isSettingsChanged = Schema.is(
   SettingsFailureSchema.pick(["changed"])
 );
 
+const reserved = Schema.is(Schema.Literal("unset"));
+
+const NamedScopeSchema = Schema.Struct({
+  scope: ReviewScopeSchema,
+  paths: Schema.optionalKey(Schema.Array(RepoScope)),
+  exclude: Schema.optionalKey(Schema.Array(RepoPath)),
+  includeUntracked: Schema.optionalKey(Schema.Boolean),
+}).check(
+  Schema.makeFilter(
+    (s) =>
+      s.includeUntracked === undefined ||
+      supportsUntracked(s.scope) ||
+      "Only working-tree scopes accept includeUntracked."
+  )
+);
+
+const ScopesSchema = Schema.Record(Schema.String, NamedScopeSchema).check(
+  Schema.makeFilter(
+    (scopes) =>
+      Object.keys(scopes).every(
+        (name) => isScopeName(name) && !isReviewScope(name) && !reserved(name)
+      ) || "Use distinct lowercase scope names; built-in names are reserved."
+  )
+);
+
 export const SettingsSchema = Schema.Struct({
   budget_minutes: Schema.optionalKey(
     Schema.Struct({
@@ -39,10 +69,11 @@ export const SettingsSchema = Schema.Struct({
     })
   ),
   default_scope: Schema.optionalKey(
-    ReviewScopeSchema.annotate({
+    ScopeSelectorSchema.annotate({
       description: "Review scope when the request names no scope or target.",
     })
   ),
+  scopes: Schema.optionalKey(ScopesSchema),
   lenses: Schema.optionalKey(
     Schema.Struct({
       disabled: Schema.optionalKey(
@@ -72,7 +103,15 @@ export const SettingsSchema = Schema.Struct({
       ),
     })
   ),
-});
+}).check(
+  Schema.makeFilter(
+    (s) =>
+      !s.default_scope ||
+      isReviewScope(s.default_scope) ||
+      Object.hasOwn(s.scopes ?? {}, s.default_scope) ||
+      "Define the named default scope in this settings file."
+  )
+);
 
 export type Settings = typeof SettingsSchema.Type;
 
@@ -102,6 +141,8 @@ export const normalizeSettings = (settings: Settings): Settings => {
   const panel = configuredPanel(settings.panel);
 
   return {
+    ...(settings.scopes &&
+      Object.keys(settings.scopes).length && { scopes: settings.scopes }),
     ...(budgets && { budget_minutes: budgets }),
     ...(settings.default_scope && { default_scope: settings.default_scope }),
     ...(settings.lenses?.disabled !== undefined && {
@@ -125,6 +166,9 @@ export const SettingsJson = Schema.fromJsonString(SettingsSchema, { space: 2 });
 export const merge = (global: Settings, project: Settings): Settings => ({
   ...global,
   ...project,
+  ...((global.scopes || project.scopes) && {
+    scopes: { ...global.scopes, ...project.scopes },
+  }),
   ...((global.budget_minutes || project.budget_minutes) && {
     budget_minutes: { ...global.budget_minutes, ...project.budget_minutes },
   }),
@@ -167,6 +211,7 @@ export const describe = (settings: Settings) => {
   const s = normalizeSettings(settings);
 
   const parts = [
+    s.scopes && `named scopes: ${Object.keys(s.scopes).join(", ")}`,
     s.mode && `mode ${s.mode}`,
     s.default_scope && `scope ${s.default_scope}`,
     s.panel?.enabled !== undefined && `panel ${s.panel.enabled ? "on" : "off"}`,

@@ -2,7 +2,6 @@ import { DateTime, Effect, Schema } from "effect";
 
 import { Actor } from "#agents/agent.ts";
 import { unansweredQuestions } from "#dispatch/obligations.ts";
-import { scopeOf } from "#exclusions.ts";
 import { Ledger } from "#ledger/entry.ts";
 import {
   GitHistory,
@@ -87,10 +86,12 @@ const RecheckEvidenceSchema = Schema.Struct({
 
 const pinnedEnds = (
   repo: string,
-  ends: Pick<PinnedEnds, "baseSha" | "headSha" | "postImage">
+  ends: Pick<Seal, "baseSha" | "headSha" | "postImage" | "target">
 ) =>
   PinnedEnds.make({
     baseSha: ends.baseSha,
+    baseImage: ends.target.baseImage,
+    since: ends.target.since,
     headSha: ends.headSha,
     postImage: ends.postImage,
     repo,
@@ -109,6 +110,12 @@ const refuseSilentCarry = Effect.fnUntraced(function* refuseSilentCarry(
     return;
   }
 
+  if (prior.target.wholeFiles) {
+    return yield* new TargetMismatch({
+      message: `${prior.id} pins commit ${prior.headSha.slice(0, 10)}, but HEAD is now ${head.slice(0, 10)}. Pass target: {kind: "paths", head: "HEAD"} to advance the snapshot.`,
+    });
+  }
+
   return yield* new TargetMismatch({
     message: `${prior.id} pins commit ${prior.headSha.slice(0, 10)}, but HEAD is now ${head.slice(0, 10)}: re-checking that commit again would carry its reads and findings over code the fixes never touched. Pass target with recheck to advance it: {kind: "range", base: "${prior.baseSha}", head: "HEAD"} re-checks the original change with the fixes; {kind: "commit", commit: "HEAD"} only the newest commit; {kind: "commit", commit: "${prior.headSha}"} that commit as it is.`,
   });
@@ -116,25 +123,30 @@ const refuseSilentCarry = Effect.fnUntraced(function* refuseSilentCarry(
 
 const explicitRecheckEnds = Effect.fnUntraced(function* explicitRecheckEnds(
   prior: Seal,
-  target: typeof Target.Encoded
+  target: Target
 ) {
-  const ends = yield* resolveEnds(prior.repo, Target.make(target));
+  if (prior.target.wholeFiles !== target.wholeFiles) {
+    return yield* new TargetMismatch({
+      message:
+        "A re-check cannot switch between a snapshot and a diff. Start a new review instead.",
+    });
+  }
 
-  return {
-    baseSha: ends.baseSha,
-    baseTip: ends.baseTip,
-    description: ends.description,
-    headSha: ends.headSha,
-    postImage: ends.postImage,
-    scope: ends.scope,
-    target: ends.target,
-  };
+  const selected = yield* Effect.fromResult(target.within(prior.target)).pipe(
+    Effect.mapError((message) => new TargetMismatch({ message }))
+  );
+
+  return yield* resolveEnds(prior.repo, selected);
 });
 
 const resolveRecheckEnds = Effect.fnUntraced(function* resolveRecheckEnds(
   prior: Seal
 ) {
   yield* refuseSilentCarry(prior);
+
+  if (prior.target.usesIndex || (prior.target.wholeFiles && prior.pinsCommit)) {
+    return yield* resolveEnds(prior.repo, prior.target);
+  }
 
   const pinned = prior.pinsCommit
     ? yield* currentFingerprint(prior).pipe(
@@ -165,7 +177,6 @@ const resolveRecheckEnds = Effect.fnUntraced(function* resolveRecheckEnds(
     description: pinned?.describing(prior) ?? prior.description,
     headSha,
     postImage: prior.postImage,
-    scope: scopeOf(prior.target.paths),
     target: prior.target,
   };
 });
@@ -228,8 +239,8 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
 ) {
   const { prior } = input;
 
-  const { scope, ...ends } = input.target
-    ? yield* explicitRecheckEnds(prior, input.target)
+  const ends = input.target
+    ? yield* explicitRecheckEnds(prior, Target.make(input.target))
     : yield* resolveRecheckEnds(prior);
 
   // Why: refuse a mismatched target before capture; capture keeps these ends, so this is also the re-check's parity.
@@ -251,8 +262,8 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
       window,
       initialCustody(input.owner, host, pid)
     ),
-    scope,
-    beforeCapture
+    beforeCapture,
+    input.target ? undefined : prior
   );
 
   const { node, seal: captured } = yield* withDeltaNode(sealed, prior);

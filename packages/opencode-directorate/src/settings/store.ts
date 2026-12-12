@@ -13,15 +13,20 @@ import type { PlatformError } from "effect/PlatformError";
 import { GitCommands, processLock } from "#platform/platform.ts";
 import { replacer } from "#records/records.ts";
 import {
+  parseSettingsDocument,
+  updateSettingsDocument,
+} from "#settings/document.ts";
+import {
   isGlobalScope,
   isUnset,
   merge,
   normalizeSettings,
   sameSettings,
   SettingsJson,
+  SettingsSchema,
 } from "#settings/file.ts";
 import type { Settings, SettingsScope as Scope } from "#settings/file.ts";
-import { migrateSettingsText } from "#settings/migrate.ts";
+import { migrateSettingsJson } from "#settings/migrate.ts";
 
 export class SettingsUnavailable extends Schema.TaggedError<
   SettingsUnavailable,
@@ -50,46 +55,92 @@ export class SettingsChanged extends Schema.TaggedError<
   }
 }
 
-const decodeSettings = Schema.decodeEffect(SettingsJson);
-const STRICT = { onExcessProperty: "error" } as const;
+const decodeSettings = Schema.decodeUnknownEffect(SettingsSchema, {
+  onExcessProperty: "error",
+});
 
-const globalSettingsFile = Effect.fnUntraced(function* globalSettingsFile(
+const encodeSettings = Schema.encodeEffect(SettingsJson);
+
+type SettingsPath = Effect.Effect<string | undefined, SettingsUnavailable>;
+
+const isDefaultFilename = Schema.is(
+  Schema.Literals(["directorate.json", "directorate.jsonc"])
+);
+
+type InDirectory = (
+  directory: string
+) => Effect.Effect<string, SettingsUnavailable>;
+
+const settingsInDirectory = (
+  fs: FileSystem.FileSystem,
   path: Path.Path
-) {
-  const inDir = (dir: string) => path.join(dir, "directorate.json");
+): InDirectory => {
+  const exists = (at: string) =>
+    fs
+      .exists(at)
+      .pipe(
+        Effect.mapError((e) => settingsUnavailable(`Cannot locate ${at}`, e))
+      );
 
-  return Option.getOrUndefined(
-    yield* Config.option(
-      Config.NonEmptyString("DIRECTORATE_SETTINGS").pipe(
-        Config.orElse(() =>
-          Config.NonEmptyString("OPENCODE_CONFIG_DIR").pipe(Config.map(inDir))
-        ),
-        Config.orElse(() =>
-          Config.NonEmptyString("XDG_CONFIG_HOME").pipe(
-            Config.map((dir) => inDir(path.join(dir, "opencode")))
-          )
-        ),
-        Config.orElse(() =>
-          Config.NonEmptyString("HOME").pipe(
-            Config.orElse(() => Config.NonEmptyString("USERPROFILE")),
-            Config.map((home) => inDir(path.join(home, ".config", "opencode")))
-          )
-        )
+  return Effect.fnUntraced(function* inDirectory(directory) {
+    const current = path.join(directory, "directorate.jsonc");
+    const legacy = path.join(directory, "directorate.json");
+
+    if (!(yield* exists(legacy))) {
+      return current;
+    }
+
+    if (yield* exists(current)) {
+      return yield* new SettingsUnavailable({
+        message: `Both ${legacy} and ${current} exist. Combine the settings into one file.`,
+      });
+    }
+
+    return legacy;
+  });
+};
+
+const globalSettingsFile = (
+  path: Path.Path,
+  inDirectory: InDirectory
+): Effect.Effect<SettingsPath, SettingsUnavailable> => {
+  const directory = Config.NonEmptyString("OPENCODE_CONFIG_DIR").pipe(
+    Config.orElse(() =>
+      Config.NonEmptyString("XDG_CONFIG_HOME").pipe(
+        Config.map((dir) => path.join(dir, "opencode"))
       )
-    ).pipe(
-      Effect.mapError(
-        (cause) => new SettingsUnavailable({ cause, message: cause.message })
+    ),
+    Config.orElse(() =>
+      Config.NonEmptyString("HOME").pipe(
+        Config.orElse(() => Config.NonEmptyString("USERPROFILE")),
+        Config.map((home) => path.join(home, ".config", "opencode"))
       )
     )
   );
-});
+
+  return Config.option(
+    Config.NonEmptyString("DIRECTORATE_SETTINGS").pipe(
+      Config.map((at): SettingsPath => Effect.succeed(at)),
+      Config.orElse(() => directory.pipe(Config.map(inDirectory)))
+    )
+  ).pipe(
+    Effect.map(Option.getOrElse(() => Effect.undefined)),
+    Effect.mapError(
+      (cause) => new SettingsUnavailable({ cause, message: cause.message })
+    )
+  );
+};
 
 const scopeSettingsFile = (
   path: Path.Path,
   git: typeof GitCommands.Service,
-  globalFile: string | undefined
+  inDirectory: InDirectory
 ) =>
-  Effect.fn("Settings.file")(function* file(scope: Scope, directory: string) {
+  Effect.fn("Settings.file")(function* file(
+    scope: Scope,
+    directory: string,
+    globalFile: string | undefined
+  ) {
     if (isGlobalScope(scope)) {
       return (
         globalFile ??
@@ -114,23 +165,45 @@ const scopeSettingsFile = (
       () => directory
     );
 
-    const at = path.join(top, ".opencode", "directorate.json");
+    const configDir = path.join(top, ".opencode");
 
-    return at === globalFile ? undefined : at;
+    const sharesGlobal =
+      globalFile &&
+      path.dirname(globalFile) === configDir &&
+      isDefaultFilename(path.basename(globalFile));
+
+    return sharesGlobal ? undefined : yield* inDirectory(configDir);
   });
 
-const decodeFile = (at: string, text: string | undefined) =>
-  text === undefined
-    ? Effect.succeed<Settings>({})
-    : decodeSettings(text, STRICT).pipe(
-        Effect.mapError((cause) =>
-          settingsUnavailable(
-            `${at} is not valid Directorate settings`,
-            cause,
-            "Fix it, or delete it and run /directorate-configure."
-          )
-        )
-      );
+const decodeFile = Effect.fnUntraced(function* decodeFile(
+  at: string,
+  text: string | undefined
+) {
+  if (text === undefined) {
+    return { settings: SettingsSchema.make({}), legacy: false };
+  }
+
+  const invalid = (cause: Error) =>
+    settingsUnavailable(
+      `${at} is not valid Directorate settings`,
+      cause,
+      "Fix it, or delete it and run /directorate-configure."
+    );
+
+  const value = yield* Effect.try({
+    try: () => parseSettingsDocument(text),
+    catch: (cause) =>
+      invalid(cause instanceof Error ? cause : new Error(String(cause))),
+  });
+
+  const migrated = migrateSettingsJson(value);
+
+  const settings = yield* decodeSettings(
+    Option.getOrElse(migrated, () => value)
+  ).pipe(Effect.mapError(invalid));
+
+  return { settings, legacy: Option.isSome(migrated) };
+});
 
 type Permit = Effect.Success<ReturnType<typeof processLock>>;
 
@@ -158,18 +231,37 @@ const settingsFile = (
     fs.realPath(path.dirname(at)).pipe(
       Effect.catch(fail),
       Effect.flatMap((dir) =>
-        permit.withPermit(path.join(dir, path.basename(at)), body)
+        permit.withPermit(
+          path.join(
+            dir,
+            isDefaultFilename(path.basename(at))
+              ? "directorate.json"
+              : path.basename(at)
+          ),
+          body
+        )
       )
     );
 
   const replaced = Effect.fnUntraced(function* replaced(
     at: string,
     settings: Settings,
+    current: string | undefined,
     fail: Fail
   ) {
-    const next = `${yield* Schema.encodeEffect(SettingsJson)(settings).pipe(
-      Effect.orDie
-    )}\n`;
+    const encoded = `${yield* encodeSettings(settings).pipe(Effect.orDie)}\n`;
+
+    const next =
+      current === undefined
+        ? encoded
+        : yield* Effect.try({
+            try: () => updateSettingsDocument(current, encoded),
+            catch: (error) =>
+              settingsUnavailable(
+                `Cannot update ${at}`,
+                error instanceof Error ? error : new Error(String(error))
+              ),
+          });
 
     yield* replace(at, next, { prefix: ".directorate-settings-" }).pipe(
       Effect.catch(fail)
@@ -178,59 +270,40 @@ const settingsFile = (
     return next;
   });
 
-  const text = (at: string) =>
+  const text = (
+    at: string,
+    fail: Fail = (e) => Effect.fail(settingsUnavailable(`Cannot read ${at}`, e))
+  ) =>
     fs.readFileString(at).pipe(
       Effect.catchReason(
         "PlatformError",
         "NotFound",
         () => Effect.undefined,
-        (_, error) =>
-          Effect.fail(settingsUnavailable(`Cannot read ${at}`, error))
+        (_, error) => fail(error)
       )
     );
 
-  /**
-   * Rewrites pre-V2 text in place and returns the text to decode. The caller holds the permit. A file
-   * that does not decode after migration is left as it was.
-   */
-  const migrated = Effect.fnUntraced(function* migrated(
-    at: string,
-    current: string
-  ) {
-    const value = migrateSettingsText(current);
-
-    if (Option.isNone(value)) {
-      return current;
-    }
-
-    const settings = yield* decodeSettings(value.value, STRICT).pipe(
-      Effect.option
-    );
-
-    if (Option.isNone(settings)) {
-      return current;
-    }
-
-    return yield* replaced(at, normalizeSettings(settings.value), (e) =>
-      Effect.fail(settingsUnavailable(`Cannot migrate ${at}`, e))
-    );
-  });
-
-  /** Reads, migrates and decodes the file, for a caller that already holds its permit. */
   const readHeld = Effect.fnUntraced(function* readHeld(at: string) {
     const current = yield* text(at);
+    const { settings, legacy } = yield* decodeFile(at, current);
 
-    return yield* decodeFile(
-      at,
-      current === undefined ? undefined : yield* migrated(at, current)
+    if (!legacy) {
+      return settings;
+    }
+
+    const normalized = normalizeSettings(settings);
+    yield* replaced(at, normalized, current, (e) =>
+      Effect.fail(settingsUnavailable(`Cannot migrate ${at}`, e))
     );
+
+    return normalized;
   });
 
   const read = Effect.fn("Settings.read")(function* read(at: string) {
-    const current = yield* text(at);
+    const { settings, legacy } = yield* decodeFile(at, yield* text(at));
 
-    if (current === undefined || Option.isNone(migrateSettingsText(current))) {
-      return yield* decodeFile(at, current);
+    if (!legacy) {
+      return settings;
     }
 
     // Why: legacy text is reread under the permit, so a save that landed meanwhile is not overwritten.
@@ -241,7 +314,7 @@ const settingsFile = (
     );
   });
 
-  return { exclusive, read, readHeld, replaced };
+  return { exclusive, read, readHeld, replaced, text };
 };
 
 type SettingsFile = ReturnType<typeof settingsFile>;
@@ -253,10 +326,11 @@ type ReadSettings = SettingsFile["read"];
 const loadSettings = (
   file: ScopedFile,
   read: ReadSettings,
-  globalFile: string | undefined
+  globalPath: SettingsPath
 ) =>
   Effect.fn("Settings.load")(function* load(directory: string) {
-    const projectFile = yield* file("project", directory);
+    const globalFile = yield* globalPath;
+    const projectFile = yield* file("project", directory, globalFile);
 
     const files = {
       ...(globalFile && { global: globalFile }),
@@ -272,15 +346,19 @@ const loadSettings = (
 const planReplacement = (
   file: ScopedFile,
   read: ReadSettings,
-  globalFile: string | undefined
+  globalPath: SettingsPath,
+  inDirectory: InDirectory,
+  path: Path.Path
 ) =>
   Effect.fnUntraced(function* plan(
     scope: Scope,
     directory: string,
     input: Settings
   ) {
+    const globalFile = yield* globalPath;
+
     const at =
-      (yield* file(scope, directory)) ??
+      (yield* file(scope, directory, globalFile)) ??
       (yield* new SettingsUnavailable({
         message: `No project settings here: ${globalFile} is the global file. Write the global scope, or configure from a project.`,
       }));
@@ -289,7 +367,7 @@ const planReplacement = (
     const removed = isUnset(settings);
 
     const other = isGlobalScope(scope)
-      ? yield* file("project", directory)
+      ? yield* file("project", directory, globalFile)
       : globalFile;
 
     const unchanged = other ? yield* read(other) : {};
@@ -298,14 +376,19 @@ const planReplacement = (
       ? merge(settings, unchanged)
       : merge(unchanged, settings);
 
-    return { effective, path: at, removed, settings };
+    return {
+      result: { effective, path: at, removed, settings },
+      selectedPath: isGlobalScope(scope)
+        ? globalPath
+        : inDirectory(path.dirname(at)),
+    };
   });
 
 const writeSettings = (
   plan: ReturnType<typeof planReplacement>,
   fs: FileSystem.FileSystem,
   path: Path.Path,
-  { exclusive, readHeld, replaced }: SettingsFile
+  { exclusive, readHeld, replaced, text }: SettingsFile
 ) =>
   Effect.fn("Settings.write")(function* write(
     scope: Scope,
@@ -313,7 +396,7 @@ const writeSettings = (
     input: Settings,
     previous?: Settings
   ) {
-    const result = yield* plan(scope, directory, input);
+    const { result, selectedPath } = yield* plan(scope, directory, input);
     const { path: at, removed, settings } = result;
 
     const fail = (e: PlatformError) =>
@@ -331,6 +414,11 @@ const writeSettings = (
       at,
       fail,
       Effect.gen(function* replaceFile() {
+        // Why: a competing save may have removed the legacy file while this save waited.
+        if ((yield* selectedPath) !== at) {
+          return yield* new SettingsChanged({ at });
+        }
+
         if (previous && !sameSettings(previous, yield* readHeld(at))) {
           return yield* new SettingsChanged({ at });
         }
@@ -339,7 +427,7 @@ const writeSettings = (
           return yield* fs.remove(at, { force: true }).pipe(Effect.catch(fail));
         }
 
-        yield* replaced(at, settings, fail);
+        yield* replaced(at, settings, yield* text(at, fail), fail);
       })
     );
 
@@ -353,13 +441,20 @@ const make = Effect.gen(function* make() {
   const replace = yield* replacer;
   const saving = yield* processLock("settings");
 
-  const globalFile = yield* globalSettingsFile(path);
-  const file = scopeSettingsFile(path, git, globalFile);
+  const inDirectory = settingsInDirectory(fs, path);
+  const globalFile = yield* globalSettingsFile(path, inDirectory);
+  const scopedFile = scopeSettingsFile(path, git, inDirectory);
+
+  const file = (scope: Scope, directory: string) =>
+    globalFile.pipe(
+      Effect.flatMap((global) => scopedFile(scope, directory, global))
+    );
+
   const files = settingsFile(fs, path, saving, replace);
-  const load = loadSettings(file, files.read, globalFile);
+  const load = loadSettings(scopedFile, files.read, globalFile);
 
   const write = writeSettings(
-    planReplacement(file, files.read, globalFile),
+    planReplacement(scopedFile, files.read, globalFile, inDirectory, path),
     fs,
     path,
     files

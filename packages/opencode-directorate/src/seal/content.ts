@@ -1,17 +1,30 @@
-import { Effect, FileSystem, Match, Option, Path, Schema } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Match,
+  Option,
+  Path,
+  Result,
+  Schema,
+} from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
-import { DEPENDENCY_DIRS, inScope, isSecret, scopeOf } from "#exclusions.ts";
-import { GitCommands, UnreadableFile } from "#platform/platform.ts";
+import { DEPENDENCY_DIRS, isSecret } from "#exclusions.ts";
+import {
+  GitCommands,
+  UnreadableFile,
+  recordedLinkTarget,
+} from "#platform/platform.ts";
 import { decodeUtf8 } from "#platform/utf8.ts";
 import { CaptureArtifacts } from "#records/records.ts";
+import { isWithheldSignature } from "#seal/images.ts";
 import { AnchorRejected, matchQuote } from "#seal/quote.ts";
 import type { Seal } from "#seal/record.ts";
 import { isBaseSide, isSealedSide, SIDE_NAMES } from "#seal/region.ts";
 import type { Anchor, Side } from "#seal/region.ts";
 
 export const outsideWorktreeScope = (seal: Seal, path: string) =>
-  !seal.pinsCommit && !inScope(path, scopeOf(seal.target.paths));
+  !seal.pinsCommit && !seal.target.includes(path);
 
 export const fromSecrets = (seal: Seal) =>
   new Set(
@@ -25,7 +38,11 @@ export const isWithheld = (
   p: string,
   side: Side = "new",
   copied: ReadonlySet<string> = fromSecrets(seal)
-) => isSecret(p) || (isSealedSide(side) && copied.has(p));
+) =>
+  isSecret(p) ||
+  (isSealedSide(side) &&
+    (copied.has(p) || isWithheldSignature(seal.sigs?.[p]))) ||
+  isWithheldSignature(seal.baseSigs?.[p]);
 
 const CapturedSourceSchema = Schema.Literals([
   "base",
@@ -52,6 +69,11 @@ const capturedSource = (seal: Seal, path: string, side: Side) => {
   );
 };
 
+const capturedBase = (git: GitCommands["Service"], seal: Seal, path: string) =>
+  seal.baseSigs && Object.hasOwn(seal.baseSigs, path)
+    ? CaptureArtifacts.use((store) => store.readBase(seal, path))
+    : git.blob(seal.repo, seal.baseSha, path);
+
 const capturedWorktree = Effect.fnUntraced(function* capturedWorktree(
   git: GitCommands["Service"],
   seal: Seal,
@@ -63,11 +85,13 @@ const capturedWorktree = Effect.fnUntraced(function* capturedWorktree(
     return snapshot;
   }
 
-  if (seal.sigs && path in seal.sigs) {
+  if (seal.sigs && Object.hasOwn(seal.sigs, path)) {
     return;
   }
 
-  return yield* git.blob(seal.repo, seal.baseSha, path);
+  return yield* seal.target.fromIndex
+    ? capturedBase(git, seal, path)
+    : git.blob(seal.repo, seal.baseSha, path);
 });
 
 const sealedBytes = Effect.fnUntraced(function* sealedBytes(
@@ -78,7 +102,7 @@ const sealedBytes = Effect.fnUntraced(function* sealedBytes(
   const git = yield* GitCommands;
 
   return yield* Match.value(capturedSource(seal, p, side)).pipe(
-    Match.when("base", () => git.blob(seal.repo, seal.baseSha, p)),
+    Match.when("base", () => capturedBase(git, seal, p)),
     Match.when("head", () => git.blob(seal.repo, seal.headSha, p)),
     Match.when("snapshot", () => capturedWorktree(git, seal, p)),
     Match.when("unavailable", () => Effect.undefined),
@@ -243,8 +267,19 @@ export const checkQuote = Effect.fn("Directorate.checkQuote")(
       Effect.catchTags({ NotInSeal: rejected, Withheld: rejected })
     );
 
+    const signatures = isBaseSide(anchor.side) ? seal.baseSigs : seal.sigs;
+
+    const target =
+      signatures && Object.hasOwn(signatures, anchor.path)
+        ? recordedLinkTarget(signatures[anchor.path], content)
+        : undefined;
+
+    const displayed = matchQuote(anchor, quote, linesOf(content));
+
     return yield* Effect.fromResult(
-      matchQuote(anchor, quote, linesOf(content))
+      target === undefined || Result.isSuccess(displayed)
+        ? displayed
+        : matchQuote(anchor, quote, linesOf(target))
     );
   }
 );

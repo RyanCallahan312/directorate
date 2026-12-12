@@ -12,7 +12,7 @@ import type { Seal } from "#seal/record.ts";
 import { mappedFiles } from "#seal/seal.ts";
 
 const endsLine = (seal: Seal) =>
-  `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
+  `base ${seal.baseLabel} · head ${seal.pinsCommit || seal.pinsIndex ? seal.headLabel : "working tree (snapshotted)"}`;
 
 const briefLines = (seal: Seal) =>
   [
@@ -30,7 +30,7 @@ const briefLines = (seal: Seal) =>
 
 const lensesOffLine = (seal: Seal) =>
   seal.lensesOff
-    ? `Lenses disabled by directorate.json: ${seal.lensesOff.join(", ")}. Do not assign them; entries under them are rejected.`
+    ? `Lenses disabled by directorate.jsonc: ${seal.lensesOff.join(", ")}. Do not assign them; entries under them are rejected.`
     : undefined;
 
 const routingLine = (seal: Seal, paths: readonly string[]) =>

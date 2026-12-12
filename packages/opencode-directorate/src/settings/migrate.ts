@@ -29,7 +29,9 @@ const migratedBudgets = (budgets: JsonRecord): JsonRecord => {
  * Rewrites pre-V2 `directorate.json` mode and budget keys: `default` and `code-quality` become
  * `standard`, `full` becomes `deep-audit`. None when the value has nothing to migrate.
  */
-const migrateSettingsJson = (value: JsonRecord): Option.Option<JsonRecord> => {
+export const migrateSettingsJson = (
+  value: JsonRecord
+): Option.Option<JsonRecord> => {
   const mode = migratedMode(value["mode"]);
 
   const budgets = asRecord(value["budget_minutes"]).pipe(

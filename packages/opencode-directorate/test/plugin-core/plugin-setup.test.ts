@@ -212,6 +212,123 @@ test(
 );
 
 test(
+  "registered review command, named scopes and explicit filters select the same staging boundary",
+  scopedTest(function* namedStaging() {
+    const dir = repo();
+    const path = yield* Path.Path;
+
+    const { call, commands, prompts, S } = yield* Effect.promise(() =>
+      harness(dir)
+    );
+
+    fixtureGit(dir, ["add", "src/a.ts"]);
+    yield* writeText(path.join(dir, "src/a.ts"), "later\n");
+    yield* Effect.promise(() =>
+      call(
+        "directorate_configure",
+        {
+          action: "write",
+          scope: "project",
+          settings: {
+            default_scope: "staged",
+            scopes: {
+              draft: {
+                scope: "unstaged",
+                paths: ["src"],
+                exclude: ["src/b.ts"],
+              },
+            },
+          },
+        },
+        "build"
+      )
+    );
+    const review = present(commands.get("directorate-review"));
+    yield* review.execute({
+      delivery: "queue",
+      prompt: {
+        text: '--scope draft --path "src/a.ts" --exclude tmp --include-untracked check callers',
+      },
+      sessionID: Session.ID.make(S("scope")),
+    });
+    const { text } = present(prompts.at(-1));
+    assert.match(
+      text,
+      /pass scope: "draft" and paths: \["src\/a.ts"\], exclude: \["tmp"\], includeUntracked: true/u
+    );
+    assert.match(text, /<user_request>\ncheck callers\n/u);
+
+    const open = Effect.fnUntraced(function* open(session: string, input = {}) {
+      const result = yield* Effect.promise(() =>
+        call("directorate_seal", input, "directorate_liaison", session)
+      );
+
+      return yield* sealJson(sealOf(result.content));
+    });
+
+    for (const [session, input, expected] of [
+      ["unknown", { scope: "unknown" }, /Unknown review scope/u],
+      [
+        "widen",
+        { scope: "draft", paths: ["other.ts"] },
+        /outside the selected target/u,
+      ],
+      [
+        "untracked",
+        { scope: "staged", includeUntracked: true },
+        /working-tree destination/u,
+      ],
+      [
+        "mixed",
+        { scope: "draft", target: { kind: "local" } },
+        /either scope or target/u,
+      ],
+    ] as const) {
+      yield* Effect.promise(() =>
+        assert.rejects(
+          call("directorate_seal", input, "directorate_liaison", session),
+          expected
+        )
+      );
+    }
+
+    const staged = yield* open("default");
+    assert.equal(staged.postImage, "index");
+    assert.deepEqual(
+      staged.files.map((f) => f.path),
+      ["src/a.ts"]
+    );
+
+    const draft = yield* open("named", {
+      scope: "draft",
+      includeUntracked: true,
+    });
+
+    assert.deepEqual(
+      draft.files.map((f) => f.path),
+      ["src/a.ts"]
+    );
+    assert.equal(draft.target.fromIndex, true);
+    assert.deepEqual(draft.target.exclude, ["src/b.ts"]);
+    assert.deepEqual(draft.target.paths, ["src"]);
+
+    fixtureGit(dir, ["switch", "-qc", "feat"]);
+    fixtureGit(dir, ["commit", "-qm", "staged change"]);
+
+    const committed = yield* open("committed", {
+      scope: "committed",
+      paths: ["src"],
+    });
+
+    assert.equal(committed.postImage, "commit");
+    assert.deepEqual(
+      committed.files.map((f) => f.path),
+      ["src/a.ts"]
+    );
+  })
+);
+
+test(
   "the plugin registers bundled review agents and skill without discovery files",
   scopedTest(function* registersBundledAssets() {
     const path = yield* Path.Path;

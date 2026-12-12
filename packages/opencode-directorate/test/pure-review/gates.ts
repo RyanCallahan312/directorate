@@ -86,6 +86,8 @@ test("a reported seal returns stored Markdown without loading the ledger or runn
   const reads: string[] = [];
 
   const artifacts = Layer.mock(CaptureArtifacts, {
+    snapDir: () => assert.fail("unexpected snapshot access"),
+    baseDir: () => assert.fail("unexpected baseline access"),
     diffFile: () => assert.fail("readback must not compute a diff path"),
   });
 

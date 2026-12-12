@@ -10,8 +10,10 @@ export const diffName = (gen: number) =>
 export const snapshotName = (gen: number) =>
   gen ? `snapshot.g${gen}` : "snapshot";
 
+const baseName = (gen: number) => (gen ? `base.g${gen}` : "base");
+
 const GENERATION =
-  /^(?:diff(?:\.g(?<diff>\d+))?\.patch|snapshot(?:\.g(?<snapshot>\d+))?)$/u;
+  /^(?:diff(?:\.g(?<diff>\d+))?\.patch|(?:base|snapshot)(?:\.g(?<snapshot>\d+))?)$/u;
 
 export const generationOf = (name: string) => {
   const groups = GENERATION.exec(name)?.groups;
@@ -65,6 +67,8 @@ export const captureArtifactsOf = ({ file }: RecordFiles) => {
   const snapDir = (seal: Pick<Seal, "id" | "gen">) =>
     file(seal.id, snapshotName(seal.gen));
 
+  const baseDir = (seal: Seal) => file(seal.id, baseName(seal.gen));
+
   const diffFile = (seal: Pick<Seal, "id" | "gen">) =>
     file(seal.id, diffName(seal.gen));
 
@@ -79,8 +83,11 @@ export const captureArtifactsOf = ({ file }: RecordFiles) => {
 
     const resetSnapshot = (seal: Seal) =>
       fs
-        .remove(snapDir(seal), { force: true, recursive: true })
+        .remove(baseDir(seal), { force: true, recursive: true })
         .pipe(
+          Effect.andThen(
+            fs.remove(snapDir(seal), { force: true, recursive: true })
+          ),
           Effect.andThen(fs.makeDirectory(snapDir(seal), { recursive: true }))
         );
 
@@ -94,8 +101,15 @@ export const captureArtifactsOf = ({ file }: RecordFiles) => {
 
     return {
       diffFile,
+      snapDir,
+      baseDir,
       dropSnapshot,
       readDiff,
+      readBase: (seal: Seal, path: string) =>
+        fs
+          .readFile(paths.join(baseDir(seal), path))
+          .pipe(Effect.orElseSucceed(Function.constUndefined)),
+      writeBase: snapshotWriter(fs, paths, baseDir),
       readSnapshot,
       resetSnapshot,
       writeDiff,

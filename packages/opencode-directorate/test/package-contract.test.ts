@@ -396,7 +396,7 @@ const assertDesktopBundleLoads = async (guiSource: string) => {
 };
 
 const reviewDescription =
-  "Start a Directorate review [request, --scope branch|local|repository, or --recheck <seal>]";
+  "Start a Directorate review [request, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]";
 
 const changedDescription = "Reloaded Directorate review from packed source";
 
@@ -411,6 +411,7 @@ const serverDependencies = [
   ["@effect/platform-node", "@effect/platform-node/NodeFileSystem", "../.."],
   ["@opencode/schema", "@opencode/schema/package.json", ".."],
   ["@xstate/effect", "@xstate/effect", "../.."],
+  ["jsonc-parser", "jsonc-parser/package.json", ".."],
   ["xstate", "xstate/package.json", ".."],
 ] as const;
 

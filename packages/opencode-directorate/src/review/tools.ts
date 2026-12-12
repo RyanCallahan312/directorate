@@ -17,6 +17,9 @@ import { ReviewDoor, ToolCall, withBudgetFooter } from "#seal/seal.ts";
 
 const RECHECK_DISALLOWED_OPTIONS = [
   "scope",
+  "paths",
+  "exclude",
+  "includeUntracked",
   "mode",
   "panel",
   "panel_models",
@@ -120,7 +123,7 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
   const tools = (tool: DefineTool<ReviewDoor>) => {
     tool({
       description:
-        "Start a Directorate review: pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). target.kind auto = local changes plus any commits on this branch beyond the default branch. Also: local, commit, range (base may be @default), pr, paths (no paths = whole repository). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
+        "Start a Directorate review: pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). Scopes: staged (HEAD to index), unstaged (index to tracked working tree), local (all uncommitted), committed (branch commits only), branch (committed plus local), repository (whole files), or configured name. Apply paths/exclude to any scope or target. Targets: auto (branch), local, staged, unstaged, commit, range (merge base; base may be @default), compare (exact base to head), pr, paths (whole files at head or working tree), since (earlier seal to working tree, fresh review). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
       *execute(input, c) {
         const invalid = invalidSealRequest(input);
 
