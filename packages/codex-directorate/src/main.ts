@@ -1,28 +1,8 @@
-import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import * as NodePath from "@effect/platform-node/NodePath";
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as NodeStdio from "@effect/platform-node/NodeStdio";
-import { Cause, Exit, Layer, Logger, Runtime } from "effect";
+import { runServer } from "@rc312/directorate-mcp";
 
-import { OpenCode } from "#opencode.ts";
-import { serverLayer } from "#server.ts";
+import manifest from "../package.json" with { type: "json" };
 
-const platformLayer = NodeChildProcessSpawner.layer.pipe(
-  Layer.provideMerge(Layer.merge(NodeFileSystem.layer, NodePath.layer))
-);
-
-// Why: a client ends a stdio server by closing its input, which interrupts the launch. That is a clean exit.
-const teardown: Runtime.Teardown = (exit, onExit) =>
-  Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-    ? onExit(0)
-    : Runtime.defaultTeardown(exit, onExit);
-
-serverLayer.pipe(
-  Layer.provide(OpenCode.layer),
-  Layer.provide(Layer.merge(platformLayer, NodeStdio.layer)),
-  // Why: stdout carries the protocol, so every log line goes to stderr.
-  Layer.provide(Layer.succeed(Logger.LogToStderr, true)),
-  Layer.launch,
-  NodeRuntime.runMain({ teardown })
-);
+runServer({
+  sessionTitle: "Directorate review (Codex)",
+  version: manifest.version,
+});

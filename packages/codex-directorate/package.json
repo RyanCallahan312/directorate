@@ -15,9 +15,6 @@
     "dist/codex-directorate.js"
   ],
   "type": "module",
-  "imports": {
-    "#*": "./src/*"
-  },
   "publishConfig": {
     "access": "public"
   },
@@ -28,10 +25,8 @@
     "typecheck": "effect-tsgo tsc --noEmit"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@effect/vitest": "catalog:",
+    "@rc312/directorate-mcp": "workspace:*",
     "@types/node": "catalog:",
-    "effect": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

@@ -77,7 +77,7 @@ Every read and write is one `opencode api` call to OpenCode's background service
 From this directory, with the repository's dependencies installed:
 
 ```sh
-bun run test        # in-memory protocol tests, and the bundle under Node against a scripted opencode
+bun run test        # run the bundled server under Node against a scripted opencode
 bun run typecheck
 bun run build       # dist/codex-directorate.js: one file with no runtime dependencies
 ```

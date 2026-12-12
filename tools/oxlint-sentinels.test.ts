@@ -752,7 +752,7 @@ test("named allowances count the imported member, including aliases and erased t
 test("node-builtins policy has no stale ratchet entries or stale permanent allowances", async () => {
   const packageFiles = [
     ...new Bun.Glob(
-      "packages/{codex,opencode}-directorate/{src,test}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      "{packages,plugins}/*/{src,test}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
     ).scanSync({ cwd: repoRoot }),
   ].toSorted();
 

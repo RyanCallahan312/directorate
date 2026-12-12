@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "directorate": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "${DIRECTORATE_MCP_PACKAGE:-@rc312/claude-directorate@latest}"
+      ],
+      "timeout": 300000
+    }
+  }
+}

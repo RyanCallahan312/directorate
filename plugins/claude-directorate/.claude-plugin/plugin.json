@@ -1,0 +1,13 @@
+{
+  "name": "directorate",
+  "version": "0.1.0",
+  "description": "Run /directorate:review in Claude Code to get an evidence-gated review from The Directorate in OpenCode. Requires Node.js 22+ and OpenCode with @rc312/opencode-directorate installed.",
+  "author": {
+    "name": "Ryan Callahan",
+    "url": "https://github.com/RyanCallahan312"
+  },
+  "homepage": "https://github.com/RyanCallahan312/directorate/tree/main/plugins/claude-directorate",
+  "repository": "https://github.com/RyanCallahan312/directorate",
+  "license": "MIT",
+  "keywords": ["code-review", "opencode", "directorate"]
+}

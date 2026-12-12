@@ -2,6 +2,7 @@ import base from "@rc312/oxlint-rules";
 import effectStarter from "@rc312/oxlint-rules/configs/effect-starter";
 import effectStrict from "@rc312/oxlint-rules/configs/effect-strict";
 import { defineConfig } from "oxlint";
+import type { OxlintOverride } from "oxlint";
 import core from "ultracite/oxlint/core";
 
 import { startLintCompiler } from "./tools/oxlint/directorate/rules/compiler.ts";
@@ -17,9 +18,20 @@ const sourceRoot = "packages/opencode-directorate/src";
 const testRoot = "packages/opencode-directorate/test";
 const sourceExecutables = `${sourceRoot}/**/*.${executableExtensions}`;
 const testExecutables = `${testRoot}/**/*.${executableExtensions}`;
-const codexSourceRoot = "packages/codex-directorate/src";
-const codexSourceExecutables = `${codexSourceRoot}/**/*.${executableExtensions}`;
-const codexTestExecutables = `packages/codex-directorate/test/**/*.${executableExtensions}`;
+
+const mcpRoots = [
+  "packages/directorate-mcp",
+  "packages/codex-directorate",
+  "plugins/claude-directorate",
+];
+
+const mcpSourceExecutables = mcpRoots.map(
+  (root) => `${root}/src/**/*.${executableExtensions}`
+);
+
+const mcpTestExecutables = mcpRoots.map(
+  (root) => `${root}/test/**/*.${executableExtensions}`
+);
 
 const allowedFacades = [
   "agents/agents.ts",
@@ -59,7 +71,7 @@ export default defineConfig({
       // The modeling rules of packages/opencode-directorate/src/AGENTS.md that a syntax tree can check.
       files: [
         `${sourceRoot}/**/*.{ts,tsx,cts,mts}`,
-        `${codexSourceRoot}/**/*.{ts,tsx,cts,mts}`,
+        ...mcpRoots.map((root) => `${root}/src/**/*.{ts,tsx,cts,mts}`),
       ],
       rules: {
         "directorate/no-agent-id-in-string": "error",
@@ -137,7 +149,7 @@ export default defineConfig({
         "packages/opencode-directorate/test/inmemory-runtime/**/*.ts",
         "packages/opencode-directorate/test/sync.ts",
         "packages/opencode-directorate/test/xstate-effect/**/*.ts",
-        codexTestExecutables,
+        ...mcpTestExecutables,
       ],
       rules: { "strict/no-raw-time": "error" },
     },
@@ -150,28 +162,24 @@ export default defineConfig({
         "packages/opencode-directorate/test/machines/fixtures/**/*.{ts,cts,mts}",
         "packages/opencode-directorate/test/machine-routing/driver.test.ts",
         "packages/opencode-directorate/test/xstate-effect/**/*.ts",
-        codexTestExecutables,
+        ...mcpTestExecutables,
       ],
       rules: { "directorate/no-target-outside-machine": "error" },
     },
-    {
-      files: [sourceExecutables],
+    ...[
+      sourceRoot,
+      ...mcpRoots.map((root) => `${root}/src`),
+    ].map<OxlintOverride>((rootDir) => ({
+      files: [`${rootDir}/**/*.${executableExtensions}`],
       rules: {
         "directorate/module-boundaries": "error",
-        "strict/prefer-source-imports": ["error", { rootDir: sourceRoot }],
+        "strict/prefer-source-imports": ["error", { rootDir }],
       },
-    },
-    {
-      files: [codexSourceExecutables],
-      rules: {
-        "directorate/module-boundaries": "error",
-        "strict/prefer-source-imports": ["error", { rootDir: codexSourceRoot }],
-      },
-    },
+    })),
     {
       files: [
         testExecutables,
-        codexTestExecutables,
+        ...mcpTestExecutables,
         `tools/**/*.${executableExtensions}`,
       ],
       rules: {
@@ -185,8 +193,8 @@ export default defineConfig({
       files: [
         `${sourceRoot}/**/*.{ts,tsx,cts,mts}`,
         "packages/opencode-directorate/test/**/*.{ts,tsx,cts,mts}",
-        `${codexSourceRoot}/**/*.{ts,tsx,cts,mts}`,
-        "packages/codex-directorate/test/**/*.{ts,tsx,cts,mts}",
+        ...mcpRoots.map((root) => `${root}/src/**/*.{ts,tsx,cts,mts}`),
+        ...mcpRoots.map((root) => `${root}/test/**/*.{ts,tsx,cts,mts}`),
       ],
       rules: { "directorate/no-inline-machine-effect": "error" },
     },
@@ -195,8 +203,8 @@ export default defineConfig({
       files: [
         sourceExecutables,
         testExecutables,
-        codexSourceExecutables,
-        codexTestExecutables,
+        ...mcpSourceExecutables,
+        ...mcpTestExecutables,
       ],
       rules: {
         "eslint/no-restricted-globals": [
@@ -270,8 +278,8 @@ export default defineConfig({
       files: [
         sourceExecutables,
         testExecutables,
-        codexSourceExecutables,
-        codexTestExecutables,
+        ...mcpSourceExecutables,
+        ...mcpTestExecutables,
       ],
       rules: {
         "strict/no-node-builtins": [

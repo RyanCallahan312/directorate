@@ -1,0 +1,37 @@
+{
+  "name": "@rc312/claude-directorate",
+  "version": "0.0.0",
+  "description": "Run The Directorate's evidence-gated code review from Claude Code",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RyanCallahan312/directorate.git",
+    "directory": "plugins/claude-directorate"
+  },
+  "bin": {
+    "claude-directorate": "./dist/claude-directorate.js"
+  },
+  "files": [
+    "dist/claude-directorate.js"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vite build",
+    "prepack": "bun run build",
+    "test": "vitest run",
+    "typecheck": "effect-tsgo tsc --noEmit"
+  },
+  "devDependencies": {
+    "@rc312/directorate-mcp": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

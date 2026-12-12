@@ -11,8 +11,6 @@ import {
 } from "#review.ts";
 import type { ReviewFinished, ReviewRunning } from "#review.ts";
 
-import manifest from "../package.json" with { type: "json" };
-
 export const TOOL_NAME = "directorate_review";
 
 export const PROTOCOLS = [
@@ -62,74 +60,76 @@ const inputSchema = Schema.decodeUnknownSync(McpSchema.ToolJson)(
 );
 
 /** Registers `directorate_review`, the one tool this server offers. */
-export const reviewTool = Layer.effectDiscard(
-  Effect.gen(function* registerReviewTool() {
-    const server = yield* McpServer.McpServer;
-    const review = reviewer(yield* OpenCode, yield* Path.Path);
+export const makeReviewTool = (sessionTitle: string) =>
+  Layer.effectDiscard(
+    Effect.gen(function* registerReviewTool() {
+      const server = yield* McpServer.McpServer;
+      const review = reviewer(yield* OpenCode, yield* Path.Path, sessionTitle);
 
-    const failureText = Match.typeTags<
-      Effect.Error<ReturnType<typeof review>>
-    >()({
-      ApiRejected: (failure) =>
-        failure.commandMissing
-          ? MISSING_COMMAND
-          : `OpenCode refused ${failure.operation}: ${failure.message}`,
-      InvalidReviewRequest: (failure) => failure.message,
-      OpenCodeUnavailable: (failure) => failure.message,
-      ReviewFailed: (failure) =>
-        [
-          `The review in OpenCode session ${failure.session} did not finish: ${failure.message}. Never present what follows as a complete Directive.`,
-          ...(failure.reply === "" ? [] : ["---", failure.reply]),
-        ].join("\n\n"),
-      ReviewUnobserved: (failure) =>
-        `Lost sight of the review in OpenCode session ${failure.session}: ${failure.message} The review may still be running: call ${TOOL_NAME} with ${continuation(failure.session)} to keep waiting.`,
-      UnexpectedReply: (failure) =>
-        `OpenCode answered ${failure.operation} in a shape this server does not read: ${failure.message}`,
-    });
+      const failureText = Match.typeTags<
+        Effect.Error<ReturnType<typeof review>>
+      >()({
+        ApiRejected: (failure) =>
+          failure.commandMissing
+            ? MISSING_COMMAND
+            : `OpenCode refused ${failure.operation}: ${failure.message}`,
+        InvalidReviewRequest: (failure) => failure.message,
+        OpenCodeUnavailable: (failure) => failure.message,
+        ReviewFailed: (failure) =>
+          [
+            `The review in OpenCode session ${failure.session} did not finish: ${failure.message}. Never present what follows as a complete Directive.`,
+            ...(failure.reply === "" ? [] : ["---", failure.reply]),
+          ].join("\n\n"),
+        ReviewUnobserved: (failure) =>
+          `Lost sight of the review in OpenCode session ${failure.session}: ${failure.message} The review may still be running: call ${TOOL_NAME} with ${continuation(failure.session)} to keep waiting.`,
+        UnexpectedReply: (failure) =>
+          `OpenCode answered ${failure.operation} in a shape this server does not read: ${failure.message}`,
+      });
 
-    yield* server.addTool({
-      annotations: Context.empty(),
-      handle: Effect.fnUntraced(function* handle(payload) {
-        const input = yield* decodeInput(payload).pipe(
-          Effect.mapError(
-            (issue) => new McpSchema.InvalidParams({ message: issue.message })
-          )
-        );
+      yield* server.addTool({
+        annotations: Context.empty(),
+        handle: Effect.fnUntraced(function* handle(payload) {
+          const input = yield* decodeInput(payload).pipe(
+            Effect.mapError(
+              (issue) => new McpSchema.InvalidParams({ message: issue.message })
+            )
+          );
 
-        return yield* review(input).pipe(
-          Effect.match({
-            onFailure: (failure) => answer(failureText(failure), true),
-            onSuccess: (status) =>
-              answer(
-                ReviewStatusSchema.match(status, {
-                  ReviewFinished: finishedText,
-                  ReviewRunning: runningText,
-                })
-              ),
-          })
-        );
-      }),
-      tool: new McpSchema.Tool({
-        annotations: {
-          destructiveHint: false,
-          idempotentHint: false,
-          openWorldHint: true,
-          readOnlyHint: false,
-          title: "Directorate review",
-        },
-        description: DESCRIPTION,
-        inputSchema,
-        name: TOOL_NAME,
-      }),
-    });
-  })
-);
+          return yield* review(input).pipe(
+            Effect.match({
+              onFailure: (failure) => answer(failureText(failure), true),
+              onSuccess: (status) =>
+                answer(
+                  ReviewStatusSchema.match(status, {
+                    ReviewFinished: finishedText,
+                    ReviewRunning: runningText,
+                  })
+                ),
+            })
+          );
+        }),
+        tool: new McpSchema.Tool({
+          annotations: {
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: true,
+            readOnlyHint: false,
+            title: "Directorate review",
+          },
+          description: DESCRIPTION,
+          inputSchema,
+          name: TOOL_NAME,
+        }),
+      });
+    })
+  );
 
 /** The MCP server over stdio. It needs the platform's `Stdio` and `Path`, and an `OpenCode`. */
-export const serverLayer = McpServer.layerStdio({
-  instructions: INSTRUCTIONS,
-  name: "directorate",
-  protocols: PROTOCOLS,
-  registrations: reviewTool,
-  version: manifest.version,
-});
+export const serverLayer = (sessionTitle: string, version: string) =>
+  McpServer.layerStdio({
+    instructions: INSTRUCTIONS,
+    name: "directorate",
+    protocols: PROTOCOLS,
+    registrations: makeReviewTool(sessionTitle),
+    version,
+  });

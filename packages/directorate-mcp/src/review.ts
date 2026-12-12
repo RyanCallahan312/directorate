@@ -70,12 +70,10 @@ export class ReviewUnobserved extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ReviewUnobserved", { message: Schema.String, session: SessionIdSchema }) {}
 
-/** How long one call lasts, admission included. Codex ends a tool call after 300 seconds unless its configuration says otherwise. */
+/** How long one call lasts, admission included. Allow at least 300 seconds in the client. */
 export const WAIT = Duration.minutes(4);
 
 export const POLL = Duration.seconds(5);
-
-const SESSION_TITLE = "Directorate review (Codex)";
 
 const DEFAULT_REQUEST = "Use the configured defaults.";
 
@@ -101,7 +99,11 @@ const replyOf = (exchange: readonly Message[]) =>
  * earlier call started, and waits for the reply. A review that outlasts {@link WAIT} keeps running in OpenCode
  * and is reported as still running.
  */
-export const reviewer = (opencode: OpenCode["Service"], path: Path.Path) => {
+export const reviewer = (
+  opencode: OpenCode["Service"],
+  path: Path.Path,
+  sessionTitle: string
+) => {
   const sessionTree = Effect.fn("Review.sessionTree")(function* sessionTree(
     root: SessionId
   ) {
@@ -224,7 +226,7 @@ export const reviewer = (opencode: OpenCode["Service"], path: Path.Path) => {
       });
     }
 
-    const created = yield* opencode.createSession(directory, SESSION_TITLE);
+    const created = yield* opencode.createSession(directory, sessionTitle);
 
     yield* sendRequest(
       created.id,

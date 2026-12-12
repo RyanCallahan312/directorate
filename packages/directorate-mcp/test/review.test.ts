@@ -65,7 +65,7 @@ const after =
 const reviewing = Effect.fnUntraced(function* reviewing(
   input: typeof ReviewInputSchema.Type
 ) {
-  const review = reviewer(yield* OpenCode, yield* Path.Path);
+  const review = reviewer(yield* OpenCode, yield* Path.Path, "Test review");
 
   return yield* review(input);
 });
@@ -97,7 +97,7 @@ describe("review", () => {
             {
               body: {
                 location: { directory: DIRECTORY },
-                title: "Directorate review (Codex)",
+                title: "Test review",
               },
               command: "opencode",
               operation: "session.create",

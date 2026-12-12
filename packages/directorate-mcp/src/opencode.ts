@@ -65,7 +65,7 @@ export const isOpenCodeFailure = Schema.is(
 
 /** One `opencode api` invocation: an OpenAPI operation, its path and query parameters, and a JSON body. */
 class ApiCall extends Schema.Class<ApiCall, { readonly brand: unique symbol }>(
-  "codex-directorate/ApiCall"
+  "directorate-mcp/ApiCall"
 )({
   body: Schema.optionalKey(Schema.String),
   deadline: Schema.optionalKey(Schema.Duration),
@@ -455,6 +455,6 @@ const make = Effect.gen(function* makeOpenCode() {
 export class OpenCode extends Context.Service<
   OpenCode,
   Effect.Success<typeof make>
->()("codex-directorate/OpenCode") {
+>()("directorate-mcp/OpenCode") {
   static readonly layer = Layer.effect(OpenCode, make);
 }

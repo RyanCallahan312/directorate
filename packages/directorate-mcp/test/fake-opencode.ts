@@ -243,7 +243,7 @@ const answer = (
 export class CallLog extends Context.Service<
   CallLog,
   { readonly calls: Effect.Effect<readonly RecordedCall[]> }
->()("codex-directorate/test/CallLog") {}
+>()("directorate-mcp/test/CallLog") {}
 
 /** Everything the fake has been sent so far, oldest first. */
 export const calls = Effect.gen(function* calls() {

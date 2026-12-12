@@ -15,7 +15,7 @@ import { McpTest } from "effect/ai";
 import { TestClock } from "effect/testing";
 
 import { REVIEW_COMMAND, ReviewInputSchema, WAIT } from "../src/review.ts";
-import { PROTOCOLS, reviewTool, TOOL_NAME } from "../src/server.ts";
+import { makeReviewTool, PROTOCOLS, TOOL_NAME } from "../src/server.ts";
 import {
   assistant,
   calls,
@@ -27,6 +27,8 @@ import {
   SESSION,
   user,
 } from "./fake-opencode.ts";
+
+const reviewTool = makeReviewTool("Test review");
 
 const DIRECTIVE = "<Hold/Blocking — Do Not Merge>\n\nStatus: complete";
 
