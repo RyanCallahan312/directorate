@@ -302,6 +302,7 @@ const releaseVersions = () => {
     "@xstate/effect": workspace.catalog["@xstate/effect"],
     [host]: candidateOpenCode,
     effect: workspace.catalog.effect,
+    "jsonc-parser": pkg.dependencies["jsonc-parser"],
     "solid-js": workspace.catalog["solid-js"],
     typescript: workspace.catalog.typescript,
     xstate: workspace.catalog.xstate,

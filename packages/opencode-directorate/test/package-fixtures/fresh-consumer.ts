@@ -179,6 +179,7 @@ export const installFreshConsumer = async (
     "@opencode/schema/rpc": "@opencode/schema",
     "@xstate/effect": "@xstate/effect",
     effect: "effect",
+    "jsonc-parser": "jsonc-parser",
     xstate: "xstate",
   };
 
