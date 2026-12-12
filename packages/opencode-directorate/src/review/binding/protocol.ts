@@ -5,12 +5,32 @@ import { ModelRef } from "#dispatch/seat.ts";
 import { SessionIdSchema } from "#platform/host-id.ts";
 import { optional, RequestIdSchema, str } from "#platform/platform.ts";
 import { StatedIntentSchema } from "#review/brief.ts";
-import { ModeSchema, ReviewScopeSchema } from "#review/request.ts";
+import { ModeSchema, ScopeSelectorSchema } from "#review/request.ts";
 import { BudgetMinutesSchema } from "#review/window.ts";
 import { Seal } from "#seal/record.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
-import { RepoScope } from "#seal/seal.ts";
+import { RepoPath, RepoScope } from "#seal/seal.ts";
 import { TargetKindSchema } from "#seal/target.ts";
+
+const filters = {
+  paths: optional(
+    Schema.Array(RepoScope).annotate({
+      description:
+        "Restrict any comparison or snapshot to literal repository-relative files or directories.",
+    })
+  ),
+  exclude: optional(
+    Schema.Array(RepoPath).annotate({
+      description: "Exclude literal repository-relative files or directories.",
+    })
+  ),
+  includeUntracked: optional(
+    Schema.Boolean.annotate({
+      description:
+        "Include nonignored new files for working-tree destinations. Defaults to false for unstaged, true otherwise.",
+    })
+  ),
+};
 
 export const SealInputSchema = Schema.Struct({
   abandon: optional(
@@ -60,17 +80,23 @@ export const SealInputSchema = Schema.Struct({
       description: "Repository directory; defaults to the session's directory.",
     })
   ),
-  scope: optional(ReviewScopeSchema),
+  ...filters,
+  scope: optional(
+    ScopeSelectorSchema.annotate({
+      description: "Built-in preset or configured scope name.",
+    })
+  ),
   target: optional(
     Schema.Struct({
+      ...filters,
       base: optional(str),
       commit: optional(str),
       head: optional(str),
       kind: TargetKindSchema,
-      paths: optional(
-        Schema.Array(RepoScope).annotate({
+      since: optional(
+        str.annotate({
           description:
-            "Literal file or directory restrictions, supported only by local and paths targets.",
+            "For kind since: previous reported seal id; omit for the latest in this working tree.",
         })
       ),
       pr: optional(str),

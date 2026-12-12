@@ -95,7 +95,6 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
             window,
             initialCustody(input.owner, host, pid)
           ),
-          ends.scope,
           beforeCapture
         );
 

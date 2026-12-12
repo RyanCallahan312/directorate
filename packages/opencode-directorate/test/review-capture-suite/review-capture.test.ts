@@ -19,6 +19,8 @@ import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { runChildCommand } from "../../src/platform/command.ts";
 import { gitLayer } from "../../src/platform/git.ts";
 import { UnreadableFile } from "../../src/platform/git/command.ts";
+import { CaptureArtifacts } from "../../src/records/records.ts";
+import { finalize } from "../../src/report/filing.ts";
 import {
   checkQuote,
   NotInSeal,
@@ -31,7 +33,8 @@ import { currentFingerprint } from "../../src/seal/freshness.ts";
 import { OUTPUT_MAX_BYTES } from "../../src/seal/page-budget.ts";
 import { AnchorRejected } from "../../src/seal/quote.ts";
 import { RawDiff } from "../../src/seal/raw-diff.ts";
-import { InvalidTarget } from "../../src/seal/resolved-ends.ts";
+import { Seal } from "../../src/seal/record.ts";
+import type { Target } from "../../src/seal/target.ts";
 import {
   grepSealed,
   history,
@@ -39,16 +42,19 @@ import {
   readLines,
   renderRegions,
 } from "../../src/seal/views.ts";
-import { createSeal } from "../capture-fixtures.ts";
+import { createSeal, recheckSeal } from "../capture-fixtures.ts";
 import {
   makeScratchDir,
   readText,
   writeText,
   writeTree,
 } from "../effect-test.ts";
+import { emptyLedger } from "../fixtures.ts";
 import { expectFailure } from "../machine-protocol.ts";
+import { recordFixture } from "../record-fixture.ts";
 import {
   MATH,
+  T0,
   at,
   captureLocal,
   diffFile,
@@ -58,6 +64,7 @@ import {
   leadOf,
   local,
   present,
+  regions,
   repo,
   run,
   scopedReviewTest,
@@ -267,28 +274,725 @@ test("paths capture and freshness interpret bracketed directories literally", as
   assert.doesNotMatch(outside, /changed outside/u);
 });
 
-test("unsupported targets reject path restrictions rather than widen the review", async () => {
-  const dir = repo({ "a/file.ts": "a\n", "b/file.ts": "b\n" });
+test(
+  "a partially staged file has three distinct sealed comparisons; subsequent staging cannot rewrite evidence",
+  scopedReviewTest(function* stagedComparisons() {
+    const path = yield* Path.Path;
+    const dir = yield* scratchRepo();
+    const file = "src/math.ts";
+    const edit = (text: string) => writeText(path.join(dir, file), text);
 
-  await Promise.all(
-    (["commit", "auto", "range", "pr"] as const).map(async (kind) => {
-      const invalid = expectFailure(
-        await run(
-          Effect.exit(
-            createSeal({
-              mode: "standard",
-              repo: dir,
-              target: { kind, paths: ["a"] },
-            })
-          )
-        ),
-        Schema.is(InvalidTarget)
+    const seal = (
+      kind: "staged" | "unstaged" | "local",
+      includeUntracked?: boolean
+    ) =>
+      createSeal({
+        repo: dir,
+        mode: "standard",
+        target: { kind, includeUntracked },
+      });
+
+    yield* edit("index\n");
+    g(dir, "add", file);
+    yield* edit("working tree\n");
+    yield* writeText(path.join(dir, "new.ts"), "new\n");
+    const staged = yield* seal("staged");
+    const unstaged = yield* seal("unstaged");
+    const all = yield* seal("local");
+    const withNew = yield* seal("unstaged", true);
+    assert.deepEqual(
+      unstaged.files.map((f) => f.path),
+      [file]
+    );
+    assert.deepEqual(
+      staged.files.map((f) => f.path),
+      [file]
+    );
+    assert.ok(withNew.files.some((f) => f.path === "new.ts"));
+    assert.match(
+      yield* readText(yield* diffFile(unstaged)),
+      /-index\n\+working tree/u
+    );
+    assert.doesNotMatch(
+      yield* readText(yield* diffFile(staged)),
+      /working tree/u
+    );
+    assert.equal(yield* sealedFile(all, file, "old"), MATH);
+    assert.equal(yield* sealedFile(all, file), "working tree\n");
+    yield* edit("later\n");
+    assert.equal(
+      (yield* currentFingerprint(staged)).fingerprint,
+      staged.fingerprint
+    );
+    yield* edit("working tree\n");
+    g(dir, "add", file);
+    assert.notEqual(
+      (yield* currentFingerprint(unstaged)).fingerprint,
+      unstaged.fingerprint
+    );
+    assert.notEqual(
+      (yield* currentFingerprint(staged)).fingerprint,
+      staged.fingerprint
+    );
+    assert.equal(yield* sealedFile(staged, file, "old"), MATH);
+    assert.equal(yield* sealedFile(staged, file), "index\n");
+    assert.equal(yield* sealedFile(unstaged, file, "old"), "index\n");
+    assert.equal(yield* sealedFile(unstaged, file), "working tree\n");
+    yield* edit("other\n");
+    assert.match(
+      yield* grepSealed(staged, "index|working tree"),
+      /src\/math.ts:1:index/u
+    );
+    assert.doesNotMatch(
+      yield* grepSealed(staged, "working tree"),
+      /src\/math.ts/u
+    );
+    assert.match(
+      yield* grepSealed(unstaged, "working tree"),
+      /src\/math.ts:1:working tree/u
+    );
+    assert.doesNotMatch(
+      yield* grepSealed(unstaged, "other|index"),
+      /src\/math.ts/u
+    );
+  })
+);
+
+test(
+  "index drift during capture retries before publishing a mixed patch and baseline",
+  scopedReviewTest(function* stagingDuringCapture() {
+    const dir = yield* scratchRepo();
+    yield* writeTree(dir, { "src/math.ts": "second\n" });
+    const fs = yield* FileSystem.FileSystem;
+    const file = (yield* Path.Path).join(dir, "src/math.ts");
+    let attempts = 0;
+
+    const sealed = yield* createSeal(
+      { mode: "standard", repo: dir, target: { kind: "unstaged" } },
+      () =>
+        Effect.gen(function* stage() {
+          attempts += 1;
+
+          if (attempts === 1) {
+            g(dir, "add", "src/math.ts");
+            yield* fs.writeFileString(file, "third\n").pipe(Effect.orDie);
+          }
+        })
+    );
+
+    assert.equal(attempts, 2);
+    assert.equal(yield* sealedFile(sealed, "src/math.ts", "old"), "second\n");
+    assert.equal(yield* sealedFile(sealed, "src/math.ts"), "third\n");
+    assert.match(yield* readText(yield* diffFile(sealed)), /-second\n\+third/u);
+  })
+);
+
+test(
+  "literal restrictions and exclusions compose with branch, revision diffs and revision snapshots",
+  scopedReviewTest(function* selection() {
+    const dir = yield* scratchRepo();
+    g(dir, "switch", "-qc", "topic");
+    yield* writeTree(dir, {
+      "src/math.ts": "selected\n",
+      "src/skip.ts": "excluded\n",
+      "outside.ts": "outside\n",
+    });
+    g(dir, "add", ".");
+    g(dir, "commit", "-qm", "changes");
+    yield* writeTree(dir, { "src/math.ts": "later\n" });
+    const filters = { paths: ["src"], exclude: ["src/skip.ts"] };
+
+    for (const kind of ["commit", "auto", "range", "compare"] as const) {
+      const seal = yield* createSeal({
+        repo: dir,
+        mode: "standard",
+        target: {
+          kind,
+          ...filters,
+          base: kind === "range" || kind === "compare" ? "main" : undefined,
+        },
+      });
+
+      assert.deepEqual(
+        seal.files.map((f) => f.path),
+        ["src/math.ts"]
+      );
+      assert.equal(
+        yield* sealedFile(seal, "src/math.ts"),
+        kind === "auto" ? "later\n" : "selected\n"
+      );
+    }
+
+    const snapshot = yield* createSeal({
+      repo: dir,
+      mode: "standard",
+      target: { kind: "paths", head: "main", ...filters },
+    });
+
+    assert.ok(
+      snapshot.regions.some((r) => r.file === "src/math.ts" && !r.patchStart)
+    );
+    assert.equal(yield* sealedFile(snapshot, "src/math.ts"), MATH);
+  })
+);
+
+test(
+  "exact comparisons include divergent tips; filtered ranges and symbolic snapshots only stale on selected changes",
+  scopedReviewTest(function* divergentTips() {
+    const dir = yield* scratchRepo();
+
+    const seal = (target: typeof Target.Encoded) =>
+      createSeal({ repo: dir, mode: "standard", target });
+
+    g(dir, "switch", "-qc", "feature");
+    yield* writeTree(dir, { "src/math.ts": "feature\n" });
+    g(dir, "commit", "-qam", "feature");
+    g(dir, "switch", "-q", "main");
+    yield* writeTree(dir, { "main-only.ts": "base tip\n" });
+    g(dir, "add", ".");
+    g(dir, "commit", "-qm", "main");
+    const tips = { base: "main", head: "feature" };
+    const compare = yield* seal({ kind: "compare", ...tips });
+    const range = yield* seal({ kind: "range", ...tips });
+    assert.deepEqual(
+      compare.files.map((f) => f.path),
+      ["main-only.ts", "src/math.ts"]
+    );
+    assert.deepEqual(
+      range.files.map((f) => f.path),
+      ["src/math.ts"]
+    );
+    assert.equal(
+      yield* sealedFile(compare, "main-only.ts", "old"),
+      "base tip\n"
+    );
+    const narrowed = yield* seal({ kind: "range", ...tips, paths: ["src"] });
+
+    const snapshot = yield* seal({
+      kind: "paths",
+      head: "feature",
+      paths: ["src"],
+    });
+
+    g(dir, "switch", "-q", "feature");
+    yield* writeTree(dir, { "other.ts": "unrelated\n" });
+    g(dir, "add", ".");
+    g(dir, "commit", "-qm", "unrelated");
+
+    for (const captured of [narrowed, snapshot]) {
+      assert.equal(
+        (yield* currentFingerprint(captured)).fingerprint,
+        captured.fingerprint
+      );
+    }
+
+    yield* writeTree(dir, { "src/math.ts": "fix\n" });
+    g(dir, "commit", "-qam", "fix");
+
+    for (const captured of [narrowed, snapshot]) {
+      assert.notEqual(
+        (yield* currentFingerprint(captured)).fingerprint,
+        captured.fingerprint
+      );
+      assert.equal(yield* sealedFile(captured, "src/math.ts"), "feature\n");
+    }
+  })
+);
+
+test(
+  "re-checks advance the index on the selected side and reject switching baselines",
+  scopedReviewTest(function* restage() {
+    const dir = yield* scratchRepo();
+    const path = "src/math.ts";
+    yield* writeTree(dir, { [path]: "index\n" });
+    g(dir, "add", path);
+    yield* writeTree(dir, { [path]: "disk\n" });
+
+    const reported = (kind: "staged" | "unstaged") =>
+      createSeal({
+        repo: dir,
+        mode: "standard",
+        target: { kind, paths: ["src"] },
+      }).pipe(Effect.map((seal) => Seal.make({ ...seal, reportedAt: T0 })));
+
+    const staged = yield* reported("staged");
+    const unstaged = yield* reported("unstaged");
+
+    const switched = yield* Effect.flip(
+      recheckSeal({
+        prior: unstaged,
+        ledger: emptyLedger,
+        owner: lead,
+        target: { kind: "local" },
+      })
+    );
+
+    assert.match(switched.message, /different baseline source/u);
+    g(dir, "add", path);
+    yield* writeTree(dir, { [path]: "fix\n" });
+
+    const ready = yield* recheckSeal({
+      prior: staged,
+      ledger: emptyLedger,
+      owner: lead,
+    });
+
+    const pending = yield* recheckSeal({
+      prior: unstaged,
+      ledger: emptyLedger,
+      owner: lead,
+    });
+
+    assert.equal(yield* sealedFile(ready.seal, path), "disk\n");
+    assert.equal(yield* sealedFile(pending.seal, path, "old"), "disk\n");
+    assert.equal(yield* sealedFile(pending.seal, path), "fix\n");
+    assert.deepEqual(pending.seal.target.paths, ["src"]);
+    assert.deepEqual(pending.files, ["(base moved)", path]);
+    assert.deepEqual(ready.files, [path]);
+  })
+);
+
+const reportForComparison = Effect.fnUntraced(function* reportForComparison(
+  seal: Seal
+) {
+  const reported = Seal.make({ ...seal, reportedAt: T0 });
+  yield* (yield* recordFixture).commit(reported.id, {
+    seal: reported,
+    out: undefined,
+  });
+
+  return reported;
+});
+
+test(
+  "since a reported deletion, an absent secret and an unchanged excluded artifact do not make the next Directive partial",
+  scopedReviewTest(function* absentSecret() {
+    const dir = yield* scratchRepo({
+      ".env": "fixture\n",
+      "src/math.ts": MATH,
+      "bun.lock": "one\n",
+    });
+
+    g(dir, "rm", "-q", ".env");
+    yield* writeTree(dir, { "bun.lock": "two\n" });
+    yield* reportForComparison(
+      yield* createSeal({
+        repo: dir,
+        mode: "standard",
+        target: { kind: "local" },
+      })
+    );
+    yield* writeTree(dir, { "src/math.ts": "edit\n" });
+
+    const delta = yield* createSeal({
+      repo: dir,
+      mode: "standard",
+      target: { kind: "since" },
+    });
+
+    assert.deepEqual(
+      delta.files.map((f) => f.path),
+      ["src/math.ts"]
+    );
+    const read = regions(delta, () => ({ ownerRead: true, readBy: ["owner"] }));
+    const directive = yield* finalize(read, emptyLedger, {});
+    assert.doesNotMatch(
+      directive.md,
+      /secret-like file|withheld and not reviewed/u
+    );
+    assert.match(directive.md, /status: \*\*complete\*\*/u);
+    yield* writeTree(dir, { ".env": "restored\n" });
+
+    const restored = yield* createSeal({
+      repo: dir,
+      mode: "standard",
+      target: { kind: "since" },
+    });
+
+    assert.equal(
+      restored.files.find((file) => file.path === ".env")?.status,
+      "added"
+    );
+    assert.doesNotMatch(
+      yield* readText(yield* diffFile(restored)),
+      /restored/u
+    );
+  })
+);
+
+test(
+  "a staged lockfile retains identity without saving bytes; only restaging it changes staged freshness",
+  scopedReviewTest(function* stagedLock() {
+    const dir = yield* scratchRepo({
+      "bun.lock": "version one\n",
+      "src/math.ts": MATH,
+    });
+
+    yield* writeTree(dir, {
+      "bun.lock": "version two\n",
+      "src/math.ts": "source\n",
+    });
+    g(dir, "add", ".");
+
+    const staged = yield* reportForComparison(
+      yield* createSeal({
+        repo: dir,
+        mode: "standard",
+        target: { kind: "staged" },
+      })
+    );
+
+    const artifacts = yield* CaptureArtifacts;
+    assert.equal(yield* artifacts.readSnapshot(staged, "bun.lock"), undefined);
+    assert.doesNotMatch(
+      yield* readText(yield* diffFile(staged)),
+      /version two/u
+    );
+
+    const unstaged = yield* createSeal({
+      repo: dir,
+      mode: "standard",
+      target: { kind: "unstaged", paths: ["bun.lock"] },
+    });
+
+    assert.equal(yield* artifacts.readBase(unstaged, "bun.lock"), undefined);
+    assert.match(yield* grepSealed(unstaged, "version two"), /0 matches/u);
+    yield* writeTree(dir, { "bun.lock": "version three\n" });
+    assert.equal(
+      (yield* currentFingerprint(staged)).fingerprint,
+      staged.fingerprint
+    );
+    g(dir, "add", "bun.lock");
+    assert.notEqual(
+      (yield* currentFingerprint(staged)).fingerprint,
+      staged.fingerprint
+    );
+
+    const since = () =>
+      createSeal({ repo: dir, mode: "standard", target: { kind: "since" } });
+
+    const changed = yield* since();
+    assert.deepEqual(
+      changed.files.map((f) => f.path),
+      ["bun.lock"]
+    );
+    yield* writeTree(dir, { "bun.lock": "version two\n" });
+    assert.deepEqual((yield* since()).files, []);
+  })
+);
+
+for (const { path, scoped } of [
+  { path: "sub/bun.lock", scoped: false },
+  { path: "sub/dependencies.txt", scoped: true },
+]) {
+  test(
+    `restaging a high-similarity rename to ${path} retains lockfile identity while withholding its bytes`,
+    scopedReviewTest(function* renamedLock() {
+      const shared = "dependency = 1\n".repeat(40);
+
+      const dir = yield* scratchRepo({
+        "bun.lock": `${shared}original\n`,
+        "src/math.ts": MATH,
+      });
+
+      yield* writeTree(dir, { "sub/keep.ts": "placeholder\n" });
+      g(dir, "mv", "bun.lock", path);
+
+      const stage = Effect.fnUntraced(function* stage(version: string) {
+        yield* writeTree(dir, { [path]: `${shared + version}\n` });
+        g(dir, "add", path);
+
+        const [status, from, to] = g(
+          dir,
+          "diff",
+          "--cached",
+          "-M",
+          "--name-status"
+        )
+          .trim()
+          .split("\t");
+
+        assert.match(present(status), /^R\d+$/u);
+        assert.deepEqual([from, to], ["bun.lock", path]);
+      });
+
+      yield* stage("first");
+
+      const staged = yield* reportForComparison(
+        yield* createSeal({
+          repo: dir,
+          mode: "standard",
+          target: {
+            kind: "staged",
+            ...(scoped && { paths: [path] }),
+          },
+        })
       );
 
-      assert.match(invalid.message, /does not support paths/u);
+      assert.equal(
+        staged.files.find((f) => f.path === path)?.oldPath,
+        "bun.lock"
+      );
+      const artifacts = yield* CaptureArtifacts;
+      assert.equal(yield* artifacts.readSnapshot(staged, path), undefined);
+      assert.doesNotMatch(
+        yield* readText(yield* diffFile(staged)),
+        /dependency = 1/u
+      );
+      yield* stage("second");
+      assert.notEqual(
+        (yield* currentFingerprint(staged)).fingerprint,
+        staged.fingerprint
+      );
+
+      if (scoped) {
+        return;
+      }
+
+      yield* stage("first");
+
+      const since = yield* createSeal({
+        repo: dir,
+        mode: "standard",
+        target: { kind: "since", since: staged.id, paths: ["sub/bun.lock"] },
+      });
+
+      assert.deepEqual(since.files, []);
     })
   );
-});
+}
+
+for (const ending of ["", "\n"]) {
+  test(
+    `since-reviews compare raw symlink targets across index and working-tree snapshots ${ending ? "with a trailing newline" : "without a trailing newline"}`,
+    scopedReviewTest(function* linkIdentity() {
+      const dir = yield* scratchRepo({
+        "plain.ts": "one\n",
+        "other.ts": "two\n",
+        "regular.ts": "symlink -> other.ts\n",
+      });
+
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      stageLink(dir, "link.ts", `plain.ts${ending}`);
+
+      const staged = yield* reportForComparison(
+        yield* createSeal({
+          repo: dir,
+          mode: "standard",
+          target: { kind: "staged" },
+        })
+      );
+
+      const worktree = yield* reportForComparison(
+        yield* createSeal({
+          repo: dir,
+          mode: "standard",
+          target: { kind: "local" },
+        })
+      );
+
+      const since = (prior: Seal) =>
+        createSeal({
+          repo: dir,
+          mode: "standard",
+          target: { kind: "since", since: prior.id },
+        });
+
+      for (const prior of [staged, worktree]) {
+        const same = yield* since(prior);
+        assert.deepEqual(same.files, []);
+        assert.deepEqual(same.regions, []);
+      }
+
+      yield* fs.remove(paths.join(dir, "link.ts"));
+      stageLink(dir, "link.ts", `other.ts${ending}`);
+
+      for (const prior of [staged, worktree]) {
+        const changed = yield* since(prior);
+        assert.deepEqual(
+          changed.files.map((f) => [f.path, f.status]),
+          [["link.ts", "modified"]]
+        );
+        const patch = yield* readText(yield* diffFile(changed));
+        assert.match(patch, /^-plain\.ts$/mu);
+        assert.match(patch, /^\+other\.ts$/mu);
+        yield* checkQuote(changed, at("link.ts", 1), "other.ts");
+        yield* checkQuote(changed, at("link.ts", 1, "old"), "plain.ts");
+        yield* checkQuote(changed, at("link.ts", 1), "symlink -> other.ts");
+        expectFailure(
+          yield* Effect.exit(
+            checkQuote(changed, at("regular.ts", 1), "other.ts")
+          ),
+          Schema.is(AnchorRejected)
+        );
+      }
+    })
+  );
+}
+
+test(
+  "a fresh review since the last seal compares against frozen bytes, including reversions, and inherits its boundaries",
+  scopedReviewTest(function* sinceReview() {
+    const dir = yield* scratchRepo();
+
+    const seal = (target: typeof Target.Encoded) =>
+      createSeal({ repo: dir, mode: "standard", target });
+
+    yield* writeTree(dir, {
+      "src/math.ts": "first\n",
+      "src/new.ts": "added\n",
+    });
+    const initial = yield* seal({ kind: "local", paths: ["src"] });
+    const earlier = yield* reportForComparison(initial);
+    yield* writeTree(dir, { "src/math.ts": MATH, "other.ts": "outside\n" });
+    const delta = yield* seal({ kind: "since" });
+    assert.equal(delta.target.since, earlier.id);
+    assert.deepEqual(
+      delta.files.map((f) => f.path),
+      ["src/math.ts"]
+    );
+    assert.equal(yield* sealedFile(delta, "src/math.ts", "old"), "first\n");
+    assert.equal(yield* sealedFile(delta, "src/math.ts"), MATH);
+    assert.equal(yield* sealedFile(delta, "src/new.ts", "old"), "added\n");
+    assert.match(yield* readText(yield* diffFile(delta)), /-first/u);
+    assert.equal(
+      (yield* currentFingerprint(delta)).fingerprint,
+      delta.fingerprint
+    );
+
+    const invalid = yield* Effect.flip(
+      seal({ kind: "since", since: earlier.id, paths: ["other.ts"] })
+    );
+
+    assert.match(invalid.message, /outside the selected target/u);
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.remove(path.join((yield* recordFixture).root, earlier.id), {
+      recursive: true,
+    });
+    yield* writeTree(dir, { "src/math.ts": "new edit\n" });
+
+    const rechecked = yield* recheckSeal({
+      prior: Seal.make({ ...delta, reportedAt: T0 }),
+      ledger: emptyLedger,
+      owner: lead,
+    });
+
+    assert.equal(
+      yield* sealedFile(rechecked.seal, "src/math.ts", "old"),
+      "first\n"
+    );
+    assert.equal(
+      yield* sealedFile(rechecked.seal, "src/math.ts"),
+      "new edit\n"
+    );
+    assert.equal(rechecked.seal.target.since, earlier.id);
+  })
+);
+
+test(
+  "index additions, staged deletions and out-of-scope staging stay on the right side of the boundary",
+  scopedReviewTest(function* indexBoundaries() {
+    const dir = yield* scratchRepo();
+    yield* writeTree(dir, { "src/new.ts": "new\n", "outside.ts": "outside\n" });
+    g(dir, "add", "src/new.ts");
+    g(dir, "rm", "-q", "src/math.ts");
+    yield* writeTree(dir, {
+      "src/new.ts": "edit\n",
+      "src/math.ts": "replacement\n",
+    });
+
+    const seal = (kind: "staged" | "unstaged") =>
+      createSeal({
+        repo: dir,
+        mode: "standard",
+        target: { kind, paths: ["src"] },
+      });
+
+    const staged = yield* seal("staged");
+    const unstaged = yield* seal("unstaged");
+    assert.equal(yield* sealedFile(staged, "src/math.ts"), undefined);
+    assert.equal(yield* sealedFile(unstaged, "src/math.ts"), undefined);
+    assert.deepEqual(
+      unstaged.files.map((f) => f.path),
+      ["src/new.ts"]
+    );
+    assert.equal(yield* sealedFile(unstaged, "src/new.ts", "old"), "new\n");
+    assert.equal(yield* sealedFile(staged, "src/new.ts"), "new\n");
+    assert.match(yield* grepSealed(staged, "new"), /src\/new.ts:1:new/u);
+    assert.doesNotMatch(yield* listFiles(unstaged), /src\/math.ts/u);
+    g(dir, "add", "outside.ts");
+
+    for (const captured of [staged, unstaged]) {
+      assert.equal(
+        (yield* currentFingerprint(captured)).fingerprint,
+        captured.fingerprint
+      );
+    }
+  })
+);
+
+test(
+  "scoping to a rename destination keeps secret origins withheld across staging and commit",
+  scopedReviewTest(function* withheldOrigin() {
+    const dir = yield* scratchRepo();
+    yield* writeTree(dir, { "private/.env": "hidden-value\n" });
+    g(dir, "add", "private/.env");
+    g(dir, "commit", "-qm", "fixture");
+    g(dir, "mv", "private/.env", "src/moved.ts");
+    yield* writeTree(dir, { "src/moved.ts": "hidden-value\nedit\n" });
+
+    for (const kind of ["staged", "unstaged", "commit"] as const) {
+      if (kind === "commit") {
+        g(dir, "commit", "-qm", "move");
+      }
+
+      const captured = yield* createSeal({
+        repo: dir,
+        mode: "standard",
+        target: { kind, paths: ["src"] },
+      });
+
+      assert.equal(
+        captured.files.find((f) => f.path === "src/moved.ts")?.oldPath,
+        "private/.env"
+      );
+      assert.doesNotMatch(
+        yield* readText(yield* diffFile(captured)),
+        /hidden-value/u
+      );
+      assert.equal(yield* sealedFile(captured, "src/moved.ts"), undefined);
+      expectFailure(
+        yield* Effect.exit(readable(captured, "src/moved.ts")),
+        Schema.is(Withheld)
+      );
+      const prior = yield* reportForComparison(captured);
+
+      const delta = yield* createSeal({
+        repo: dir,
+        mode: "standard",
+        target: { kind: "since", since: prior.id },
+      });
+
+      assert.doesNotMatch(
+        yield* readText(yield* diffFile(delta)),
+        /hidden-value/u
+      );
+      assert.doesNotMatch(
+        yield* grepSealed(delta, "hidden-value"),
+        /hidden-value/u
+      );
+
+      for (const side of ["new", "old"] as const) {
+        expectFailure(
+          yield* Effect.exit(readable(delta, "src/moved.ts", side)),
+          Schema.is(Withheld)
+        );
+      }
+    }
+  })
+);
 
 test("paths seal does not expose a base blob as the post-image of an absent sparse file", async () => {
   const dir = repo({

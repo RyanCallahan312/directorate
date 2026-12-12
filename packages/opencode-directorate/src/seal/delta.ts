@@ -24,6 +24,7 @@ const fileHashes = Effect.fnUntraced(function* fileHashes(seal: Seal) {
           f.status,
           f.oldPath ?? "",
           f.excluded ?? "",
+          ...(seal.baseSigs ? [seal.baseSigs[f.path] ?? ""] : []),
           seal.sigs?.[f.path] ?? "",
           ...(regions.get(f.path) ?? []).map(
             // Why: a legacy region without a key cannot prove its content unchanged, so it never matches.

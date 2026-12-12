@@ -217,6 +217,8 @@ const seedingHost = Effect.fnUntraced(function* seedingHost(
           Layer.mock(ChangeMaps, { cached: () => Effect.succeedNone }),
           Layer.mock(CaptureArtifacts, {
             diffFile: () => "diff.patch",
+            snapDir: () => "snapshot",
+            baseDir: () => "base",
             readDiff: () =>
               Ref.update(diffReads, (n) => n + 1).pipe(Effect.as(DIFF)),
           })

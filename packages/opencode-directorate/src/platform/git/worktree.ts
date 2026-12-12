@@ -11,6 +11,7 @@ import {
 import { Digest } from "effect/crypto";
 import type { PlatformError } from "effect/PlatformError";
 
+import type { FileSelection } from "#exclusions.ts";
 import { isSecret } from "#exclusions.ts";
 import { GitCommands, UnreadableFile } from "#platform/git/command.ts";
 import { GitListing } from "#platform/git/listing.ts";
@@ -58,8 +59,21 @@ const GIT_MODES = Schema.Record(EntryModeSchema, Schema.String).make({
   link: "120000",
 });
 
-const LINK_PREFIX = encodeUtf8("symlink -> ");
+const isEntryMode = Schema.is(EntryModeSchema);
+
+const LINK_LABEL = "symlink -> ";
+const LINK_PREFIX = encodeUtf8(LINK_LABEL);
 const LINK_END = encodeUtf8("\n");
+
+export const recordedLinkTarget = (
+  signature: string | undefined,
+  content: string
+) =>
+  isLinkMode(signature?.split(":", 1)[0]) &&
+  content.startsWith(LINK_LABEL) &&
+  content.endsWith("\n")
+    ? content.slice(LINK_LABEL.length, -1)
+    : undefined;
 
 export class LiveEntry extends Schema.Class<
   LiveEntry,
@@ -80,12 +94,42 @@ export class LiveEntry extends Schema.Class<
     return isLinkMode(this.mode);
   }
 
+  /** Compare an excluded file to a staged identity without retrieving or retaining its blob. */
+  matchesBlob(signature: string) {
+    const [mode, oid] = signature.split(":");
+    const bytes = this.linkTarget ?? this.buf;
+
+    if (!bytes || !oid || mode !== this.gitMode) {
+      return Effect.succeed(false);
+    }
+
+    const header = encodeUtf8(`blob ${bytes.byteLength}\0`);
+    const algorithm = oid.length === 64 ? Digest.sha256 : Digest.sha1;
+
+    return Digest.Digest.use((digest) =>
+      digest.digestHex(algorithm, Bytes.concat([header, bytes]))
+    ).pipe(Effect.map((hash) => hash === oid));
+  }
+
   get linkTarget() {
     return this.isLink && this.buf !== undefined
       ? this.buf.subarray(LINK_PREFIX.byteLength, -LINK_END.byteLength)
       : undefined;
   }
 }
+
+/** Index blobs contain a raw target; only a worktree link carries the display wrapper. */
+export const recordedFile = (signature: string, buf: Uint8Array) => {
+  const [mode] = signature.split(":");
+
+  if (isEntryMode(mode)) {
+    const entry = LiveEntry.make({ mode, buf });
+
+    return { mode: entry.gitMode, buf: entry.linkTarget ?? buf };
+  }
+
+  return { mode: mode && /^\d{6}$/u.test(mode) ? mode : GIT_MODES.file, buf };
+};
 
 const linkEntry = (target: Uint8Array) =>
   LiveEntry.make({
@@ -253,13 +297,33 @@ const signature = Effect.fnUntraced(function* signature(
   return { entry: read, sig: yield* sign(read) };
 });
 
+const changes = Effect.fnUntraced(function* changes(
+  repo: string,
+  base: string | undefined,
+  files: FileSelection
+) {
+  const listing = yield* GitListing;
+
+  const { names, hidden, gone } = yield* listing.changes(
+    repo,
+    base,
+    files.paths,
+    files.untracked
+  );
+
+  return {
+    names: names.filter((p) => files.includes(p)),
+    hidden: hidden.filter((p) => files.includes(p)),
+    gone,
+  };
+});
+
 const sigs = Effect.fn("Worktree.sigs")(function* sigs(
   repo: string,
-  base: string,
-  scope?: readonly string[]
+  base: string | undefined,
+  files: FileSelection
 ) {
-  const git = yield* GitListing;
-  const { gone, names } = yield* git.changes(repo, base, scope);
+  const { gone, names } = yield* changes(repo, base, files);
 
   const signed = yield* Effect.forEach(
     names,
@@ -300,10 +364,17 @@ const make = Effect.gen(function* make() {
   const provide = Effect.provideContext(services);
 
   return {
+    changes: (...args: Parameters<typeof changes>) =>
+      changes(...args).pipe(provide),
     entry: (repo: string, path: string) => entry(repo, path).pipe(provide),
-    fingerprint: (repo: string, base: string, scope?: readonly string[]) =>
-      sigs(repo, base, scope).pipe(
-        Effect.flatMap((s) => fingerprintOf(base, s)),
+    fingerprint: (
+      repo: string,
+      base: string | undefined,
+      files: FileSelection,
+      key: string
+    ) =>
+      sigs(repo, base, files).pipe(
+        Effect.flatMap((s) => fingerprintOf(key, s)),
         provide
       ),
     fingerprintOf: (...args: Parameters<typeof fingerprintOf>) =>

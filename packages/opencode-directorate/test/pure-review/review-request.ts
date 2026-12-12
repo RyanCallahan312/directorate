@@ -83,7 +83,47 @@ test("Review asks for mode and panel on a bare request and honors a leading scop
 
   assert.match(
     reason.error.message,
-    /Use --scope branch, --scope local, or --scope repository\./u
+    /Use --scope branch, .*--scope unstaged, --scope committed, or a configured scope name\./u
+  );
+});
+
+test("review selection flags compose, stay ahead of prose, and fail closed on malformed or conflicting constraints", async () => {
+  const prompt = await runPromise(
+    reviewRequest(
+      '--path "client app" --since-last-review --path=lib --exclude generated --exclude "client app/dist" check migration'
+    )
+  );
+
+  assert.match(
+    prompt,
+    /target: \{ kind: "since" \} and paths: \["client app","lib"\], exclude: \["generated","client app\/dist"\]/u
+  );
+  assert.match(prompt, /<user_request>\ncheck migration\n/u);
+  assert.doesNotMatch(prompt, /use the question tool/u);
+
+  const invalid = [
+    "--scope staged --scope local",
+    "--since-last-review --scope branch",
+    "--scope staged --include-untracked",
+    "--path ../outside",
+    "--path --scope local",
+    "--exclude /abs",
+    "--exclude .",
+    "--path 'open string",
+    "--scope branch --recheck",
+  ];
+
+  await runPromise(
+    Effect.forEach(
+      invalid,
+      (request) =>
+        Effect.flip(reviewRequest(request)).pipe(
+          Effect.map((error) =>
+            assert.ok(Schema.is(InvalidRequest)(error), request)
+          )
+        ),
+      { concurrency: "unbounded" }
+    )
   );
 });
 

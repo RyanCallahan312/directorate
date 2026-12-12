@@ -1,10 +1,17 @@
 import { Duration, Effect, Match, Schema } from "effect";
 
-import { scopeOf } from "#exclusions.ts";
-import { GitHub } from "#platform/platform.ts";
+import { GitHistory, GitHub } from "#platform/platform.ts";
+import {
+  observedFingerprint,
+  selectedCommitFingerprint,
+} from "#seal/images.ts";
 import type { Seal } from "#seal/record.ts";
-import { CommitPair, Comparison } from "#seal/resolved-ends.ts";
-import { prMergeBase, resolveEnds } from "#seal/target-resolution.ts";
+import { CommitPair } from "#seal/resolved-ends.ts";
+import {
+  prMergeBase,
+  rangeEnds,
+  snapshotEnds,
+} from "#seal/target-resolution.ts";
 
 export class FreshnessUnchecked extends Schema.TaggedError<
   FreshnessUnchecked,
@@ -32,25 +39,28 @@ export class Current extends Schema.Class<
   headSha: Schema.String,
   unfetched: Schema.optional(Schema.String),
 }) {
-  static worktree(seal: Seal) {
-    const { baseSha, headSha, postImage, repo, target } = seal;
+  static mutable(seal: Seal) {
+    return Effect.gen(function* fingerprintMutable() {
+      const baseSha = seal.pinsIndex
+        ? yield* (yield* GitHistory).head(seal.repo)
+        : seal.baseSha;
 
-    const comparison = Comparison.make({
-      baseSha,
-      headSha,
-      postImage,
-      scope: scopeOf(target.paths),
-    });
+      const fingerprint = yield* observedFingerprint(
+        seal,
+        baseSha,
+        seal.baseSigs
+      );
 
-    return Effect.gen(function* fingerprintWorktree() {
-      const fingerprint = yield* comparison.fingerprint(repo);
-
-      return Current.make({ baseSha, fingerprint, headSha });
+      return Current.make({
+        baseSha,
+        fingerprint,
+        headSha: seal.pinsIndex ? baseSha : seal.headSha,
+      });
     });
   }
 
-  static commit(pair: CommitPair, baseTip?: string) {
-    return pair.fingerprint().pipe(
+  static commit(seal: Seal, pair: CommitPair, baseTip?: string) {
+    return selectedCommitFingerprint(seal.repo, pair, seal.target).pipe(
       Effect.map((fingerprint) => {
         const { baseSha, headSha } = pair;
 
@@ -111,6 +121,7 @@ const currentPullRequest = Effect.fnUntraced(function* currentPullRequest(
 
   const atBase = (baseSha: string) =>
     Current.commit(
+      seal,
       CommitPair.make({ baseSha, headSha: pr.headRefOid }),
       pr.baseRefOid
     );
@@ -140,16 +151,22 @@ const currentEnds = Effect.fn("Directorate.currentEnds")(function* currentEnds(
   const { target } = seal;
 
   if (!seal.pinsCommit) {
-    return yield* Current.worktree(seal);
+    return yield* Current.mutable(seal);
   }
 
   if (target.isPullRequest && target.pr) {
     return yield* currentPullRequest(seal, target.pr);
   }
 
-  const ends = target.isRange ? yield* resolveEnds(seal.repo, target) : seal;
+  if (target.wholeFiles && target.head) {
+    const snapshot = yield* snapshotEnds(seal.repo, target);
 
-  return yield* Current.commit(CommitPair.make(ends));
+    return yield* Current.commit(seal, CommitPair.make(snapshot));
+  }
+
+  const ends = target.isRange ? yield* rangeEnds(seal.repo, target) : seal;
+
+  return yield* Current.commit(seal, CommitPair.make(ends));
 });
 
 const FRESHNESS_DEADLINE = Duration.seconds(20);

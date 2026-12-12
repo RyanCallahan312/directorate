@@ -12,7 +12,7 @@ import type { Seal } from "#seal/record.ts";
 import { mappedFiles } from "#seal/seal.ts";
 
 const endsLine = (seal: Seal) =>
-  `base ${seal.baseSha.slice(0, 12)} · head ${seal.pinsCommit ? seal.headSha.slice(0, 12) : "working tree (snapshotted)"}`;
+  `base ${seal.baseLabel} · head ${seal.pinsCommit || seal.pinsIndex ? seal.headLabel : "working tree (snapshotted)"}`;
 
 const briefLines = (seal: Seal) =>
   [

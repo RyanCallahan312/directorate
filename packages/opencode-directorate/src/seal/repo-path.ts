@@ -7,7 +7,7 @@ export const normalizeRelativePosixPath = (input: string) => {
   const trimmed = input.trim();
   const parts: string[] = [];
 
-  if (trimmed.startsWith("/")) {
+  if (trimmed.startsWith("/") || trimmed.includes("\0")) {
     return Option.none<string>();
   }
 

@@ -34,6 +34,9 @@ const MODE_HINT = Schema.Record(ModeSchema, Schema.String).make({
 const SCOPE_HINT = Schema.Record(ReviewScopeSchema, Schema.String).make({
   branch: "branch commits beyond the default branch plus uncommitted changes",
   local: "uncommitted changes only",
+  staged: "what is staged for commit",
+  unstaged: "tracked edits since staging",
+  committed: "branch commits beyond the default branch, without local edits",
   repository: "whole repository, including unchanged files",
 });
 
@@ -210,12 +213,19 @@ const editLiteral = Effect.fnUntraced(function* editLiteral<L extends string>(
   return normalizeSettings(editor.set(isUnsetChoice(pick) ? undefined : pick));
 });
 
-export const editReviewScope = (ctx: FlowContext, draft: Settings) =>
-  editLiteral(ctx, draft, {
+export const editReviewScope = (ctx: FlowContext, draft: Settings) => {
+  const hints = Object.fromEntries(
+    Object.entries(draft.scopes ?? {}).map(([name, def]) => [
+      name,
+      `Named scope: ${def.scope}`,
+    ])
+  );
+
+  return editLiteral(ctx, draft, {
     current: draft.default_scope,
     fallback: scopeFallback(ctx.base),
-    hints: SCOPE_HINT,
-    literals: ReviewScopeSchema.literals,
+    hints: { ...SCOPE_HINT, ...hints },
+    literals: [...ReviewScopeSchema.literals, ...Object.keys(hints)],
     set: (default_scope) => {
       const { default_scope: _, ...rest } = draft;
 
@@ -223,6 +233,7 @@ export const editReviewScope = (ctx: FlowContext, draft: Settings) =>
     },
     title: "Default review scope",
   });
+};
 
 export const editMode = (ctx: FlowContext, draft: Settings) =>
   editLiteral(ctx, draft, {

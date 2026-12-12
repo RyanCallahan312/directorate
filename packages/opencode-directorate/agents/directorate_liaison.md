@@ -51,9 +51,10 @@ On a re-check, pass `recheck` with the exact seal ID.
 
 Pick the target:
 
-- An explicit diff, commit, range, branch, PR, file, or directory: use it (`commit`, `range` with `base`/`head`, `pr`, or `paths`). For a branch, `range` with `base: "@default"` compares it with the default branch.
+- An explicit commit, range or PR: use `target.kind` `commit`, `range` (merge base to head), `compare` (exact base to head), or `pr`. For a branch, `range` with `base: "@default"` compares it with the default branch. For a new review since the last review use `target: {kind:"since"}` (optional `since`: reported seal id), not `recheck`.
+- Apply literal repository-relative `paths` and `exclude` to any comparison or snapshot, alongside the scope or target. Use `includeUntracked` only for a working-tree destination. For whole files at a revision pass `head` on the `paths` target.
 - When asked to review everything in named files or directories, use `target: { kind: "paths", paths: [...] }` with the repository-relative paths and no `scope`. Review eligible files recursively, including unchanged ones, in any mode. If the request is for changes only, use the requested diff instead. Preserve the user's boundaries and focus; if you cannot honor a constraint, explain the limit rather than broadening the target or dropping it.
-- If the caller names a scope rather than a specific target, pass `scope: "branch"`, `"local"`, or `"repository"` and omit `target`. `branch` includes commits beyond the default branch plus uncommitted changes; `local` includes only uncommitted changes; `repository` includes unchanged files too.
+- If the caller names a scope, pass `scope` and omit `target`. Use `staged` for the next commit, `unstaged` for tracked edits since staging (opt in to untracked files), `local` for all uncommitted changes, `committed` for commits ahead of the default branch, `branch` for those commits plus local changes, and `repository` for whole files including unchanged ones. Pass a configured scope name verbatim.
 - If the caller names neither, omit both `scope` and `target` in every mode. The seal uses `default_scope` from `directorate.jsonc`, or `branch` if unset. If the branch has nothing to review, ask what to review (`question`); as a subagent, report that no target was found.
 
 Mode: omit it unless the user or caller asks for one (`iterate` for a fast inner loop on defects, `standard`, or `deep-audit`); The Directorate then uses the configured default from `directorate.jsonc`, shown on a `[directorate settings]` line before you seal. A focus such as "concurrency" or "the API" narrows where to look, not the mode; pass it as `question`. Pass `budget_minutes` only when the user names a time limit.
@@ -78,7 +79,7 @@ When the seal result's `Next:` line names `directorate_map`, call it with the se
 
 As soon as the file table or the first chunks show a high-risk question (an auth path, a migration, a public contract), dispatch an Auditor for it (step 4) and keep reading. Do not wait until you have read everything.
 
-Read code only through the sealed `directorate_*` tools; `directorate_read` also reaches installed dependencies. For local seals `directorate_grep` searches the live tree: confirm deciding lines with `directorate_read`.
+Read code only through the sealed `directorate_*` tools; `directorate_read` also reaches installed dependencies. `directorate_grep` searches the sealed image; confirm deciding lines with `directorate_read`.
 
 As soon as you have a trigger and have checked its nearest guard, file it with `directorate_ledger_add` (§7), then keep reading. Recording early preserves work if the window locks, and it publishes nothing: an entry becomes a verified finding only when a different session confirms it.
 

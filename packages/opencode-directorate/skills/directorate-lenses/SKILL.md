@@ -77,7 +77,7 @@ Always:
 
 ## 3. Change attribution
 
-For diff targets (`auto`, `local`, `commit`, `range`, `pr`), an entry must be one of these, and say which:
+For diff targets (including staged, unstaged, branch, revision, PR, and since-seal comparisons), an entry must be one of these, and say which:
 
 - **introduced:** the faulty line is on the new side;
 - **exposed:** unchanged faulty code that the change newly reaches through a new caller, input, route, job, or configuration; cite the new path;

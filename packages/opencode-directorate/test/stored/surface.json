@@ -75,8 +75,8 @@
       "color": "#2f8f5b",
       "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: iterate, standard, deep-audit. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
       "system": {
-        "length": 21634,
-        "sha256": "3a2b1bdf89ca6cb78d26ef3d6ee838ee1a7d7686c29890495d98b7081f27af9d"
+        "length": 22096,
+        "sha256": "0e3dcf32789a6ffb902fa518fca0012cd223800300b0b8d443340697b00d573b"
       }
     },
     {
@@ -165,8 +165,8 @@
       "description": "Field investigator for The Directorate. Answers one falsifiable question\nabout a sealed change through one lens, files candidate findings in the\nDirectorate dossier as it finds them, and returns a short handoff. Dispatched\nby directorate_liaison. Read-only.\nDo not use for whole-change reviews or final verdicts.\n",
       "steps": 80,
       "system": {
-        "length": 4531,
-        "sha256": "8d22b2f71e1e59486ec8d5bf9d789f979615f471753503f58c57c8beaad73e8a"
+        "length": 4518,
+        "sha256": "0dec06f23a9a7dbe3c684deb1b02422ef037cbbe4405c8654ba3b4cc3457b545"
       }
     },
     {
@@ -255,8 +255,8 @@
       "description": "Independent panel reviewer (Seat) for The Directorate. In a panel review,\nreviews the whole sealed change on its own model under memetic isolation\n(blind to other Seats' entries), files candidate findings in the Directorate\ndossier, and returns a short handoff. Convened by directorate_liaison.\nRead-only. Do not use outside a Directorate panel review.\n",
       "steps": 150,
       "system": {
-        "length": 4770,
-        "sha256": "a80ca0b705f0c16ca7e282a6521c7c9f67c6df6a6e8cf962ae0c59d2e357da88"
+        "length": 4757,
+        "sha256": "c0cf26949dfa83f0c8668fdbb21617c3c23e08b9670ebc44d9d188d76903b4af"
       }
     },
     {
@@ -340,8 +340,8 @@
       "description": "Adversarial code-review verifier for The Directorate (Compliance).\nGiven a seal and dossier entry ids, tries to disprove each candidate finding\nagainst the sealed code and records a confirmed, refuted, duplicate, or (in a\nre-check) resolved verdict with the deciding evidence. Dispatched by directorate_liaison.\nRead-only. Do not use for initial diff discovery or creating new dossier\nentries.\n",
       "steps": 80,
       "system": {
-        "length": 5026,
-        "sha256": "1ce633bcd664a9225ffaf9556b38f61e2efe1828f44de4fc5a29caadbc6456a4"
+        "length": 5013,
+        "sha256": "b35006010fdf26523d4a4e5b10119ba3d5204d92eed6ca131620b2e916d2ac6d"
       }
     }
   ],
@@ -351,7 +351,7 @@
       "name": "directorate-export"
     },
     {
-      "description": "Start a Directorate review [request, --scope branch|local|repository, or --recheck <seal>]",
+      "description": "Start a Directorate review [request, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]",
       "name": "directorate-review"
     }
   ],
@@ -387,8 +387,8 @@
       "name": "directorate-lenses",
       "path": "skills/directorate-lenses/SKILL.md",
       "content": {
-        "length": 16182,
-        "sha256": "d4fc39281858b66fc946420a17975fffce3f9ef3b9477fd46f729112825ac102"
+        "length": 16218,
+        "sha256": "502f2cd7ed4c43ac90d8983eb7948b576aff56759adf8e0903bd1218a35ec708"
       }
     }
   ],
@@ -516,7 +516,7 @@
       }
     },
     {
-      "description": "List file names at the seal (the head tree for commit, range, and PR seals; the base tree plus the changes captured at sealing for local and paths seals), optionally under one directory. Withheld files are marked. A dependency directory (node_modules, vendor, venv, …) with nothing sealed is listed one level from disk, with each link's resolved target: use it to find installed files for directorate_read instead of guessing paths.",
+      "description": "List file names at the seal (the pinned revision or the base tree plus captured index or working-tree changes), optionally under one directory. Withheld files are marked. A dependency directory (node_modules, vendor, venv, …) with nothing sealed is listed one level from disk, with each link's resolved target: use it to find installed files for directorate_read instead of guessing paths.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -542,7 +542,7 @@
       }
     },
     {
-      "description": "Search code with git grep (extended regex unless fixed; literal paths; no pager or shell). Commit, range, and PR seals search the sealed head; local and paths seals search the live tree, so confirm deciding lines with directorate_read.",
+      "description": "Search code with git grep (extended regex unless fixed; literal paths; no pager or shell). Searches the pinned revision with any captured index and working-tree changes applied. Confirm deciding lines with directorate_read.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1027,13 +1027,62 @@
                   "description": "Time budget per mode, used as-is (panel reviews too)."
                 },
                 "default_scope": {
-                  "type": "string",
-                  "enum": [
-                    "branch",
-                    "local",
-                    "repository"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "branch",
+                        "local",
+                        "repository",
+                        "staged",
+                        "unstaged",
+                        "committed"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                    }
                   ],
                   "description": "Review scope when the request names no scope or target."
+                },
+                "scopes": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "scope": {
+                        "type": "string",
+                        "enum": [
+                          "branch",
+                          "local",
+                          "repository",
+                          "staged",
+                          "unstaged",
+                          "committed"
+                        ]
+                      },
+                      "paths": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "exclude": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "includeUntracked": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "scope"
+                    ],
+                    "additionalProperties": true
+                  }
                 },
                 "lenses": {
                   "type": "object",
@@ -1101,8 +1150,7 @@
                   "additionalProperties": true
                 }
               },
-              "additionalProperties": true,
-              "description": "For write: the complete settings for the scope."
+              "additionalProperties": true
             }
           },
           "required": [
@@ -1161,7 +1209,7 @@
       }
     },
     {
-      "description": "Start a Directorate review: pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). target.kind auto = local changes plus any commits on this branch beyond the default branch. Also: local, commit, range (base may be @default), pr, paths (no paths = whole repository). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
+      "description": "Start a Directorate review: pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). Scopes: staged (HEAD to index), unstaged (index to tracked working tree), local (all uncommitted), committed (branch commits only), branch (committed plus local), repository (whole files), or configured name. Apply paths/exclude to any scope or target. Targets: auto (branch), local, staged, unstaged, commit, range (merge base; base may be @default), compare (exact base to head), pr, paths (whole files at head or working tree), since (earlier seal to working tree, fresh review). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1252,17 +1300,65 @@
               "type": "string",
               "description": "Repository directory; defaults to the session's directory."
             },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Restrict any comparison or snapshot to literal repository-relative files or directories."
+            },
+            "exclude": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Exclude literal repository-relative files or directories."
+            },
+            "includeUntracked": {
+              "type": "boolean",
+              "description": "Include nonignored new files for working-tree destinations. Defaults to false for unstaged, true otherwise."
+            },
             "scope": {
-              "type": "string",
-              "enum": [
-                "branch",
-                "local",
-                "repository"
-              ]
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "branch",
+                    "local",
+                    "repository",
+                    "staged",
+                    "unstaged",
+                    "committed"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                }
+              ],
+              "description": "Built-in preset or configured scope name."
             },
             "target": {
               "type": "object",
               "properties": {
+                "paths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Restrict any comparison or snapshot to literal repository-relative files or directories."
+                },
+                "exclude": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Exclude literal repository-relative files or directories."
+                },
+                "includeUntracked": {
+                  "type": "boolean",
+                  "description": "Include nonignored new files for working-tree destinations. Defaults to false for unstaged, true otherwise."
+                },
                 "base": {
                   "type": "string"
                 },
@@ -1280,15 +1376,16 @@
                     "commit",
                     "range",
                     "pr",
-                    "paths"
+                    "paths",
+                    "staged",
+                    "unstaged",
+                    "compare",
+                    "since"
                   ]
                 },
-                "paths": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "Literal file or directory restrictions, supported only by local and paths targets."
+                "since": {
+                  "type": "string",
+                  "description": "For kind since: previous reported seal id; omit for the latest in this working tree."
                 },
                 "pr": {
                   "type": "string"

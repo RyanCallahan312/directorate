@@ -13,6 +13,7 @@ import { StoreVersion } from "../src/records/records.ts";
 import type { bindingMachine } from "../src/review/binding/machine.ts";
 import { SealInputSchema } from "../src/review/binding/protocol.ts";
 import type { reviewMachine } from "../src/review/machine/machine.ts";
+import { ReviewScopeSchema } from "../src/review/request.ts";
 import { Window } from "../src/review/window.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
@@ -61,23 +62,43 @@ const panelSettings = Arbitrary.all({
 });
 
 export const settings = Arbitrary.all({
-  fields: Arbitrary.schema(SettingsSchema.mapFields(Struct.omit(["panel"]))),
+  fields: Arbitrary.schema(
+    SettingsSchema.mapFields(Struct.omit(["panel", "default_scope", "scopes"]))
+  ),
+  selection: Arbitrary.schema(
+    Schema.Struct({
+      default_scope: Schema.optionalKey(
+        Schema.Union([ReviewScopeSchema, Schema.Literal("draft")])
+      ),
+    })
+  ),
+  folder: segment,
+  includeUntracked: Arbitrary.schema(Schema.Boolean),
   panel: Arbitrary.schema(Schema.Boolean).pipe(
     Arbitrary.flatMap((set) => (set ? panelSettings : Arbitrary.Constant(null)))
   ),
 }).pipe(
-  Arbitrary.map(({ fields, panel }) =>
-    SettingsSchema.make(
-      panel === null
-        ? fields
-        : {
-            ...fields,
-            panel:
-              panel.enabled === undefined
-                ? { models: panel.models }
-                : { enabled: panel.enabled, models: panel.models },
-          }
-    )
+  Arbitrary.map(({ fields, panel, selection, folder, includeUntracked }) =>
+    SettingsSchema.make({
+      ...fields,
+      ...selection,
+      ...(selection.default_scope === "draft" && {
+        scopes: {
+          draft: {
+            scope: "unstaged",
+            paths: [folder],
+            exclude: [`${folder}/generated`],
+            includeUntracked,
+          },
+        },
+      }),
+      ...(panel !== null && {
+        panel:
+          panel.enabled === undefined
+            ? { models: panel.models }
+            : { enabled: panel.enabled, models: panel.models },
+      }),
+    })
   )
 );
 

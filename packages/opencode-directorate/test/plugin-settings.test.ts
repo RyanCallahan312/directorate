@@ -375,6 +375,61 @@ test(
 );
 
 test(
+  "settings RPC validates named defaults and filters before publishing a project scope",
+  scopedTest(function* namedScopeRpc() {
+    const path = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+    const dir = repo();
+    const file = path.join(dir, ".opencode/directorate.jsonc");
+    const { client } = yield* Effect.promise(() => harness(dir));
+    const rpc = client.rpc(DirectorateRpc);
+    const write = present(rpc["write"]);
+    const load = present(rpc["settings"]);
+
+    for (const settings of [
+      { default_scope: "ghost" },
+      { scopes: { branch: { scope: "local" } } },
+      { scopes: { ready: { scope: "staged", includeUntracked: true } } },
+      { scopes: { draft: { scope: "unstaged", paths: ["../outside"] } } },
+    ]) {
+      yield* Effect.promise(() =>
+        assert.rejects(
+          write({ scope: "project", settings }),
+          /named default|reserved|working-tree|relative to the repository/u
+        )
+      );
+      assert.equal(yield* fs.exists(file), false);
+    }
+
+    const input = {
+      scope: "project",
+      settings: {
+        default_scope: "draft",
+        scopes: {
+          draft: {
+            scope: "unstaged",
+            paths: ["src/"],
+            exclude: ["src/generated"],
+            includeUntracked: true,
+          },
+        },
+      },
+    } satisfies WriteInput;
+
+    const saved = yield* Effect.promise(() => write(input));
+    assert.ok("path" in saved);
+    assert.equal(saved.path, file);
+    const result = yield* Effect.promise(() => load(undefined));
+    assert.ok("project" in result);
+    assert.equal(result.project.default_scope, "draft");
+    assert.deepEqual(result.project.scopes?.["draft"], {
+      ...input.settings.scopes.draft,
+      paths: ["src"],
+    });
+  })
+);
+
+test(
   "settings write RPC rejects invalid previous and writes when previous is omitted",
   scopedTest(function* validatesWriteIngress() {
     const fs = yield* FileSystem.FileSystem;

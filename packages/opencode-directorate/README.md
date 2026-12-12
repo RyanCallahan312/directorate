@@ -40,15 +40,32 @@ Run `/directorate-review` from your normal OpenCode session. With no arguments, 
 
 Settings and retained reviews from earlier versions migrate to these modes automatically (`default` and `code-quality` become `standard`, `full` becomes `deep-audit`).
 
-Pass plain-language instructions or start with a scope flag—`--scope branch` (commits ahead of the default branch plus uncommitted changes), `--scope local` (uncommitted changes only), or `--scope repository` (including unchanged files):
+Choose a scope in plain language or with `--scope`. Each scope describes one comparison or a whole-file snapshot:
+
+| Scope | What the review covers |
+| --- | --- |
+| `unstaged` | Tracked edits since staging (`git diff`). Add `--include-untracked` to include new, nonignored files. |
+| `staged` | Changes ready to commit (`git diff --cached`). Later edits on disk are outside this comparison. |
+| `local` | The net change from HEAD to the working tree, including nonignored new files. |
+| `committed` | Commits on this branch since it diverged from the default branch. |
+| `branch` | The net change from that divergence point to the working tree, including local changes. |
+| `repository` | Whole files in the working tree, including unchanged files. |
+
+Narrow any comparison or snapshot with `--path` and `--exclude`. Repeat either flag for multiple literal, repository-relative files or directories. Quote paths with spaces. Put flags before the free-form request. Exclusions win. Reviewers may still consult supporting context outside the selected change.
 
 ```text
-/directorate-review PR #123, focus on migration safety, use one model
-/directorate-review --scope local in standard mode
-/directorate-review scope to everything in packages/
+/directorate-review --scope unstaged --path src/ --exclude src/generated/ check error handling
+/directorate-review --scope staged
+/directorate-review --scope committed --path "client app"
+/directorate-review --path src/ review PR #123, focus on migration safety
+/directorate-review compare v1.0 directly to v1.1, excluding docs/
+/directorate-review review all files in src/ at v1.1, including unchanged ones
+/directorate-review --since-last-review
 ```
 
-After fixing findings, re-check the review:
+A partially staged file has two different diffs. If HEAD contains `10`, the index contains `30`, and the file now contains `60`, `staged` reviews `10 → 30`, `unstaged` reviews `30 → 60`, and `local` reviews `10 → 60`. The seal preserves both sides even if you stage another edit.
+
+`--since-last-review` starts a fresh review of changes from the last reported seal in this working tree to the current files. It inherits the earlier path boundaries. You can also ask for changes since a specific reported seal ID. To revisit findings and reuse prior reads instead, run a re-check:
 
 ```text
 /directorate-review --recheck
@@ -60,11 +77,27 @@ Pass a specific seal ID (`--recheck <seal-id>`, shown at the top of a Directive)
 
 Run `/directorate-configure` in the TUI or OpenCode Desktop (or pick **Configure The Directorate** from the command palette) to edit defaults interactively without starting an agent turn (you can also ask an agent in chat to inspect or update settings via `directorate_configure`):
 
-- **Scope & mode:** default scope (`branch`, `local`, `repository`) and mode (`iterate`, `standard`, `deep-audit`)
+- **Scope & mode:** default review scope and mode (`iterate`, `standard`, `deep-audit`)
 - **Panel (Directorate Seats):** multi-model panel on/off, seat models, and thinking levels
 - **Guardrails:** time budgets (10 minutes for `iterate`, 20 for `standard`, 60 for `deep-audit`) and disabled review lenses
 
 Settings are stored in your OpenCode config directory (default `~/.config/opencode/directorate.jsonc`) and `<repo>/.opencode/directorate.jsonc` (project overrides, key by key). New files use JSONC: line and block comments and trailing commas are supported. Updating settings preserves comments; saving an empty scope removes its file. An existing `directorate.json` is read and updated in place. Keep only one filename per scope, or set `DIRECTORATE_SETTINGS` to an explicit global file. See [`directorate.example.json`](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/directorate.example.json) for an example.
+
+Give a recurring selection a name in `directorate.jsonc`, then run `/directorate-review --scope backend`. Project definitions override global ones by name. Names start with a lowercase letter, contain only lowercase letters, digits, `_` and `-`, and cannot replace a built-in scope. Each definition uses a built-in scope. You can set `default_scope` to a name defined in the same file.
+
+```json
+{
+  "default_scope": "unstaged",
+  "scopes": {
+    "backend": {
+      "scope": "branch",
+      "paths": ["src/platform", "src/records"],
+      "exclude": ["src/platform/generated"]
+    },
+    "draft": { "scope": "unstaged", "includeUntracked": true }
+  }
+}
+```
 
 ### `/directorate-export` — Export a review
 

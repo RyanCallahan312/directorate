@@ -45,7 +45,11 @@ import {
 import type { SessionMarkers } from "#review/review.ts";
 import { ChangeMaps, readTools } from "#seal/seal.ts";
 import type { ReviewDoor, SessionRouting } from "#seal/seal.ts";
-import { configureRpc, configureTool } from "#settings/settings.ts";
+import {
+  configureRpc,
+  configureTool,
+  SettingsStore,
+} from "#settings/settings.ts";
 
 const registerHost = function* registerHost(host: Plugin.Context) {
   const { command, tools } = yield* bindHostAdapter<Services>();
@@ -55,9 +59,11 @@ const registerHost = function* registerHost(host: Plugin.Context) {
   const report = yield* registerReport();
   const seal = yield* reviewTools(report.abandon);
 
+  const settings = yield* SettingsStore;
+
   yield* host.command.transform((editor) => {
     editor.add(command(exportCommand(host)));
-    editor.add(command(reviewCommand(host)));
+    editor.add(command(reviewCommand(host, settings)));
   });
 
   const toolList = yield* tools((tool) => {
