@@ -13,6 +13,21 @@ import type { Message, OpenCode, SessionId } from "#opencode.ts";
 
 export const REVIEW_COMMAND = "directorate-review";
 
+const ReviewCursorSchema = Schema.Struct({
+  after: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description:
+        "Previous message ID returned with a session. Copy it exactly when resuming a follow-up, without a request, to exclude the previous reply.",
+    })
+  ),
+  session: SessionIdSchema,
+});
+
+type ReviewCursor = typeof ReviewCursorSchema.Type;
+
+const reviewCursor = (session: SessionId, after?: string): ReviewCursor =>
+  after === undefined ? { session } : { after, session };
+
 export const ReviewInputSchema = Schema.Struct({
   directory: Schema.optionalKey(
     Schema.String.annotate({
@@ -29,9 +44,10 @@ export const ReviewInputSchema = Schema.Struct({
   session: Schema.optionalKey(
     SessionIdSchema.annotate({
       description:
-        "OpenCode session named by an earlier call. Alone, it keeps waiting for that review. With request, it sends the request to that session: an answer to its question, or --recheck.",
+        "OpenCode session named by an earlier call. To keep waiting, include after whenever returned. With request, it sends the request to that session: an answer to its question, or --recheck.",
     })
   ),
+  after: ReviewCursorSchema.fields.after,
 });
 
 export class ReviewFinished extends Schema.TaggedClass<
@@ -42,7 +58,7 @@ export class ReviewFinished extends Schema.TaggedClass<
 export class ReviewRunning extends Schema.TaggedClass<
   ReviewRunning,
   { readonly brand: unique symbol }
->()("ReviewRunning", { session: SessionIdSchema }) {}
+>()("ReviewRunning", ReviewCursorSchema.fields) {}
 
 export const ReviewStatusSchema = Schema.Union([
   ReviewFinished,
@@ -64,11 +80,14 @@ export class ReviewFailed extends Schema.TaggedError<
   session: SessionIdSchema,
 }) {}
 
-/** OpenCode stopped answering after the review was admitted; the review itself may still be running. */
+/** OpenCode stopped answering during admission or observation. The review may still be running. */
 export class ReviewUnobserved extends Schema.TaggedError<
   ReviewUnobserved,
   { readonly brand: unique symbol }
->()("ReviewUnobserved", { message: Schema.String, session: SessionIdSchema }) {}
+>()("ReviewUnobserved", {
+  ...ReviewCursorSchema.fields,
+  message: Schema.String,
+}) {}
 
 /** How long one call lasts, admission included. Allow at least 300 seconds in the client. */
 export const WAIT = Duration.minutes(4);
@@ -177,22 +196,22 @@ export const reviewer = (
     );
   });
 
-  const newestMessage = Effect.fn("Review.newestMessage")(
-    function* newestMessage(session: SessionId) {
+  const followUpCursor = Effect.fn("Review.followUpCursor")(
+    function* followUpCursor(session: SessionId) {
       const newest = yield* Stream.runHead(opencode.latestExchange(session));
 
-      return newest.pipe(Option.map((message) => message.id));
+      return reviewCursor(session, Option.getOrUndefined(newest)?.id);
     }
   );
 
   // Why: a command may have been admitted even if the CLI did not answer. Rejoin its session rather than resending it.
-  const sendRequest = (session: SessionId, request: string) =>
+  const sendRequest = (cursor: ReviewCursor, request: string) =>
     opencode
-      .runCommand(session, REVIEW_COMMAND, request)
+      .runCommand(cursor.session, REVIEW_COMMAND, request)
       .pipe(
         Effect.catchTag("OpenCodeUnavailable", (failure) =>
           Effect.fail(
-            new ReviewUnobserved({ message: failure.message, session })
+            new ReviewUnobserved({ ...cursor, message: failure.message })
           )
         )
       );
@@ -200,23 +219,29 @@ export const reviewer = (
   const admit = Effect.fn("Review.admit")(function* admit(
     input: typeof ReviewInputSchema.Type
   ) {
-    const { directory, request, session } = input;
+    const { after, directory, request, session } = input;
+
+    if (after !== undefined && (session === undefined || !isBlank(request))) {
+      return yield* new InvalidReviewRequest({
+        message:
+          "Pass after only with a session and no request to resume a follow-up.",
+      });
+    }
 
     if (session !== undefined) {
       const { location } = yield* opencode.session(session);
 
       if (request === undefined || isBlank(request)) {
         return {
+          cursor: reviewCursor(session, after),
           directory: location.directory,
-          session,
-          stale: Option.none<string>(),
         };
       }
 
-      const stale = yield* newestMessage(session);
-      yield* sendRequest(session, request);
+      const cursor = yield* followUpCursor(session);
+      yield* sendRequest(cursor, request);
 
-      return { directory: location.directory, session, stale };
+      return { cursor, directory: location.directory };
     }
 
     if (directory === undefined || !path.isAbsolute(directory)) {
@@ -227,24 +252,22 @@ export const reviewer = (
     }
 
     const created = yield* opencode.createSession(directory, sessionTitle);
+    const cursor = reviewCursor(created.id);
 
     yield* sendRequest(
-      created.id,
+      cursor,
       request === undefined || isBlank(request) ? DEFAULT_REQUEST : request
     );
 
-    return {
-      directory: created.location.directory,
-      session: created.id,
-      stale: Option.none<string>(),
-    };
+    return { cursor, directory: created.location.directory };
   });
 
-  const observe = Effect.fn("Review.observe")(function* observe({
-    directory,
-    session,
-    stale,
-  }: Effect.Success<ReturnType<typeof admit>>) {
+  const observe = Effect.fn("Review.observe")(function* observe(
+    { cursor, directory }: Effect.Success<ReturnType<typeof admit>>,
+    resuming: boolean
+  ) {
+    const { after, session } = cursor;
+
     if (!(yield* quiet(session, directory))) {
       return Option.none();
     }
@@ -260,7 +283,24 @@ export const reviewer = (
       });
     }
 
-    if (!isIdleMessage(newest) || Option.contains(stale, newest.id)) {
+    if (!isIdleMessage(newest)) {
+      return Option.none();
+    }
+
+    // Why: a second idle marker in the previous exchange is not a new answer.
+    if (
+      after !== undefined &&
+      exchange.some((message) => message.id === after)
+    ) {
+      if (resuming) {
+        return yield* new ReviewFailed({
+          message:
+            "the session is idle with no new follow-up exchange; check in OpenCode whether the command was received before retrying",
+          reply: "",
+          session,
+        });
+      }
+
       return Option.none();
     }
 
@@ -289,21 +329,23 @@ export const reviewer = (
     input: typeof ReviewInputSchema.Type
   ) {
     const [admitting, admitted] = yield* Effect.timed(admit(input));
-    const { session } = admitted;
+    const { cursor } = admitted;
 
-    const finished = yield* observe(admitted).pipe(
+    const finished = yield* observe(admitted, input.after !== undefined).pipe(
       Effect.repeat({ schedule: Schedule.spaced(POLL), until: Option.isSome }),
       // Why: a slow admission must not push the call past the client's tool timeout.
       Effect.timeoutOption(
         Duration.max(Duration.subtract(WAIT, admitting), POLL)
       ),
       Effect.catchIf(isOpenCodeFailure, (failure) =>
-        Effect.fail(new ReviewUnobserved({ message: failure.message, session }))
+        Effect.fail(
+          new ReviewUnobserved({ ...cursor, message: failure.message })
+        )
       )
     );
 
     return Option.getOrElse(Option.flatten(finished), () =>
-      ReviewRunning.make({ session })
+      ReviewRunning.make(cursor)
     );
   });
 };

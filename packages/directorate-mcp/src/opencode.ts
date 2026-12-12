@@ -131,7 +131,7 @@ const AssistantMessageSchema = Schema.Struct({
   content: Schema.Array(
     Schema.Union([TextPartSchema, Schema.Struct({ type: Schema.String })])
   ),
-  id: Schema.String,
+  id: Schema.NonEmptyString,
   type: Schema.Literal("assistant"),
 });
 
@@ -139,13 +139,13 @@ const OutcomeSchema = Schema.Literals(["succeeded", "failed", "interrupted"]);
 
 const IdleMessageSchema = Schema.Struct({
   error: Schema.optionalKey(Schema.Struct({ message: Schema.String })),
-  id: Schema.String,
+  id: Schema.NonEmptyString,
   outcome: OutcomeSchema,
   type: Schema.Literal("idle"),
 });
 
 const UserMessageSchema = Schema.Struct({
-  id: Schema.String,
+  id: Schema.NonEmptyString,
   type: Schema.Literal("user"),
 });
 
@@ -153,7 +153,7 @@ const MessageSchema = Schema.Union([
   AssistantMessageSchema,
   IdleMessageSchema,
   UserMessageSchema,
-  Schema.Struct({ id: Schema.String, type: Schema.String }),
+  Schema.Struct({ id: Schema.NonEmptyString, type: Schema.String }),
 ]);
 
 export type Message = typeof MessageSchema.Type;

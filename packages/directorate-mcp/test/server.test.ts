@@ -24,6 +24,7 @@ import {
   fakeOpenCode,
   idle,
   refusal,
+  sent,
   SESSION,
   user,
 } from "./fake-opencode.ts";
@@ -80,11 +81,30 @@ const called = Effect.fnUntraced(function* called(
 const answered = (input: Readonly<Record<string, string>>) =>
   Effect.flatMap(called(input), decodeToolResult);
 
+const recheckAfter = Effect.fnUntraced(function* recheckAfter(
+  elapsed: Duration.Duration
+) {
+  const client = yield* McpTest.makeClient(reviewTool, {
+    protocols: PROTOCOLS,
+  });
+
+  const pending = yield* Effect.forkChild(
+    client.callTool({
+      arguments: { request: "--recheck", session: SESSION },
+      name: TOOL_NAME,
+    })
+  );
+
+  yield* TestClock.adjust(elapsed);
+
+  return yield* decodeToolResult(yield* Fiber.join(pending));
+});
+
 describe("directorate_review", () => {
   describe("tools/list", () => {
     for (const protocol of PROTOCOLS) {
       it.effect(
-        `MCP ${protocol.protocolVersion}: one tool that takes a directory, a request, and a session`,
+        `MCP ${protocol.protocolVersion}: one tool for requests and guarded continuations`,
         () =>
           Effect.gen(function* listedTool() {
             const client = yield* McpTest.makeClient(reviewTool, {
@@ -103,7 +123,7 @@ describe("directorate_review", () => {
             ).toStrictEqual([
               {
                 name: TOOL_NAME,
-                properties: ["directory", "request", "session"],
+                properties: ["directory", "request", "session", "after"],
                 required: undefined,
               },
             ]);
@@ -270,6 +290,80 @@ describe("directorate_review", () => {
             })
           )
         )
+    );
+
+    it.effect(
+      "a timed-out recheck never returns the previous Directive on resume",
+      () =>
+        Effect.gen(function* timedOutRecheck() {
+          const lost = yield* recheckAfter(Duration.minutes(3));
+          const [resume = {}] = yield* continuations(lost);
+
+          expect(lost.isError).toBe(true);
+          expect(resume).toStrictEqual({ after: "msg_3", session: SESSION });
+
+          const result = yield* answered(resume);
+
+          expect(result.isError).toBe(true);
+          expect(result.content[0].text).toContain("no new follow-up exchange");
+          expect(result.content[0].text).not.toContain(DIRECTIVE);
+          expect(yield* continuations(result)).toStrictEqual([]);
+          expect(yield* sent("session.command")).toHaveLength(1);
+        }).pipe(
+          Effect.provide(
+            fakeOpenCode({
+              hangs: ["session.command"],
+              messages: () => relayed,
+            })
+          )
+        )
+    );
+
+    it.effect(
+      "a follow-up outlasting one call resumes at the new exchange without resending",
+      () =>
+        Effect.gen(function* delayedRecheck() {
+          const running = yield* recheckAfter(WAIT);
+          const [resume = {}] = yield* continuations(running);
+
+          expect(running.isError).toBe(false);
+          expect(resume).toStrictEqual({ after: "msg_3", session: SESSION });
+
+          yield* TestClock.adjust(Duration.seconds(1));
+          const result = yield* answered(resume);
+
+          expect(result.isError).toBe(false);
+          expect(result.content[0].text).toContain("Recheck resolved");
+          expect(result.content[0].text).not.toContain(DIRECTIVE);
+          expect(yield* sent("session.command")).toHaveLength(1);
+        }).pipe(
+          Effect.provide(
+            fakeOpenCode({
+              messages: (elapsed) =>
+                Duration.isGreaterThan(elapsed, WAIT)
+                  ? [
+                      idle("msg_6"),
+                      assistant("msg_5", "Recheck resolved"),
+                      user("msg_4"),
+                      ...relayed,
+                    ]
+                  : relayed,
+            })
+          )
+        )
+    );
+
+    it.effect("a cursor cannot start or resend a command", () =>
+      Effect.gen(function* invalidContinuation() {
+        const result = yield* answered({
+          after: "msg_3",
+          session: SESSION,
+          request: "--recheck",
+        });
+
+        expect(result.isError).toBe(true);
+        expect(yield* calls).toStrictEqual([]);
+      }).pipe(Effect.provide(fakeOpenCode({})))
     );
 
     it.effect("an OpenCode without The Directorate: how to install it", () =>

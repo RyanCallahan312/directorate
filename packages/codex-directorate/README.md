@@ -51,9 +51,10 @@ Codex calls `directorate_review` with these arguments:
 | --- | --- |
 | `directory` | Absolute path of the Git repository or worktree to review. Required to start a review. |
 | `request` | What you would type after `/directorate-review`: a target, a focus, a mode, one model or a panel, `--scope branch\|local\|repository`, or `--recheck`. Omit it to review with your configured defaults. |
-| `session` | The OpenCode session an earlier call named. Alone, it keeps waiting for that review. With `request`, it sends a follow-up to the same session: an answer, or `--recheck`. |
+| `session` | The OpenCode session an earlier call named. With `request`, it sends a follow-up to the same session: an answer, or `--recheck`. |
+| `after` | Previous message ID. When the tool returns it, pass it back with `session` and no `request` so the previous reply cannot be mistaken for a new one. |
 
-A review takes 10 to 60 minutes, longer than one tool call may run. Each call waits up to 4 minutes. A review that is still running returns its session, and Codex calls the tool again with that session until the Directive arrives.
+A review takes 10 to 60 minutes, longer than one tool call may run. Each call waits up to 4 minutes. To keep waiting, Codex calls the tool again with the exact continuation arguments from the last call.
 
 The review runs in OpenCode, in a session titled **Directorate review (Codex)**. You can watch it there. It continues when Codex stops waiting, so stop it in OpenCode if you no longer want it. Do not edit the reviewed files while it runs: an edit after the snapshot makes the Directive stale.
 
