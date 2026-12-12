@@ -38,7 +38,7 @@ export const ReviewInputSchema = Schema.Struct({
   request: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "What to review, in plain language, as typed after /directorate-review: the target, a focus, the mode (iterate, standard, or deep-audit), one model or a panel. May start with --scope branch, --scope local, or --scope repository, or with --recheck (optionally a seal id) to re-check a Directive after fixes. Omit to review with the configured defaults.",
+        "What to review, in plain language, as typed after /directorate-review: the target, a focus, the mode (iterate, standard, or deep-audit), one model or a panel. May start with --scope staged|unstaged|local|committed|branch|repository|name and filters (--path, --exclude, --include-untracked), --since-last-review for a fresh comparison, or --recheck (optionally a seal id) to re-check a Directive after fixes. Omit to review with the configured defaults.",
     })
   ),
   session: Schema.optionalKey(

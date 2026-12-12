@@ -50,7 +50,7 @@ Codex calls `directorate_review` with these arguments:
 | Argument | Meaning |
 | --- | --- |
 | `directory` | Absolute path of the Git repository or worktree to review. Required to start a review. |
-| `request` | What you would type after `/directorate-review`: a target, a focus, a mode, one model or a panel, `--scope branch\|local\|repository`, or `--recheck`. Omit it to review with your configured defaults. |
+| `request` | What you would type after `/directorate-review`: a target, a focus, a mode, one model or a panel, `--scope staged\|unstaged\|local\|committed\|branch\|repository\|name`, `--path`, `--exclude`, `--include-untracked`, `--since-last-review`, or `--recheck`. Omit it to review with your configured defaults. |
 | `session` | The OpenCode session an earlier call named. With `request`, it sends a follow-up to the same session: an answer, or `--recheck`. |
 | `after` | Previous message ID. When the tool returns it, pass it back with `session` and no `request` so the previous reply cannot be mistaken for a new one. |
 
