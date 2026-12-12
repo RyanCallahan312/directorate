@@ -21,7 +21,7 @@
     },
     "packages/codex-directorate": {
       "name": "@rc312/codex-directorate",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "codex-directorate": "./dist/codex-directorate.js",
       },
@@ -48,7 +48,7 @@
     },
     "packages/opencode-directorate": {
       "name": "@rc312/opencode-directorate",
-      "version": "0.4.2",
+      "version": "0.5.0",
       "dependencies": {
         "@effect/platform-node": "catalog:",
         "@effect/platform-node-shared": "catalog:",
@@ -73,7 +73,7 @@
     },
     "plugins/claude-directorate": {
       "name": "@rc312/claude-directorate",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "claude-directorate": "./dist/claude-directorate.js",
       },

@@ -1,6 +1,6 @@
 {
   "name": "@rc312/claude-directorate",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Run The Directorate's evidence-gated code review from Claude Code",
   "license": "MIT",
   "repository": {
