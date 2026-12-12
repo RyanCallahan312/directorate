@@ -74,6 +74,12 @@ const planToolTestJobs = (directory: string): readonly Job[] => [
   {
     args: ["--timeout", "60000"],
     command: "bun",
+    files: ["tools/client-boundaries.test.ts"],
+    label: "MCP client boundaries",
+  },
+  {
+    args: ["--timeout", "60000"],
+    command: "bun",
     files: ["tools/doc-contract.test.ts"],
     label: "doc contracts",
   },

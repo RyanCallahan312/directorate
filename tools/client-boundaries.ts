@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const clients = [
   { directory: "plugins/claude-directorate", forbidden: /\bcodex\b/iu },
   { directory: "packages/codex-directorate", forbidden: /\bclaude\b/iu },
+  { directory: "plugins/directorate", forbidden: /\bclaude\b/iu },
 ];
 
 const files = new Bun.Glob(
