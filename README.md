@@ -1,8 +1,55 @@
 # Directorate
 
-The Directorate is an evidence-gated code review plugin for OpenCode. See the [`@rc312/opencode-directorate` package](packages/opencode-directorate/README.md) for installation and usage. [Codex](packages/codex-directorate/README.md) and [Claude Code](plugins/claude-directorate/README.md) each bundle an MCP server using the [shared review implementation](packages/directorate-mcp) to send `/directorate-review` to OpenCode.
+The Directorate is an evidence-gated code review plugin for [OpenCode](https://opencode.ai). **OpenCode is the only fully supported client.** The [Claude Code](plugins/claude-directorate/README.md) and [Codex](packages/codex-directorate/README.md) plugins are **previews**—thin MCP wrappers (sharing [`packages/directorate-mcp`](packages/directorate-mcp)) that forward `/directorate-review` to a local OpenCode instance with The Directorate already set up.
 
 See the [changelog](packages/opencode-directorate/CHANGELOG.md) for release notes.
+
+## Install
+
+### OpenCode (supported)
+
+Requires OpenCode 2.5.1 (matching `@opencode/plugin` `2.5.1`).
+
+```sh
+opencode plugin add @rc312/opencode-directorate
+```
+
+Set `experimental.subagent_depth` to at least `2` (`3` recommended) in your OpenCode config (`~/.config/opencode/opencode.json` or `opencode.jsonc`):
+
+```json
+{
+  "experimental": { "subagent_depth": 3 }
+}
+```
+
+Start a fresh OpenCode process and run `/directorate-review` in any Git repository. See [`@rc312/opencode-directorate`](packages/opencode-directorate/README.md) for full usage and configuration.
+
+### Claude Code & Codex (preview)
+
+Both integrations are previews—thin wrappers that call your local OpenCode instance rather than running reviews independently. Before installing either one, set up `@rc312/opencode-directorate` in OpenCode above, confirm `/directorate-review` works with OpenCode's background service enabled (the default), and make sure Node.js 22+, `npx`, and `opencode` are on your `PATH`.
+
+#### Claude Code (preview)
+
+In Claude Code:
+
+```text
+/plugin marketplace add RyanCallahan312/directorate
+/plugin install directorate@directorate
+/reload-plugins
+```
+
+Run `/directorate:review` to start a review. See [`plugins/claude-directorate`](plugins/claude-directorate/README.md) for details.
+
+#### Codex (preview)
+
+Install the Codex plugin:
+
+```sh
+codex plugin marketplace add RyanCallahan312/directorate
+codex plugin add directorate@directorate
+```
+
+Then ask Codex to run a Directorate review. See [`packages/codex-directorate`](packages/codex-directorate/README.md) for ChatGPT desktop app steps, manual `~/.codex/config.toml` MCP setup, and configuration options.
 
 ## Workspace development
 
@@ -41,7 +88,7 @@ chmod +x plugins/claude-directorate/dist/claude-directorate.js
 DIRECTORATE_MCP_PACKAGE="$PWD/plugins/claude-directorate" claude --plugin-dir "$PWD/plugins/claude-directorate"
 ```
 
-Run `/directorate:review --scope local`. To use the [marketplace plugin](plugins/claude-directorate/README.md) with the published server instead, run `/plugin install directorate --marketplace RyanCallahan312/directorate` in Claude Code.
+Run `/directorate:review --scope local`. To use the [marketplace plugin](plugins/claude-directorate/README.md) with the published server instead, follow the [Claude Code install steps](#claude-code-preview).
 
 ## Workspace conventions
 
