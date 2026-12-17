@@ -1,0 +1,2702 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Facilities archive · The Directorate</title>
+    <link rel="stylesheet" href="catalog.css" />
+  </head>
+  <body id="top">
+    <header>
+      <strong>The Directorate &nbsp; / &nbsp; Facilities</strong>
+      <nav aria-label="Related references">
+        <a href="concepts/cold-office-01.png">Board 01</a>
+        <a href="concepts/cold-office-02.png">Board 02</a>
+        <a href="#pairs">Scene pairs</a>
+        <a href="../characters/index.html">Personnel</a>
+        <a href="../identity/index.html">Official seal</a>
+        <a href="catalog.json">Asset data &amp; prompts</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Facilities archive</h1>
+      <p class="lead">
+        Bureaucratic Brutalism &nbsp; / &nbsp; 70 reference plates
+      </p>
+      <p class="lead">
+        Open an image for the full PNG. Pick references to assemble a scene and
+        save the list before leaving this page.
+      </p>
+      <div class="tools">
+        <div class="filters">
+          <input
+            id="query"
+            type="search"
+            autocomplete="off"
+            aria-label="Search by ID, subject or material"
+            placeholder="Find R12, brass, telephone…"
+          />
+          <select id="scene" aria-label="Scene by staff member">
+            <option value="">All staff &amp; scenes</option>
+            <option
+              value="R21 R11 R22 R18 R04 R13 F08 F01 P06 P12 P01 M01 M03 R33 S39 R34 S41"
+            >
+              Executive · Arrival &amp; clearance
+            </option>
+            <option value="R07 R23 R12 R24 F07 F06 P03 P05 P10 M02 R37 S46">
+              Courier · Registered delivery
+            </option>
+            <option value="R16 R17 R14 F05 F02 P07 P08 M06 M08 R31 S35">
+              Usher · A seat at the hearing
+            </option>
+            <option value="R05 R12 R25 R29 F04 F06 P02 P05 P09 M05 R32 S36">
+              Archivist · Retrieval &amp; filing
+            </option>
+            <option
+              value="R06 R14 R17 R28 F02 P05 P07 P08 P11 P12 M04 R35 S42 R36 S44"
+            >
+              Counsel · Recorded testimony
+            </option>
+            <option
+              value="R11 R15 R18 R24 R30 F07 F08 P03 P06 M01 M06 M08 R39 S49"
+            >
+              Attendant · Lift transfer
+            </option>
+            <option value="R19 R20 R26 R27 F03 P04 P11 M07 R38 S48">
+              Operator · Night shift
+            </option>
+          </select>
+          <button type="button" id="reset">Reset filters</button>
+        </div>
+        <div class="filters">
+          <button id="picks" data-filter="picked">Picks (0)</button
+          ><button id="export" disabled>Save list ↓</button>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" data-filter="all" aria-pressed="true">All</button>
+        <button data-filter="rooms">Approved rooms</button>
+        <button data-filter="extensions">New locations</button>
+        <button data-filter="pairs">Scene pairs</button>
+        <button data-filter="fixtures">Furnishings</button>
+        <button data-filter="objects">Props</button>
+        <button data-filter="materials">Materials</button>
+        <output id="count" aria-live="polite"></output>
+      </div>
+      <p id="selection" hidden></p>
+      <p id="empty" hidden>
+        No matching plates. Reset filters to browse the full archive.
+      </p>
+      <section id="rooms">
+        <div class="section-head">
+          <h2><small>01 / </small>Approved rooms</h2>
+          <p>
+            Full-size interpretations of the fourteen selected rooms. Use the
+            original boards to resolve differences.
+          </p>
+        </div>
+        <div class="grid">
+          <figure
+            id="R04"
+            data-title="Private office"
+            data-terms="Executive Approved rooms"
+          >
+            <a
+              href="rooms/R04-private-office.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="rooms/R04-private-office.png"
+                alt="Private office · walnut paneling, red rotary phone, executive desk, visitor chairs"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R04">R04</a>Private office</h3>
+                <button
+                  aria-label="Pick R04 Private office"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>
+                walnut paneling, red rotary phone, executive desk, visitor
+                chairs
+              </p>
+              <a
+                class="source"
+                href="concepts/cold-office-01.png"
+                target="_blank"
+                rel="noopener"
+                >Board 01 · 04 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R05"
+            data-title="Card index"
+            data-terms="Archivist Approved rooms"
+          >
+            <a href="rooms/R05-card-index.png" target="_blank" rel="noopener"
+              ><img
+                src="rooms/R05-card-index.png"
+                alt="Card index · archive drawers, brass, catalog, index file"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R05">R05</a>Card index</h3>
+                <button aria-label="Pick R05 Card index" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>archive drawers, brass, catalog, index file</p>
+              <a
+                class="source"
+                href="concepts/cold-office-01.png"
+                target="_blank"
+                rel="noopener"
+                >Board 01 · 05 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R06"
+            data-title="Conference room"
+            data-terms="Counsel Approved rooms"
+          >
+            <a
+              href="rooms/R06-conference-room.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="rooms/R06-conference-room.png"
+                alt="Conference room · travertine, glass, vertical blinds, carafe, boardroom"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R06">R06</a>Conference room</h3>
+                <button
+                  aria-label="Pick R06 Conference room"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>travertine, glass, vertical blinds, carafe, boardroom</p>
+              <a
+                class="source"
+                href="concepts/cold-office-01.png"
+                target="_blank"
+                rel="noopener"
+                >Board 01 · 06 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R07"
+            data-title="Reception"
+            data-terms="Courier Approved rooms"
+          >
+            <a href="rooms/R07-reception.png" target="_blank" rel="noopener"
+              ><img
+                src="rooms/R07-reception.png"
+                alt="Reception · reception bell, brass seal, counter, elevators, stone"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R07">R07</a>Reception</h3>
+                <button aria-label="Pick R07 Reception" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>reception bell, brass seal, counter, elevators, stone</p>
+              <a
+                class="source"
+                href="concepts/cold-office-01.png"
+                target="_blank"
+                rel="noopener"
+                >Board 01 · 07 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R11"
+            data-title="Intake hall"
+            data-terms="Executive Attendant Approved rooms"
+          >
+            <a href="rooms/R11-intake-hall.png" target="_blank" rel="noopener"
+              ><img
+                src="rooms/R11-intake-hall.png"
+                alt="Intake hall · buttresses, service desk, lobby, brass seal, lifts"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R11">R11</a>Intake hall</h3>
+                <button aria-label="Pick R11 Intake hall" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>buttresses, service desk, lobby, brass seal, lifts</p>
+              <a
+                class="source"
+                href="concepts/cold-office-02.png"
+                target="_blank"
+                rel="noopener"
+                >Board 02 · 11 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R12"
+            data-title="Vertical registry"
+            data-terms="Courier Archivist Approved rooms"
+          >
+            <a
+              href="rooms/R12-vertical-registry.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="rooms/R12-vertical-registry.png"
+                alt="Vertical registry · file canyon, mail cart, bridge, record storage"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R12">R12</a>Vertical registry</h3>
+                <button
+                  aria-label="Pick R12 Vertical registry"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>file canyon, mail cart, bridge, record storage</p>
+              <a
+                class="source"
+                href="concepts/cold-office-02.png"
+                target="_blank"
+                rel="noopener"
+                >Board 02 · 12 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R13"
+            data-title="Executive level"
+            data-terms="Executive Approved rooms"
+          >
+            <a
+              href="rooms/R13-executive-level.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="rooms/R13-executive-level.png"
+                alt="Executive level · slit window, desk, telephone, monumental wall"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R13">R13</a>Executive level</h3>
+                <button
+                  aria-label="Pick R13 Executive level"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>slit window, desk, telephone, monumental wall</p>
+              <a
+                class="source"
+                href="concepts/cold-office-02.png"
+                target="_blank"
+                rel="noopener"
+                >Board 02 · 13 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R14"
+            data-title="Meeting bridge"
+            data-terms="Usher Counsel Approved rooms"
+          >
+            <a
+              href="rooms/R14-meeting-bridge.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="rooms/R14-meeting-bridge.png"
+                alt="Meeting bridge · skybridge, boardroom, atrium, glass box"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R14">R14</a>Meeting bridge</h3>
+                <button
+                  aria-label="Pick R14 Meeting bridge"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>skybridge, boardroom, atrium, glass box</p>
+              <a
+                class="source"
+                href="concepts/cold-office-02.png"
+                target="_blank"
+                rel="noopener"
+                >Board 02 · 14 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R15"
+            data-title="Lightwell"
+            data-terms="Attendant Approved rooms"
+          >
+            <a href="rooms/R15-lightwell.png" target="_blank" rel="noopener"
+              ><img
+                src="rooms/R15-lightwell.png"
+                alt="Lightwell · circular, balcony rings, overhead, atrium, reception"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R15">R15</a>Lightwell</h3>
+                <button aria-label="Pick R15 Lightwell" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>circular, balcony rings, overhead, atrium, reception</p>
+              <a
+                class="source"
+                href="concepts/cold-office-02.png"
+                target="_blank"
+                rel="noopener"
+                >Board 02 · 15 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R16"
+            data-title="Waiting room"
+            data-terms="Usher Approved rooms"
+          >
+            <a href="rooms/R16-waiting-room.png" target="_blank" rel="noopener"
+              ><img
+                src="rooms/R16-waiting-room.png"
+                alt="Waiting room · fins, chairs, colonnade, sunlight, bench, walnut"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R16">R16</a>Waiting room</h3>
+                <button aria-label="Pick R16 Waiting room" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>fins, chairs, colonnade, sunlight, bench, walnut</p>
+              <a
+                class="source"
+                href="concepts/cold-office-02.png"
+                target="_blank"
+                rel="noopener"
+                >Board 02 · 16 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R17"
+            data-title="Hearing chamber"
+            data-terms="Usher Counsel Approved rooms"
+          >
+            <a
+              href="rooms/R17-hearing-chamber.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="rooms/R17-hearing-chamber.png"
+                alt="Hearing chamber · auditorium, microphones, tribunal, witness desk, walnut"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R17">R17</a>Hearing chamber</h3>
+                <button
+                  aria-label="Pick R17 Hearing chamber"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>auditorium, microphones, tribunal, witness desk, walnut</p>
+              <a
+                class="source"
+                href="concepts/cold-office-02.png"
+                target="_blank"
+                rel="noopener"
+                >Board 02 · 17 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R18"
+            data-title="Internal transfer"
+            data-terms="Executive Attendant Approved rooms"
+          >
+            <a
+              href="rooms/R18-internal-transfer.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="rooms/R18-internal-transfer.png"
+                alt="Internal transfer · escalators, badge gate, vertical circulation"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R18">R18</a>Internal transfer</h3>
+                <button
+                  aria-label="Pick R18 Internal transfer"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>escalators, badge gate, vertical circulation</p>
+              <a
+                class="source"
+                href="concepts/cold-office-02.png"
+                target="_blank"
+                rel="noopener"
+                >Board 02 · 18 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R19"
+            data-title="Records floor"
+            data-terms="Operator Approved rooms"
+          >
+            <a href="rooms/R19-records-floor.png" target="_blank" rel="noopener"
+              ><img
+                src="rooms/R19-records-floor.png"
+                alt="Records floor · terminals, open office, columns, clerical desks"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R19">R19</a>Records floor</h3>
+                <button
+                  aria-label="Pick R19 Records floor"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>terminals, open office, columns, clerical desks</p>
+              <a
+                class="source"
+                href="concepts/cold-office-02.png"
+                target="_blank"
+                rel="noopener"
+                >Board 02 · 19 ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R20"
+            data-title="After hours"
+            data-terms="Operator Approved rooms"
+          >
+            <a href="rooms/R20-after-hours.png" target="_blank" rel="noopener"
+              ><img
+                src="rooms/R20-after-hours.png"
+                alt="After hours · office window, atrium, night shift, facade"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R20">R20</a>After hours</h3>
+                <button aria-label="Pick R20 After hours" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>office window, atrium, night shift, facade</p>
+              <a
+                class="source"
+                href="concepts/cold-office-02.png"
+                target="_blank"
+                rel="noopener"
+                >Board 02 · 20 ↗</a
+              >
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="extensions">
+        <div class="section-head">
+          <h2><small>02 / </small>New locations</h2>
+          <p>
+            Ten proposed additions to the same building, from the entrance to
+            the staff railway.
+          </p>
+        </div>
+        <div class="grid">
+          <figure
+            id="R21"
+            data-title="Staff entrance"
+            data-terms="Executive New locations"
+          >
+            <a
+              href="extensions/R21-staff-entrance.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="extensions/R21-staff-entrance.png"
+                alt="Staff entrance · exterior, rain, facade, approach, canopy"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R21">R21</a>Staff entrance</h3>
+                <button
+                  aria-label="Pick R21 Staff entrance"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>exterior, rain, facade, approach, canopy</p>
+              <a
+                class="source"
+                href="rooms/R11-intake-hall.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R11 Intake hall ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R22"
+            data-title="Credential control"
+            data-terms="Executive New locations"
+          >
+            <a
+              href="extensions/R22-credential-control.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="extensions/R22-credential-control.png"
+                alt="Credential control · turnstiles, security, access, gate, badge"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R22">R22</a>Credential control</h3>
+                <button
+                  aria-label="Pick R22 Credential control"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>turnstiles, security, access, gate, badge</p>
+              <a
+                class="source"
+                href="rooms/R18-internal-transfer.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R18 Internal transfer ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R23"
+            data-title="Dispatch exchange"
+            data-terms="Courier New locations"
+          >
+            <a
+              href="extensions/R23-dispatch-exchange.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="extensions/R23-dispatch-exchange.png"
+                alt="Dispatch exchange · pneumatic tubes, mail, courier, post, dispatch"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R23">R23</a>Dispatch exchange</h3>
+                <button
+                  aria-label="Pick R23 Dispatch exchange"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>pneumatic tubes, mail, courier, post, dispatch</p>
+              <a
+                class="source"
+                href="rooms/R12-vertical-registry.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R12 Vertical registry ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R24"
+            data-title="Lift interchange"
+            data-terms="Courier Attendant New locations"
+          >
+            <a
+              href="extensions/R24-lift-interchange.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="extensions/R24-lift-interchange.png"
+                alt="Lift interchange · elevator, doors, transfer, lobby"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R24">R24</a>Lift interchange</h3>
+                <button
+                  aria-label="Pick R24 Lift interchange"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>elevator, doors, transfer, lobby</p>
+              <a
+                class="source"
+                href="rooms/R07-reception.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R07 Reception ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R25"
+            data-title="Filing annex"
+            data-terms="Archivist New locations"
+          >
+            <a
+              href="extensions/R25-filing-annex.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="extensions/R25-filing-annex.png"
+                alt="Filing annex · stacks, rolling archive, shelving, dossiers"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R25">R25</a>Filing annex</h3>
+                <button aria-label="Pick R25 Filing annex" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>stacks, rolling archive, shelving, dossiers</p>
+              <a
+                class="source"
+                href="rooms/R05-card-index.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R05 Card index ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R26"
+            data-title="Telephone exchange"
+            data-terms="Operator New locations"
+          >
+            <a
+              href="extensions/R26-telephone-exchange.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="extensions/R26-telephone-exchange.png"
+                alt="Telephone exchange · switchboard, operator, patch cords, telecom"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R26">R26</a>Telephone exchange</h3>
+                <button
+                  aria-label="Pick R26 Telephone exchange"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>switchboard, operator, patch cords, telecom</p>
+              <a
+                class="source"
+                href="rooms/R19-records-floor.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R19 Records floor ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R27"
+            data-title="Canteen"
+            data-terms="Operator New locations"
+          >
+            <a href="extensions/R27-canteen.png" target="_blank" rel="noopener"
+              ><img
+                src="extensions/R27-canteen.png"
+                alt="Canteen · dining hall, coffee, tables, trays"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R27">R27</a>Canteen</h3>
+                <button aria-label="Pick R27 Canteen" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>dining hall, coffee, tables, trays</p>
+              <a
+                class="source"
+                href="rooms/R16-waiting-room.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R16 Waiting room ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R28"
+            data-title="Interview suite"
+            data-terms="Counsel New locations"
+          >
+            <a
+              href="extensions/R28-interview-suite.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="extensions/R28-interview-suite.png"
+                alt="Interview suite · deposition, interview, one way mirror, recording"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R28">R28</a>Interview suite</h3>
+                <button
+                  aria-label="Pick R28 Interview suite"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>deposition, interview, one way mirror, recording</p>
+              <a
+                class="source"
+                href="rooms/R14-meeting-bridge.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R14 Meeting bridge ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R29"
+            data-title="Print works"
+            data-terms="Archivist New locations"
+          >
+            <a
+              href="extensions/R29-print-works.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="extensions/R29-print-works.png"
+                alt="Print works · paper, printers, machinery, forms"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R29">R29</a>Print works</h3>
+                <button aria-label="Pick R29 Print works" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>paper, printers, machinery, forms</p>
+              <a
+                class="source"
+                href="rooms/R19-records-floor.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R19 Records floor ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="R30"
+            data-title="Night transfer"
+            data-terms="Attendant New locations"
+          >
+            <a
+              href="extensions/R30-night-transfer.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="extensions/R30-night-transfer.png"
+                alt="Night transfer · underground, tram, platform, transit"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R30">R30</a>Night transfer</h3>
+                <button
+                  aria-label="Pick R30 Night transfer"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>underground, tram, platform, transit</p>
+              <a
+                class="source"
+                href="rooms/R20-after-hours.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R20 After hours ↗</a
+              >
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="fixtures">
+        <div class="section-head">
+          <h2><small>03 / </small>Furnishings</h2>
+          <p>
+            Eight studies of furniture and fixed equipment. Compare the working
+            side with the visitor’s view.
+          </p>
+        </div>
+        <div class="grid">
+          <figure
+            id="F01"
+            data-title="Executive desk"
+            data-terms="Executive Furnishings"
+          >
+            <a
+              href="fixtures/F01-executive-desk.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="fixtures/F01-executive-desk.png"
+                alt="Executive desk · writing desk, walnut, drawers, leather"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#F01">F01</a>Executive desk</h3>
+                <button
+                  aria-label="Pick F01 Executive desk"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>writing desk, walnut, drawers, leather</p>
+              <a
+                class="source"
+                href="rooms/R13-executive-level.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R13 Executive level ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="F02"
+            data-title="Visitor chair"
+            data-terms="Usher Counsel Furnishings"
+          >
+            <a
+              href="fixtures/F02-visitor-chair.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="fixtures/F02-visitor-chair.png"
+                alt="Visitor chair · seating, conference, chrome, upholstery"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#F02">F02</a>Visitor chair</h3>
+                <button
+                  aria-label="Pick F02 Visitor chair"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>seating, conference, chrome, upholstery</p>
+              <a
+                class="source"
+                href="rooms/R06-conference-room.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R06 Conference room ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="F03"
+            data-title="Clerical station"
+            data-terms="Operator Furnishings"
+          >
+            <a
+              href="fixtures/F03-clerical-station.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="fixtures/F03-clerical-station.png"
+                alt="Clerical station · desk, pedestal, walnut, workstation, steel, office"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#F03">F03</a>Clerical station</h3>
+                <button
+                  aria-label="Pick F03 Clerical station"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>desk, pedestal, walnut, workstation, steel, office</p>
+              <a
+                class="source"
+                href="rooms/R19-records-floor.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R19 Records floor ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="F04"
+            data-title="Index cabinet"
+            data-terms="Archivist Furnishings"
+          >
+            <a
+              href="fixtures/F04-index-cabinet.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="fixtures/F04-index-cabinet.png"
+                alt="Index cabinet · green steel, card file, records, storage drawers, brass"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#F04">F04</a>Index cabinet</h3>
+                <button
+                  aria-label="Pick F04 Index cabinet"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>green steel, card file, records, storage drawers, brass</p>
+              <a
+                class="source"
+                href="rooms/R05-card-index.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R05 Card index ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="F05"
+            data-title="Waiting bench"
+            data-terms="Usher Furnishings"
+          >
+            <a
+              href="fixtures/F05-waiting-bench.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="fixtures/F05-waiting-bench.png"
+                alt="Waiting bench · seating, linked, black leather, transit"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#F05">F05</a>Waiting bench</h3>
+                <button
+                  aria-label="Pick F05 Waiting bench"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>seating, linked, black leather, transit</p>
+              <a
+                class="source"
+                href="rooms/R16-waiting-room.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R16 Waiting room ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="F06"
+            data-title="Mail trolley"
+            data-terms="Courier Archivist Furnishings"
+          >
+            <a
+              href="fixtures/F06-mail-trolley.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="fixtures/F06-mail-trolley.png"
+                alt="Mail trolley · cart, dispatch, file transport, caster"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#F06">F06</a>Mail trolley</h3>
+                <button aria-label="Pick F06 Mail trolley" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>cart, dispatch, file transport, caster</p>
+              <a
+                class="source"
+                href="rooms/R12-vertical-registry.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R12 Vertical registry ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="F07"
+            data-title="Intake counter"
+            data-terms="Courier Attendant Furnishings"
+          >
+            <a
+              href="fixtures/F07-intake-counter.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="fixtures/F07-intake-counter.png"
+                alt="Intake counter · black stone, reception, seal, service desk"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#F07">F07</a>Intake counter</h3>
+                <button
+                  aria-label="Pick F07 Intake counter"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>black stone, reception, seal, service desk</p>
+              <a
+                class="source"
+                href="rooms/R11-intake-hall.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R11 Intake hall ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="F08"
+            data-title="Passage gate"
+            data-terms="Executive Attendant Furnishings"
+          >
+            <a
+              href="fixtures/F08-passage-gate.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="fixtures/F08-passage-gate.png"
+                alt="Passage gate · turnstile, reader, access control, barrier"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#F08">F08</a>Passage gate</h3>
+                <button aria-label="Pick F08 Passage gate" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>turnstile, reader, access control, barrier</p>
+              <a
+                class="source"
+                href="rooms/R18-internal-transfer.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R18 Internal transfer ↗</a
+              >
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="objects">
+        <div class="section-head">
+          <h2><small>04 / </small>Props</h2>
+          <p>
+            Twelve objects for hands, desks and insert shots. Keep the same
+            sheet across cuts.
+          </p>
+        </div>
+        <div class="grid">
+          <figure
+            id="P01"
+            data-title="Direct line"
+            data-terms="Executive Props"
+          >
+            <a href="objects/P01-direct-line.png" target="_blank" rel="noopener"
+              ><img
+                src="objects/P01-direct-line.png"
+                alt="Direct line · telephone, rotary, red, cord, handset"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P01">P01</a>Direct line</h3>
+                <button aria-label="Pick P01 Direct line" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>telephone, rotary, red, cord, handset</p>
+              <a
+                class="source"
+                href="rooms/R04-private-office.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R04 Private office ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure id="P02" data-title="Desk lamp" data-terms="Archivist Props">
+            <a href="objects/P02-desk-lamp.png" target="_blank" rel="noopener"
+              ><img
+                src="objects/P02-desk-lamp.png"
+                alt="Desk lamp · brass, task lighting, switch"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P02">P02</a>Desk lamp</h3>
+                <button aria-label="Pick P02 Desk lamp" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>brass, task lighting, switch</p>
+              <a
+                class="source"
+                href="rooms/R05-card-index.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R05 Card index ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="P03"
+            data-title="Call bell"
+            data-terms="Courier Attendant Props"
+          >
+            <a href="objects/P03-call-bell.png" target="_blank" rel="noopener"
+              ><img
+                src="objects/P03-call-bell.png"
+                alt="Call bell · service bell, chrome, reception, button"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P03">P03</a>Call bell</h3>
+                <button aria-label="Pick P03 Call bell" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>service bell, chrome, reception, button</p>
+              <a
+                class="source"
+                href="rooms/R07-reception.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R07 Reception ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="P04"
+            data-title="Clerk terminal"
+            data-terms="Operator Props"
+          >
+            <a
+              href="objects/P04-clerk-terminal.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="objects/P04-clerk-terminal.png"
+                alt="Clerk terminal · CRT, keyboard, computing, display"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P04">P04</a>Clerk terminal</h3>
+                <button
+                  aria-label="Pick P04 Clerk terminal"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>CRT, keyboard, computing, display</p>
+              <a
+                class="source"
+                href="rooms/R19-records-floor.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R19 Records floor ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="P05"
+            data-title="Case file"
+            data-terms="Courier Archivist Counsel Props"
+          >
+            <a href="objects/P05-case-file.png" target="_blank" rel="noopener"
+              ><img
+                src="objects/P05-case-file.png"
+                alt="Case file · folder, papers, string, evidence, dossier"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P05">P05</a>Case file</h3>
+                <button aria-label="Pick P05 Case file" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>folder, papers, string, evidence, dossier</p>
+              <a
+                class="source"
+                href="rooms/R12-vertical-registry.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R12 Vertical registry ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="P06"
+            data-title="Entry credential"
+            data-terms="Executive Attendant Props"
+          >
+            <a
+              href="objects/P06-entry-credential.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="objects/P06-entry-credential.png"
+                alt="Entry credential · badge, card, brass seal, slot, access"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P06">P06</a>Entry credential</h3>
+                <button
+                  aria-label="Pick P06 Entry credential"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>badge, card, brass seal, slot, access</p>
+              <a
+                class="source"
+                href="rooms/R18-internal-transfer.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R18 Internal transfer ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="P07"
+            data-title="Hearing microphone"
+            data-terms="Usher Counsel Props"
+          >
+            <a
+              href="objects/P07-hearing-microphone.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="objects/P07-hearing-microphone.png"
+                alt="Hearing microphone · audio, switch, desk, witness"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P07">P07</a>Hearing microphone</h3>
+                <button
+                  aria-label="Pick P07 Hearing microphone"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>audio, switch, desk, witness</p>
+              <a
+                class="source"
+                href="rooms/R17-hearing-chamber.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R17 Hearing chamber ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="P08"
+            data-title="Water service"
+            data-terms="Usher Counsel Props"
+          >
+            <a
+              href="objects/P08-water-service.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="objects/P08-water-service.png"
+                alt="Water service · carafe, glasses, tray, boardroom"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P08">P08</a>Water service</h3>
+                <button
+                  aria-label="Pick P08 Water service"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>carafe, glasses, tray, boardroom</p>
+              <a
+                class="source"
+                href="rooms/R06-conference-room.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R06 Conference room ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure id="P09" data-title="Time stamp" data-terms="Archivist Props">
+            <a href="objects/P09-time-stamp.png" target="_blank" rel="noopener"
+              ><img
+                src="objects/P09-time-stamp.png"
+                alt="Time stamp · date, ink, rubber stamp, validation"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P09">P09</a>Time stamp</h3>
+                <button aria-label="Pick P09 Time stamp" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>date, ink, rubber stamp, validation</p>
+              <a
+                class="source"
+                href="rooms/R05-card-index.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R05 Card index ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="P10"
+            data-title="Dispatch tube"
+            data-terms="Courier Props"
+          >
+            <a
+              href="objects/P10-dispatch-tube.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="objects/P10-dispatch-tube.png"
+                alt="Dispatch tube · mail, cylinder, canister, pneumatic, transit"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P10">P10</a>Dispatch tube</h3>
+                <button
+                  aria-label="Pick P10 Dispatch tube"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>mail, cylinder, canister, pneumatic, transit</p>
+              <a
+                class="source"
+                href="rooms/R12-vertical-registry.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R12 Vertical registry ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="P11"
+            data-title="Task recorder"
+            data-terms="Counsel Operator Props"
+          >
+            <a
+              href="objects/P11-task-recorder.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="objects/P11-task-recorder.png"
+                alt="Task recorder · reel to reel, testimony, sound, tape, evidence"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P11">P11</a>Task recorder</h3>
+                <button
+                  aria-label="Pick P11 Task recorder"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>reel to reel, testimony, sound, tape, evidence</p>
+              <a
+                class="source"
+                href="rooms/R17-hearing-chamber.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R17 Hearing chamber ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="P12"
+            data-title="Briefcase"
+            data-terms="Executive Counsel Props"
+          >
+            <a href="objects/P12-briefcase.png" target="_blank" rel="noopener"
+              ><img
+                src="objects/P12-briefcase.png"
+                alt="Briefcase · leather, counsel, executive, lock, black"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#P12">P12</a>Briefcase</h3>
+                <button aria-label="Pick P12 Briefcase" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>leather, counsel, executive, lock, black</p>
+              <a
+                class="source"
+                href="rooms/R13-executive-level.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R13 Executive level ↗</a
+              >
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="materials">
+        <div class="section-head">
+          <h2><small>05 / </small>Materials</h2>
+          <p>
+            Eight sets of surface and junction details for finish, wear and
+            light.
+          </p>
+        </div>
+        <div class="grid">
+          <figure
+            id="M01"
+            data-title="Poured concrete"
+            data-terms="Executive Attendant Materials"
+          >
+            <a
+              href="materials/M01-poured-concrete.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="materials/M01-poured-concrete.png"
+                alt="Poured concrete · form ties, slab, wall, seams, walnut grain"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#M01">M01</a>Poured concrete</h3>
+                <button
+                  aria-label="Pick M01 Poured concrete"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>form ties, slab, wall, seams, walnut grain</p>
+              <a
+                class="source"
+                href="rooms/R11-intake-hall.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R11 Intake hall ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="M02"
+            data-title="Black stone and brass"
+            data-terms="Courier Materials"
+          >
+            <a
+              href="materials/M02-black-stone-and-brass.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="materials/M02-black-stone-and-brass.png"
+                alt="Black stone and brass · granite, brass, seal, lift doors, skirting"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#M02">M02</a>Black stone and brass</h3>
+                <button
+                  aria-label="Pick M02 Black stone and brass"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>granite, brass, seal, lift doors, skirting</p>
+              <a
+                class="source"
+                href="rooms/R07-reception.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R07 Reception ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="M03"
+            data-title="Executive joinery"
+            data-terms="Executive Materials"
+          >
+            <a
+              href="materials/M03-executive-joinery.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="materials/M03-executive-joinery.png"
+                alt="Executive joinery · walnut, veneer, desk, leather, fittings"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#M03">M03</a>Executive joinery</h3>
+                <button
+                  aria-label="Pick M03 Executive joinery"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>walnut, veneer, desk, leather, fittings</p>
+              <a
+                class="source"
+                href="rooms/R04-private-office.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R04 Private office ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="M04"
+            data-title="Glass partitions"
+            data-terms="Counsel Materials"
+          >
+            <a
+              href="materials/M04-glass-partitions.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="materials/M04-glass-partitions.png"
+                alt="Glass partitions · smoked glass, mirror, aluminum, mullion, blinds"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#M04">M04</a>Glass partitions</h3>
+                <button
+                  aria-label="Pick M04 Glass partitions"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>smoked glass, mirror, aluminum, mullion, blinds</p>
+              <a
+                class="source"
+                href="rooms/R06-conference-room.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R06 Conference room ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="M05"
+            data-title="Archive enamel"
+            data-terms="Archivist Materials"
+          >
+            <a
+              href="materials/M05-archive-enamel.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="materials/M05-archive-enamel.png"
+                alt="Archive enamel · green steel, pulls, records, cabinet, paper"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#M05">M05</a>Archive enamel</h3>
+                <button
+                  aria-label="Pick M05 Archive enamel"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>green steel, pulls, records, cabinet, paper</p>
+              <a
+                class="source"
+                href="rooms/R05-card-index.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R05 Card index ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="M06"
+            data-title="Floor transitions"
+            data-terms="Usher Attendant Materials"
+          >
+            <a
+              href="materials/M06-floor-transitions.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="materials/M06-floor-transitions.png"
+                alt="Floor transitions · terrazzo, petrol carpet, brass, threshold, lift sill"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#M06">M06</a>Floor transitions</h3>
+                <button
+                  aria-label="Pick M06 Floor transitions"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>terrazzo, petrol carpet, brass, threshold, lift sill</p>
+              <a
+                class="source"
+                href="rooms/R16-waiting-room.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R16 Waiting room ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="M07"
+            data-title="Overhead services"
+            data-terms="Operator Materials"
+          >
+            <a
+              href="materials/M07-overhead-services.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="materials/M07-overhead-services.png"
+                alt="Overhead services · ceiling, lighting, grille, fluorescent, waffle slab"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#M07">M07</a>Overhead services</h3>
+                <button
+                  aria-label="Pick M07 Overhead services"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>ceiling, lighting, grille, fluorescent, waffle slab</p>
+              <a
+                class="source"
+                href="rooms/R19-records-floor.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R19 Records floor ↗</a
+              >
+            </figcaption>
+          </figure>
+          <figure
+            id="M08"
+            data-title="Portal hardware"
+            data-terms="Usher Attendant Materials"
+          >
+            <a
+              href="materials/M08-portal-hardware.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="materials/M08-portal-hardware.png"
+                alt="Portal hardware · door, hinges, lever, privacy, lock, signage"
+                width="1536"
+                height="1024"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#M08">M08</a>Portal hardware</h3>
+                <button
+                  aria-label="Pick M08 Portal hardware"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>door, hinges, lever, privacy, lock, signage</p>
+              <a
+                class="source"
+                href="rooms/R16-waiting-room.png"
+                target="_blank"
+                rel="noopener"
+                >Reference · R16 Waiting room ↗</a
+              >
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="pairs">
+        <div class="section-head">
+          <h2><small>06 / </small>Scene pairs</h2>
+          <p>
+            Nine locations derived from the original frames. Each empty setting
+            is followed by its staged interpretation. Open the original to
+            compare.
+          </p>
+        </div>
+        <div class="grid">
+          <figure
+            id="R31"
+            data-title="Staff loggia"
+            data-terms="Usher Empty location S35 Coffee break terrace, coffee, parapet, break, rain frame #35"
+          >
+            <a
+              href="locations/R31-staff-loggia.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="locations/R31-staff-loggia.png"
+                alt="Staff loggia · terrace, coffee, parapet, break, rain"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R31">R31</a>Staff loggia</h3>
+                <button aria-label="Pick R31 Staff loggia" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>Empty location · terrace, coffee, parapet, break, rain</p>
+              <a
+                class="source"
+                href="../35-coffee-break.png"
+                target="_blank"
+                rel="noopener"
+                >Original #35 ↗</a
+              >
+              <a class="source" href="#S35">Staged · S35</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="S35"
+            data-title="Coffee break"
+            data-terms="Usher Staged scene R31 Staff loggia terrace, coffee, parapet, break, rain frame #35"
+          >
+            <a href="staged/S35-coffee-break.png" target="_blank" rel="noopener"
+              ><img
+                src="staged/S35-coffee-break.png"
+                alt="Coffee break · an Usher offers coffee on the terrace"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#S35">S35</a>Coffee break</h3>
+                <button aria-label="Pick S35 Coffee break" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>Staged scene · an Usher offers coffee on the terrace</p>
+              <a
+                class="source"
+                href="../35-coffee-break.png"
+                target="_blank"
+                rel="noopener"
+                >Original #35 ↗</a
+              >
+              <a class="source" href="#R31">Empty · R31</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="R32"
+            data-title="Meridian court"
+            data-terms="Archivist Empty location S36 The shadow overhead, seal, floor, sunlight, plaza frame #36"
+          >
+            <a
+              href="locations/R32-meridian-court.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="locations/R32-meridian-court.png"
+                alt="Meridian court · overhead, seal, floor, sunlight, plaza"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R32">R32</a>Meridian court</h3>
+                <button
+                  aria-label="Pick R32 Meridian court"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>Empty location · overhead, seal, floor, sunlight, plaza</p>
+              <a
+                class="source"
+                href="../36-the-shadow.png"
+                target="_blank"
+                rel="noopener"
+                >Original #36 ↗</a
+              >
+              <a class="source" href="#S36">Staged · S36</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="S36"
+            data-title="The shadow"
+            data-terms="Archivist Staged scene R32 Meridian court overhead, seal, floor, sunlight, plaza frame #36"
+          >
+            <a href="staged/S36-the-shadow.png" target="_blank" rel="noopener"
+              ><img
+                src="staged/S36-the-shadow.png"
+                alt="The shadow · a branching shadow follows a clerk"
+                width="1671"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#S36">S36</a>The shadow</h3>
+                <button aria-label="Pick S36 The shadow" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>Staged scene · a branching shadow follows a clerk</p>
+              <a
+                class="source"
+                href="../36-the-shadow.png"
+                target="_blank"
+                rel="noopener"
+                >Original #36 ↗</a
+              >
+              <a class="source" href="#R32">Empty · R32</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="R33"
+            data-title="Lift rotunda"
+            data-terms="Executive Empty location S39 The atrium elevators, seal, atrium, circular galleries, night frame #39"
+          >
+            <a
+              href="locations/R33-lift-rotunda.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="locations/R33-lift-rotunda.png"
+                alt="Lift rotunda · elevators, seal, atrium, circular galleries, night"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R33">R33</a>Lift rotunda</h3>
+                <button aria-label="Pick R33 Lift rotunda" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>
+                Empty location · elevators, seal, atrium, circular galleries,
+                night
+              </p>
+              <a
+                class="source"
+                href="../39-the-atrium.png"
+                target="_blank"
+                rel="noopener"
+                >Original #39 ↗</a
+              >
+              <a class="source" href="#S39">Staged · S39</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="S39"
+            data-title="The atrium"
+            data-terms="Executive Staged scene R33 Lift rotunda elevators, seal, atrium, circular galleries, night frame #39"
+          >
+            <a href="staged/S39-the-atrium.png" target="_blank" rel="noopener"
+              ><img
+                src="staged/S39-the-atrium.png"
+                alt="The atrium · the Executive calls a lift"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#S39">S39</a>The atrium</h3>
+                <button aria-label="Pick S39 The atrium" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>Staged scene · the Executive calls a lift</p>
+              <a
+                class="source"
+                href="../39-the-atrium.png"
+                target="_blank"
+                rel="noopener"
+                >Original #39 ↗</a
+              >
+              <a class="source" href="#R33">Empty · R33</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="R34"
+            data-title="Staff checkpoint"
+            data-terms="Executive Empty location S41 Access granted badge, turnstiles, concrete, gate, daylight frame #41"
+          >
+            <a
+              href="locations/R34-staff-checkpoint.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="locations/R34-staff-checkpoint.png"
+                alt="Staff checkpoint · badge, turnstiles, concrete, gate, daylight"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R34">R34</a>Staff checkpoint</h3>
+                <button
+                  aria-label="Pick R34 Staff checkpoint"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>
+                Empty location · badge, turnstiles, concrete, gate, daylight
+              </p>
+              <a
+                class="source"
+                href="../41-access-granted.png"
+                target="_blank"
+                rel="noopener"
+                >Original #41 ↗</a
+              >
+              <a class="source" href="#S41">Staged · S41</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="S41"
+            data-title="Access granted"
+            data-terms="Executive Staged scene R34 Staff checkpoint badge, turnstiles, concrete, gate, daylight frame #41"
+          >
+            <a
+              href="staged/S41-access-granted.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="staged/S41-access-granted.png"
+                alt="Access granted · an employee presents a credential"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#S41">S41</a>Access granted</h3>
+                <button
+                  aria-label="Pick S41 Access granted"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>Staged scene · an employee presents a credential</p>
+              <a
+                class="source"
+                href="../41-access-granted.png"
+                target="_blank"
+                rel="noopener"
+                >Original #41 ↗</a
+              >
+              <a class="source" href="#R34">Empty · R34</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="R35"
+            data-title="Delegates’ crossing"
+            data-terms="Counsel Empty location S42 The handshake bridge, handshake, walkway, shadows, glazed frame #42"
+          >
+            <a
+              href="locations/R35-delegates-crossing.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="locations/R35-delegates-crossing.png"
+                alt="Delegates’ crossing · bridge, handshake, walkway, shadows, glazed"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R35">R35</a>Delegates’ crossing</h3>
+                <button
+                  aria-label="Pick R35 Delegates’ crossing"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>
+                Empty location · bridge, handshake, walkway, shadows, glazed
+              </p>
+              <a
+                class="source"
+                href="../42-the-handshake.png"
+                target="_blank"
+                rel="noopener"
+                >Original #42 ↗</a
+              >
+              <a class="source" href="#S42">Staged · S42</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="S42"
+            data-title="The handshake"
+            data-terms="Counsel Staged scene R35 Delegates’ crossing bridge, handshake, walkway, shadows, glazed frame #42"
+          >
+            <a
+              href="staged/S42-the-handshake.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="staged/S42-the-handshake.png"
+                alt="The handshake · two officials shake hands on the bridge"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#S42">S42</a>The handshake</h3>
+                <button
+                  aria-label="Pick S42 The handshake"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>Staged scene · two officials shake hands on the bridge</p>
+              <a
+                class="source"
+                href="../42-the-handshake.png"
+                target="_blank"
+                rel="noopener"
+                >Original #42 ↗</a
+              >
+              <a class="source" href="#R35">Empty · R35</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="R36"
+            data-title="Review chamber"
+            data-terms="Counsel Empty location S44 The other attendees boardroom, smoked mirror, glazing, reflections frame #44"
+          >
+            <a
+              href="locations/R36-review-chamber.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="locations/R36-review-chamber.png"
+                alt="Review chamber · boardroom, smoked mirror, glazing, reflections"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R36">R36</a>Review chamber</h3>
+                <button
+                  aria-label="Pick R36 Review chamber"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>
+                Empty location · boardroom, smoked mirror, glazing, reflections
+              </p>
+              <a
+                class="source"
+                href="../44-the-other-attendees.png"
+                target="_blank"
+                rel="noopener"
+                >Original #44 ↗</a
+              >
+              <a class="source" href="#S44">Staged · S44</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="S44"
+            data-title="The other attendees"
+            data-terms="Counsel Staged scene R36 Review chamber boardroom, smoked mirror, glazing, reflections frame #44"
+          >
+            <a
+              href="staged/S44-the-other-attendees.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="staged/S44-the-other-attendees.png"
+                alt="The other attendees · extra delegates appear in glass"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#S44">S44</a>The other attendees</h3>
+                <button
+                  aria-label="Pick S44 The other attendees"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>Staged scene · extra delegates appear in glass</p>
+              <a
+                class="source"
+                href="../44-the-other-attendees.png"
+                target="_blank"
+                rel="noopener"
+                >Original #44 ↗</a
+              >
+              <a class="source" href="#R36">Empty · R36</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="R37"
+            data-title="High dispatch"
+            data-terms="Courier Empty location S46 Introductions dispatch, card, balcony, cloud, landing frame #46"
+          >
+            <a
+              href="locations/R37-high-dispatch.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="locations/R37-high-dispatch.png"
+                alt="High dispatch · dispatch, card, balcony, cloud, landing"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R37">R37</a>High dispatch</h3>
+                <button
+                  aria-label="Pick R37 High dispatch"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>Empty location · dispatch, card, balcony, cloud, landing</p>
+              <a
+                class="source"
+                href="../46-introductions.png"
+                target="_blank"
+                rel="noopener"
+                >Original #46 ↗</a
+              >
+              <a class="source" href="#S46">Staged · S46</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="S46"
+            data-title="Introductions"
+            data-terms="Courier Staged scene R37 High dispatch dispatch, card, balcony, cloud, landing frame #46"
+          >
+            <a
+              href="staged/S46-introductions.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="staged/S46-introductions.png"
+                alt="Introductions · the Courier offers a card above the clouds"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#S46">S46</a>Introductions</h3>
+                <button
+                  aria-label="Pick S46 Introductions"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>Staged scene · the Courier offers a card above the clouds</p>
+              <a
+                class="source"
+                href="../46-introductions.png"
+                target="_blank"
+                rel="noopener"
+                >Original #46 ↗</a
+              >
+              <a class="source" href="#R37">Empty · R37</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="R38"
+            data-title="Annex forecourt"
+            data-terms="Operator Empty location S48 Assigned seating scale, exterior, courtyard, clerical station, desk frame #48"
+          >
+            <a
+              href="locations/R38-annex-forecourt.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="locations/R38-annex-forecourt.png"
+                alt="Annex forecourt · scale, exterior, courtyard, clerical station, desk"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R38">R38</a>Annex forecourt</h3>
+                <button
+                  aria-label="Pick R38 Annex forecourt"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>
+                Empty location · scale, exterior, courtyard, clerical station,
+                desk
+              </p>
+              <a
+                class="source"
+                href="../48-assigned-seating.png"
+                target="_blank"
+                rel="noopener"
+                >Original #48 ↗</a
+              >
+              <a class="source" href="#S48">Staged · S48</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="S48"
+            data-title="Assigned seating"
+            data-terms="Operator Staged scene R38 Annex forecourt scale, exterior, courtyard, clerical station, desk frame #48"
+          >
+            <a
+              href="staged/S48-assigned-seating.png"
+              target="_blank"
+              rel="noopener"
+              ><img
+                src="staged/S48-assigned-seating.png"
+                alt="Assigned seating · a clerk towers over the annex"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#S48">S48</a>Assigned seating</h3>
+                <button
+                  aria-label="Pick S48 Assigned seating"
+                  aria-pressed="false"
+                >
+                  + Pick
+                </button>
+              </div>
+              <p>Staged scene · a clerk towers over the annex</p>
+              <a
+                class="source"
+                href="../48-assigned-seating.png"
+                target="_blank"
+                rel="noopener"
+                >Original #48 ↗</a
+              >
+              <a class="source" href="#R38">Empty · R38</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="R39"
+            data-title="Enquiries"
+            data-terms="Attendant Empty location S49 Please ring reception, bell, brass seal, intake, black counter frame #49"
+          >
+            <a href="locations/R39-enquiries.png" target="_blank" rel="noopener"
+              ><img
+                src="locations/R39-enquiries.png"
+                alt="Enquiries · reception, bell, brass seal, intake, black counter"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#R39">R39</a>Enquiries</h3>
+                <button aria-label="Pick R39 Enquiries" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>
+                Empty location · reception, bell, brass seal, intake, black
+                counter
+              </p>
+              <a
+                class="source"
+                href="../49-please-ring.png"
+                target="_blank"
+                rel="noopener"
+                >Original #49 ↗</a
+              >
+              <a class="source" href="#S49">Staged · S49</a>
+            </figcaption>
+          </figure>
+          <figure
+            id="S49"
+            data-title="Please ring"
+            data-terms="Attendant Staged scene R39 Enquiries reception, bell, brass seal, intake, black counter frame #49"
+          >
+            <a href="staged/S49-please-ring.png" target="_blank" rel="noopener"
+              ><img
+                src="staged/S49-please-ring.png"
+                alt="Please ring · the Attendant waits by the bell"
+                width="1672"
+                height="941"
+                loading="lazy"
+            /></a>
+            <figcaption>
+              <div class="cap">
+                <h3><a class="id" href="#S49">S49</a>Please ring</h3>
+                <button aria-label="Pick S49 Please ring" aria-pressed="false">
+                  + Pick
+                </button>
+              </div>
+              <p>Staged scene · the Attendant waits by the bell</p>
+              <a
+                class="source"
+                href="../49-please-ring.png"
+                target="_blank"
+                rel="noopener"
+                >Original #49 ↗</a
+              >
+              <a class="source" href="#R39">Empty · R39</a>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <a href="catalog.json">Generation records</a
+      ><a href="../characters/angles.html">Character angles</a
+      ><a href="#top">Back to top ↑</a>
+    </footer>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const cards = Array.from(document.querySelectorAll("figure"));
+      const sections = Array.from(document.querySelectorAll("section"));
+      const tabs = Array.from(document.querySelectorAll("[data-filter]"));
+      const query = byId("query");
+      const scene = byId("scene");
+      const chosen = new Set();
+      let filter = "all";
+
+      function refresh() {
+        const words = query.value.toLowerCase().trim().split(/\s+/);
+        const sceneIds = scene.value.split(" ");
+        let visible = 0;
+        for (const card of cards) {
+          const picked = chosen.has(card.id);
+          const button = card.querySelector("button");
+          button.setAttribute("aria-pressed", String(picked));
+          button.textContent = picked ? "✓ Picked" : "+ Pick";
+          const match =
+            filter === "all" ||
+            (filter === "picked"
+              ? picked
+              : card.parentElement.parentElement.id === filter);
+          const terms = (
+            card.id +
+            " " +
+            card.querySelector("img").alt +
+            " " +
+            card.dataset.terms
+          ).toLowerCase();
+          card.hidden = !(
+            match &&
+            (!scene.value || sceneIds.includes(card.id)) &&
+            words.every((w) => terms.includes(w))
+          );
+          if (!card.hidden) visible++;
+        }
+        for (const tab of tabs)
+          tab.setAttribute(
+            "aria-pressed",
+            String(tab.dataset.filter === filter)
+          );
+        for (const section of sections)
+          section.hidden = !section.querySelector("figure:not([hidden])");
+        byId("count").textContent = visible + " of " + cards.length + " shown";
+        byId("empty").hidden = visible > 0;
+        byId("selection").hidden = !chosen.size;
+        byId("selection").textContent =
+          "Selected  /  " + [...chosen].join("  ·  ");
+        byId("picks").textContent = "Picks (" + chosen.size + ")";
+        byId("export").disabled = !chosen.size;
+      }
+
+      for (const card of cards)
+        card.querySelector("button").addEventListener("click", () => {
+          if (chosen.has(card.id)) chosen.delete(card.id);
+          else chosen.add(card.id);
+          refresh();
+        });
+      for (const tab of tabs)
+        tab.addEventListener("click", () => {
+          filter = tab.dataset.filter;
+          if (filter === "picked") {
+            query.value = "";
+            scene.value = "";
+          }
+          refresh();
+        });
+      function resetFilters() {
+        query.value = "";
+        scene.value = "";
+        filter = "all";
+        refresh();
+      }
+      byId("reset").addEventListener("click", resetFilters);
+      query.addEventListener("input", refresh);
+      scene.addEventListener("change", resetCategory);
+      function resetCategory() {
+        filter = "all";
+        query.value = "";
+        refresh();
+      }
+      byId("export").addEventListener("click", () => {
+        const rows = Array.from(chosen, (id) => {
+          const card = byId(id);
+          return (
+            id +
+            "   " +
+            card.dataset.title +
+            "   " +
+            card.querySelector("img").getAttribute("src")
+          );
+        });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(
+          new Blob(
+            [
+              "The Directorate • Reference selection\n.agents/skills/directorate/assets/environments/\n\n" +
+                rows.join("\n"),
+            ],
+            { type: "text/plain;charset=utf-8" }
+          )
+        );
+        link.download = "directorate-selection.txt";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      });
+      function reveal() {
+        const ref = byId(location.hash.slice(1));
+        if (ref && ref.matches("figure, section")) {
+          resetFilters();
+          ref.scrollIntoView();
+        }
+      }
+      window.addEventListener("hashchange", reveal);
+      refresh();
+      reveal();
+    </script>
+  </body>
+</html>

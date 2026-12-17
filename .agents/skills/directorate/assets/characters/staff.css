@@ -1,0 +1,179 @@
+:root {
+  color-scheme: light;
+  --ink: #192129;
+  --rust: #853a28;
+  --rule: #bcb8ad;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  color: var(--ink);
+  background: #f6f4ee;
+  max-width: 1580px;
+  margin: auto;
+  padding: clamp(18px, 4vw, 68px);
+  font:
+    1rem/1.55 system-ui,
+    sans-serif;
+}
+header,
+footer,
+nav,
+figcaption {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.4rem;
+}
+header,
+footer,
+nav,
+.label,
+small {
+  font:
+    600 0.77rem/1.6 ui-monospace,
+    monospace;
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+header,
+footer {
+  justify-content: space-between;
+  padding: 0.9rem 0;
+  border-block: 1px solid;
+}
+header {
+  border-top: 4px double;
+}
+footer {
+  margin-top: 4rem;
+}
+a {
+  color: inherit;
+  text-underline-offset: 4px;
+}
+a:hover,
+.label,
+small {
+  color: var(--rust);
+}
+a:focus-visible {
+  outline: 3px solid var(--rust);
+  outline-offset: 4px;
+}
+h1,
+h2,
+p,
+figure {
+  margin: 0;
+}
+h1,
+h2,
+.lead {
+  font-family: Georgia, serif;
+  font-weight: 400;
+}
+h1 {
+  font-size: clamp(3rem, 8vw, 8rem);
+  line-height: 1.05;
+  letter-spacing: -0.052em;
+  margin: 0.32em 0 0.18em;
+}
+h2 {
+  font-size: clamp(1.5rem, 2vw, 2rem);
+  letter-spacing: -0.025em;
+}
+.lead {
+  font-size: clamp(1.25rem, 2vw, 1.65rem);
+  margin-bottom: 0.6rem;
+}
+p {
+  max-width: 70ch;
+}
+nav {
+  padding: 1.4rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.6rem clamp(1.4rem, 3vw, 3rem);
+  margin-top: 2rem;
+}
+article > a,
+figure > a {
+  display: block;
+}
+img {
+  width: 100%;
+  display: block;
+  height: auto;
+}
+article img {
+  aspect-ratio: 2/1;
+  object-fit: contain;
+  background: #e6e4dd;
+}
+article > a:hover img,
+figure > a:hover img {
+  outline: 2px solid var(--rust);
+  outline-offset: 3px;
+}
+article h2 {
+  margin-top: 0.35rem;
+}
+.grid > #plate-13 {
+  grid-column: 1/-1;
+}
+.grid > #plate-13 img {
+  max-height: 84vh;
+  object-fit: contain;
+}
+section,
+figure {
+  scroll-margin-top: 1.5rem;
+}
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  border-bottom: 1px solid var(--rule);
+  padding: 3.5rem 0 0.75rem;
+}
+.section-heading a {
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+figcaption {
+  padding-top: 0.75rem;
+  gap: 0.3rem 0.8rem;
+}
+@media (max-width: 780px) {
+  .grid {
+    grid-template-columns: 1fr;
+    gap: 1.8rem;
+  }
+  header,
+  footer {
+    gap: 0.5rem;
+  }
+  nav {
+    gap: 0.7rem 1.3rem;
+  }
+}
+@media print {
+  figure,
+  article {
+    break-inside: avoid;
+  }
+  nav,
+  .section-heading a,
+  footer {
+    display: none;
+  }
+  .grid > #plate-13 img {
+    max-height: 70vh;
+  }
+}

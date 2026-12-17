@@ -1,0 +1,1074 @@
+{
+  "title": "The Directorate / Facilities archive",
+  "generator": "Built-in image generation",
+  "scenes": [
+    {
+      "staff": "Executive",
+      "title": "Arrival & clearance",
+      "assets": [
+        "R21",
+        "R11",
+        "R22",
+        "R18",
+        "R04",
+        "R13",
+        "F08",
+        "F01",
+        "P06",
+        "P12",
+        "P01",
+        "M01",
+        "M03",
+        "R33",
+        "S39",
+        "R34",
+        "S41"
+      ]
+    },
+    {
+      "staff": "Courier",
+      "title": "Registered delivery",
+      "assets": [
+        "R07",
+        "R23",
+        "R12",
+        "R24",
+        "F07",
+        "F06",
+        "P03",
+        "P05",
+        "P10",
+        "M02",
+        "R37",
+        "S46"
+      ]
+    },
+    {
+      "staff": "Usher",
+      "title": "A seat at the hearing",
+      "assets": [
+        "R16",
+        "R17",
+        "R14",
+        "F05",
+        "F02",
+        "P07",
+        "P08",
+        "M06",
+        "M08",
+        "R31",
+        "S35"
+      ]
+    },
+    {
+      "staff": "Archivist",
+      "title": "Retrieval & filing",
+      "assets": [
+        "R05",
+        "R12",
+        "R25",
+        "R29",
+        "F04",
+        "F06",
+        "P02",
+        "P05",
+        "P09",
+        "M05",
+        "R32",
+        "S36"
+      ]
+    },
+    {
+      "staff": "Counsel",
+      "title": "Recorded testimony",
+      "assets": [
+        "R06",
+        "R14",
+        "R17",
+        "R28",
+        "F02",
+        "P05",
+        "P07",
+        "P08",
+        "P11",
+        "P12",
+        "M04",
+        "R35",
+        "S42",
+        "R36",
+        "S44"
+      ]
+    },
+    {
+      "staff": "Attendant",
+      "title": "Lift transfer",
+      "assets": [
+        "R11",
+        "R15",
+        "R18",
+        "R24",
+        "R30",
+        "F07",
+        "F08",
+        "P03",
+        "P06",
+        "M01",
+        "M06",
+        "M08",
+        "R39",
+        "S49"
+      ]
+    },
+    {
+      "staff": "Operator",
+      "title": "Night shift",
+      "assets": [
+        "R19",
+        "R20",
+        "R26",
+        "R27",
+        "F03",
+        "P04",
+        "P11",
+        "M07",
+        "R38",
+        "S48"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "R04",
+      "title": "Private office",
+      "group": "rooms",
+      "path": "rooms/R04-private-office.png",
+      "size": [1672, 941],
+      "tags": [
+        "walnut paneling",
+        "red rotary phone",
+        "executive desk",
+        "visitor chairs"
+      ],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "04",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 04 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A dead-on seated visitor's view past two black chrome chairs to a massive black desk, one scarlet rotary telephone, neatly stacked file, tall black leather chair against a seamless rich dark walnut paneled wall. Muted petrol rug, luminous milky square-panel ceiling held within a deep concrete perimeter. No windows."
+    },
+    {
+      "id": "R05",
+      "title": "Card index",
+      "group": "rooms",
+      "path": "rooms/R05-card-index.png",
+      "size": [1672, 941],
+      "tags": ["archive drawers", "brass", "catalog", "index file"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "05",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 05 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. View down a narrow aisle of hundreds of precisely aligned sea-green card index drawers with brass pulls and identical blank label holders. Low ceiling, flat fluorescent strips. In foreground an oak standing-height worktable with open card box, loose cream slips and a single lit brushed brass task light."
+    },
+    {
+      "id": "R06",
+      "title": "Conference room",
+      "group": "rooms",
+      "path": "rooms/R06-conference-room.png",
+      "size": [1672, 941],
+      "tags": ["travertine", "glass", "vertical blinds", "carafe", "boardroom"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "06",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 06 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Photographed obliquely from the near end of a long pale travertine slab table. Thin black leather cantilever chairs. A clear water carafe and tumblers. Vertical blinds on one side filtering cool soft white daylight, almost black smoked mirror wall on the other reflecting the table with startling depth. Quiet."
+    },
+    {
+      "id": "R07",
+      "title": "Reception",
+      "group": "rooms",
+      "path": "rooms/R07-reception.png",
+      "size": [1672, 941],
+      "tags": ["reception bell", "brass seal", "counter", "elevators", "stone"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "07",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 07 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Low visitor's-eye view right at the edge of a black stone reception counter, service bell in sharp focus on the ledge at left. A round concentric brass labyrinth emblem and precisely spelled brass letters DIRECTORATE fixed directly to the vertical front of the desk. Deep poured concrete lobby, steel elevator doors in background, tall windows, polished stone."
+    },
+    {
+      "id": "R11",
+      "title": "Intake hall",
+      "group": "rooms",
+      "path": "rooms/R11-intake-hall.png",
+      "size": [1672, 941],
+      "tags": ["buttresses", "service desk", "lobby", "brass seal", "lifts"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "11",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 11 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Ground-level wide shot. The low long black stone reception counter at lower left, tiny silver bell and gold labyrinth medallion with single word DIRECTORATE in brass on its front. Three standard stainless lift doors. Colossal sloping trapezoid concrete buttresses supporting the almost crushing mass of a cantilevered wing. Light from the high clerestory rakes diagonally down rough formwork. Huge polished floor."
+    },
+    {
+      "id": "R12",
+      "title": "Vertical registry",
+      "group": "rooms",
+      "path": "rooms/R12-vertical-registry.png",
+      "size": [1672, 941],
+      "tags": ["file canyon", "mail cart", "bridge", "record storage"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "12",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 12 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Photographed beside the green brass-pull index drawers on an upper gallery looking down the internal canyon of an impossible multi-storey filing cabinet archive. A single bridge with handrails and an ordinary mail trolley crossing in foreground. Repeated levels of olive steel filing drawers and fluorescent strip lights stacked into dizzying depths within a thick raw concrete skeleton."
+    },
+    {
+      "id": "R13",
+      "title": "Executive level",
+      "group": "rooms",
+      "path": "rooms/R13-executive-level.png",
+      "size": [1672, 941],
+      "tags": ["slit window", "desk", "telephone", "monumental wall"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "13",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 13 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Close to desk height. The corner of a walnut executive desk with a red rotary telephone, brass lamp and black leather blotter very near camera on the lower left. Vast unbroken fifty-foot high cast concrete wall drops to the empty polished floor beyond. A single incredibly tall thin slit of daylight burns white at the right from floor to ceiling. Tactile, spectacular negative space."
+    },
+    {
+      "id": "R14",
+      "title": "Meeting bridge",
+      "group": "rooms",
+      "path": "rooms/R14-meeting-bridge.png",
+      "size": [1672, 941],
+      "tags": ["skybridge", "boardroom", "atrium", "glass box"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "14",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 14 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Dead straight, from a gallery across an indoor chasm, a glass conference room suspended between two immense concrete towers. See all the way through the front glass to the cream meeting table and perimeter of black chairs against a warm walnut wall, ceiling evenly backlit. Receding illuminated office floors clearly visible above and far below the bridge. A room on display."
+    },
+    {
+      "id": "R15",
+      "title": "Lightwell",
+      "group": "rooms",
+      "path": "rooms/R15-lightwell.png",
+      "size": [1672, 941],
+      "tags": ["circular", "balcony rings", "overhead", "atrium", "reception"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "15",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 15 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Extreme high oblique view down into a vast cylindrical internal lightwell ringed with repeating curved pale raw concrete office balconies, dark strip glazing and thin railings. Rings plunge downward towards one comically distant reception desk alone in a small round pool of light on the floor. No horizon."
+    },
+    {
+      "id": "R16",
+      "title": "Waiting room",
+      "group": "rooms",
+      "path": "rooms/R16-waiting-room.png",
+      "size": [1672, 941],
+      "tags": ["fins", "chairs", "colonnade", "sunlight", "bench", "walnut"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "16",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 16 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Side view along endless colonnade of razor-edged giant parallel vertical concrete fins receding sharply right. Stripes of hard daylight across polished pale terrazzo floor. At left a linked bank of three black leather waiting chairs, steel cylindrical bin and single walnut double door under a small utilitarian wall light."
+    },
+    {
+      "id": "R17",
+      "title": "Hearing chamber",
+      "group": "rooms",
+      "path": "rooms/R17-hearing-chamber.png",
+      "size": [1672, 941],
+      "tags": [
+        "auditorium",
+        "microphones",
+        "tribunal",
+        "witness desk",
+        "walnut"
+      ],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "17",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 17 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. High centered shot looking down a stair aisle between steeply raked walnut terraces of voting desks with small gooseneck microphones and black chairs. At bottom a tiny single brightly lit witness desk, facing us, dwarfed by a solid blank wall clad in in-situ concrete between great sloping angled side walls. Restrained amber task lights in cool gloom."
+    },
+    {
+      "id": "R18",
+      "title": "Internal transfer",
+      "group": "rooms",
+      "path": "rooms/R18-internal-transfer.png",
+      "size": [1672, 941],
+      "tags": ["escalators", "badge gate", "vertical circulation"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "18",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 18 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Standing just before the metal badge gates at the foot of an impossibly long steep twin escalator with black rubber handrails, gleaming thin edge lights. Towering featureless tie-hole concrete surfaces enclose either side like a deep canyon. The tiny rectangle of pure daylight at the distant top is the only exit. Dramatic ascent."
+    },
+    {
+      "id": "R19",
+      "title": "Records floor",
+      "group": "rooms",
+      "path": "rooms/R19-records-floor.png",
+      "size": [1672, 941],
+      "tags": ["terminals", "open office", "columns", "clerical desks"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "19",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 19 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Eye-level view over a cream CRT, green enamel task lamp and steel in-tray on a walnut desk in foreground. An endless floor of clerical desks on muted dark teal carpet retreats between broad flared mushroom-head columns under a coffered waffle slab ceiling of concrete inset with hundreds of cool white fluorescent panels."
+    },
+    {
+      "id": "R20",
+      "title": "After hours",
+      "group": "rooms",
+      "path": "rooms/R20-after-hours.png",
+      "size": [1672, 941],
+      "tags": ["office window", "atrium", "night shift", "facade"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "20",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Isolate ONLY cell 20 from the supplied board. Rephotograph that exact room in a new full resolution still. Preserve the composition, space, materials, color grading, light, layout, details and proportions of that single panel. Ignore the other cells. No number in your output. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Telephoto view from across a pitch-blue indoor atrium, the corner where two concrete grids of deep-set dark office windows meet. Exactly ONE bay slightly off center glows tungsten yellow, revealing a pristine small wood-paneled executive office with lamp and empty chair. Every other window dark. Preserve readable concrete in cold midnight shadow, subtle reflections. No sky."
+    },
+    {
+      "id": "R21",
+      "title": "Staff entrance",
+      "group": "extensions",
+      "path": "extensions/R21-staff-entrance.png",
+      "size": [1672, 941],
+      "tags": ["exterior", "rain", "facade", "approach", "canopy"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "11",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Use this input for architectural and material continuity. The referenced numbered room is for design vocabulary only. Invent an adjacent NEW location, unique to the same institution. Concrete carries real loads. Structure dwarfs immaculate human-sized hardware. Architectural photography with straight verticals, evocative lighting and an extraordinary sense of distance. Refer to room 11. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Exterior establishing shot at dawn in fine rain. A colossal brutalist office complex recedes through morning cloud, interlocking towers of ribbed concrete and bands of dark window slits, all of it raised on broad angled concrete piers over a wet stone plaza. A dramatically cantilevered flat canopy over one tiny lit brass revolving door at grade. A single waist-high badge post. Cold sky, subtle wet reflections. Ground-level off-axis composition."
+    },
+    {
+      "id": "R22",
+      "title": "Credential control",
+      "group": "extensions",
+      "path": "extensions/R22-credential-control.png",
+      "size": [1672, 941],
+      "tags": ["turnstiles", "security", "access", "gate", "badge"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "18",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Use this input for architectural and material continuity. The referenced numbered room is for design vocabulary only. Invent an adjacent NEW location, unique to the same institution. Concrete carries real loads. Structure dwarfs immaculate human-sized hardware. Architectural photography with straight verticals, evocative lighting and an extraordinary sense of distance. Refer to room 18. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Eye-level from the front of a queue, beside a single compact brushed steel turnstile with three polished arms and a slotted card reader with a tiny green indicator in immediate foreground. Identical lanes extend laterally past a smoked glass guard booth under a towering concrete portal. Beyond the portal an immense depth of empty polished floor and quiet white daylight."
+    },
+    {
+      "id": "R23",
+      "title": "Dispatch exchange",
+      "group": "extensions",
+      "path": "extensions/R23-dispatch-exchange.png",
+      "size": [1672, 941],
+      "tags": ["pneumatic tubes", "mail", "courier", "post", "dispatch"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "12",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Use this input for architectural and material continuity. The referenced numbered room is for design vocabulary only. Invent an adjacent NEW location, unique to the same institution. Concrete carries real loads. Structure dwarfs immaculate human-sized hardware. Architectural photography with straight verticals, evocative lighting and an extraordinary sense of distance. Refer to room 12. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A tall curved bank of several dozen vertical pneumatic mail tubes feeding into a continuous radius of walnut sorting desks, each with stainless hinged receiver doors and a little round brass gauge. An open brown leather-ended cylinder with a rolled cream document on the desk in foreground. Upper tubes disappear into huge high concrete coffers. Soft bluish side light, warm brass fittings, rigorous mechanical realism."
+    },
+    {
+      "id": "R24",
+      "title": "Lift interchange",
+      "group": "extensions",
+      "path": "extensions/R24-lift-interchange.png",
+      "size": [1672, 941],
+      "tags": ["elevator", "doors", "transfer", "lobby"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "07",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Use this input for architectural and material continuity. The referenced numbered room is for design vocabulary only. Invent an adjacent NEW location, unique to the same institution. Concrete carries real loads. Structure dwarfs immaculate human-sized hardware. Architectural photography with straight verticals, evocative lighting and an extraordinary sense of distance. Refer to room 07. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A service level inside the building. View across a cavernous octagonal elevator hall of unbroken grey concrete. Six pairs of small brushed steel elevator doors with slender analogue semicircular floor indicator dials recessed into the tall folded walls. One open car lined in warm walnut is lit invitingly. Single low circular black bench beneath round skylight. Deep cool shadow."
+    },
+    {
+      "id": "R25",
+      "title": "Filing annex",
+      "group": "extensions",
+      "path": "extensions/R25-filing-annex.png",
+      "size": [1672, 941],
+      "tags": ["stacks", "rolling archive", "shelving", "dossiers"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "05",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Use this input for architectural and material continuity. The referenced numbered room is for design vocabulary only. Invent an adjacent NEW location, unique to the same institution. Concrete carries real loads. Structure dwarfs immaculate human-sized hardware. Architectural photography with straight verticals, evocative lighting and an extraordinary sense of distance. Refer to room 05. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Oblique view along the handle ends of a long row of tall compacting archive shelves, each pale grey green steel face fitted with a black three-spoke hand wheel, all on recessed floor rails. Only one narrow aisle stands open, exposing immaculate thousands of tied buff paper files. Small oak library steps just outside. Bright raking fluorescents within massive low concrete beams."
+    },
+    {
+      "id": "R26",
+      "title": "Telephone exchange",
+      "group": "extensions",
+      "path": "extensions/R26-telephone-exchange.png",
+      "size": [1672, 941],
+      "tags": ["switchboard", "operator", "patch cords", "telecom"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "19",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Use this input for architectural and material continuity. The referenced numbered room is for design vocabulary only. Invent an adjacent NEW location, unique to the same institution. Concrete carries real loads. Structure dwarfs immaculate human-sized hardware. Architectural photography with straight verticals, evocative lighting and an extraordinary sense of distance. Refer to room 19. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. One low arcing bank of analogue telephone switchboards: black bakelite receivers, brass sockets, amber pilot lamps and carefully looped dark cords, photographed from a seated operator's station with a single small cream message pad. One bespoke central console has two handsets and two pairs of patch bays. Beyond, rows of switchboards vanish between flared mushroom columns into cavernous blue darkness. Very orderly, restrained."
+    },
+    {
+      "id": "R27",
+      "title": "Canteen",
+      "group": "extensions",
+      "path": "extensions/R27-canteen.png",
+      "size": [1672, 941],
+      "tags": ["dining hall", "coffee", "tables", "trays"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "16",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Use this input for architectural and material continuity. The referenced numbered room is for design vocabulary only. Invent an adjacent NEW location, unique to the same institution. Concrete carries real loads. Structure dwarfs immaculate human-sized hardware. Architectural photography with straight verticals, evocative lighting and an extraordinary sense of distance. Refer to room 16. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. An immense staff refectory seen from slightly above the end of one row. Long parallel rows of pale laminate rectangular tables and muted dark green molded chairs in a vast double-height concrete space. A single stainless tray, white coffee cup, knife and folded napkin at the nearest place. Giant sawtooth north-light skylights cast diffuse cold winter light. Distant stainless serving hatch behind ribbed glass."
+    },
+    {
+      "id": "R28",
+      "title": "Interview suite",
+      "group": "extensions",
+      "path": "extensions/R28-interview-suite.png",
+      "size": [1672, 941],
+      "tags": ["deposition", "interview", "one way mirror", "recording"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "14",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Use this input for architectural and material continuity. The referenced numbered room is for design vocabulary only. Invent an adjacent NEW location, unique to the same institution. Concrete carries real loads. Structure dwarfs immaculate human-sized hardware. Architectural photography with straight verticals, evocative lighting and an extraordinary sense of distance. Refer to room 14. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Intimate interior through heavy smoked observation glass. Two simple black chrome cantilever chairs face each other across one modest rectangular walnut table, a small grey reel tape recorder and wired mic dead center. One brutally oversized luminous rectangle in the raw slab ceiling. A narrow interior window high along the back reveals a fragment of a much larger stacked atrium beyond. Claustrophobic stillness."
+    },
+    {
+      "id": "R29",
+      "title": "Print works",
+      "group": "extensions",
+      "path": "extensions/R29-print-works.png",
+      "size": [1672, 941],
+      "tags": ["paper", "printers", "machinery", "forms"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "19",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Use this input for architectural and material continuity. The referenced numbered room is for design vocabulary only. Invent an adjacent NEW location, unique to the same institution. Concrete carries real loads. Structure dwarfs immaculate human-sized hardware. Architectural photography with straight verticals, evocative lighting and an extraordinary sense of distance. Refer to room 19. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Depth along a procession of low refrigerator-sized ivory and olive 1970s line printers in a colossal clerical printing hall. At the near end, a long continuous fanfold paper sheet with sprocket holes comes from a steel feed slot into a precise zig-zag stack on a rolling bin. Lit interiors behind upper smoked glass gallery, thick concrete roof trusses. Palm-height view over the sheet."
+    },
+    {
+      "id": "R30",
+      "title": "Night transfer",
+      "group": "extensions",
+      "path": "extensions/R30-night-transfer.png",
+      "size": [1672, 941],
+      "tags": ["underground", "tram", "platform", "transit"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "20",
+      "prompt": "Make ONE new full-bleed 16:9 horizontal architectural photograph, edge to edge with NO number, collage, borders, panel lines, typography or captions. The input is a contact sheet ONLY for reference. Use this input for architectural and material continuity. The referenced numbered room is for design vocabulary only. Invent an adjacent NEW location, unique to the same institution. Concrete carries real loads. Structure dwarfs immaculate human-sized hardware. Architectural photography with straight verticals, evocative lighting and an extraordinary sense of distance. Refer to room 20. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A subterranean internal staff railway. A silent cream and petrol-green two-car institutional shuttle on rails is stopped at the edge of a long concrete platform. One door open, warm wood veneer inside. A single wooden bench and round analogue clock at left foreground under a row of white strip lights. Massive raw concrete vault and distant branching track tunnel. Photographed looking along platform. Inky cold shadows, legible structure."
+    },
+    {
+      "id": "F01",
+      "title": "Executive desk",
+      "group": "fixtures",
+      "path": "fixtures/F01-executive-desk.png",
+      "size": [1536, 1024],
+      "tags": ["writing desk", "walnut", "drawers", "leather"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "13",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 13. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A monumental midcentury director's desk. Broad rectangular slab of book-matched dark American walnut, inset black leather writing surface, continuous visitor-facing flat walnut modesty panel, two integrated three-drawer pedestals on the working side, thin recessed brass rail pulls and a low recessed black plinth. Show working side, visitor-facing back, side silhouette, edge of drawer pulled open revealing stationery tray. No chair or loose props."
+    },
+    {
+      "id": "F02",
+      "title": "Visitor chair",
+      "group": "fixtures",
+      "path": "fixtures/F02-visitor-chair.png",
+      "size": [1536, 1024],
+      "tags": ["seating", "conference", "chrome", "upholstery"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "06",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 06. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. One slender vintage side chair from the meeting room. Black leather with restrained horizontal channels across low back, separate seat pad, slim polished tubular steel cantilever base looping to floor, flat black leather arm pads. Show front three-quarter, exact side profile, rear three-quarter, then chrome joint and saddle stitching."
+    },
+    {
+      "id": "F03",
+      "title": "Clerical station",
+      "group": "fixtures",
+      "path": "fixtures/F03-clerical-station.png",
+      "size": [1536, 1024],
+      "tags": ["desk", "pedestal", "walnut", "workstation", "steel", "office"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "19",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 19. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Plain departmental writing desk with pale walnut rectangular laminate top and thin black edge, modesty panel, single three-drawer grey-green enameled steel pedestal to the seated clerk's right and two square chrome legs on the opposite side. Empty desk surface. Show seated side, back, drawer end and close-up of the recessed pull and label window. No chair."
+    },
+    {
+      "id": "F04",
+      "title": "Index cabinet",
+      "group": "fixtures",
+      "path": "fixtures/F04-index-cabinet.png",
+      "size": [1536, 1024],
+      "tags": [
+        "green steel",
+        "card file",
+        "records",
+        "storage drawers",
+        "brass"
+      ],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "05",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 05. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A compact freestanding modular sea green enameled steel card catalog cabinet, six columns of small drawers by eight rows. Every drawer with brass pull slot and a centered label window, little bronze rod knob. Low solid plinth. Show closed, oblique with one drawer pulled out, a single drawer removed filled with manila index cards and steel retaining rod, macro of brass handle."
+    },
+    {
+      "id": "F05",
+      "title": "Waiting bench",
+      "group": "fixtures",
+      "path": "fixtures/F05-waiting-bench.png",
+      "size": [1536, 1024],
+      "tags": ["seating", "linked", "black leather", "transit"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "16",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 16. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A connected row of exactly three black leather waiting seats, each with separate rectangular seat and back pad, on a single brushed steel beam and two cast T feet. Low slim armrests on the two outside ends only. Show whole three-seat unit from front, side and rear plus underside bracket detail."
+    },
+    {
+      "id": "F06",
+      "title": "Mail trolley",
+      "group": "fixtures",
+      "path": "fixtures/F06-mail-trolley.png",
+      "size": [1536, 1024],
+      "tags": ["cart", "dispatch", "file transport", "caster"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "12",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 12. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Small waist-high two-tier mobile mail trolley. Narrow bright tubular steel chassis and push handle, four black rubber swivel casters, two shallow wire bins, tied buff files standing in upper bin, one flat parcel below. Show fully laden, exact side, empty, and detail of wheel brake."
+    },
+    {
+      "id": "F07",
+      "title": "Intake counter",
+      "group": "fixtures",
+      "path": "fixtures/F07-intake-counter.png",
+      "size": [1536, 1024],
+      "tags": ["black stone", "reception", "seal", "service desk"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "11",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 11. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. One long freestanding rectangular visitor reception counter in satin black granite with slim brass shadow line at base, monumental thick top, circular concentric brass labyrinth seal flush to vertical visitor front, no lettering. Hidden lowered walnut worktop, phone alcove and drawers on staff side. Show visitor side full, staff side full, end profile revealing step in work surface, detailed brass emblem."
+    },
+    {
+      "id": "F08",
+      "title": "Passage gate",
+      "group": "fixtures",
+      "path": "fixtures/F08-passage-gate.png",
+      "size": [1536, 1024],
+      "tags": ["turnstile", "reader", "access control", "barrier"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "18",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 18. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Compact waist-high three-arm brushed stainless tripod turnstile with rounded corners, black phenolic top plate, thin brass badge slot with tiny green indicator, three radial polished steel barrier arms on one tilted hub. Show entry, exit, side, close-up of card slot with unmarked card halfway in."
+    },
+    {
+      "id": "P01",
+      "title": "Direct line",
+      "group": "objects",
+      "path": "objects/P01-direct-line.png",
+      "size": [1536, 1024],
+      "tags": ["telephone", "rotary", "red", "cord", "handset"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "04",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 04. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A single oxblood red 1960s rotary desk telephone with glossy rounded Bakelite shell, clear finger dial with metal stop, black coiled handset cord. Show front three-quarter with handset cradled, rear with cable outlet, from above with handset resting alongside phone, close-up of clear rotary dial."
+    },
+    {
+      "id": "P02",
+      "title": "Desk lamp",
+      "group": "objects",
+      "path": "objects/P02-desk-lamp.png",
+      "size": [1536, 1024],
+      "tags": ["brass", "task lighting", "switch"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "05",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 05. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Brushed aged brass reading lamp with low domed weighted round foot, slim angled upright and elongated cylindrical hood with slit underside projecting warm light, period black braided lead. Show front lit, side unlit, back angled view and knurled swivel pivot."
+    },
+    {
+      "id": "P03",
+      "title": "Call bell",
+      "group": "objects",
+      "path": "objects/P03-call-bell.png",
+      "size": [1536, 1024],
+      "tags": ["service bell", "chrome", "reception", "button"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "07",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 07. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A small counter bell, polished silver nickel low hemispherical dome over a round ridged black phenolic base, one turned plunger rising at its apex. Show oblique view, straight side, underneath revealing the mechanism, and a close detail of the plunger and brushed rim. Subtle fingerprint sheen."
+    },
+    {
+      "id": "P04",
+      "title": "Clerk terminal",
+      "group": "objects",
+      "path": "objects/P04-clerk-terminal.png",
+      "size": [1536, 1024],
+      "tags": ["CRT", "keyboard", "computing", "display"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "19",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 19. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Original compact beige 1970s office data terminal. Rounded rectangular injection-molded wedge shell, recessed dark curved green-black CRT, tiny green power jewel, black toggle, chunky separate matching mechanical keyboard with cream and petrol keys connected by short coiled cable. Show three-quarter front with keyboard, rear with vents and cable sockets, side on, close-up of the power toggle. Blank screen."
+    },
+    {
+      "id": "P05",
+      "title": "Case file",
+      "group": "objects",
+      "path": "objects/P05-case-file.png",
+      "size": [1536, 1024],
+      "tags": ["folder", "papers", "string", "evidence", "dossier"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "12",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 12. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. One thick buff cardstock dossier with square folded edges, typewritten pages, one dark green cloth binding strip and paired round kraft button-and-string closures. Show tied, opened out with a brass two-prong fastener and cream papers, stacked spine view, and a macro of the string wound around the button. No large writing."
+    },
+    {
+      "id": "P06",
+      "title": "Entry credential",
+      "group": "objects",
+      "path": "objects/P06-entry-credential.png",
+      "size": [1536, 1024],
+      "tags": ["badge", "card", "brass seal", "slot", "access"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "18",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 18. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A single vintage ivory rigid access card with a small centered rectangular clip slot up top, charcoal band, brass circular concentric labyrinth medallion, and eight tiny rectangular machine punch holes along the lower edge. No words, no portrait, no digit strings. Show front, reverse with magnetic stripe, clipped to a metal retractable badge reel, and macro of punches and bevel."
+    },
+    {
+      "id": "P07",
+      "title": "Hearing microphone",
+      "group": "objects",
+      "path": "objects/P07-hearing-microphone.png",
+      "size": [1536, 1024],
+      "tags": ["audio", "switch", "desk", "witness"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "17",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 17. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A vintage institutional tabletop microphone. Curved black flexible gooseneck, short silver slotted cylindrical capsule, dark walnut wedge-shaped weighted base with single square cream push key, small red pilot light and braided black cable. Front, side, rear, macro of the knurled steel grille."
+    },
+    {
+      "id": "P08",
+      "title": "Water service",
+      "group": "objects",
+      "path": "objects/P08-water-service.png",
+      "size": [1536, 1024],
+      "tags": ["carafe", "glasses", "tray", "boardroom"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "06",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 06. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A minimalist thick clear straight-sided glass water carafe with small pouring lip, half filled with water, matched pair of short straight tumblers and a small oval brushed steel tray. Show grouped on tray, top view, carafe and tumblers ungrouped, macro of meniscus with refracted light. Accurate glass edges."
+    },
+    {
+      "id": "P09",
+      "title": "Time stamp",
+      "group": "objects",
+      "path": "objects/P09-time-stamp.png",
+      "size": [1536, 1024],
+      "tags": ["date", "ink", "rubber stamp", "validation"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "05",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 05. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. An adjustable mechanical office date stamp with a black lacquered turned wood knob, blackened steel yoke around a row of tiny rubber type bands, small matching ink pad in a rectangular metal tin. Show ready, stamp lying on its side, bottom with printing wheels, macro of the toothed brass adjustment wheels. No printed words."
+    },
+    {
+      "id": "P10",
+      "title": "Dispatch tube",
+      "group": "objects",
+      "path": "objects/P10-dispatch-tube.png",
+      "size": [1536, 1024],
+      "tags": ["mail", "cylinder", "canister", "pneumatic", "transit"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "12",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 12. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A singular pneumatic post cylinder, forearm length, cylindrical transparent smoke-grey acrylic barrel and chunky dark brown leather padded impact bumpers around both ends. Tiny brass latch, rolled buff memo inside. Show assembled upright, assembled lying horizontally, cap removed next to open tube with document partly withdrawn, latch detail."
+    },
+    {
+      "id": "P11",
+      "title": "Task recorder",
+      "group": "objects",
+      "path": "objects/P11-task-recorder.png",
+      "size": [1536, 1024],
+      "tags": ["reel to reel", "testimony", "sound", "tape", "evidence"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "17",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 17. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A shoebox-sized portable analog mono recorder on a walnut chassis with two small clear tape reels threaded together on top, black faceplate, brushed aluminum knobs, a row of cream transport keys and analogue VU meter. Show from above, three-quarter front, sockets side, macro of tape path at head."
+    },
+    {
+      "id": "P12",
+      "title": "Briefcase",
+      "group": "objects",
+      "path": "objects/P12-briefcase.png",
+      "size": [1536, 1024],
+      "tags": ["leather", "counsel", "executive", "lock", "black"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "13",
+      "prompt": "Use the reference board solely to match the design, materials and period of one item. Produce a high-resolution landscape 3:2 photographic inventory sheet, a strictly aligned TWO BY TWO grid of four photographs of the SAME one design. All four quadrants filled, 3 views showing the complete object UNCROPPED with small breathing space plus a close hardware detail bottom right. Four different viewpoints, consistent construction and proportions in every view. On the same cool pale dove-grey seamless studio sweep, broad softbox light, contact shadows, tactile precision, subdued natural colors, clean catalog photography with a long lens. Narrow hairline white gutters. No numbers, typography, diagrams, no titles, no watermarks. No room or people. Take cues from cell 13. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. A rigid black grained leather document case with a single padded handle, two small aged brass latches and narrow reinforced stitched corners. Show closed upright, side showing gusset, open revealing tobacco suede interior and a single buff file, then close on brass latch and stitching."
+    },
+    {
+      "id": "M01",
+      "title": "Poured concrete",
+      "group": "materials",
+      "path": "materials/M01-poured-concrete.png",
+      "size": [1536, 1024],
+      "tags": ["form ties", "slab", "wall", "seams", "walnut grain"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "11",
+      "prompt": "One photographic reference sheet of FOUR DIFFERENT CLOSE UP IN-SITU CONSTRUCTION DETAILS, two by two equal grid, thin white gutters, landscape 3:2. Match light and materials of the source room. Tightly framed, nearly orthographic tactile surface photography, full-bleed to edges, sharp and deep focus, subtle neutral color variation, real dimensions and slight traces of care. No wide establishing image, no title, annotations, numbers, lettering, typography or color chips. Use room 11. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Board-formed architectural concrete. Broad cool gray planes. A wide face-on zone showing construction lift line and form tie rhythm; a wood grain macro with subtle bugholes; chamfered junction of massive inclined pier and beam; cold light raking over a clean recessed tie cone and panel seam."
+    },
+    {
+      "id": "M02",
+      "title": "Black stone and brass",
+      "group": "materials",
+      "path": "materials/M02-black-stone-and-brass.png",
+      "size": [1536, 1024],
+      "tags": ["granite", "brass", "seal", "lift doors", "skirting"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "07",
+      "prompt": "One photographic reference sheet of FOUR DIFFERENT CLOSE UP IN-SITU CONSTRUCTION DETAILS, two by two equal grid, thin white gutters, landscape 3:2. Match light and materials of the source room. Tightly framed, nearly orthographic tactile surface photography, full-bleed to edges, sharp and deep focus, subtle neutral color variation, real dimensions and slight traces of care. No wide establishing image, no title, annotations, numbers, lettering, typography or color chips. Use room 07. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Reception counter in cool polished charcoal granite with flush-mounted satin aged brass concentric labyrinth medallion without lettering. Show fine flecks of dark stone, a grazing angle on the raised brass relief, rounded beveled countertop edge, recessed toe kick meeting pale floor."
+    },
+    {
+      "id": "M03",
+      "title": "Executive joinery",
+      "group": "materials",
+      "path": "materials/M03-executive-joinery.png",
+      "size": [1536, 1024],
+      "tags": ["walnut", "veneer", "desk", "leather", "fittings"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "04",
+      "prompt": "One photographic reference sheet of FOUR DIFFERENT CLOSE UP IN-SITU CONSTRUCTION DETAILS, two by two equal grid, thin white gutters, landscape 3:2. Match light and materials of the source room. Tightly framed, nearly orthographic tactile surface photography, full-bleed to edges, sharp and deep focus, subtle neutral color variation, real dimensions and slight traces of care. No wide establishing image, no title, annotations, numbers, lettering, typography or color chips. Use room 04. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Book-matched American black walnut figured veneer and inset black leather writing pad. Detail of vertical wall panel shadow gap, corner of walnut desk with neatly mitered veneer returns, brushed brass recessed pull, then the way the leather stitched edge meets its walnut border."
+    },
+    {
+      "id": "M04",
+      "title": "Glass partitions",
+      "group": "materials",
+      "path": "materials/M04-glass-partitions.png",
+      "size": [1536, 1024],
+      "tags": ["smoked glass", "mirror", "aluminum", "mullion", "blinds"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "06",
+      "prompt": "One photographic reference sheet of FOUR DIFFERENT CLOSE UP IN-SITU CONSTRUCTION DETAILS, two by two equal grid, thin white gutters, landscape 3:2. Match light and materials of the source room. Tightly framed, nearly orthographic tactile surface photography, full-bleed to edges, sharp and deep focus, subtle neutral color variation, real dimensions and slight traces of care. No wide establishing image, no title, annotations, numbers, lettering, typography or color chips. Use room 06. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Bronze-gray smoked glass, metal mullions and white vertical blinds. A band of reflected chairs in a pane, a black neoprene gasket seated in extruded aluminum, slim meeting stile at a door with stainless handle, vertical blind fabric weave and rail in cold filtered morning light."
+    },
+    {
+      "id": "M05",
+      "title": "Archive enamel",
+      "group": "materials",
+      "path": "materials/M05-archive-enamel.png",
+      "size": [1536, 1024],
+      "tags": ["green steel", "pulls", "records", "cabinet", "paper"],
+      "referenceBoard": "concepts/cold-office-01.png",
+      "referenceCell": "05",
+      "prompt": "One photographic reference sheet of FOUR DIFFERENT CLOSE UP IN-SITU CONSTRUCTION DETAILS, two by two equal grid, thin white gutters, landscape 3:2. Match light and materials of the source room. Tightly framed, nearly orthographic tactile surface photography, full-bleed to edges, sharp and deep focus, subtle neutral color variation, real dimensions and slight traces of care. No wide establishing image, no title, annotations, numbers, lettering, typography or color chips. Use room 05. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Olive sea green baked enamel steel card drawers, brass hardware. Repeating rectilinear drawer fronts in flat light, a slightly polished brass label pull with blank cream insert, a steel rolled edge with clean spot welds, a drawer cracked open on aged buff paper dividers."
+    },
+    {
+      "id": "M06",
+      "title": "Floor transitions",
+      "group": "materials",
+      "path": "materials/M06-floor-transitions.png",
+      "size": [1536, 1024],
+      "tags": ["terrazzo", "petrol carpet", "brass", "threshold", "lift sill"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "16",
+      "prompt": "One photographic reference sheet of FOUR DIFFERENT CLOSE UP IN-SITU CONSTRUCTION DETAILS, two by two equal grid, thin white gutters, landscape 3:2. Match light and materials of the source room. Tightly framed, nearly orthographic tactile surface photography, full-bleed to edges, sharp and deep focus, subtle neutral color variation, real dimensions and slight traces of care. No wide establishing image, no title, annotations, numbers, lettering, typography or color chips. Use room 16. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Public corridor meets enclosed office. Pale gray terrazzo ground smooth with limestone fragments, terrazzo to low pile petrol carpet via slim flush brass divider, low black stone skirting in a poured concrete recess, a brushed stainless elevator sill and its grooves meeting terrazzo."
+    },
+    {
+      "id": "M07",
+      "title": "Overhead services",
+      "group": "materials",
+      "path": "materials/M07-overhead-services.png",
+      "size": [1536, 1024],
+      "tags": ["ceiling", "lighting", "grille", "fluorescent", "waffle slab"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "19",
+      "prompt": "One photographic reference sheet of FOUR DIFFERENT CLOSE UP IN-SITU CONSTRUCTION DETAILS, two by two equal grid, thin white gutters, landscape 3:2. Match light and materials of the source room. Tightly framed, nearly orthographic tactile surface photography, full-bleed to edges, sharp and deep focus, subtle neutral color variation, real dimensions and slight traces of care. No wide establishing image, no title, annotations, numbers, lettering, typography or color chips. Use room 19. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Upward-facing views of a coffered concrete waffle slab. Concrete rib intersection at 90 degrees, recessed fluorescent diffuser with a slight greenish wash at its lip, brushed aluminum linear return air grille, and a small speaker folded into the grid of ceiling coffers."
+    },
+    {
+      "id": "M08",
+      "title": "Portal hardware",
+      "group": "materials",
+      "path": "materials/M08-portal-hardware.png",
+      "size": [1536, 1024],
+      "tags": ["door", "hinges", "lever", "privacy", "lock", "signage"],
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "16",
+      "prompt": "One photographic reference sheet of FOUR DIFFERENT CLOSE UP IN-SITU CONSTRUCTION DETAILS, two by two equal grid, thin white gutters, landscape 3:2. Match light and materials of the source room. Tightly framed, nearly orthographic tactile surface photography, full-bleed to edges, sharp and deep focus, subtle neutral color variation, real dimensions and slight traces of care. No wide establishing image, no title, annotations, numbers, lettering, typography or color chips. Use room 16. You are the facilities photographer of The Directorate. Bureaucratic Brutalism. A whole city of impeccably maintained offices inside an impossible concrete megastructure. Here an enormous expenditure of materials and space goes to an entirely mundane administrative task. Cold, quiet and unsettlingly efficient. Live-action photographic realism, high resolution, restrained 35mm film texture, deep charcoal blacks and soft highlights, believable weight, accurate hardware and perspective. The original 1970s corporate furnishings are well cared for. Functional geometry down to the fittings, unembellished institutional surfaces. No humans, no creatures, no legible text or added graphics unless explicitly requested, no watermarks, no debris or distressed ruins, no sci-fi interfaces. Extra thick solid walnut office door set deeply in brushed steel frame in raw concrete. Macro of weighted return lever on satin escutcheon with a tiny mechanical red indicator; flush brass hinge barrel against dark veneer; full door casing corner at concrete reveal; brushed steel hydraulic closer and articulated arm. No signs."
+    },
+    {
+      "id": "R31",
+      "title": "Staff loggia",
+      "group": "pairs",
+      "path": "locations/R31-staff-loggia.png",
+      "size": [1672, 941],
+      "tags": ["terrace", "coffee", "parapet", "break", "rain"],
+      "pair": "S35",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "16",
+      "originalFrame": "35",
+      "inputImages": ["concepts/cold-office-02.png", "../35-coffee-break.png"],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. Make a completely EMPTY establishing photograph for reuse in later shots. The FIRST reference, especially panel 16, sets the architectural language. The SECOND image is the original story scene to reinterpret as architecture. Completely remove every employee, their shadows and reflections. Invent a fresh location, photograph it as a practical set. No people, human figures, body parts, anomalies in shadows or creatures. No text unless specifically requested. An outdoor staff coffee terrace recessed halfway up a kilometer-tall concrete ministry. Wet polished dark pavers, solid hip-high concrete parapet looking across an immense open chasm at tiered concrete offices fading in low winter cloud. Oversized projecting concrete eaves and one towering fin overhead on the right. Warm walnut and wired-glass staff door with a small brass handle, modest stainless coffee urn and white cups on an inset shelf at the right edge. Shoot at waist level with a clear patch of floor for two colleagues in the middle. No signage."
+    },
+    {
+      "id": "S35",
+      "title": "Coffee break",
+      "group": "pairs",
+      "path": "staged/S35-coffee-break.png",
+      "size": [1672, 941],
+      "tags": [
+        "an Usher offers coffee on the terrace",
+        "terrace",
+        "coffee",
+        "parapet",
+        "break",
+        "rain"
+      ],
+      "pair": "R31",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "16",
+      "originalFrame": "35",
+      "inputImages": [
+        "locations/R31-staff-loggia.png",
+        "../35-coffee-break.png"
+      ],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. EDIT THE FIRST IMAGE. Preserve exactly the first image's architecture, materials, perspective, camera height, crop, props and lighting. Stage this human action inside it without redesigning the space. The SECOND reference supplies the story and gesture only. The job is mundane, nobody reacts to the impossible. Correct anatomy and careful tailoring. Preserve any existing signage, do not add text. At center near parapet a tall slender 3-metre-tall usher with an impossibly long tailored charcoal morning coat, white gloves and a tiny soot-black head bends courteously from the waist to offer a tiny white coffee cup to a short dark-suited clerk with a smoking black head at left. The smaller clerk lifts a gloved hand to accept it. Keep ample architecture above them."
+    },
+    {
+      "id": "R32",
+      "title": "Meridian court",
+      "group": "pairs",
+      "path": "locations/R32-meridian-court.png",
+      "size": [1672, 941],
+      "tags": ["overhead", "seal", "floor", "sunlight", "plaza"],
+      "pair": "S36",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "16",
+      "originalFrame": "36",
+      "inputImages": ["concepts/cold-office-02.png", "../36-the-shadow.png"],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. Make a completely EMPTY establishing photograph for reuse in later shots. The FIRST reference, especially panel 16, sets the architectural language. The SECOND image is the original story scene to reinterpret as architecture. Completely remove every employee, their shadows and reflections. Invent a fresh location, photograph it as a practical set. No people, human figures, body parts, anomalies in shadows or creatures. No text unless specifically requested. Look almost STRAIGHT DOWN from a high gallery into a vast glazed transfer court. Pale, finely jointed limestone floor fills the image. A sharp broad shaft of slanting natural sunlight crosses the floor from top left toward lower right, leaving long cool architectural shadows. On the left a circular brushed brass labyrinth inlaid flush in the floor, no lettering. Edges show deep concrete ribs and a section of walnut bench. Leave a clear sunlit path on right with space for a shadow stretching to left."
+    },
+    {
+      "id": "S36",
+      "title": "The shadow",
+      "group": "pairs",
+      "path": "staged/S36-the-shadow.png",
+      "size": [1671, 941],
+      "tags": [
+        "a branching shadow follows a clerk",
+        "overhead",
+        "seal",
+        "floor",
+        "sunlight",
+        "plaza"
+      ],
+      "pair": "R32",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "16",
+      "originalFrame": "36",
+      "inputImages": [
+        "locations/R32-meridian-court.png",
+        "../36-the-shadow.png"
+      ],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. EDIT THE FIRST IMAGE. Preserve exactly the first image's architecture, materials, perspective, camera height, crop, props and lighting. Stage this human action inside it without redesigning the space. The SECOND reference supplies the story and gesture only. The job is mundane, nobody reacts to the impossible. Correct anatomy and careful tailoring. Preserve any existing signage, do not add text. One black-suited clerk with a neat black briefcase, white collar and ink-black faceless head, walking in the shaft of light at right. View almost vertically down. A single long dark shadow attached at his feet follows the direction of the structural shadows. His shadow starts as a normal human silhouette and then branches into a mass of fine spidery black roots along the floor. The actual clerk is ordinary in outline. Only the shadow branches."
+    },
+    {
+      "id": "R33",
+      "title": "Lift rotunda",
+      "group": "pairs",
+      "path": "locations/R33-lift-rotunda.png",
+      "size": [1672, 941],
+      "tags": ["elevators", "seal", "atrium", "circular galleries", "night"],
+      "pair": "S39",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "15",
+      "originalFrame": "39",
+      "inputImages": ["concepts/cold-office-02.png", "../39-the-atrium.png"],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. Make a completely EMPTY establishing photograph for reuse in later shots. The FIRST reference, especially panel 15, sets the architectural language. The SECOND image is the original story scene to reinterpret as architecture. Completely remove every employee, their shadows and reflections. Invent a fresh location, photograph it as a practical set. No people, human figures, body parts, anomalies in shadows or creatures. No text unless specifically requested. From ground level looking across a cavernous cylindrical lift lobby at dusk. The underside of many stacked concentric concrete galleries curves high overhead, partly cropped out, with smoky bronze glazing, strip lights and occasional lit offices. A monumental free-standing vertical concrete lift core punches through them. At its base: two human-scale brushed-steel lift doors and one large circular bronze labyrinth emblem on the stone between them. Polished reflecting floor. Tiny wall-mounted lift call button. Keep the base of the right lift clear. No lettering."
+    },
+    {
+      "id": "S39",
+      "title": "The atrium",
+      "group": "pairs",
+      "path": "staged/S39-the-atrium.png",
+      "size": [1672, 941],
+      "tags": [
+        "the Executive calls a lift",
+        "elevators",
+        "seal",
+        "atrium",
+        "circular galleries",
+        "night"
+      ],
+      "pair": "R33",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "15",
+      "originalFrame": "39",
+      "inputImages": ["locations/R33-lift-rotunda.png", "../39-the-atrium.png"],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. EDIT THE FIRST IMAGE. Preserve exactly the first image's architecture, materials, perspective, camera height, crop, props and lighting. Stage this human action inside it without redesigning the space. The SECOND reference supplies the story and gesture only. The job is mundane, nobody reacts to the impossible. Correct anatomy and careful tailoring. Preserve any existing signage, do not add text. By the right elevator place one impeccably suited, tall lean Executive with an ink-black head dissolving to faint smoke at its edges, black gloves, and rigid black leather attache case in his left hand. He stands quietly in three-quarter rear view, pressing the call button with the right hand. Scale him to fit through the door. Immense empty air above."
+    },
+    {
+      "id": "R34",
+      "title": "Staff checkpoint",
+      "group": "pairs",
+      "path": "locations/R34-staff-checkpoint.png",
+      "size": [1672, 941],
+      "tags": ["badge", "turnstiles", "concrete", "gate", "daylight"],
+      "pair": "S41",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "18",
+      "originalFrame": "41",
+      "inputImages": [
+        "concepts/cold-office-02.png",
+        "../41-access-granted.png"
+      ],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. Make a completely EMPTY establishing photograph for reuse in later shots. The FIRST reference, especially panel 18, sets the architectural language. The SECOND image is the original story scene to reinterpret as architecture. Completely remove every employee, their shadows and reflections. Invent a fresh location, photograph it as a practical set. No people, human figures, body parts, anomalies in shadows or creatures. No text unless specifically requested. Steep overhead oblique view on a diagonal row of three brushed steel waist-high TRIPOD turnstiles, vintage 1970s mechanical radial barrier arms, black top plates, tiny green pilot lights and narrow brass card slots, set between gigantic raw concrete piers. Parallel shafts of daylight cut across light terrazzo tiles. A plain circular concentric brass labyrinth inlaid in the floor lower left. Clear space on approach side in bright light for a visitor casting a shadow. No digital screens."
+    },
+    {
+      "id": "S41",
+      "title": "Access granted",
+      "group": "pairs",
+      "path": "staged/S41-access-granted.png",
+      "size": [1672, 941],
+      "tags": [
+        "an employee presents a credential",
+        "badge",
+        "turnstiles",
+        "concrete",
+        "gate",
+        "daylight"
+      ],
+      "pair": "R34",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "18",
+      "originalFrame": "41",
+      "inputImages": [
+        "locations/R34-staff-checkpoint.png",
+        "../41-access-granted.png"
+      ],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. EDIT THE FIRST IMAGE. Preserve exactly the first image's architecture, materials, perspective, camera height, crop, props and lighting. Stage this human action inside it without redesigning the space. The SECOND reference supplies the story and gesture only. The job is mundane, nobody reacts to the impossible. Correct anatomy and careful tailoring. Preserve any existing signage, do not add text. A lone dark-suited employee with a pale shirt, slim tie and featureless black smoke head stands in full sun beside one turnstile. He feeds a little ivory pass to its brass reader with his right hand. At his feet begins ONE long crisp cast shadow whose hand splits into five absurdly elongated jointed fingers reaching across the floor. No actual creature, just a peculiar shadow. Keep the reader and credential legible."
+    },
+    {
+      "id": "R35",
+      "title": "Delegates’ crossing",
+      "group": "pairs",
+      "path": "locations/R35-delegates-crossing.png",
+      "size": [1672, 941],
+      "tags": ["bridge", "handshake", "walkway", "shadows", "glazed"],
+      "pair": "S42",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "14",
+      "originalFrame": "42",
+      "inputImages": ["concepts/cold-office-02.png", "../42-the-handshake.png"],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. Make a completely EMPTY establishing photograph for reuse in later shots. The FIRST reference, especially panel 14, sets the architectural language. The SECOND image is the original story scene to reinterpret as architecture. Completely remove every employee, their shadows and reflections. Invent a fresh location, photograph it as a practical set. No people, human figures, body parts, anomalies in shadows or creatures. No text unless specifically requested. High oblique shot DOWN from a mezzanine onto a broad stone-paved elevated pedestrian bridge INSIDE the great ministry atrium. A thin brushed steel rail with smoked glass at the far edge shows the plunge to a grid of stacked office galleries deep below it. One long travertine slab bench against the rail. Far right pier of board-marked concrete. Floor occupies 75 percent of frame. Late hard side light from right casting very long shadows towards left. Clear sunlit space on right half."
+    },
+    {
+      "id": "S42",
+      "title": "The handshake",
+      "group": "pairs",
+      "path": "staged/S42-the-handshake.png",
+      "size": [1672, 941],
+      "tags": [
+        "two officials shake hands on the bridge",
+        "bridge",
+        "handshake",
+        "walkway",
+        "shadows",
+        "glazed"
+      ],
+      "pair": "R35",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "14",
+      "originalFrame": "42",
+      "inputImages": [
+        "locations/R35-delegates-crossing.png",
+        "../42-the-handshake.png"
+      ],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. EDIT THE FIRST IMAGE. Preserve exactly the first image's architecture, materials, perspective, camera height, crop, props and lighting. Stage this human action inside it without redesigning the space. The SECOND reference supplies the story and gesture only. The job is mundane, nobody reacts to the impossible. Correct anatomy and careful tailoring. Preserve any existing signage, do not add text. Two impeccably polite officials in charcoal suits and white shirts, their entirely black heads wreathed in subtle smoke, stand slightly right of center shaking hands. Long finite shadows cast precisely from their shoes across the pavement to the left. In the shadows alone one official is holding the other’s detached round shadow head at arm’s length for inspection. Both actual heads firmly attached, no violence or gore. Reproduce the calm optical joke in the second reference."
+    },
+    {
+      "id": "R36",
+      "title": "Review chamber",
+      "group": "pairs",
+      "path": "locations/R36-review-chamber.png",
+      "size": [1672, 941],
+      "tags": ["boardroom", "smoked mirror", "glazing", "reflections"],
+      "pair": "S44",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "14",
+      "originalFrame": "44",
+      "inputImages": [
+        "concepts/cold-office-02.png",
+        "../44-the-other-attendees.png"
+      ],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. Make a completely EMPTY establishing photograph for reuse in later shots. The FIRST reference, especially panel 14, sets the architectural language. The SECOND image is the original story scene to reinterpret as architecture. Completely remove every employee, their shadows and reflections. Invent a fresh location, photograph it as a practical set. No people, human figures, body parts, anomalies in shadows or creatures. No text unless specifically requested. Inside a meeting bridge. Seated-height perspective from the near end of a very long cream travertine meeting table with a carafe and short tumblers, black leather and chrome chairs. Heavy deep concrete framing around daylight windows on the left overlooking a vertical canyon of inner office floors. On the right, one enormous dark smoked MIRROR fills nearly half the frame, reflecting the unoccupied chairs, walnut end panel and the same table. Cool flat luminous ceiling. Both room and reflection equally visible."
+    },
+    {
+      "id": "S44",
+      "title": "The other attendees",
+      "group": "pairs",
+      "path": "staged/S44-the-other-attendees.png",
+      "size": [1672, 941],
+      "tags": [
+        "extra delegates appear in glass",
+        "boardroom",
+        "smoked mirror",
+        "glazing",
+        "reflections"
+      ],
+      "pair": "R36",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "14",
+      "originalFrame": "44",
+      "inputImages": [
+        "locations/R36-review-chamber.png",
+        "../44-the-other-attendees.png"
+      ],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. EDIT THE FIRST IMAGE. Preserve exactly the first image's architecture, materials, perspective, camera height, crop, props and lighting. Stage this human action inside it without redesigning the space. The SECOND reference supplies the story and gesture only. The job is mundane, nobody reacts to the impossible. Correct anatomy and careful tailoring. Preserve any existing signage, do not add text. A solitary slim office worker in a charcoal suit with human face is leaning forward at the far end of the table carefully pouring water. Every other actual chair is empty. In the right smoked-glass mirror ONLY we see the same table hosting a full delegation of six silent, neatly suited officials with smooth black featureless smoke heads. No people anywhere else. Reflection anomaly contained precisely inside glass."
+    },
+    {
+      "id": "R37",
+      "title": "High dispatch",
+      "group": "pairs",
+      "path": "locations/R37-high-dispatch.png",
+      "size": [1672, 941],
+      "tags": ["dispatch", "card", "balcony", "cloud", "landing"],
+      "pair": "S46",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "11",
+      "originalFrame": "46",
+      "inputImages": ["concepts/cold-office-02.png", "../46-introductions.png"],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. Make a completely EMPTY establishing photograph for reuse in later shots. The FIRST reference, especially panel 11, sets the architectural language. The SECOND image is the original story scene to reinterpret as architecture. Completely remove every employee, their shadows and reflections. Invent a fresh location, photograph it as a practical set. No people, human figures, body parts, anomalies in shadows or creatures. No text unless specifically requested. An eye-level view along a cantilevered messenger landing high above the cloud deck. A gigantic triangular concrete buttress and a small warm metal-lined service door at far left. A low solid board-formed concrete parapet juts outward to a handover point in the middle, with a little flat brass document tray inset at waist height. To the right is a vast field of still pale cloud punctuated by distant tops of colossal concrete towers. Keep the upper right open sky for scale. Clean, windless overcast light."
+    },
+    {
+      "id": "S46",
+      "title": "Introductions",
+      "group": "pairs",
+      "path": "staged/S46-introductions.png",
+      "size": [1672, 941],
+      "tags": [
+        "the Courier offers a card above the clouds",
+        "dispatch",
+        "card",
+        "balcony",
+        "cloud",
+        "landing"
+      ],
+      "pair": "R37",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "11",
+      "originalFrame": "46",
+      "inputImages": [
+        "locations/R37-high-dispatch.png",
+        "../46-introductions.png"
+      ],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. EDIT THE FIRST IMAGE. Preserve exactly the first image's architecture, materials, perspective, camera height, crop, props and lighting. Stage this human action inside it without redesigning the space. The SECOND reference supplies the story and gesture only. The job is mundane, nobody reacts to the impossible. Correct anatomy and careful tailoring. Preserve any existing signage, do not add text. A slender human-scale formal courier in a tan belted trench coat, brown leather satchel, black gloves, floating fedora over an empty collar, offers a single ivory card up to an enormous dark-gloved thumb and forefinger extending from the upper right over the parapet, cuffed with pristine white linen and a charcoal tailored sleeve. The giant hand dwarfs the courier. Both participants touch opposite ends of the card. The giant’s body is out of shot. An exchange conducted with absolute care."
+    },
+    {
+      "id": "R38",
+      "title": "Annex forecourt",
+      "group": "pairs",
+      "path": "locations/R38-annex-forecourt.png",
+      "size": [1672, 941],
+      "tags": ["scale", "exterior", "courtyard", "clerical station", "desk"],
+      "pair": "S48",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "19",
+      "originalFrame": "48",
+      "inputImages": [
+        "concepts/cold-office-02.png",
+        "../48-assigned-seating.png"
+      ],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. Make a completely EMPTY establishing photograph for reuse in later shots. The FIRST reference, especially panel 19, sets the architectural language. The SECOND image is the original story scene to reinterpret as architecture. Completely remove every employee, their shadows and reflections. Invent a fresh location, photograph it as a practical set. No people, human figures, body parts, anomalies in shadows or creatures. No text unless specifically requested. A realistic ground-level photo across an empty wet stone courtyard at a six-storey brutalist administrative annex, horizontal smoked window bands, angled cast concrete supports, a tiny set of stainless doors, handrails, steps, white downlights. The surreal reveal: the entire building and its paved forecourt occupy a SINGLE full-size clerical desk at a much larger scale. Behind the building stand gigantic muted green felt divider panels with aluminum edges and an impossibly large ivory ceramic coffee mug above the roofline to right. Cold illumination from fluorescent coffers high overhead. Photographic realism at pedestrian height, no tabletop model look. Leave the gap behind the building toward right empty."
+    },
+    {
+      "id": "S48",
+      "title": "Assigned seating",
+      "group": "pairs",
+      "path": "staged/S48-assigned-seating.png",
+      "size": [1672, 941],
+      "tags": [
+        "a clerk towers over the annex",
+        "scale",
+        "exterior",
+        "courtyard",
+        "clerical station",
+        "desk"
+      ],
+      "pair": "R38",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "19",
+      "originalFrame": "48",
+      "inputImages": [
+        "locations/R38-annex-forecourt.png",
+        "../48-assigned-seating.png"
+      ],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. EDIT THE FIRST IMAGE. Preserve exactly the first image's architecture, materials, perspective, camera height, crop, props and lighting. Stage this human action inside it without redesigning the space. The SECOND reference supplies the story and gesture only. The job is mundane, nobody reacts to the impossible. Correct anatomy and careful tailoring. Preserve any existing signage, do not add text. Three very small human-scale charcoal-suited staff with cases crossing the pavement toward the doors. Behind the entire office block, quietly at work within the enormous green workstation, a COLOSSAL seated clerk in a well-cut charcoal suit with a blank pitch-black smoky head is writing with a giant pencil. His shoulders rise well above the roofline beyond the building. Keep the three tiny staff visible. The huge clerk appears occupied, utterly unaware."
+    },
+    {
+      "id": "R39",
+      "title": "Enquiries",
+      "group": "pairs",
+      "path": "locations/R39-enquiries.png",
+      "size": [1672, 941],
+      "tags": ["reception", "bell", "brass seal", "intake", "black counter"],
+      "pair": "S49",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "11",
+      "originalFrame": "49",
+      "inputImages": ["concepts/cold-office-02.png", "../49-please-ring.png"],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. Make a completely EMPTY establishing photograph for reuse in later shots. The FIRST reference, especially panel 11, sets the architectural language. The SECOND image is the original story scene to reinterpret as architecture. Completely remove every employee, their shadows and reflections. Invent a fresh location, photograph it as a practical set. No people, human figures, body parts, anomalies in shadows or creatures. No text unless specifically requested. An extraordinary long low angle RAKING ALONG the edge of a satin black granite reception desk stretching from left foreground to a vanishing point at right. Dominating the vertical front at left is a large round brushed-brass seal with concentric labyrinth bands and the single precise raised word DIRECTORATE across its center. One tiny chrome bell sits at the far right end of the counter. A soaring double cantilever of sloped board-formed concrete and stacked galleries with thin warm strip lights makes the room enormous. Keep the sightline to the far end unobstructed. No other words."
+    },
+    {
+      "id": "S49",
+      "title": "Please ring",
+      "group": "pairs",
+      "path": "staged/S49-please-ring.png",
+      "size": [1672, 941],
+      "tags": [
+        "the Attendant waits by the bell",
+        "reception",
+        "bell",
+        "brass seal",
+        "intake",
+        "black counter"
+      ],
+      "pair": "R39",
+      "referenceBoard": "concepts/cold-office-02.png",
+      "referenceCell": "11",
+      "originalFrame": "49",
+      "inputImages": ["locations/R39-enquiries.png", "../49-please-ring.png"],
+      "prompt": "Create ONE cinematic 16:9 landscape photograph edge to edge, without borders, numbers, captions, watermark, split screen or collage. The Directorate, Bureaucratic Brutalism. A city of impeccably maintained 1970s offices inside a single vast megastructure of exposed poured concrete, brushed steel, smoked bronze glass and dark American walnut. Cold and institutional. Fine grain, desaturated color, precise photorealistic production still, naturalistic bounced light and material wear, convincing spatial geometry, restrained surrealism, no dystopian decay, neon, fantasy or illustration. EDIT THE FIRST IMAGE. Preserve exactly the first image's architecture, materials, perspective, camera height, crop, props and lighting. Stage this human action inside it without redesigning the space. The SECOND reference supplies the story and gesture only. The job is mundane, nobody reacts to the impossible. Correct anatomy and careful tailoring. Preserve any existing signage, do not add text. At the far right behind the counter a single very small figure, the Attendant, a compact uniformed porter with brass-buttoned dark bottle green tunic, small matching gold-piped pillbox hat, white gloves and an absolutely black smoky head with two pinpoints for eyes, quietly waiting by the silver service bell. He is properly human-sized relative to the far end. Keep the large foreground seal and exact word DIRECTORATE unchanged."
+    }
+  ]
+}

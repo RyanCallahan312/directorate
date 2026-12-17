@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Executive · The Directorate</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        padding: clamp(18px, 4vw, 72px);
+        max-width: 1640px;
+        background: #f4f2ec;
+        color: #19222c;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      header,
+      footer,
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+      header {
+        border-block: 3px double;
+        padding: 0.8rem 0;
+      }
+      header,
+      nav,
+      small,
+      span {
+        font:
+          600 0.78rem/1.6 ui-monospace,
+          monospace;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3 {
+        font-family: Georgia, serif;
+        font-weight: 400;
+      }
+      h1 {
+        font-size: clamp(3.4rem, 8vw, 8.6rem);
+        line-height: 1.1;
+        letter-spacing: -0.055em;
+        margin: 0.35em 0 0.15em;
+      }
+      h2 {
+        font-size: 2rem;
+        border-top: 1px solid;
+        padding: 0.6em 0;
+        margin-top: 1.6em;
+      }
+      h3 {
+        font-size: 1.5rem;
+      }
+      span {
+        color: #823f34;
+        vertical-align: middle;
+        margin-right: 0.6rem;
+      }
+      p {
+        max-width: 66ch;
+      }
+      nav {
+        justify-content: start;
+        margin-top: 1.5rem;
+        column-gap: 2rem;
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 4px;
+      }
+      a:hover {
+        color: #823f34;
+      }
+      div {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 2.5rem clamp(16px, 2.5vw, 44px);
+      }
+      figure {
+        margin: 0;
+      }
+      figure a {
+        display: block;
+        background: #e7e5df;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      figure a:hover,
+      a:focus-visible {
+        outline: 2px solid #823f34;
+        outline-offset: 4px;
+      }
+      figcaption {
+        padding: 0.8rem 0 0;
+      }
+      small {
+        display: block;
+        color: #575e65;
+        margin-top: 0.5rem;
+        letter-spacing: 0.04em;
+      }
+      footer {
+        border-top: 1px solid;
+        padding-top: 1.5rem;
+        margin-top: 3rem;
+      }
+      @media (max-width: 760px) {
+        div {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media print {
+        figure {
+          break-inside: avoid;
+        }
+        nav {
+          display: none;
+        }
+        h2 {
+          break-after: avoid;
+        }
+      }
+    </style>
+  </head>
+  <body id="top">
+    <header>
+      <strong>The Directorate</strong> The Exception &nbsp; / &nbsp; Character
+      studies
+    </header>
+    <main>
+      <h1>The Executive</h1>
+      <p>
+        He presents one credential at the gate. Smoke rises from his temples as
+        he waits for the reader.
+      </p>
+      <nav aria-label="Character studies">
+        <a href="#angles">Form and detail</a>
+        <a href="#motion">Movement and posture</a>
+        <a href="#entrance">At the gate</a>
+        <a href="Prompts.md">Image prompts</a>
+      </nav>
+      <section id="angles">
+        <h2>Form and detail</h2>
+        <div>
+          <figure>
+            <a href="01-Turnaround.png"
+              ><img
+                src="01-Turnaround.png"
+                width="1536"
+                height="1024"
+                alt="Standing turnaround. Front, three-quarter, left-facing profile and back."
+            /></a>
+            <figcaption>
+              <h3><span>01</span> Standing turnaround</h3>
+              <p>Front, three-quarter, left-facing profile and back.</p>
+              <small>MetaHuman proportions · Blender Refit tailoring</small>
+            </figcaption>
+          </figure>
+          <figure>
+            <a href="05-Reverse-angles.png"
+              ><img
+                src="05-Reverse-angles.png"
+                width="1536"
+                height="1024"
+                alt="Reverse angles. Rear three-quarters flank the opposite front angle and right-facing profile."
+            /></a>
+            <figcaption>
+              <h3><span>05</span> Reverse angles</h3>
+              <p>
+                Rear three-quarters flank the opposite front angle and
+                right-facing profile.
+              </p>
+              <small>Plates 01 and 02</small>
+            </figcaption>
+          </figure>
+          <figure>
+            <a href="02-Head-and-collar.png"
+              ><img
+                src="02-Head-and-collar.png"
+                width="1536"
+                height="1024"
+                alt="Smoke and collar. Front and profile. Follow the edge of the jaw into the smoke."
+            /></a>
+            <figcaption>
+              <h3><span>02</span> Smoke and collar</h3>
+              <p>
+                Front and profile. Follow the edge of the jaw into the smoke.
+              </p>
+              <small>Plate 01</small>
+            </figcaption>
+          </figure>
+          <figure>
+            <a href="06-Elevations.png"
+              ><img
+                src="06-Elevations.png"
+                width="1536"
+                height="1024"
+                alt="Head angles. From above, below, behind and in a downward glance."
+            /></a>
+            <figcaption>
+              <h3><span>06</span> Head angles</h3>
+              <p>From above, below, behind and in a downward glance.</p>
+              <small>Plates 02 and 01</small>
+            </figcaption>
+          </figure>
+          <figure>
+            <a href="03-Hands-and-materials.png"
+              ><img
+                src="03-Hands-and-materials.png"
+                width="1536"
+                height="1024"
+                alt="Materials and grip. Use this card face, glove stitching, case hardware and Oxford toe shape for close shots."
+            /></a>
+            <figcaption>
+              <h3><span>03</span> Materials and grip</h3>
+              <p>
+                Use this card face, glove stitching, case hardware and Oxford
+                toe shape for close shots.
+              </p>
+              <small>Plate 01 · Lineage and Refit</small>
+            </figcaption>
+          </figure>
+          <figure>
+            <a href="10-Courtesy.png"
+              ><img
+                src="10-Courtesy.png"
+                width="1774"
+                height="887"
+                alt="Courtesy. He adjusts his cuff, offers a card with both hands and invites a visitor through."
+            /></a>
+            <figcaption>
+              <h3><span>10</span> Courtesy</h3>
+              <p>
+                He adjusts his cuff, offers a card with both hands and invites a
+                visitor through.
+              </p>
+              <small>Plates 02, 03 and 01</small>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="motion">
+        <h2>Movement and posture</h2>
+        <div>
+          <figure>
+            <a href="07-Walk.png"
+              ><img
+                src="07-Walk.png"
+                width="1672"
+                height="941"
+                alt="Passing step. Follow the swing of the empty hands and the changing trouser break."
+            /></a>
+            <figcaption>
+              <h3><span>07</span> Passing step</h3>
+              <p>
+                Follow the swing of the empty hands and the changing trouser
+                break.
+              </p>
+              <small>Plates 04 and 01</small>
+            </figcaption>
+          </figure>
+          <figure>
+            <a href="11-Carry.png"
+              ><img
+                src="11-Carry.png"
+                width="1536"
+                height="1024"
+                alt="Leaving. The case stays low in his left hand. The vent opens as he turns away."
+            /></a>
+            <figcaption>
+              <h3><span>11</span> Leaving</h3>
+              <p>
+                The case stays low in his left hand. The vent opens as he turns
+                away.
+              </p>
+              <small>Plates 04, 01 and 03</small>
+            </figcaption>
+          </figure>
+          <figure>
+            <a href="09-Seated.png"
+              ><img
+                src="09-Seated.png"
+                width="1536"
+                height="1024"
+                alt="Waiting and reading. Compare the jacket at rest and as he leans over the document."
+            /></a>
+            <figcaption>
+              <h3><span>09</span> Waiting and reading</h3>
+              <p>
+                Compare the jacket at rest and as he leans over the document.
+              </p>
+              <small>Plates 01, 02 and 03</small>
+            </figcaption>
+          </figure>
+          <figure>
+            <a href="04-Performance.png"
+              ><img
+                src="04-Performance.png"
+                width="1254"
+                height="1254"
+                alt="Arrival. He approaches with the case in his left hand and presents his credential with his right."
+            /></a>
+            <figcaption>
+              <h3><span>04</span> Arrival</h3>
+              <p>
+                He approaches with the case in his left hand and presents his
+                credential with his right.
+              </p>
+              <small>Plate 01 · Lineage and Refit</small>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="entrance">
+        <h2>At the gate</h2>
+        <div>
+          <figure>
+            <a href="12-Approach.png"
+              ><img
+                src="12-Approach.png"
+                width="1254"
+                height="1254"
+                alt="Approach angles. High and low views of the entrance. Use these for perspective and plate 03 for the badge."
+            /></a>
+            <figcaption>
+              <h3><span>12</span> Approach angles</h3>
+              <p>
+                High and low views of the entrance. Use these for perspective
+                and plate 03 for the badge.
+              </p>
+              <small>Plates 04, 01 and 02</small>
+            </figcaption>
+          </figure>
+          <figure>
+            <a href="08-Gate.png"
+              ><img
+                src="08-Gate.png"
+                width="1536"
+                height="1024"
+                alt="At the reader. Match the full-body reach to the card and cuff from above."
+            /></a>
+            <figcaption>
+              <h3><span>08</span> At the reader</h3>
+              <p>Match the full-body reach to the card and cuff from above.</p>
+              <small>Plates 04, 03 and 01</small>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <p>
+        Open any plate for the full image. Use plates 01 and 05 together for the
+        eight standing views. The poses guide performance. They do not specify
+        rig measurements or walk timing.
+      </p>
+      <a href="#top">Back to top ↑</a>
+    </footer>
+  </body>
+</html>
