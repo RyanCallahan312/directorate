@@ -2,7 +2,6 @@ import { isBuiltin } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { gui } from "@opencode/plugin/gui/vite";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 
@@ -14,9 +13,7 @@ export const TUI_ALLOWED_EXTERNALS: ReadonlySet<string> = new Set([
 ]);
 
 export const GUI_ALLOWED_EXTERNALS: ReadonlySet<string> = new Set([
-  "@opencode/plugin/gui",
-  "@opencode/plugin/rpc",
-  "effect",
+  "@opencode/plugin",
 ]);
 
 const FORBIDDEN_INLINED_PACKAGES: ReadonlySet<string> = new Set([
@@ -297,21 +294,19 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [
-      gui({ entry: "src/gui.ts" }),
-      {
-        config(config) {
-          // OpenCode 2.4.2 requests a single GUI bundle using the Rollup option.
-          const output = config.build?.rolldownOptions?.output;
-
-          if (output && !Array.isArray(output) && output.inlineDynamicImports) {
-            delete output.inlineDynamicImports;
-            output.codeSplitting = false;
-          }
+    publicDir: "gui",
+    build: {
+      outDir: "dist/gui",
+      lib: { entry: "src/gui.ts", fileName: () => "init.js", formats: ["cjs"] },
+      rolldownOptions: {
+        output: {
+          exports: "default",
+          codeSplitting: false,
+          footer:
+            'module.exports = require("@opencode/plugin").defineWindow(module.exports);',
         },
-        name: "opencode-gui-vite8",
       },
-      clientBundleGuard("gui-experimental.cjs", GUI_ALLOWED_EXTERNALS),
-    ],
+    },
+    plugins: [clientBundleGuard("init.js", GUI_ALLOWED_EXTERNALS)],
   };
 });

@@ -23,6 +23,7 @@ import {
 } from "#review/request.ts";
 import { SessionRouting } from "#seal/seal.ts";
 import { NO_GLOBAL_FILE, NO_PROJECT_FILE } from "#settings/configure-flow.ts";
+import { nextDialog } from "#settings/desktop.ts";
 import {
   describe,
   isUnset,
@@ -309,6 +310,12 @@ export const configureRpc = Effect.fn("Directorate.configureRpc")(
       );
 
     yield* registerSettingsRpc(host.rpc, {
+      step: (input, c) =>
+        admitted(
+          nextDialog(input),
+          (e, reason) => c.error("rejected", e.message, { reason }),
+          (e) => e.reason ?? STANDBY
+        ),
       settings: (_, c) =>
         admitted(
           Effect.gen(function* settings() {

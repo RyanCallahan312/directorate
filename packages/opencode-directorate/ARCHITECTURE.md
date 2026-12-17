@@ -1,6 +1,6 @@
 # Architecture
 
-Directorate organizes its Effect Schema–first model into vertical slices. `Seal` and its ledger form the Review aggregate. Each concern owns its field group, and writes run through one Review actor per seal. Schema primitives stay usable by the stored codecs and by the settings GUI without including the server runtime.
+Directorate organizes its Effect Schema–first model into vertical slices. `Seal` and its ledger form the Review aggregate. Each concern owns its field group, and writes run through one Review actor per seal. The TUI runs the Effect settings wizard locally. Desktop requests the next dialog through the stateless `step` RPC, which replays answers against the initial snapshot without writing. Only `write` saves the draft after checking the previous settings.
 
 [`src/AGENTS.md`](src/AGENTS.md) defines the modeling and EffectActor rules, with [working source examples](src/AGENTS.md#live-recipes). [`THEME.md`](THEME.md) defines the product voice.
 
@@ -9,7 +9,7 @@ Directorate organizes its Effect Schema–first model into vertical slices. `Sea
 | Slice | Band | Owns |
 | --- | --- | --- |
 | `index.ts`, `composition.ts` | Root | Host registration, Layer composition, and Station startup |
-| `gui.ts`, `tui.ts`, `rpc.ts` | Clients | Settings UI clients (`effect`-only) and RPC contract |
+| `gui.ts`, `tui.ts`, `rpc.ts` | Clients | TUI wizard, Desktop window adapter and settings RPC contract |
 | `exclusions.ts` | Shared kernel | Secret path withholding, dependency directories, and scope matching |
 | `review/` | Workflow | Review lifecycle and closing epilogue, Window, Custody, Binding, Observer, and Review bureau |
 | `agents/` | Feature | Agent definitions, role rights, access checks, and phase copy |

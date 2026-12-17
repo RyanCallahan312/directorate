@@ -369,11 +369,13 @@
   "rpcs": [
     {
       "handlers": [
+        "step",
         "settings",
         "write"
       ],
       "id": "directorate",
       "methods": [
+        "step",
         "settings",
         "write"
       ]

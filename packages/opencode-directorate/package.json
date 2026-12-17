@@ -1,6 +1,6 @@
 {
   "name": "@rc312/opencode-directorate",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Evidence-gated code review for OpenCode",
   "license": "MIT",
   "repository": {
@@ -11,7 +11,8 @@
   "files": [
     "src",
     "!src/AGENTS.md",
-    "dist/gui-experimental.cjs",
+    "dist/gui/plugin.toml",
+    "dist/gui/init.js",
     "dist/tui.js",
     "agents",
     "skills",
@@ -26,7 +27,7 @@
     ".": "./src/index.ts",
     "./tui": "./dist/tui.js",
     "./rpc": "./src/rpc.ts",
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./dist/gui/plugin.toml"
   },
   "scripts": {
     "build": "vite build && vite build --mode tui",
