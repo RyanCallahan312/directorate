@@ -161,5 +161,10 @@
       }
     ]
   },
-  "include": ["src/**/*", "test/**/*", "vite.config.ts"]
+  "include": [
+    "node_modules/@opencode/plugin/gui-experimental/opencode.d.ts",
+    "src/**/*",
+    "test/**/*",
+    "vite.config.ts"
+  ]
 }

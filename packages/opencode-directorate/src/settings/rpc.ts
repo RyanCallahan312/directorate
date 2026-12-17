@@ -50,10 +50,50 @@ const WriteInputSchema = Schema.Struct({
 
 export type WriteInput = typeof WriteInputSchema.Type;
 
+const StepInputSchema = Schema.Struct({
+  snapshot: SettingsViewSchema,
+  answers: Schema.Array(
+    Schema.Union([Schema.String, Schema.Boolean, Schema.Null])
+  ).check(Schema.isMaxLength(256)),
+});
+
+export type StepInput = typeof StepInputSchema.Type;
+
+const StepSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("done") }),
+  Schema.Struct({ kind: Schema.Literal("save"), input: WriteInputSchema }),
+  Schema.Struct({
+    kind: Schema.Literals(["alert", "prompt", "confirm", "toast", "select"]),
+    title: Schema.String,
+    body: Schema.optionalKey(Schema.String),
+    initial: Schema.optionalKey(Schema.String),
+    confirmLabel: Schema.optionalKey(Schema.String),
+    cancelLabel: Schema.optionalKey(Schema.String),
+    value: Schema.optionalKey(Schema.String),
+    options: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          label: Schema.String,
+          value: Schema.String,
+          description: Schema.optionalKey(Schema.String),
+          group: Schema.optionalKey(Schema.String),
+        })
+      )
+    ),
+  }),
+]);
+
+export type Step = typeof StepSchema.Type;
+
 export const DirectorateRpc = Rpc.define({
   events: {},
   id: "directorate",
   methods: {
+    step: {
+      input: std(StepInputSchema),
+      output: std(StepSchema),
+      errors: rejected,
+    },
     settings: {
       errors: rejected,
       input: std(Schema.Undefined),

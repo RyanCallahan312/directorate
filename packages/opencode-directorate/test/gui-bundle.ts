@@ -4,15 +4,15 @@ import { runInThisContext } from "node:vm";
 import { Predicate } from "effect";
 
 interface DesktopModule<Context> {
-  exports: { default?: { setup: (ctx: Context) => void } };
+  exports: { setup: ((ctx: Context) => void) | undefined };
 }
 
 /** The CommonJS loader shared by the packed entry check and the Desktop driver. */
-export const loadDesktopBundle = async <Context>(source: string) => {
+export const loadDesktopBundle = <Context>(source: string) => {
   const modules = {
-    "@opencode/plugin/gui": await import("@opencode/plugin/gui"),
-    "@opencode/plugin/rpc": await import("@opencode/plugin/rpc"),
-    effect: await import("effect"),
+    "@opencode/plugin": {
+      defineWindow: (setup: (ctx: Context) => void) => ({ setup }),
+    },
   };
 
   const require = (id: string) => {
@@ -26,7 +26,7 @@ export const loadDesktopBundle = async <Context>(source: string) => {
   };
 
   const module: DesktopModule<Context> = {
-    exports: {},
+    exports: { setup: undefined },
   };
 
   const evaluate: (
@@ -39,11 +39,11 @@ export const loadDesktopBundle = async <Context>(source: string) => {
 
   evaluate(module.exports, require, module);
 
-  const plugin = module.exports.default;
+  const plugin = module.exports;
   assert.ok(
     Predicate.isFunction(plugin?.setup),
     "the GUI bundle provides a plugin setup"
   );
 
-  return plugin;
+  return Promise.resolve({ setup: plugin.setup });
 };

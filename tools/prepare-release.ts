@@ -257,6 +257,7 @@ export const cleanSource = async () => {
     "--",
     "packages/opencode-directorate/src",
     "packages/opencode-directorate/agents",
+    "packages/opencode-directorate/gui",
     "packages/opencode-directorate/skills",
   ]);
 

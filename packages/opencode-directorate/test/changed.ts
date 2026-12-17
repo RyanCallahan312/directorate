@@ -682,6 +682,7 @@ const runtimeConsumers = {
     packageContract,
   ],
   "dist/": guiTests,
+  "gui/": guiTests,
   "skills/": ["src/agents/registration.ts", packageContract],
   "src/AGENTS.md": [inventory],
   "test/machines/fixtures/": [inventory],

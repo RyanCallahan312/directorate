@@ -3,13 +3,11 @@ import { afterEach, test } from "bun:test";
 // read and write are refused there, naming the server that holds it, and the shared settings file is left untouched.
 import assert from "node:assert/strict";
 
-import type { Context as GuiContext } from "@opencode/plugin/gui";
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";
 import { Clock, Effect, FileSystem, Function, Path } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
-import { configureInGui } from "../../src/gui.ts";
 import { ProcessIdentity } from "../../src/platform/process-identity.ts";
 import tuiPlugin from "../../src/tui.ts";
 import { runScoped, scopedTest } from "../effect-test.ts";
@@ -26,6 +24,7 @@ import {
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
 import { verifyLogs } from "../logs.ts";
+import { desktop } from "../plugin-support.ts";
 import { leaseFileAt } from "../process-claims.ts";
 
 afterEach(verifyLogs);
@@ -201,27 +200,16 @@ test("on a standby server, /directorate-configure tells the user which server ho
       yield* Effect.promise(() => present(commands[0]).run());
 
       // Desktop runs the same walk on the open session's server.
-      // SAFETY: the GUI part reaches only the session's server client, the alert dialog, and the signal here.
-      yield* Effect.promise(() =>
-        configureInGui(
-          Object.assign(Object.create(null) as GuiContext, {
-            dialogs: {
-              alert: ({ description }: { readonly description: string }) => {
-                shown.push(`gui: ${description}`);
 
-                return Promise.resolve();
-              },
-            },
-            sessions: {
-              current: () => ({
-                location: { directory: dir },
-                server: { client: standby.client },
-              }),
-            },
-            signal: new AbortController().signal,
-          })
-        )
+      const gui = yield* Effect.promise(() =>
+        desktop(standby.client, { location: { directory: dir } }, [])
       );
+
+      yield* Effect.promise(gui.command.run);
+
+      for (const alert of gui.alerts) {
+        shown.push(`gui: ${alert.description}`);
+      }
 
       assert.equal(shown.length, 2, "each app showed one alert");
       assert.match(present(shown[0]), /^tui: /u);

@@ -1,5 +1,11 @@
 # @rc312/opencode-directorate
 
+## 0.5.1
+
+### Patch Changes
+
+- Update the required OpenCode host and plugin API to 2.6.1. Migrate Desktop settings to the new window plugin API. Effect remains pinned to 4.1.0.
+
 ## 0.5.0
 
 ### Minor Changes
