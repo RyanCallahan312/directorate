@@ -8,7 +8,7 @@ See the [changelog](packages/opencode-directorate/CHANGELOG.md) for release note
 
 ### OpenCode (supported)
 
-Requires OpenCode 2.6.4 (matching `@opencode/plugin` `2.6.4`).
+Requires OpenCode 2.6.6 (matching `@opencode/plugin` `2.6.6`).
 
 ```sh
 opencode plugin add @rc312/opencode-directorate
