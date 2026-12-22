@@ -676,7 +676,7 @@ test("the packed GUI and TUI exports load with only the modules OpenCode provide
       assert.ok(manifest);
       assert.deepEqual(Bun.TOML.parse(manifest), {
         capabilities: ["server-write"],
-        contract: "1.22",
+        contract: "1.23",
         id: "directorate",
         name: "The Directorate",
         version: packageManifest.version,
