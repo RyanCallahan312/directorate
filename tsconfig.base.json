@@ -146,6 +146,14 @@
             "options": {
               "allowedExperimentalApis": ["effect/encoding/Zip"]
             }
+          },
+          {
+            "include": ["**/packages/opencode-directorate/src/gui.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "off"
+              }
+            }
           }
         ]
       }

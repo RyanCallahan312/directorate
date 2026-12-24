@@ -24,8 +24,15 @@ import type { Seal } from "../src/seal/record.ts";
 import { SealJson } from "../src/seal/record.ts";
 import tuiPlugin from "../src/tui.ts";
 import { loadDesktopBundle } from "./gui-bundle.ts";
-import { harness, sealOf, settled, state, testWorld } from "./harness.ts";
-import type { TestRpcClient, ToolInput } from "./harness.ts";
+import {
+  DirectorateRpc,
+  harness,
+  sealOf,
+  settled,
+  state,
+  testWorld,
+} from "./harness.ts";
+import type { RpcMethodInput, TestRpcClient, ToolInput } from "./harness.ts";
 import { runPromise } from "./logs.ts";
 
 export const readSealJson = Effect.fnUntraced(function* readSealJson(
@@ -442,30 +449,6 @@ interface DesktopCommand {
   slash?: { name: string };
 }
 
-interface DesktopRegistry {
-  readonly id?: string;
-}
-
-interface DesktopContext {
-  add: (_registry: DesktopRegistry, item: () => DesktopCommand) => void;
-  client: string;
-  dialogs: {
-    alert: (a: AlertMessage) => Promise<void>;
-    confirm: (dialog: DialogPrompt) => Promise<DialogStepResult>;
-    prompt: (dialog: DialogPrompt) => Promise<DialogStepResult>;
-    select: (dialog: DialogPrompt) => Promise<DialogStepResult>;
-  };
-  sessions: {
-    current: () =>
-      | ({ location?: { directory: string } } & {
-          server: { client: TestRpcClient };
-        })
-      | undefined;
-  };
-  signal: AbortSignal;
-  toast: { show: (t: ToastMessage) => void };
-}
-
 /**
  * The TUI part against a scripted user: each select, prompt, and confirm takes the next step, which answers from the
  * dialog's options. /directorate-configure is run as the TUI runs it, through the command the plugin's keymap layer registers.
@@ -551,8 +534,8 @@ export const desktop = async (
   const bundle = import.meta
     .resolve("@rc312/opencode-directorate/gui-experimental");
 
-  const plugin = await loadDesktopBundle<DesktopContext>(
-    await Bun.file(new URL(bundle)).text()
+  const plugin = await loadDesktopBundle(
+    await Bun.file(new URL("init.js", bundle)).text()
   );
 
   const seen: SeenDialog[] = [];
@@ -568,28 +551,85 @@ export const desktop = async (
     return await Promise.resolve(step(dialog));
   };
 
-  const ctx: DesktopContext = {
-    add: (_registry, item) => {
-      commands.push(item());
+  const rpc = client.rpc(DirectorateRpc);
+
+  const services = {
+    Tabs: {
+      List: () =>
+        session
+          ? [
+              {
+                active: true,
+                server: "remote",
+                directory: session.location?.directory,
+              },
+            ]
+          : [],
     },
-    client: "the app's own server: used only with no session",
-    dialogs: {
-      alert: async (a) => {
-        alerts.push(a);
+    Servers: { Current: () => "local" },
+    Server: {
+      RpcAsync: async (
+        id: string,
+        method: string,
+        input: RpcMethodInput,
+        target: { server: string; directory?: string }
+      ) => {
+        assert.equal(id, "directorate");
+        assert.equal(target.server, session ? "remote" : "local");
+        assert.equal(target.directory, session?.location?.directory);
+        const fn = rpc[method];
+        assert.ok(fn);
+
+        try {
+          const output = await fn(input);
+
+          assert.ok(
+            Schema.is(Schema.Json)(output),
+            "OpenCode requires JSON RPC outputs"
+          );
+
+          return { ok: true, json: { output } };
+        } catch (error) {
+          return { ok: false, json: error };
+        }
+      },
+    },
+    Dialog: {
+      AlertAsync: async (a: { title: string; body: string }) => {
+        alerts.push({ title: a.title, description: a.body });
 
         await Promise.resolve();
       },
-      confirm: ask("confirm"),
-      prompt: ask("prompt"),
-      select: ask("select"),
+      ConfirmAsync: ask("confirm"),
+      PromptAsync: async (a: { title: string; body: string }) =>
+        await ask("prompt")({ title: a.title, description: a.body }),
+      SelectAsync: async (a: {
+        title: string;
+        options: { label: string; value: string; group?: string }[];
+      }) =>
+        await ask("select")({
+          title: a.title,
+          options: a.options.map((o) => ({ ...o, title: o.label })),
+        }),
     },
-    sessions: { current: () => session && { ...session, server: { client } } },
-    signal,
-    toast: {
-      show: (t) => {
-        toasts.push(t);
+    Toast: {
+      Success: (title: string, description: string) =>
+        toasts.push({ title, description, variant: "success" }),
+      Info: (title: string, description: string) =>
+        toasts.push({ title, description }),
+    },
+  };
+
+  const ctx = {
+    AddCommand: (item: DesktopCommand) => {
+      commands.push(item);
+    },
+    Disposing: {
+      Connect: (stop: () => void) => {
+        signal.addEventListener("abort", stop, { once: true });
       },
     },
+    GetService: (name: keyof typeof services) => services[name],
   };
 
   plugin.setup(ctx);

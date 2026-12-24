@@ -1,80 +1,129 @@
-import { Command, Plugin } from "@opencode/plugin/gui";
-import type { Context } from "@opencode/plugin/gui";
-import { Function } from "effect";
+import type {
+  Step,
+  StepInput,
+  SettingsView,
+  WriteInput,
+  WriteResult,
+} from "#settings/rpc.ts";
 
-import {
-  CONFIGURE_DESCRIPTION,
-  configureFromHost,
-  fromHost,
-  isWarning,
-  rpcBackend,
-  showToast,
-} from "#settings/configure-client.ts";
-import type { DialogChoice, Dialogs } from "#settings/configure-flow.ts";
-import { DirectorateRpc } from "#settings/rpc.ts";
+const setup = (ctx: WindowContext) => {
+  let disposed = false;
+  ctx.Disposing.Connect(() => {
+    disposed = true;
+  });
+  ctx.AddCommand({
+    id: "configure",
+    title: "Configure The Directorate",
+    slash: { name: "directorate-configure" },
+    run: async () => {
+      const dialogs = ctx.GetService("Dialog");
+      const server = ctx.GetService("Server");
 
-const enabledDesktopChoices = <V>(choices: readonly DialogChoice<V>[]) =>
-  choices.flatMap(({ disabled, ...option }) =>
-    disabled === true ? [] : [option]
-  );
+      const tab = ctx
+        .GetService("Tabs")
+        .List()
+        .find((t) => t.active);
 
-const desktopToastVariant = (
-  variant: Parameters<Dialogs["toast"]>[0]["variant"]
-) => (isWarning(variant) ? "default" : variant);
+      const target: ServerRequestOptions = {
+        server: tab?.server ?? ctx.GetService("Servers").Current() ?? "local",
+      };
 
-declare const selectDialog: Dialogs["select"];
+      if (tab?.directory !== undefined && tab.directory !== "") {
+        target.directory = tab.directory;
+      }
 
-type SelectOptions<V> = Parameters<typeof selectDialog<V>>[0];
+      interface RpcPayload<A> {
+        readonly message?: string;
+        readonly output?: A;
+      }
 
-const guiDialogs = (ctx: Context): Dialogs => ({
-  alert: (o) => fromHost(ctx.dialogs.alert.bind(ctx.dialogs, o)),
-  confirm: (o) => fromHost(ctx.dialogs.confirm.bind(ctx.dialogs, o)),
-  path: (p) => p,
-  prompt: (o) => fromHost(ctx.dialogs.prompt.bind(ctx.dialogs, o)),
-  select: <V>(o: SelectOptions<V>) => {
-    const select = ctx.dialogs.select.bind(ctx.dialogs);
+      const call = async <A>(
+        method: string,
+        input?: StepInput | WriteInput
+      ): Promise<A> => {
+        const response = await server.RpcAsync<
+          RpcPayload<A>,
+          StepInput | WriteInput
+        >("directorate", method, input, target);
 
-    return fromHost(
-      (select<V | undefined>).bind(undefined, {
-        ...o,
-        options: enabledDesktopChoices(o.options),
-      })
-    );
-  },
-  toast: (o) =>
-    showToast(() => {
-      ctx.toast.show({
-        description: o.description,
-        title: o.title ?? "The Directorate",
-        variant: desktopToastVariant(o.variant),
-      });
-    }),
-});
+        if (!response.ok || response.json?.output === undefined) {
+          throw new Error(
+            response.json?.message ??
+              response.error ??
+              "Directorate settings unavailable"
+          );
+        }
 
-export const configureInGui = Function.flow((ctx: Context) => {
-  const invocationSession = ctx.sessions.current();
+        return response.json.output;
+      };
 
-  const serverRpc = (invocationSession?.server.client ?? ctx.client).rpc(
-    DirectorateRpc
-  );
+      try {
+        const snapshot = await call<SettingsView>("settings");
+        const answers: (string | boolean | null)[] = [];
 
-  return [
-    guiDialogs(ctx),
-    rpcBackend(serverRpc, { location: invocationSession?.location }),
-    ctx.signal,
-  ] satisfies Parameters<typeof configureFromHost>;
-}, Function.tupled(configureFromHost));
+        const advance = async (): Promise<void> => {
+          if (disposed) {
+            return;
+          }
 
-export default Plugin.define({
-  setup(ctx) {
-    ctx.add(Command, () => ({
-      description: CONFIGURE_DESCRIPTION,
-      group: "The Directorate",
-      id: "configure",
-      keywords: "directorate review panel seats lenses budget settings",
-      run: configureInGui.bind(undefined, ctx),
-      slash: { name: "directorate-configure" },
-      title: "Configure The Directorate",
-    }));
-  },
-});
+          const step = await call<Step>("step", { snapshot, answers });
+
+          if (disposed) {
+            return;
+          }
+
+          if ("input" in step) {
+            const out = await call<WriteResult>("write", step.input);
+
+            if (!disposed) {
+              ctx
+                .GetService("Toast")
+                .Success(
+                  "The Directorate",
+                  `${out.removed ? "Revoked" : "<Filed/Saved>"} ${out.path}. Effective: ${out.effective}.`
+                );
+            }
+
+            return;
+          }
+
+          if ("title" in step) {
+            const actions = {
+              select: async () => {
+                const options =
+                  step.options === undefined ? [] : [...step.options];
+
+                return await dialogs.SelectAsync({
+                  ...step,
+                  options,
+                });
+              },
+              confirm: async () => await dialogs.ConfirmAsync(step),
+              prompt: async () => await dialogs.PromptAsync(step),
+              alert: async () => {
+                await dialogs.AlertAsync(step);
+              },
+              toast: () => {
+                ctx.GetService("Toast").Info(step.title, step.body);
+              },
+            };
+
+            answers.push((await actions[step.kind]()) ?? null);
+            await advance();
+          }
+        };
+
+        await advance();
+      } catch (error) {
+        if (!disposed) {
+          await dialogs.AlertAsync({
+            title: "The Directorate // Settings",
+            body: Error.isError(error) ? error.message : String(error),
+          });
+        }
+      }
+    },
+  });
+};
+
+export default setup;

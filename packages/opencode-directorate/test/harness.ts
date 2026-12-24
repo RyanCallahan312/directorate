@@ -38,7 +38,12 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import pluginDefault from "../src/index.ts";
 import { SessionIdSchema } from "../src/platform/host-id.ts";
 import type { DirectorateRpc as DirectorateRpcDef } from "../src/rpc.ts";
-import type { SettingsView, WriteResult } from "../src/settings/rpc.ts";
+import type {
+  Step,
+  StepInput,
+  SettingsView,
+  WriteResult,
+} from "../src/settings/rpc.ts";
 import {
   fakeHost,
   heldEventBus,
@@ -413,10 +418,11 @@ export const secondsToSettle = async (
 };
 
 export type RpcMethodInput =
+  | StepInput
   | { previous?: ToolInput; scope: string; settings: ToolInput }
   | undefined;
 
-export type RpcMethodOutput = SettingsView | WriteResult;
+export type RpcMethodOutput = Step | SettingsView | WriteResult;
 
 export interface RpcError {
   message: string;

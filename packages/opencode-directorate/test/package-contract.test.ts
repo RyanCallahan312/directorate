@@ -17,6 +17,7 @@ import { ChildProcess } from "effect/process";
 import { Visitor, parseSync, build as viteBuild } from "vite";
 import type { ESTree } from "vite";
 
+import packageManifest from "../package.json" with { type: "json" };
 import {
   clientBundleGuard,
   findForbiddenInlinedModules,
@@ -53,16 +54,12 @@ const PackedManifestSchema = Schema.fromJsonString(
 const decodeManifest = Schema.decodeUnknownSync(PackedManifestSchema);
 
 const EXPECTED_DIST_MEMBERS = [
-  "package/dist/gui-experimental.cjs",
+  "package/dist/gui/plugin.toml",
+  "package/dist/gui/init.js",
   "package/dist/tui.js",
 ] as const;
 
-const GUI_EXPECTED_EXTERNALS = [
-  "@opencode/plugin/gui",
-  "@opencode/plugin/rpc",
-  "effect",
-] as const;
-
+const GUI_EXPECTED_EXTERNALS = ["@opencode/plugin"] as const;
 const TUI_EXPECTED_EXTERNALS = ["@opencode/plugin/rpc", "effect"] as const;
 
 const scanEmittedSpecifiers = (source: string) =>
@@ -293,20 +290,17 @@ const validateArchiveClientBundles = (
   const guiEntry = manifest.exports["./gui-experimental"];
 
   if (
-    !Predicate.isString(guiEntry) ||
-    !guiEntry.startsWith("./") ||
-    !guiEntry.endsWith(".cjs")
+    guiEntry !== "./dist/gui/plugin.toml" ||
+    !archiveFiles.has("package/dist/gui/plugin.toml")
   ) {
-    issues.push(
-      "the packed manifest must export ./gui-experimental as a CommonJS file"
-    );
+    issues.push("Desktop requires the packed gui/plugin.toml manifest");
   } else {
-    const guiSource = archiveFiles.get(`package/${guiEntry.slice(2)}`);
+    const guiSource = archiveFiles.get("package/dist/gui/init.js");
 
     if (guiSource !== undefined) {
       issues.push(
         ...validateEmittedBundle(
-          guiEntry,
+          "./dist/gui/init.js",
           guiSource,
           GUI_ALLOWED_EXTERNALS,
           GUI_EXPECTED_EXTERNALS
@@ -377,17 +371,11 @@ const validatePackedArchive = (
 const assertDesktopBundleLoads = async (guiSource: string) => {
   const commands: string[] = [];
 
-  const plugin = await loadDesktopBundle<{
-    add: (
-      registry: { readonly id?: string },
-      command: () => { slash?: { name: string } }
-    ) => void;
-  }>(guiSource);
+  const plugin = await loadDesktopBundle(guiSource);
 
   plugin.setup({
-    add: (_, command) => {
-      const { slash } = command();
-
+    Disposing: { Connect: () => {} },
+    AddCommand: ({ slash }) => {
       if (slash) {
         commands.push(slash.name);
       }
@@ -431,7 +419,11 @@ const linkInstalledDependencies = (
 
     const destination = path.join(modules, name);
     mkdirSync(path.dirname(destination), { recursive: true });
-    symlinkSync(installed, destination, "dir");
+    symlinkSync(
+      installed,
+      destination,
+      process.platform === "win32" ? "junction" : "dir"
+    );
   }
 };
 
@@ -586,13 +578,14 @@ const stageCleanWorkspace = (stagingRoot: string) => {
   symlinkSync(
     path.join(repoRoot, "node_modules"),
     path.join(stagingRoot, "node_modules"),
-    "dir"
+    process.platform === "win32" ? "junction" : "dir"
   );
 
   const packageEntries = [
     "CHANGELOG.md",
     "README.md",
     "agents",
+    "gui",
     "directorate.example.json",
     "package.json",
     "skills",
@@ -611,7 +604,7 @@ const stageCleanWorkspace = (stagingRoot: string) => {
   symlinkSync(
     path.join(packageRoot, "node_modules"),
     path.join(stagedPackage, "node_modules"),
-    "dir"
+    process.platform === "win32" ? "junction" : "dir"
   );
 
   return stagedPackage;
@@ -687,10 +680,20 @@ test("the packed GUI and TUI exports load with only the modules OpenCode provide
 
       assert.deepEqual(issues, [], issues.join("\n"));
 
-      const guiSource = files.get("package/dist/gui-experimental.cjs");
+      const manifest = files.get("package/dist/gui/plugin.toml");
+      assert.ok(manifest !== undefined && manifest !== "");
+      assert.deepEqual(Bun.TOML.parse(manifest), {
+        capabilities: ["server-write"],
+        contract: "1.23",
+        id: "directorate",
+        name: "The Directorate",
+        version: packageManifest.version,
+      });
+
+      const guiSource = files.get("package/dist/gui/init.js");
       assert.ok(
         guiSource !== undefined && guiSource !== "",
-        "the tarball contains package/dist/gui-experimental.cjs"
+        "the tarball contains package/dist/gui/init.js"
       );
 
       yield* packageCheck(async () => {
@@ -754,10 +757,10 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
 
       assert.deepEqual(issues, [], issues.join("\n"));
 
-      const guiSource = files.get("package/dist/gui-experimental.cjs");
+      const guiSource = files.get("package/dist/gui/init.js");
       assert.ok(
         guiSource !== undefined && guiSource !== "",
-        "prepack produced package/dist/gui-experimental.cjs"
+        "prepack produced package/dist/gui/init.js"
       );
 
       yield* packageCheck(async () => {
@@ -774,12 +777,11 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
 });
 
 test("bundle inspection rejects leaked # specifiers, unapproved CJS/ESM/dynamic externals, and extra chunks", () => {
-  const cleanGui =
-    'let e=require("@opencode/plugin/gui"),t=require("effect"),n=require("@opencode/plugin/rpc");exports.default={};';
+  const cleanGui = 'let e=require("@opencode/plugin");exports.default={};';
 
   assert.deepEqual(
     validateEmittedBundle(
-      "./dist/gui-experimental.cjs",
+      "./dist/gui/init.js",
       cleanGui,
       GUI_ALLOWED_EXTERNALS,
       GUI_EXPECTED_EXTERNALS
@@ -788,7 +790,7 @@ test("bundle inspection rejects leaked # specifiers, unapproved CJS/ESM/dynamic 
   );
 
   const cjsLeakedHash = validateEmittedBundle(
-    "./dist/gui-experimental.cjs",
+    "./dist/gui/init.js",
     `${cleanGui}const s=require("#settings/rpc.ts");`,
     GUI_ALLOWED_EXTERNALS
   );
@@ -821,7 +823,7 @@ test("bundle inspection rejects leaked # specifiers, unapproved CJS/ESM/dynamic 
   );
 
   const cjsUnapproved = validateEmittedBundle(
-    "./dist/gui-experimental.cjs",
+    "./dist/gui/init.js",
     `${cleanGui}const fs=require("node:fs");`,
     GUI_ALLOWED_EXTERNALS
   );
@@ -843,7 +845,7 @@ test("bundle inspection rejects leaked # specifiers, unapproved CJS/ESM/dynamic 
   );
 
   const dynamicUnapproved = validateEmittedBundle(
-    "./dist/gui-experimental.cjs",
+    "./dist/gui/init.js",
     `${cleanGui}const m=import("xstate");`,
     GUI_ALLOWED_EXTERNALS
   );
@@ -854,7 +856,7 @@ test("bundle inspection rejects leaked # specifiers, unapproved CJS/ESM/dynamic 
   );
 
   const missingRequiredExternal = validateEmittedBundle(
-    "./dist/gui-experimental.cjs",
+    "./dist/gui/init.js",
     "exports.default = {};",
     GUI_ALLOWED_EXTERNALS,
     GUI_EXPECTED_EXTERNALS
@@ -862,12 +864,12 @@ test("bundle inspection rejects leaked # specifiers, unapproved CJS/ESM/dynamic 
 
   assert.match(
     missingRequiredExternal.join("\n"),
-    /did not report expected external "@opencode\/plugin\/gui"/u
+    /did not report expected external "@opencode\/plugin"/u
   );
 });
 
 test("bundle inspection rejects unresolved native loaders and checks all explicit alternatives", () => {
-  const gui = "./dist/gui-experimental.cjs";
+  const gui = "./dist/gui/init.js";
   const tui = "./dist/tui.js";
   const computedRequire = 'exports.load = (name) => require("node:" + name);';
   const computedImport = "export const load = (name) => import(name);";
@@ -889,9 +891,9 @@ test("bundle inspection rejects unresolved native loaders and checks all explici
 
   assert.deepEqual(
     validateEmittedBundle(
-      gui,
+      tui,
       'exports.load = (rpc) => require(rpc ? "@opencode/plugin/rpc" : `effect`);',
-      GUI_ALLOWED_EXTERNALS
+      TUI_ALLOWED_EXTERNALS
     ),
     []
   );
@@ -979,9 +981,9 @@ test("build-time client bundle guard rejects inlined server modules and unexpect
   assert.deepEqual(findForbiddenInlinedModules(allowedIds, packageRoot), []);
   assert.deepEqual(
     validateClientBundleChunk(
-      "gui-experimental.cjs",
-      "gui-experimental.cjs",
-      ["@opencode/plugin/gui", "@opencode/plugin/rpc", "effect"],
+      "gui/init.js",
+      "gui/init.js",
+      ["@opencode/plugin"],
       allowedIds,
       GUI_ALLOWED_EXTERNALS,
       packageRoot
@@ -1111,7 +1113,7 @@ test("archive contract check rejects missing exports, missing assets, unresolved
     dependencies: { xstate: "6.0.0-beta.5" },
     exports: {
       ".": "./src/index.ts",
-      "./gui-experimental": "./dist/gui-experimental.cjs",
+      "./gui-experimental": "./dist/gui/plugin.toml",
       "./rpc": "./src/rpc.ts",
       "./tui": "./dist/tui.js",
     },
@@ -1123,10 +1125,8 @@ test("archive contract check rejects missing exports, missing assets, unresolved
       ["package/package.json", validManifest],
       ["package/src/index.ts", "export default {};"],
       ["package/src/rpc.ts", "export const DirectorateRpc = {};"],
-      [
-        "package/dist/gui-experimental.cjs",
-        'require("@opencode/plugin/gui");require("@opencode/plugin/rpc");require("effect");',
-      ],
+      ["package/dist/gui/plugin.toml", 'id = "directorate"'],
+      ["package/dist/gui/init.js", 'require("@opencode/plugin");'],
       [
         "package/dist/tui.js",
         'import "effect";\nimport "@opencode/plugin/rpc";\nexport default {};',

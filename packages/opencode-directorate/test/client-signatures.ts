@@ -51,9 +51,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { loadDesktopBundle } from "./gui-bundle.ts";
 import tui from "${name}/tui";
-/** @typedef {typeof import("${name}/gui-experimental")} DesktopModule */
 const guiBundle = new URL(import.meta.resolve("${name}/gui-experimental"));
-const gui = await loadDesktopBundle(await readFile(guiBundle, "utf-8"));
+const gui = await loadDesktopBundle(await readFile(new URL("./init.js",guiBundle), "utf-8"));
 assert.equal(typeof tui.setup, "function");
 assert.equal(typeof gui.setup, "function");
 console.log("artifact client bundle entrypoints verified");

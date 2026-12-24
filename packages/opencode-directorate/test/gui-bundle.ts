@@ -3,18 +3,30 @@ import { runInThisContext } from "node:vm";
 
 import { Schema, Predicate } from "effect";
 
-interface DesktopModule<Context> {
-  exports: { default?: { setup: (ctx: Context) => void } };
+export interface DesktopBundleContext {
+  readonly AddCommand: (command: {
+    readonly id: string;
+    readonly run: () => Promise<void>;
+    readonly slash?: { readonly name: string };
+  }) => void;
+  readonly Disposing: {
+    readonly Connect: (stop: () => void) => void;
+  };
+  readonly GetService?: (name: never) => object;
+}
+
+interface DesktopModule {
+  exports: { setup: ((ctx: DesktopBundleContext) => void) | undefined };
 }
 
 /** The CommonJS loader shared by the packed entry check and the Desktop driver. */
-export const loadDesktopBundle = async <Context>(
+export const loadDesktopBundle = async (
   source: string
-): Promise<NonNullable<DesktopModule<Context>["exports"]["default"]>> => {
+): Promise<{ readonly setup: (ctx: DesktopBundleContext) => void }> => {
   const modules = {
-    "@opencode/plugin/gui": await import("@opencode/plugin/gui"),
-    "@opencode/plugin/rpc": await import("@opencode/plugin/rpc"),
-    effect: await import("effect"),
+    "@opencode/plugin": {
+      defineWindow: (setup: (ctx: DesktopBundleContext) => void) => ({ setup }),
+    },
   };
 
   const require = (id: string) => {
@@ -27,8 +39,8 @@ export const loadDesktopBundle = async <Context>(
     return entry[1];
   };
 
-  const module: DesktopModule<Context> = {
-    exports: {},
+  const module: DesktopModule = {
+    exports: { setup: undefined },
   };
 
   const evaluate: unknown = runInThisContext(
@@ -50,11 +62,11 @@ export const loadDesktopBundle = async <Context>(
   );
   evaluate(module.exports, require, module);
 
-  const plugin = module.exports.default;
+  const plugin = module.exports;
   assert.ok(
     Predicate.isFunction(plugin?.setup),
     "the GUI bundle provides a plugin setup"
   );
 
-  return plugin;
+  return await Promise.resolve({ setup: plugin.setup });
 };

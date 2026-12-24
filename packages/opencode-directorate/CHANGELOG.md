@@ -1,5 +1,29 @@
 # @rc312/opencode-directorate
 
+## 0.5.4
+
+### Patch Changes
+
+- Update the required OpenCode host, plugin API, and schema to 2.6.7. Target Desktop plugin contract 1.23. Effect remains pinned to 4.1.0.
+
+## 0.5.3
+
+### Patch Changes
+
+- Update the required OpenCode host, plugin API, and schema to 2.6.6. Effect remains pinned to 4.1.0.
+
+## 0.5.2
+
+### Patch Changes
+
+- Update the required OpenCode host, plugin API, and schema to 2.6.4. Effect remains pinned to 4.1.0.
+
+## 0.5.1
+
+### Patch Changes
+
+- Update the required OpenCode host and plugin API to 2.6.1. Migrate Desktop settings to the new window plugin API. Effect remains pinned to 4.1.0.
+
 ## 0.5.0
 
 ### Minor Changes

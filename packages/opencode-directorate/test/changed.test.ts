@@ -563,7 +563,7 @@ test("affected machine, codec, graph and compatibility checks have runnable hint
 });
 
 test("a changed GUI bundle selects its consumers even if removed", () => {
-  const file = "dist/gui-experimental.cjs";
+  const file = "dist/gui/init.js";
   const { reason, tests } = pick(file);
 
   assert.ok(tests.includes("test/package-contract.test.ts"));
@@ -582,7 +582,8 @@ test("changed tests rebuild the GUI for its consumers and source inputs", () => 
     "test/package-contract.test.ts",
     "test/plugin-settings.test.ts",
     "src/gui.ts",
-    "src/settings/configure-client.ts",
+    "gui/plugin.toml",
+    "src/settings/rpc.ts",
     "vite.config.ts",
     "package.json",
   ]) {
@@ -590,9 +591,7 @@ test("changed tests rebuild the GUI for its consumers and source inputs", () => 
   }
 
   assert.ok(
-    needsGuiBuild(new Set(["src/settings/configure-client.ts"]), [
-      "test/surface.test.ts",
-    ])
+    needsGuiBuild(new Set(["src/settings/rpc.ts"]), ["test/surface.test.ts"])
   );
   assert.ok(!needsGuiBuild(new Set(), []));
   const leaf = "test/pure-seal/repo-path.ts";
@@ -671,8 +670,9 @@ test("Git changes include committed, staged, unstaged, deleted and nonignored ne
   rmSync(path.join(pkg, "deleted.ts"));
 
   writeFileSync(path.join(pkg, "dist", "ignored.cjs"), "");
-  writeFileSync(path.join(pkg, "dist", "gui-experimental.cjs"), "");
-  git("add", "--force", "packages/directorate/dist/gui-experimental.cjs");
+  mkdirSync(path.join(pkg, "dist", "gui"));
+  writeFileSync(path.join(pkg, "dist", "gui", "init.js"), "");
+  git("add", "--force", "packages/directorate/dist/gui/init.js");
 
   assert.equal(defaultRef(pkg), base);
   assert.deepEqual(
@@ -681,7 +681,7 @@ test("Git changes include committed, staged, unstaged, deleted and nonignored ne
       "../../bun.lock",
       "commit.ts",
       "deleted.ts",
-      "dist/gui-experimental.cjs",
+      "dist/gui/init.js",
       "new\nfile.ts",
       "staged.ts",
     ])
