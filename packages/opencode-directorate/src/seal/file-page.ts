@@ -88,14 +88,14 @@ export const readLines = Effect.fn("Directorate.readLines")(function* readLines(
   seal: Seal,
   path: string,
   side: Side,
-  start = 1,
+  start?: number,
   end?: number
 ) {
   const r = yield* readable(seal, path, side);
   const all = linesOf(r.content);
-  const first = Math.max(1, start);
+  const first = Math.max(1, start ?? 1);
   const { cut, last, out } = readBodyPage(all, first, end);
-  const src = readSourceLabel(seal, path, side, Boolean(r.live));
+  const src = readSourceLabel(seal, path, side, r.live);
 
   return `${path}:${first}-${last} of ${all.length} · ${src}\n${out.join("\n")}${cut}${last < all.length ? `\n… ${all.length - last} more lines (pass start: ${last + 1})` : ""}`;
 });

@@ -1,5 +1,5 @@
 import { Agent, Skill } from "@opencode/plugin/effect";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { Predicate, Effect, FileSystem, Path, Schema } from "effect";
 import { Yaml } from "effect/encoding";
 
 import { AgentIdSchema } from "#agents/agent.ts";
@@ -25,8 +25,9 @@ export class BundledFileInvalid extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("BundledFileInvalid", { cause: Schema.Defect(), path: Schema.String }) {
   override get message() {
-    const reason =
-      this.cause instanceof Error ? this.cause.message : String(this.cause);
+    const reason = Predicate.isError(this.cause)
+      ? this.cause.message
+      : String(this.cause);
 
     return `Invalid bundled file ${this.path}: ${reason}`;
   }
@@ -46,10 +47,9 @@ export const parseMarkdown = Effect.fnUntraced(function* parseMarkdown(
     return yield* invalid(path)("missing YAML frontmatter");
   }
 
-  const data = yield* Effect.try({
-    catch: invalid(path),
-    try: () => Yaml.parse(yaml),
-  });
+  const data = yield* Effect.fromResult(Yaml.parse(yaml)).pipe(
+    Effect.mapError(invalid(path))
+  );
 
   return { content: text.slice(match[0].length).trim(), data, path };
 });

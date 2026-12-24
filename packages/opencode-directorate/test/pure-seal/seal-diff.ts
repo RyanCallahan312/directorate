@@ -16,8 +16,10 @@ const decodeRaw = Schema.decodeSync(RawDiff);
 const digest = (...parts: string[]) =>
   new Bun.CryptoHasher("sha256").update(parts.join("\0")).digest("hex");
 
-const regionsOf = ({ files, text }: ReturnType<typeof assemble>) =>
-  runPromise(buildRegions(files, text).pipe(Effect.provide(NodeCrypto.layer)));
+const regionsOf = async ({ files, text }: ReturnType<typeof assemble>) =>
+  await runPromise(
+    buildRegions(files, text).pipe(Effect.provide(NodeCrypto.layer))
+  );
 
 test("raw records keep literal paths and take sections in order regardless of printed names", () => {
   const typechange = [
@@ -144,14 +146,14 @@ test("region keys omit hunk index IDs, isolate section headers, and hash the ful
     },
   ];
 
-  const regions = (index: string, mode: string, body: string) => {
+  const regions = async (index: string, mode: string, body: string) => {
     const assembled = assemble(patches(index, mode, body));
     assert.deepEqual(
       assembled.files.map((f) => f.entry.status),
       ["modified", "mode"]
     );
 
-    return regionsOf(assembled);
+    return await regionsOf(assembled);
   };
 
   const base = await regions("index old..new", "100644", "+body");

@@ -3,7 +3,8 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import type { Plugin } from "@opencode/plugin/effect";
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { fromPartial } from "@total-typescript/shoehorn";
+import { Struct, Deferred, Effect, Fiber, Layer } from "effect";
 
 import { Dispatch } from "../../src/dispatch/run.ts";
 import {
@@ -57,31 +58,35 @@ test("re-check: carries an Auditor question the earlier review never answered", 
     startedAt: T0,
   } as const;
 
-  const prior = Seal.make({
-    ...regions(sealed, () => ({ ownerRead: true, readBy: ["owner"] })),
-    children: [
-      new Dispatch({ ...run1, status: "failed" }),
-      new Dispatch({
-        ...run1,
-        call: CallIdSchema.make("a2"),
-        status: "failed",
-      }),
-      new Dispatch({
-        ...run1,
-        call: CallIdSchema.make("s1"),
-        prompt: "seal: x\nquestion: still running",
-        status: "running",
-      }),
-      new Dispatch({
-        ...run1,
-        agent: "directorate_compliance",
-        call: CallIdSchema.make("c1"),
-        prompt: "seal: x\nentries: [F9]",
-        status: "failed",
-      }),
-    ],
-    reportedAt: T0,
-  });
+  const prior = Seal.make(
+    Struct.assign(
+      regions(sealed, () => ({ ownerRead: true, readBy: ["owner"] })),
+      {
+        children: [
+          new Dispatch({ ...run1, status: "failed" }),
+          new Dispatch({
+            ...run1,
+            call: CallIdSchema.make("a2"),
+            status: "failed",
+          }),
+          new Dispatch({
+            ...run1,
+            call: CallIdSchema.make("s1"),
+            prompt: "seal: x\nquestion: still running",
+            status: "running",
+          }),
+          new Dispatch({
+            ...run1,
+            agent: "directorate_compliance",
+            call: CallIdSchema.make("c1"),
+            prompt: "seal: x\nentries: [F9]",
+            status: "failed",
+          }),
+        ],
+        reportedAt: T0,
+      }
+    )
+  );
 
   const r = await run(
     recheckSeal({
@@ -125,12 +130,14 @@ test("re-check: identical chunks carry only their own read receipts", async () =
   const sealed = await local(dir);
   assert.equal(sealed.regions.length, 3);
 
-  const prior = Seal.make({
-    ...regions(sealed, (_, i) =>
-      i < 2 ? { ownerRead: true, readBy: ["owner"] } : {}
-    ),
-    reportedAt: T0,
-  });
+  const prior = Seal.make(
+    Struct.assign(
+      regions(sealed, (_, i) =>
+        i < 2 ? { ownerRead: true, readBy: ["owner"] } : {}
+      ),
+      { reportedAt: T0 }
+    )
+  );
 
   const next = await run(
     recheckSeal({
@@ -197,10 +204,12 @@ test("re-check: keeps the base and unchanged reads, carries verified findings an
     ],
   });
 
-  const prior = Seal.make({
-    ...regions(sealed, () => ({ ownerRead: true, readBy: ["owner"] })),
-    reportedAt: T0,
-  });
+  const prior = Seal.make(
+    Struct.assign(
+      regions(sealed, () => ({ ownerRead: true, readBy: ["owner"] })),
+      { reportedAt: T0 }
+    )
+  );
 
   await run(
     RecordCommit.pipe(
@@ -237,11 +246,11 @@ test("re-check: keeps the base and unchanged reads, carries verified findings an
   assert.deepEqual(r.files, ["src/math.ts"]);
   const byFile = (f: string) => r.seal.regions.filter((x) => x.file === f);
   assert.ok(
-    byFile("src/other.ts").every((x) => x.ownerRead),
+    byFile("src/other.ts").every((x) => x.ownerRead !== undefined),
     "unchanged regions keep their reads"
   );
   assert.ok(
-    byFile("src/math.ts").every((x) => !x.ownerRead),
+    byFile("src/math.ts").every((x) => !(x.ownerRead === true)),
     "changed regions are read again"
   );
 
@@ -303,7 +312,7 @@ test("re-check: reopens a confirmed finding whose verdict cites an installed dep
     notes: [],
   });
 
-  const prior = Seal.make({ ...sealed, reportedAt: T0 });
+  const prior = Seal.make(Struct.assign(sealed, { reportedAt: T0 }));
   await run(
     RecordCommit.pipe(
       Effect.flatMap((st) =>
@@ -374,22 +383,26 @@ test("closing a reported seal keeps the record of a review its Liaison started w
   const removed = Deferred.makeUnsafe<true>();
 
   // SAFETY: SessionMarkers' reads and close touch only instruction entries and interrupts.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     location: { directory: "/test" },
     session: {
       get: () => Effect.undefined,
       instructions: {
         entry: {
           list: ({ sessionID }: { sessionID: string }) =>
-            Effect.sync(() =>
-              [...(recorded.get(sessionID) ?? [])].map(([key, value]) => ({
+            Effect.sync(() => {
+              const recordedItems = recorded.get(sessionID) ?? [];
+
+              return [...recordedItems].map(([key, value]) => ({
                 key,
                 value,
-              }))
-            ),
+              }));
+            }),
           put: (e: { key: string; sessionID: string; value: string }) =>
             Effect.sync(() => {
-              const map = recorded.get(e.sessionID) ?? new Map();
+              const map =
+                recorded.get(e.sessionID) ?? new Map<string, string>();
+
               recorded.set(e.sessionID, map.set(e.key, e.value));
             }),
           remove: (e: { key: string; sessionID: string }) =>

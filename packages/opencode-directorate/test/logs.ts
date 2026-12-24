@@ -14,7 +14,9 @@ export { runPromise, runPromiseExit } from "./memory-log.ts";
 /** Returns an AbortSignal aborted when the current Bun test finishes. */
 export const testSignal = (): AbortSignal => {
   const controller = new AbortController();
-  onTestFinished(() => controller.abort());
+  onTestFinished(() => {
+    controller.abort();
+  });
 
   return controller.signal;
 };
@@ -34,7 +36,7 @@ let seen = inspectionDeadLetters();
  * dropped an event, unless the test declared a dead letter on purpose; and the test left nothing in the plugin's
  * process-wide tables that the next test would see (`verifyGlobals`).
  */
-const verifyRecordedLogs = () => {
+const verifyRecordedLogs = async () => {
   const deadLetters = inspectionDeadLetters();
   const dropped = deadLetters - seen;
   seen = deadLetters;
@@ -47,14 +49,15 @@ const verifyRecordedLogs = () => {
 
   expected = [];
 
-  return runChecks(
-    () =>
+  await runChecks(
+    () => {
       assert.ok(
         dropped === 0 ||
           patterns.some((pattern) => pattern.source.includes("dead letter")),
         `the test's actors dropped ${dropped} events (dead letters)`
-      ),
-    () =>
+      );
+    },
+    () => {
       assert.deepEqual(
         {
           missing: patterns
@@ -66,9 +69,11 @@ const verifyRecordedLogs = () => {
         },
         { missing: [], unexpected: [] },
         "the test logged a warning it did not expect, or not one it expected"
-      )
+      );
+    }
   );
 };
 
-export const verifyLogs = () =>
-  runChecks(verifyRecordedLogs, verifyGlobals, verifyRecordedLogs);
+export const verifyLogs = async () => {
+  await runChecks(verifyRecordedLogs, verifyGlobals, verifyRecordedLogs);
+};

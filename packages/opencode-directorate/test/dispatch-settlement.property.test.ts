@@ -6,6 +6,7 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import {
+  Schema,
   Data,
   DateTime,
   Effect,
@@ -151,8 +152,8 @@ const show = (row: Row | undefined) =>
   row
     ? [
         row.status,
-        row.session && `@${row.session}`,
-        row.inbox && `inbox=${row.inbox}`,
+        row.session !== undefined && row.session !== "" && `@${row.session}`,
+        row.inbox !== undefined && row.inbox !== "" && `inbox=${row.inbox}`,
         row.delivered && "delivered",
       ]
         .filter(Boolean)
@@ -474,6 +475,8 @@ const judge = Effect.fnUntraced(function* judged(
   }
 
   world.rows = post;
+
+  return yield* Effect.undefined;
 });
 
 interface World {
@@ -495,6 +498,8 @@ const launch = Effect.fnUntraced(function* launched(
 ) {
   const { followUp, prompt } = CALLS[call];
 
+  const sessionIDFields = followUp ? { sessionID: SESSION.A } : {};
+
   const event = {
     agent: "directorate_liaison",
     id: call,
@@ -502,7 +507,7 @@ const launch = Effect.fnUntraced(function* launched(
       agent: "directorate_auditor",
       description: "probe",
       prompt,
-      ...(followUp && { sessionID: SESSION.A }),
+      ...sessionIDFields,
     },
     sessionID: LEAD,
     tool: "subagent",
@@ -708,28 +713,30 @@ const applyLive = (world: World, cmd: HostStep) =>
   });
 
 /** What the plugin heard about the follow-up's own prompt, now that the step was applied and checked. */
-const noteHeard = (model: Model, cmd: HostStep, pre: Rows) =>
-  Match.value(cmd).pipe(
-    Match.tag("InboxMove", ({ action, item, told }) => {
-      if (!told || item !== "followUp") {
-        return;
-      }
+const noteHeard = (model: Model, cmd: HostStep, pre: Rows) => {
+  if (!Schema.is(InboxMove)(cmd)) {
+    return;
+  }
 
-      if (action === "Enqueue" && pre.has("c2")) {
-        model.enqueuedKnown = true;
-      }
+  const { action, item, told } = cmd;
 
-      if (
-        action === "Deliver" &&
-        model.enqueuedKnown &&
-        !model.deliveredKnown &&
-        isOutstanding(pre.get("c2"))
-      ) {
-        model.deliveredKnown = true;
-      }
-    }),
-    Match.orElse(() => {})
-  );
+  if (!told || item !== "followUp") {
+    return;
+  }
+
+  if (action === "Enqueue" && pre.has("c2")) {
+    model.enqueuedKnown = true;
+  }
+
+  if (
+    action === "Deliver" &&
+    model.enqueuedKnown &&
+    !model.deliveredKnown &&
+    isOutstanding(pre.get("c2"))
+  ) {
+    model.deliveredKnown = true;
+  }
+};
 
 /** Runs one live step: applies it, then checks every saved run against what its evidence allows. */
 const liveStep = Effect.fnUntraced(function* step(
@@ -783,7 +790,7 @@ const hostStep = (world: World, generated: Generated, label: string) =>
 
         yield* liveStep(world, cmd, label);
       }),
-    { discard: true }
+    { concurrency: 1, discard: true }
   );
 
 /** Launches and claims are checked like every other step: they create or link only their own call's run. */
@@ -812,7 +819,10 @@ const setupStep = Effect.fnUntraced(function* setup(
       const call = FRESH[session];
       const row = pre.get(call);
 
-      if (row?.status === "launching" && !row.session) {
+      if (
+        row?.status === "launching" &&
+        !(row.session !== undefined && row.session !== "")
+      ) {
         expectation[call] = [
           { ...row, session: SESSION[session], status: "running" },
         ];
@@ -869,7 +879,7 @@ const runStep = (world: World, step: TraceStep, label: string) =>
 
               return hostStep(world, command, `${label}.${index + 1}`);
             }),
-          { discard: true }
+          { concurrency: 1, discard: true }
         ),
       Reload: () => reloadStep(world, label),
       Resume: live,
@@ -967,11 +977,11 @@ const runScenario = (scenario: Scenario) =>
 const SEED = process.env["DIRECTORATE_DISPATCH_SEED"] ?? 20_261_127;
 const RUNS = 600;
 
-const parseShard = () => {
+const parseShard = (): { part: number; total: number } | undefined => {
   const raw = process.env["DIRECTORATE_DISPATCH_SHARD"];
 
   if (raw === undefined) {
-    return;
+    return undefined;
   }
 
   const match = /^(?<part>\d+)\/(?<total>\d+)$/u.exec(raw);
@@ -1001,7 +1011,7 @@ const dispatchShard = parseShard();
 test(
   "generated traces: every saved run changes only with evidence that belongs to it, and settles once it has that evidence",
   { timeout: 120_000 },
-  () => {
+  (): Promise<void> | undefined => {
     const signal = testSignal();
 
     const runs =
@@ -1011,7 +1021,7 @@ test(
           Number(dispatchShard.part < RUNS % dispatchShard.total);
 
     if (runs === 0) {
-      return;
+      return undefined;
     }
 
     // Partition the run budget, leaving every evaluation (including shrinks) to the runner.
@@ -1036,8 +1046,8 @@ test(
 const statuses = (rows: Rows) =>
   Object.fromEntries(CALL_NAMES.map((call) => [call, show(rows.get(call))]));
 
-test("the in-memory filesystem rejects a second exclusive create without overwriting", () =>
-  runPromise(
+test("the in-memory filesystem rejects a second exclusive create without overwriting", async () => {
+  await runPromise(
     Effect.gen(function* exclusiveCreate() {
       const fs = yield* FileSystem.FileSystem;
       const file = "/mem/claim";
@@ -1050,20 +1060,22 @@ test("the in-memory filesystem rejects a second exclusive create without overwri
       assert.match(failure.message, /^AlreadyExists:/u);
       assert.equal(yield* fs.readFileString(file), "original");
     }).pipe(Effect.provide(memoryFileSystemLayer))
-  ));
+  );
+});
 
-test("the in-memory filesystem fails a missing-file read", () =>
-  runPromise(
+test("the in-memory filesystem fails a missing-file read", async () => {
+  await runPromise(
     Effect.gen(function* missingRead() {
       const fs = yield* FileSystem.FileSystem;
       const failure = yield* Effect.flip(fs.readFileString("/mem/missing"));
 
       assert.match(failure.message, /^NotFound:/u);
     }).pipe(Effect.provide(memoryFileSystemLayer))
-  ));
+  );
+});
 
-test("a stale completion leaves a queued follow-up alone, even in the same millisecond; its own delivered execution settles it", () =>
-  runPromise(
+test("a stale completion leaves a queued follow-up alone, even in the same millisecond; its own delivered execution settles it", async () => {
+  await runPromise(
     Effect.gen(function* stale() {
       const queuedThenStale = [
         EnqueueStep.make({}),
@@ -1098,10 +1110,11 @@ test("a stale completion leaves a queued follow-up alone, even in the same milli
         c3: "running @ses_b",
       });
     })
-  ));
+  );
+});
 
-test("one execution settles every input it drained: the run in progress and the follow-up delivered into it", () =>
-  runPromise(
+test("one execution settles every input it drained: the run in progress and the follow-up delivered into it", async () => {
+  await runPromise(
     Effect.gen(function* drained() {
       const { rows } = yield* runScenario({
         after: [
@@ -1118,10 +1131,11 @@ test("one execution settles every input it drained: the run in progress and the 
         c3: "running @ses_b",
       });
     })
-  ));
+  );
+});
 
-test("a look at the host settles a fresh run whose end the plugin missed, but never the follow-up sharing its session", () =>
-  runPromise(
+test("a look at the host settles a fresh run whose end the plugin missed, but never the follow-up sharing its session", async () => {
+  await runPromise(
     Effect.gen(function* missedThenLooked() {
       // The child works a millisecond, and the plugin misses its end.
       const missedTurn = [
@@ -1159,4 +1173,5 @@ test("a look at the host settles a fresh run whose end the plugin missed, but ne
         c3: "running @ses_b",
       });
     })
-  ));
+  );
+});

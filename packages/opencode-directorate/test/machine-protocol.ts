@@ -31,7 +31,7 @@ export const hold = Effect.gen(function* hold() {
       Effect.asVoid
     ),
   };
-});
+}).pipe(Effect.withSpan("Directorate.hold"));
 
 interface ReplyKey {
   readonly channel: number;
@@ -71,13 +71,13 @@ export const protocolTrace = () => {
     });
 
   const until = <A extends Event>(is: (event: Event) => event is A) =>
-    Effect.callback<A>((resume) => {
+    Effect.callback<A>((resume): Effect.Effect<void> | undefined => {
       const found = events.find(is);
 
       if (found !== undefined) {
         resume(Effect.succeed(found));
 
-        return;
+        return undefined;
       }
 
       const receive = (event: Event) => {
@@ -138,7 +138,8 @@ export const recordMailroom = (
               channel: number,
               id,
               kind: "open",
-              waiting: () => (reply.resumes?.length ?? 0) > 0,
+              waiting: () =>
+                reply.resumes !== undefined && reply.resumes.length > 0,
             })
           )
         ),
@@ -247,10 +248,10 @@ export const expectInterrupt = (exit: Exit.Exit<unknown, unknown>) => {
   );
 };
 
-export const runProtocol = <A, E>(
+export const runProtocol = async <A, E>(
   body: Effect.Effect<A, E, Scope.Scope | Path>
 ) =>
-  runPromise(
+  await runPromise(
     body.pipe(
       Effect.scoped,
       Effect.provide(Layer.merge(TestClock.layer(), NodePath.layer))

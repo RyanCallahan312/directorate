@@ -86,13 +86,13 @@ const DEAD_PID = 2 ** 22 + 1;
 /** A Records instance over `fs`, separate from the platform's own. */
 const recordsWith = (files: FileSystem.FileSystem) =>
   recordFixture.pipe(
-    Effect.provide(Layer.fresh(Records.layer)),
+    Effect.provide(Layer.fresh(Records.services)),
     Effect.provideService(FileSystem.FileSystem, files)
   );
 
 const discoveryWith = (files: FileSystem.FileSystem) =>
   RecordDiscovery.pipe(
-    Effect.provide(Layer.fresh(Records.layer)),
+    Effect.provide(Layer.fresh(Records.services)),
     Effect.provideService(FileSystem.FileSystem, files)
   );
 
@@ -420,7 +420,7 @@ test(
 
           return { entries, gen, list };
         }).pipe(
-          Effect.provide(Layer.fresh(Records.layer)),
+          Effect.provide(Layer.fresh(Records.services)),
           Effect.provideService(
             FileSystem.FileSystem,
             FileSystem.FileSystem.of({
@@ -820,7 +820,9 @@ test(
     assert.equal(yield* readText(join(review, "ledger.json")), oldLedger);
 
     const kept = yield* withPlatform(
-      Records.use((st) => Effect.all([st.load(ID), st.loadLedger(ID)]))
+      Records.use((st) =>
+        Effect.all([st.load(ID), st.loadLedger(ID)], { concurrency: 1 })
+      )
     );
 
     assert.equal(kept[0].gen, 1);

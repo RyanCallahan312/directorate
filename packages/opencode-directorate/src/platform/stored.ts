@@ -16,7 +16,9 @@ export const parseJsonObject = Schema.decodeUnknownOption(
 export const EpochMillis = Schema.Finite.pipe(Schema.brand("EpochMillis"));
 
 export const currentEpochMillis = Clock.currentTimeMillis.pipe(
-  Effect.map(EpochMillis.make)
+  Effect.map((value: Parameters<typeof EpochMillis.make>[0]) =>
+    EpochMillis.make(value)
+  )
 );
 
 export const sortedFields = <const Fields extends Schema.Struct.Fields>(

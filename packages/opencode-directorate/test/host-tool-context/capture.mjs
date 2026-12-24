@@ -41,7 +41,7 @@ import { Project } from "@opencode/schema/project";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Node } from "@opencode/util/effect/app-node";
 import { LayerNode } from "@opencode/util/effect/layer-node";
-import { Effect, Exit, Fiber, Layer, Logger, Stream } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Logger, Stream } from "effect";
 
 import {
   commandWitness,
@@ -82,6 +82,20 @@ const offline = [
   WorktreeStrategies,
 ];
 
+const witnessSession = SessionStore.Service.pipe(
+  Effect.map((store) => ({
+    context: store.context,
+    get: (id) =>
+      store.get(id).pipe(
+        Effect.tap((info) =>
+          Effect.sync(() => {
+            assert.ok(info);
+          })
+        )
+      ),
+  }))
+);
+
 const runtime = LayerNode.compile(
   LayerNode.group([
     Plugin.node,
@@ -121,20 +135,9 @@ const runtime = LayerNode.compile(
       Session.node.replace(
         Node.makeGlobalNode({
           service: Session.Service,
-          layer: Layer.effect(
-            Session.Service,
-            SessionStore.Service.pipe(
-              Effect.map((store) => ({
-                context: store.context,
-                get: (id) =>
-                  store.get(id).pipe(
-                    Effect.tap((info) =>
-                      Effect.sync(() => {
-                        assert.ok(info);
-                      })
-                    )
-                  ),
-              }))
+          layer: Layer.effectContext(
+            witnessSession.pipe(
+              Effect.map((session) => Context.make(Session.Service, session))
             )
           ),
           deps: [SessionStore.node],

@@ -86,6 +86,8 @@ export const retentionOf = Effect.fnUntraced(function* retentionOf(
           }
 
           yield* removeIfWritesAreOld(id, cutoff);
+
+          return yield* Effect.undefined;
         }).pipe(ignore(`evicting aged seal ${id}`, "Warn"));
       }),
       { concurrency: IO_CONCURRENCY, discard: true }

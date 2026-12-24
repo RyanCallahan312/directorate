@@ -47,8 +47,8 @@ const HEARTBEAT_MS = 15_000;
 
 type Snapshot = SnapshotFrom<typeof holdingMachine>;
 
-test("routing: releasing during placement vacates a late grant before stopping", () =>
-  runPromise(
+test("routing: releasing during placement vacates a late grant before stopping", async () => {
+  await runPromise(
     Effect.gen(function* releaseWhilePlacing() {
       const witness = coverage(holdingMachine);
       const placement = yield* Deferred.make<Placed>();
@@ -62,13 +62,18 @@ test("routing: releasing during placement vacates a late grant before stopping",
 
       const machine = holdingMachine.provide({
         actions: {
-          lose: () => Effect.die("release must not signal lease loss"),
+          lose: () =>
+            Effect.sync(() => {
+              throw new Error("release must not signal lease loss");
+            }),
         },
         actors: {
           beat: createEffectLogic({
-            effect: Effect.die(
-              "a late grant must be vacated before any heartbeat"
-            ),
+            effect: Effect.sync(() => {
+              throw new Error(
+                "a late grant must be vacated before any heartbeat"
+              );
+            }),
             schemas: { input: LeaseInputSchema, output: BeatOutputSchema },
           }),
           place: createEffectLogic({
@@ -100,7 +105,8 @@ test("routing: releasing during placement vacates a late grant before stopping",
       trace.assertNoRejections();
       witness.assertComplete();
     }).pipe(Effect.scoped)
-  ));
+  );
+});
 
 const server = (root: string) =>
   Effect.service(ServerLease).pipe(
@@ -150,12 +156,16 @@ test("routing: real lease placement, heartbeat, final release, loss and refused 
       const file = paths.join(normal, LEASE_FILE);
       const letters: EventRejection[] = [];
       const listeners: (() => void)[] = [];
-      const { transition } = holdingMachine;
+
+      const transition: (
+        ...args: Parameters<typeof holdingMachine.transition>
+      ) => [Snapshot, unknown[]] =
+        holdingMachine.transition.bind(holdingMachine);
 
       // Observe the real private Placed completion without replacing its desk or constructing a result.
       const spy = spyOn(holdingMachine, "transition").mockImplementation(
         (...args: Parameters<typeof transition>) => {
-          const result = transition.apply(holdingMachine, args);
+          const result = transition(...args);
           const [before, event, scope] = args;
           const [after, effects] = result;
           const trace = traces.get(before.context.root);
@@ -165,11 +175,13 @@ test("routing: real lease placement, heartbeat, final release, loss and refused 
               trace.push(before);
 
               if (scope) {
-                const subscription = scope.system.onRejectedEvent((letter) =>
-                  letters.push(letter)
-                );
+                const subscription = scope.system.onRejectedEvent((letter) => {
+                  letters.push(letter);
+                });
 
-                listeners.push(() => subscription.unsubscribe());
+                listeners.push(() => {
+                  subscription.unsubscribe();
+                });
               }
             }
 

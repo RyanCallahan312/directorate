@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Option, Struct, Schema } from "effect";
 
 import { Actor } from "#agents/agent.ts";
 import { Time } from "#platform/stored.ts";
@@ -100,7 +100,9 @@ export class RiskCard extends Schema.Class<
   get rootCauseKey() {
     const text = this.rootCause?.trim().toLowerCase().replaceAll(/\s+/gu, " ");
 
-    return text || undefined;
+    return Option.getOrUndefined(
+      Option.filter(Option.fromNullishOr(text), (value) => value !== "")
+    );
   }
 }
 
@@ -270,20 +272,27 @@ export class Entry extends Schema.Class<
       ?.of;
   }
 
-  reopenVerification(reason: string) {
-    return new Entry({
-      ...this,
-      history: [...(this.history ?? []), ...this.verdicts],
-      severity: this.activeSeverity,
-      staleReason: reason,
-      status: "open",
-      verdicts: [],
-    });
+  reopenVerification(this: Entry, reason: string) {
+    const historyItems = this.history ?? [];
+
+    return new Entry(
+      Struct.assign(this, {
+        history: [...historyItems, ...this.verdicts],
+        severity: this.activeSeverity,
+        staleReason: reason,
+        status: "open",
+        verdicts: [],
+      } as const)
+    );
   }
 
-  decided(verdict: Verdict, anchored?: Pick<Entry, "anchor" | "quote">) {
+  decided(
+    this: Entry,
+    verdict: Verdict,
+    anchored?: Pick<Entry, "anchor" | "quote">
+  ) {
     return new Entry({
-      ...this,
+      ...Struct.assign({}, this),
       ...anchored,
       staleReason: undefined,
       status: verdict.verdict,
@@ -291,12 +300,13 @@ export class Entry extends Schema.Class<
     });
   }
 
-  carriedAs(id: EntryId, status: CarriedStatus) {
-    return new Entry({
-      ...this,
-      carried: Carried.make({ id: this.id, status }),
-      id,
-    });
+  carriedAs(this: Entry, id: EntryId, status: CarriedStatus) {
+    return new Entry(
+      Struct.assign(this, {
+        carried: Carried.make({ id: this.id, status }),
+        id,
+      })
+    );
   }
 }
 
@@ -330,7 +340,7 @@ const followDuplicateRoot = (
   entry: Entry | undefined,
   followed: Set<EntryId>
 ): Entry | undefined => {
-  if (!entry?.isDuplicate) {
+  if (!(entry?.isDuplicate === true)) {
     return entry;
   }
 
@@ -413,16 +423,18 @@ export class Ledger extends Schema.Class<
     };
   }
 
-  filed(entry: Entry) {
-    return new Ledger({ ...this, entries: [...this.entries, entry] });
+  filed(this: Ledger, entry: Entry) {
+    return new Ledger(
+      Struct.assign(this, { entries: [...this.entries, entry] })
+    );
   }
 
-  noted(note: Note) {
-    return new Ledger({ ...this, notes: [...this.notes, note] });
+  noted(this: Ledger, note: Note) {
+    return new Ledger(Struct.assign(this, { notes: [...this.notes, note] }));
   }
 
-  withEntries(entries: readonly Entry[]) {
-    return new Ledger({ ...this, entries });
+  withEntries(this: Ledger, entries: readonly Entry[]) {
+    return new Ledger(Struct.assign(this, { entries }));
   }
 }
 

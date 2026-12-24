@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import { isStringLiteralLikeNode } from "typescript/ast/is";
-import type { Project } from "typescript/async";
+import { isStringLiteralLikeNode } from "tsrs/ast/is";
+import type { Project } from "tsrs/async";
 
 import { semanticFiles } from "./arbitraries/project-sources.ts";
 import { resolvedEdges } from "./architecture-graph.ts";
 import { isEffectApi, xstateOrigin } from "./port-policy.ts";
 import type { ResolvedCall } from "./port-policy.ts";
-import { unalias, walkResolvedTypes } from "./resolved-types.ts";
+import {
+  standardLibrary,
+  unalias,
+  walkResolvedTypes,
+} from "./resolved-types.ts";
 
 const forbiddenPackage = (file: string) =>
   xstateOrigin(file) ||
@@ -172,8 +176,8 @@ export const clientSignatureViolations = async (
           await Promise.all(
             types
               .filter((type) => !type.isErrorType())
-              .map((type) =>
-                walkResolvedTypes(checker, type, label, {
+              .map(async (type) => {
+                await walkResolvedTypes(checker, type, label, {
                   inspect({ aliasOrigin, origin: source, trail }) {
                     const leak =
                       classify(source) ??
@@ -193,11 +197,11 @@ export const clientSignatureViolations = async (
                     // inspect their generic arguments and local structural instantiations.
                     return (
                       !source.includes("/node_modules/") &&
-                      !source.includes("/lib/lib.")
+                      !standardLibrary(source)
                     );
                   },
-                })
-              )
+                });
+              })
           );
         })
       );

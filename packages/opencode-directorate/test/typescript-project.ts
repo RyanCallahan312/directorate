@@ -2,8 +2,9 @@ import { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import path from "node:path";
 
-import { API } from "typescript/async";
-import type { CreateSnapshotParams, Project, Snapshot } from "typescript/async";
+import { Predicate, Schema } from "effect";
+import { API } from "tsrs/async";
+import type { CreateSnapshotParams, Project, Snapshot } from "tsrs/async";
 
 interface ProjectSnapshot {
   readonly project: Project;
@@ -17,16 +18,18 @@ interface SharedCompiler {
 
 const sharedCompilers = new Map<string, SharedCompiler>();
 
-const compilerChild = (api: API) => {
+const compilerChild = (api: API): ChildProcess | undefined => {
   // The pinned TypeScript API keeps its spawned child on the internal client.
   if (
     "client" in api &&
-    api.client instanceof Object &&
+    Predicate.isObject(api.client) &&
     "process" in api.client &&
-    api.client.process instanceof ChildProcess
+    Schema.is(Schema.instanceOf(ChildProcess))(api.client["process"])
   ) {
-    return api.client.process;
+    return api.client["process"];
   }
+
+  return undefined;
 };
 
 export const disposeSharedProjects = async () => {
@@ -65,7 +68,7 @@ const openProject = async (
   });
 
   try {
-    const project = await snapshot.getConfiguredProject(config);
+    const project = snapshot.getConfiguredProject(config);
 
     if (project === undefined) {
       throw new Error(`TypeScript project not found: ${config}`);
@@ -116,5 +119,5 @@ export const withTypeScriptProject = async <T>(
     return await check(project);
   }
 
-  return useSnapshot(shared.api);
+  return await useSnapshot(shared.api);
 };

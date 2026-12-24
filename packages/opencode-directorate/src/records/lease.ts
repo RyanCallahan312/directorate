@@ -183,7 +183,8 @@ export class ServerLease extends Context.Service<
   ServerLease,
   Effect.Success<typeof make>
 >()("directorate/ServerLease") {
-  static readonly layer = Layer.effect(ServerLease, make);
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 export const stationLease = (lease: ServerLease["Service"]) => ({

@@ -14,8 +14,8 @@ import {
 import { runPromise } from "../logs.ts";
 import { coverage, observe } from "../machine-routing.ts";
 
-test("routing: activation remembers a resume during drain and fences permanently", () =>
-  runPromise(
+test("routing: activation remembers a resume during drain and fences permanently", async () => {
+  await runPromise(
     Effect.gen(function* activationRouting() {
       const witness = coverage(activationMachine);
       const first = yield* Deferred.make<undefined>();
@@ -65,4 +65,5 @@ test("routing: activation remembers a resume during drain and fences permanently
       trace.assertNoRejections();
       witness.assertComplete();
     }).pipe(Effect.scoped)
-  ));
+  );
+});

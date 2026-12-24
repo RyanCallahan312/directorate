@@ -1,7 +1,7 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
+import { Schema, Struct, Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { ReviewObservation } from "../../src/dispatch/dispatch.ts";
@@ -19,10 +19,10 @@ import { fixture } from "./review-fixture.ts";
 
 afterEach(verifyLogs);
 
-test("the Review actor serves commands across normal, drain, and locked without auto-filing", () => {
+test("the Review actor serves commands across normal, drain, and locked without auto-filing", async () => {
   const { id, layer, open } = fixture();
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* reviewWindow() {
       yield* open;
       const door = yield* ReviewDoor;
@@ -67,10 +67,10 @@ test("the Review actor serves commands across normal, drain, and locked without 
   );
 });
 
-test("interrupting a transaction before commit leaves the old pair and the actor serves its next command", () => {
+test("interrupting a transaction before commit leaves the old pair and the actor serves its next command", async () => {
   const { id, layer, open } = fixture();
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* cancellation() {
       const original = yield* open;
       const door = yield* ReviewDoor;
@@ -90,7 +90,9 @@ test("interrupting a transaction before commit leaves the old pair and the actor
       yield* door.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
         Effect.succeed({
           out: undefined,
-          seal: Seal.make({ ...seal, description: "second command" }),
+          seal: Seal.make(
+            Struct.assign(seal, { description: "second command" })
+          ),
         })
       );
       assert.equal((yield* store.load(id)).description, "second command");
@@ -102,17 +104,17 @@ test("interrupting a transaction before commit leaves the old pair and the actor
   );
 });
 
-test("a local Review restores an externally replaced seal before admitting the next command", () => {
+test("a local Review restores an externally replaced seal before admitting the next command", async () => {
   const { id, layer, open } = fixture();
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* restoreExternal() {
       const original = yield* open;
       const revisions = yield* RecordCommit;
       const door = yield* ReviewDoor;
       const writer = BackgroundWrite.make({});
       const description = "replacement with a different persisted version";
-      const seal = Seal.make({ ...original, description });
+      const seal = Seal.make(Struct.assign(original, { description }));
       const owner = original.ownerSession;
       assert.ok(owner);
 
@@ -135,10 +137,10 @@ test("a local Review restores an externally replaced seal before admitting the n
   );
 });
 
-test("competing Review commands fail with ClaimContested before entering the transition", () => {
+test("competing Review commands fail with ClaimContested before entering the transition", async () => {
   const { id, layer, open } = fixture();
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* contest() {
       const first = yield* Layer.build(layer());
       const second = yield* Layer.build(layer());
@@ -151,11 +153,13 @@ test("competing Review commands fail with ClaimContested before entering the tra
 
       const error = yield* ReviewDoor.use((door) =>
         door.mutate(id, writer, () =>
-          Effect.die("contender entered the transition")
+          Effect.sync(() => {
+            throw new Error("contender entered the transition");
+          })
         )
       ).pipe(Effect.provide(second), Effect.flip);
 
-      assert.ok(error instanceof ClaimContested);
+      assert.ok(Schema.is(ClaimContested)(error));
       assert.equal(error.key, reviewClaim(id));
     }).pipe(Effect.scoped)
   );

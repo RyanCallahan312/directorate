@@ -2,7 +2,7 @@
 
 Read this only for Effect AI, CLI, GraphQL, RPC, HTTP API, or OpenAPI. This is a
 retrieval router, not an API reference: verify each module against installed
-4.1.2 source.
+4.2.2 source.
 
 ## Choose
 

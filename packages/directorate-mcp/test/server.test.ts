@@ -64,7 +64,8 @@ const decodeContinuation = Schema.decodeUnknownEffect(
 const continuations = (result: typeof ToolResultSchema.Type) =>
   Effect.forEach(
     result.content[0].text.matchAll(/with (?<json>\{[^}]*\})/gu),
-    (match) => decodeContinuation(match.groups?.["json"])
+    (match) => decodeContinuation(match.groups?.["json"]),
+    { concurrency: 1 }
   );
 
 /** Calls the registered tool through the MCP protocol. */

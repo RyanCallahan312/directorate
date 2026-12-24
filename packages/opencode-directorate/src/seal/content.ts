@@ -86,7 +86,7 @@ const capturedWorktree = Effect.fnUntraced(function* capturedWorktree(
   }
 
   if (seal.sigs && Object.hasOwn(seal.sigs, path)) {
-    return;
+    return yield* Effect.undefined;
   }
 
   return yield* seal.target.fromIndex

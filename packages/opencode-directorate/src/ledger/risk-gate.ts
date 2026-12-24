@@ -101,7 +101,11 @@ export const riskGate = (
   }
 
   const key = card.rootCauseKey;
-  const twin = key ? ledger.entries.find(sameRoot(candidate, key)) : undefined;
+
+  const twin =
+    key !== undefined && key !== ""
+      ? ledger.entries.find(sameRoot(candidate, key))
+      : undefined;
 
   if (twin) {
     return GateDecisionSchema.cases.Merge.make({ of: twin.id });

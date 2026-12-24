@@ -14,7 +14,7 @@ const matchingEnd = (
   quote: readonly string[],
   lines: readonly string[],
   i: number
-) => {
+): number | undefined => {
   let j = i;
   let complete = false;
 
@@ -36,7 +36,7 @@ const matchingEnd = (
       ((k === 0 && line.endsWith(part)) ||
         (k === quote.length - 1 && line.startsWith(part)))
     )) {
-      return;
+      return undefined;
     }
   }
 

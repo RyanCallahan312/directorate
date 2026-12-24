@@ -70,4 +70,4 @@ export const testPath = Effect.gen(function* testPath() {
   );
 
   return `${shimDir}:${fallback}`;
-});
+}).pipe(Effect.withSpan("Directorate.testPath"));

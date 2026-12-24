@@ -13,7 +13,7 @@ class NoteRefused extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("NoteRefused", { message: Schema.String }) {}
 
-export const registerLedgerNote = (tool: DefineLedgerTool) =>
+export const registerLedgerNote = (tool: DefineLedgerTool) => {
   tool({
     description: `Record a coverage limit, an unanswered question (such as an Auditor that failed twice, or a candidate you could not anchor), or an assumption. Limits and unanswered questions render under Outside Containment (Not Reviewed); unanswered questions make the report partial. ${Liaison.id} only: kind answered, with text = a failed Auditor's question: line verbatim, records that you answered it yourself, so it no longer counts as unanswered.`,
     *execute(input, c, name) {
@@ -66,3 +66,4 @@ export const registerLedgerNote = (tool: DefineLedgerTool) =>
     lockdown: [Liaison, Auditor, SeatAgent],
     name: "directorate_note",
   });
+};

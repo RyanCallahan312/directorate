@@ -4,28 +4,10 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { Effect, Schedule } from "effect";
-import { API } from "typescript/async";
-import { createFileSystem } from "typescript/fs";
+import { API } from "tsrs/async";
+import { createFileSystem } from "tsrs/fs";
 
 import { makeTestDir } from "./scratch.ts";
-
-const nativeTscBinary = () => {
-  const typescript = Bun.resolveSync(
-    "typescript/package.json",
-    import.meta.dirname
-  );
-
-  const pkg = Bun.resolveSync(
-    `@typescript/typescript-${process.platform}-${process.arch}/package.json`,
-    path.dirname(typescript)
-  );
-
-  return path.join(
-    path.dirname(pkg),
-    "lib",
-    process.platform === "win32" ? "tsc.exe" : "tsc"
-  );
-};
 
 const isAlive = (pid: number) => {
   const result = Bun.spawnSync(["/bin/ps", "-o", "pid=", "-p", String(pid)], {
@@ -55,8 +37,12 @@ const waitForExit = async (pid: number) => {
 test("closing overlapping native compiler sessions reaps every child", async () => {
   const dir = makeTestDir("directorate-ts-lifecycle-");
   const pidFile = path.join(dir, "pids.txt");
-  const wrapper = path.join(dir, "tsc-wrapper.sh");
-  const binary = nativeTscBinary();
+  const wrapper = path.join(dir, "tsrs-wrapper.sh");
+
+  const binary = Bun.fileURLToPath(
+    new URL("bin/tsrs", import.meta.resolve("tsrs/package.json"))
+  );
+
   const quotedBinary = `'${binary.replaceAll("'", "'\\''")}'`;
   const quotedPids = `'${pidFile.replaceAll("'", "'\\''")}'`;
 
@@ -91,7 +77,7 @@ test("closing overlapping native compiler sessions reaps every child", async () 
           openProjects: [config],
         });
 
-        const project = await snapshot.getConfiguredProject(config);
+        const project = snapshot.getConfiguredProject(config);
         assert.ok(project);
 
         const diagnostics = await project.program.getSemanticDiagnostics(file);
@@ -103,7 +89,11 @@ test("closing overlapping native compiler sessions reaps every child", async () 
       })
     );
 
-    await Promise.all(sessions.map((api) => api.close()));
+    await Promise.all(
+      sessions.map(async (api) => {
+        await api.close();
+      })
+    );
 
     const pids = readFileSync(pidFile, "utf-8")
       .trim()
@@ -112,8 +102,16 @@ test("closing overlapping native compiler sessions reaps every child", async () 
       .map(Number);
 
     assert.equal(pids.length, sessions.length);
-    await Promise.all(pids.map((pid) => waitForExit(pid)));
+    await Promise.all(
+      pids.map(async (pid) => {
+        await waitForExit(pid);
+      })
+    );
   } finally {
-    await Promise.all(sessions.map((api) => api.close()));
+    await Promise.all(
+      sessions.map(async (api) => {
+        await api.close();
+      })
+    );
   }
 });

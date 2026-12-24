@@ -55,7 +55,7 @@ const scripted = (answers: (string | undefined)[], prompts: string[] = []) => {
         const choice = o.options.find((c) => c.title === answer);
 
         assert.ok(
-          answer === undefined || (choice && !choice.disabled),
+          answer === undefined || (choice && !(choice.disabled === true)),
           `"${answer}" not offered in "${o.title}"`
         );
 
@@ -150,7 +150,9 @@ test("the mode picker offers only the V2 modes, and the menu shows the mode and 
     configure(
       dialogs,
       backend(Effect.succeed(snapshot), () =>
-        Effect.die(new Error("backing out saves nothing"))
+        Effect.sync(() => {
+          throw new Error("backing out saves nothing");
+        })
       )
     )
   );
@@ -247,7 +249,10 @@ test("without a global config directory the Global Charter is shown but cannot b
       dialogs,
       backend(
         Effect.succeed(view({}, { project: "/p/.opencode/x.json" })),
-        () => Effect.die("no write expected")
+        () =>
+          Effect.sync(() => {
+            throw new Error("no write expected");
+          })
       )
     )
   );
@@ -465,13 +470,14 @@ test("choosing Model default seats the model with no variant, and clears a seat'
 test("a settings RPC rejection keeps its reason; other host failures have none", async () => {
   const rejected = await runPromise(
     Effect.flip(
-      fromHost(() =>
-        Promise.reject(
-          Object.assign(new Error("Settings changed"), {
-            data: { reason: "changed" },
-            type: "rejected",
-          })
-        )
+      fromHost(
+        async () =>
+          await Promise.reject(
+            Object.assign(new Error("Settings changed"), {
+              data: { reason: "changed" },
+              type: "rejected",
+            })
+          )
       )
     )
   );
@@ -480,7 +486,9 @@ test("a settings RPC rejection keeps its reason; other host failures have none",
   assert.equal(rejected.message, "Settings changed");
 
   const other = await runPromise(
-    Effect.flip(fromHost(() => Promise.reject(new Error("offline"))))
+    Effect.flip(
+      fromHost(async () => await Promise.reject(new Error("offline")))
+    )
   );
 
   assert.equal(other.reason, undefined);
@@ -492,15 +500,19 @@ test("rpcBackend calls the settings RPC with the same options each time", async 
 
   const b = rpcBackend(
     {
-      settings: (_, options: { location: string }) => {
+      settings: async (_, options: { location: string }) => {
         calls.push(["settings", options]);
 
-        return Promise.resolve(view({}, { global: GLOBAL }));
+        return await Promise.resolve(view({}, { global: GLOBAL }));
       },
-      write: (input, options) => {
+      write: async (input, options) => {
         calls.push(["write", input.scope, options]);
 
-        return Promise.resolve({ effective: "", path: GLOBAL, removed: true });
+        return await Promise.resolve({
+          effective: "",
+          path: GLOBAL,
+          removed: true,
+        });
       },
     },
     { location: "/here" }
@@ -527,7 +539,12 @@ test("configureFromHost ends an interrupted walk quietly, with or without a sign
   await assert.rejects(
     configureFromHost(
       dialogs,
-      backend(Effect.die(boom), () => Effect.interrupt)
+      backend(
+        Effect.sync(() => {
+          throw boom;
+        }),
+        () => Effect.interrupt
+      )
     ),
     (error: Error) => {
       assert.match(error.message, /boom/u);
@@ -546,8 +563,8 @@ test("configureFromHost alerts on both settings read and dialog failures", async
     dialogs,
     rpcBackend(
       {
-        settings: () => Promise.reject(new Error("read refused")),
-        write: () => Promise.reject(new Error("unexpected write")),
+        settings: async () => await Promise.reject(new Error("read refused")),
+        write: async () => await Promise.reject(new Error("unexpected write")),
       },
       {}
     )
@@ -555,9 +572,14 @@ test("configureFromHost alerts on both settings read and dialog failures", async
   await configureFromHost(
     {
       ...dialogs,
-      select: () => fromHost(() => Promise.reject(new Error("dialog refused"))),
+      select: () =>
+        fromHost(async () => await Promise.reject(new Error("dialog refused"))),
     },
-    backend(Effect.succeed(snapshot), () => Effect.die("unexpected write"))
+    backend(Effect.succeed(snapshot), () =>
+      Effect.sync(() => {
+        throw new Error("unexpected write");
+      })
+    )
   );
 
   assert.deepEqual(alerts, ["read refused", "dialog refused"]);

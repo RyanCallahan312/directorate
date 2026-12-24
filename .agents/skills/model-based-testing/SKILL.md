@@ -41,7 +41,7 @@ Known issues in `2.0.0-beta.3` (check for a fixed release first):
 - With `@playwright/test` 1.64+, `createPlaywrightSut(page)` fails to
   type-check (`tracing.start()` returns `Promise<Disposable>`). Pass
   `page as Page & PlaywrightPage`. Playwright does not type-check tests, so
-  run `tsc --noEmit`.
+  run `bun run typecheck`.
 - A function transition (`E: ({ context }) => ...`) has one coverage id for
   all of its branches, so `transitions: 1` passes when one branch ran. Give
   each branch a distinct target state and gate on `stateNodes: 1`, or check

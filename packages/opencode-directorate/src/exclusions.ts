@@ -44,7 +44,8 @@ export const scopeOf = (paths?: readonly string[]) => {
 };
 
 export const inScope = (p: string, scope?: readonly string[]) =>
-  !scope?.length || scope.some((d) => p === d || p.startsWith(`${d}/`));
+  !(scope !== undefined && scope.length > 0) ||
+  scope.some((d) => p === d || p.startsWith(`${d}/`));
 
 export class FileSelection extends Schema.Class<
   FileSelection,
@@ -57,7 +58,11 @@ export class FileSelection extends Schema.Class<
   includes(path: string) {
     return (
       inScope(path, this.paths) &&
-      !(this.exclude?.length && inScope(path, this.exclude))
+      !(
+        this.exclude !== undefined &&
+        this.exclude.length > 0 &&
+        inScope(path, this.exclude)
+      )
     );
   }
 }

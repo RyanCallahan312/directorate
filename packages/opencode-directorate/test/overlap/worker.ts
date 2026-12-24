@@ -5,10 +5,10 @@ import { ChildProcess } from "effect/process";
 import { platform } from "../ci/run.ts";
 import * as Scratch from "../scratch.ts";
 
-export const withWorkerRoot = <A>(use: (root: string) => Promise<A>) =>
-  Effect.runPromise(
+export const withWorkerRoot = async <A>(use: (root: string) => Promise<A>) =>
+  await Effect.runPromise(
     Scratch.makeScratchDir("directorate-overlap-", { realPath: true }).pipe(
-      Effect.flatMap((root) => Effect.promise(() => use(root))),
+      Effect.flatMap((root) => Effect.promise(async () => await use(root))),
       Effect.scoped,
       Effect.provide(NodeFileSystem.layer)
     )

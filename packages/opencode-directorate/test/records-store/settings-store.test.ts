@@ -4,6 +4,8 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import {
+  Predicate,
+  Schema,
   ConfigProvider,
   Deferred,
   Effect,
@@ -96,7 +98,7 @@ test(
       error.message,
       /^Cannot find the repository of .+missing: git rev-parse failed/u
     );
-    assert.ok(error.cause instanceof Error, "the git failure is kept");
+    assert.ok(Predicate.isError(error.cause), "the git failure is kept");
   })
 );
 
@@ -121,7 +123,7 @@ test(
       error.message,
       /directorate\.json is not valid Directorate settings: .+\. Fix it, or delete it/su
     );
-    assert.ok(error.cause instanceof Error, "the decode failure is kept");
+    assert.ok(Predicate.isError(error.cause), "the decode failure is kept");
   })
 );
 
@@ -287,11 +289,14 @@ test(
 
     const errors = yield* withPlatform(
       SettingsStore.use((store) =>
-        Effect.all([
-          Effect.flip(store.write("global", dir, { mode: "deep-audit" })),
-          Effect.flip(store.load(dir)),
-          Effect.flip(store.write("project", dir, { mode: "deep-audit" })),
-        ])
+        Effect.all(
+          [
+            Effect.flip(store.write("global", dir, { mode: "deep-audit" })),
+            Effect.flip(store.load(dir)),
+            Effect.flip(store.write("project", dir, { mode: "deep-audit" })),
+          ],
+          { concurrency: 1 }
+        )
       )
     );
 
@@ -362,7 +367,10 @@ const saveOverLegacy = Effect.fnUntraced(function* saveOverLegacy(
     Effect.result,
     Effect.timeoutOrElse({
       duration: "10 seconds",
-      orElse: () => Effect.die(new Error("the save waited on its own permit")),
+      orElse: () =>
+        Effect.sync(() => {
+          throw new Error("the save waited on its own permit");
+        }),
     })
   );
 
@@ -385,7 +393,7 @@ test(
     const { result, text } = yield* saveOverLegacy({ mode: "iterate" });
 
     assert.ok(
-      Result.isFailure(result) && result.failure instanceof SettingsChanged,
+      Result.isFailure(result) && Schema.is(SettingsChanged)(result.failure),
       "the save is refused: the file differs from the dialog's read"
     );
     assert.equal(text, '{\n  "mode": "deep-audit"\n}\n');
@@ -443,11 +451,11 @@ const reaches = <A, E>(
     Deferred.await(ready),
     Fiber.join(save).pipe(
       Effect.flatMap((result) =>
-        Effect.die(
-          new Error(
+        Effect.sync(() => {
+          throw new Error(
             `Save finished before ${point}: ${Result.isFailure(result) ? String(result.failure) : "unexpected success"}`
-          )
-        )
+          );
+        })
       )
     )
   );
@@ -502,10 +510,10 @@ test(
 
         // This fixture is outside a repository. A subprocess is not needed
         // to resolve its absent project settings before each global save.
-        const [first, second] = yield* Effect.all([
-          activation(config, pausing),
-          activation(config, competing),
-        ]).pipe(
+        const [first, second] = yield* Effect.all(
+          [activation(config, pausing), activation(config, competing)],
+          { concurrency: 1 }
+        ).pipe(
           Effect.provideService(GitCommands, {
             ...git,
             rootOption: () => Effect.succeedNone,
@@ -550,7 +558,7 @@ test(
 
     assert.ok(Result.isSuccess(saved), "the first save lands");
     assert.ok(
-      Result.isFailure(refused) && refused.failure instanceof SettingsChanged,
+      Result.isFailure(refused) && Schema.is(SettingsChanged)(refused.failure),
       "the second save is refused: the file changed since it was read"
     );
     assert.match(yield* readText(at), /"standard"/u);
@@ -610,7 +618,7 @@ test(
 
     assert.ok(Result.isFailure(result));
     assert.match(result.failure.message, /unrecognized/u);
-    assert.ok(result.failure.cause instanceof Error);
+    assert.ok(Predicate.isError(result.failure.cause));
   })
 );
 

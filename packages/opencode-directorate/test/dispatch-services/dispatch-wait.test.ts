@@ -12,7 +12,9 @@ import { Agent } from "@opencode/schema/agent";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Tool } from "@opencode/schema/tool";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
+  Struct,
   Clock,
   ConfigProvider,
   DateTime,
@@ -58,10 +60,10 @@ import { makeScratchDir } from "../scratch.ts";
 import { stubToolContext } from "../tool-context.ts";
 import { wallSleep } from "../wall-sleep.ts";
 
-afterEach(() => {
+afterEach(async () => {
   hostRecords.clear();
 
-  return verifyLogs();
+  await verifyLogs();
 });
 
 type ToolEditor = Parameters<
@@ -101,16 +103,20 @@ const hostRecords = new Map<string, HostRecord>();
 const afterT0 = (minutes: number | undefined) =>
   minutes === undefined ? undefined : DateTime.add(T0, { minutes });
 
-const sessionInfo = (sessionID: string, record: HostRecord) => ({
-  id: sessionID,
-  ...(record.outcome && { outcome: record.outcome }),
-  parentID: record.parentID ?? LEAD,
-  time: { busy: afterT0(record.busy), idle: afterT0(record.idle) },
-});
+const sessionInfo = (sessionID: string, record: HostRecord) => {
+  const outcomeFields = record.outcome ? { outcome: record.outcome } : {};
+
+  return {
+    id: sessionID,
+    ...outcomeFields,
+    parentID: record.parentID ?? LEAD,
+    time: { busy: afterT0(record.busy), idle: afterT0(record.idle) },
+  };
+};
 
 /** The host as far as Review and the tool adapter reach it. */
 // SAFETY: Review and the adapter touch only the permission and session domains below.
-const host = Object.assign(Object.create(null) as Plugin.Context, {
+const host = fromPartial<Plugin.Context>({
   permission: { assert: () => Effect.void },
   session: {
     get: ({ sessionID }: { sessionID: string }) =>
@@ -161,7 +167,10 @@ const phaseBoundaries = (seal: Seal) => [
  */
 const setup = Effect.fnUntraced(function* setUp(
   afterRead: (commit: Commit) => Effect.Effect<void> = () => Effect.void,
-  children = [running("call-a", A), running("call-b", B)],
+  children: ReturnType<typeof running>[] = [
+    running("call-a", A),
+    running("call-b", B),
+  ],
   follows: "stand-in" | "review" = "stand-in",
   ledger: Ledger = emptyLedger
 ) {
@@ -178,6 +187,13 @@ const setup = Effect.fnUntraced(function* setUp(
     `directorate-20260303090000-${(unique += 1).toString(16).padStart(6, "0")}`
   );
 
+  const leadsFields = ledger.entries.length
+    ? {
+        leads: ledger.entries.map((e) => e.id),
+        mode: "iterate" as const,
+      }
+    : {};
+
   yield* create(
     id,
     revisions.commit(id, {
@@ -190,10 +206,7 @@ const setup = Effect.fnUntraced(function* setUp(
         deadline: DateTime.add(T0, { minutes: 10 }),
         id,
         ownerSession: LEAD,
-        ...(ledger.entries.length && {
-          leads: ledger.entries.map((e) => e.id),
-          mode: "iterate",
-        }),
+        ...leadsFields,
       }),
     })
   );
@@ -273,11 +286,13 @@ const setup = Effect.fnUntraced(function* setUp(
       Platform | Host | ReviewDoor | ReviewObservation | ActiveSeal
     >();
 
-    const list = yield* tools((tool) => waitTool(tool));
+    const list = yield* tools((tool) => {
+      waitTool(tool);
+    });
 
     list(
       // SAFETY: the adapter only adds tools.
-      Object.assign(Object.create(null) as ToolEditor, {
+      fromPartial<ToolEditor>({
         add: (definition: Tool.Info) => registered.push(definition),
       })
     );
@@ -316,7 +331,13 @@ type Commit = (change: (s: Seal) => Seal | undefined) => Effect.Effect<void>;
 const within = <A, E>(effect: Effect.Effect<A, E>, what: string) =>
   Effect.raceFirst(
     effect,
-    wallSleep(1000).pipe(Effect.andThen(Effect.die(`${what} did not happen`)))
+    wallSleep(1000).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          throw new Error(`${what} did not happen`);
+        })
+      )
+    )
   );
 
 /** The wait's result, once it returns. */
@@ -336,10 +357,10 @@ const ends = (session: typeof A) => (s: Seal) =>
     "execution"
   );
 
-const run = <A, E>(
+const run = async <A, E>(
   body: Effect.Effect<A, E, Layer.Success<ReturnType<typeof services>>>
 ) =>
-  runPromise(
+  await runPromise(
     Effect.gen(function* isolatedWait() {
       const paths = yield* Path.Path;
       const state = yield* makeScratchDir("directorate-wait-");
@@ -356,8 +377,8 @@ const run = <A, E>(
     )
   );
 
-test("directorate_wait wakes on a committed run ending, with the clock standing still and no store polling", () =>
-  run(
+test("directorate_wait wakes on a committed run ending, with the clock standing still and no store polling", async () => {
+  await run(
     Effect.gen(function* runEnds() {
       const { commit, counts, shown, wait } = yield* setup();
       const fiber = yield* wait;
@@ -385,10 +406,11 @@ test("directorate_wait wakes on a committed run ending, with the clock standing 
         /Still running \(1\): directorate_auditor \(ses_wait-b\)\./u
       );
     })
-  ));
+  );
+});
 
-test("directorate_wait wakes when the budget phase moves on, on the test clock", () =>
-  run(
+test("directorate_wait wakes when the budget phase moves on, on the test clock", async () => {
+  await run(
     Effect.gen(function* phaseMoves() {
       const { shown, wait } = yield* setup();
       const fiber = yield* wait;
@@ -410,10 +432,11 @@ test("directorate_wait wakes when the budget phase moves on, on the test clock",
       );
       assert.match(out, /Still running \(2\)/u);
     })
-  ));
+  );
+});
 
-test("directorate_wait returns the Directive once the review is reported", () =>
-  run(
+test("directorate_wait returns the Directive once the review is reported", async () => {
+  await run(
     Effect.gen(function* reported() {
       const { id, notify, shown, store, wait } = yield* setup();
       const fiber = yield* wait;
@@ -433,10 +456,11 @@ test("directorate_wait returns the Directive once the review is reported", () =>
         JSON.stringify({ content: filedDirectiveReply(id, "the Directive") })
       );
     })
-  ));
+  );
+});
 
-test("a change committed between directorate_wait's read and its observing is not missed", () =>
-  run(
+test("a change committed between directorate_wait's read and its observing is not missed", async () => {
+  await run(
     Effect.gen(function* raced() {
       const { wait } = yield* setup((commit) => commit(ends(A)));
       const fiber = yield* wait;
@@ -449,16 +473,18 @@ test("a change committed between directorate_wait's read and its observing is no
       );
       assert.match(out, /Still running \(1\)/u);
     })
-  ));
+  );
+});
 
-test("directorate_wait observes a withdrawn launch without treating it as a finish", () =>
-  run(
+test("directorate_wait observes a withdrawn launch without treating it as a finish", async () => {
+  await run(
     Effect.gen(function* withdrawn() {
-      const launch = new Dispatch({
-        ...running("call-withdrawn", A),
-        session: undefined,
-        status: "launching",
-      });
+      const launch = new Dispatch(
+        Struct.assign(running("call-withdrawn", A), {
+          session: undefined,
+          status: "launching",
+        } as const)
+      );
 
       const { commit, shown, wait } = yield* setup(() => Effect.void, [launch]);
       const fiber = yield* wait;
@@ -479,10 +505,11 @@ test("directorate_wait observes a withdrawn launch without treating it as a fini
       yield* TestClock.adjust("3 minutes");
       assert.match(yield* settled(fiber), /The budget moved to drain/u);
     })
-  ));
+  );
+});
 
-test("[case:host-settlement-entry] a child whose end never reached the review settles at directorate_wait's first look at the host, with the clock standing still", () =>
-  run(
+test("[case:host-settlement-entry] a child whose end never reached the review settles at directorate_wait's first look at the host, with the clock standing still", async () => {
+  await run(
     Effect.gen(function* lostEnd() {
       // The child ran and went idle before its claim linked it, so the review never heard it end.
       hostRecords.set(A, { busy: 0.25, idle: 0.75, outcome: "succeeded" });
@@ -525,7 +552,8 @@ test("[case:host-settlement-entry] a child whose end never reached the review se
       assert.equal(saved?.status, "completed");
       assert.deepEqual(saved?.endedAt, afterT0(0.75));
     })
-  ));
+  );
+});
 
 const streamedLead = Ledger.make({
   entries: [
@@ -554,8 +582,8 @@ const streamedLead = Ledger.make({
   notes: [],
 });
 
-test("directorate_wait returns at once while a streamed lead waits for Compliance, without observing the review", () =>
-  run(
+test("directorate_wait returns at once while a streamed lead waits for Compliance, without observing the review", async () => {
+  await run(
     Effect.gen(function* pendingLead() {
       const { shown, wait } = yield* setup(
         () => Effect.void,
@@ -579,4 +607,5 @@ test("directorate_wait returns at once while a streamed lead waits for Complianc
       );
       assert.equal(yield* Queue.size(shown), 0);
     })
-  ));
+  );
+});

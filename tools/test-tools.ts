@@ -185,7 +185,7 @@ export const validateNodeTest = (
   code: number,
   stdout: string,
   stderr: string
-) => {
+): string | undefined => {
   if (code !== 0) {
     return `exit ${code}`;
   }
@@ -219,6 +219,8 @@ export const validateNodeTest = (
   ) {
     return "Node emitted unexpected TAP output.";
   }
+
+  return undefined;
 };
 
 const runJobs = async (
@@ -326,7 +328,9 @@ if (import.meta.main) {
       await Effect.runPromise(
         testPath.pipe(
           Effect.flatMap((gitPath) =>
-            Effect.promise(() => runJobs(jobs, gitPath, scratch))
+            Effect.promise(async () => {
+              await runJobs(jobs, gitPath, scratch);
+            })
           ),
           Effect.scoped,
           Effect.provide(platform)

@@ -178,22 +178,27 @@ test("risk-surface routing gives one lens per route, only from the mode's permit
   }
 });
 
-const launchEvent = (call: string, prompt: string, sessionID?: string) => ({
-  agent: "directorate_liaison",
-  codemode: false,
-  id: CallIdSchema.make(call),
-  input: {
-    agent: "directorate_auditor",
-    description: call,
-    prompt,
-    ...(sessionID && { sessionID }),
-  },
-  sessionID: LEAD,
-  tool: "subagent",
-});
+const launchEvent = (call: string, prompt: string, sessionID?: string) => {
+  const sessionIDFields =
+    sessionID !== undefined && sessionID !== "" ? { sessionID } : {};
 
-test("[case:single-lens-launch] an iterate review refuses a bundled lens before any child runs, and records the one lens it admits", () =>
-  runPromise(
+  return {
+    agent: "directorate_liaison",
+    codemode: false,
+    id: CallIdSchema.make(call),
+    input: {
+      agent: "directorate_auditor",
+      description: call,
+      prompt,
+      ...sessionIDFields,
+    },
+    sessionID: LEAD,
+    tool: "subagent",
+  };
+};
+
+test("[case:single-lens-launch] an iterate review refuses a bundled lens before any child runs, and records the one lens it admits", async () => {
+  await runPromise(
     Effect.gen(function* singleLens() {
       yield* TestClock.setTime(DateTime.toEpochMillis(START));
       const fs = yield* FileSystem.FileSystem;
@@ -253,4 +258,5 @@ test("[case:single-lens-launch] an iterate review refuses a bundled lens before 
       Effect.scoped,
       Effect.provide(Layer.merge(TestClock.layer(), memoryFileSystemLayer))
     )
-  ));
+  );
+});

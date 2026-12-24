@@ -1,3 +1,5 @@
+import { Schema } from "effect";
+
 export const pairStops = [
   "journal-rename",
   "ledger-rename",
@@ -8,93 +10,126 @@ export const pairStops = [
 
 export type PairStop = (typeof pairStops)[number];
 
-export type WireFormat = "seal" | "ledger" | "settings";
+const WireCaseSchema = Schema.Struct({
+  id: Schema.String,
+  format: Schema.Literals(["seal", "ledger", "settings"]),
+  text: Schema.String,
+});
 
-export interface WireCase {
-  readonly id: string;
-  readonly format: WireFormat;
-  readonly text: string;
-}
+export type WireCase = typeof WireCaseSchema.Type;
 
-export interface WireResult {
-  readonly id: string;
-  readonly text?: string;
-  readonly rejected?: true;
-}
+export type WireFormat = WireCase["format"];
 
-export interface PairChange {
-  readonly root: string;
-  readonly oldSeal: string;
-  readonly oldLedger: string;
-  readonly seal: string;
-  readonly ledger: string;
-  readonly stop: PairStop;
-}
+const WireResultSchema = Schema.Struct({
+  id: Schema.String,
+  text: Schema.optionalKey(Schema.String),
+  rejected: Schema.optionalKey(Schema.Literal(true)),
+});
 
-interface PairFiles {
-  readonly journal: string | null;
-  readonly ledger: string | null;
-  readonly seal: string | null;
-}
+export type WireResult = typeof WireResultSchema.Type;
 
-interface ArchiveResult {
-  readonly file: string;
-  readonly message: string;
-}
+const PairChangeSchema = Schema.Struct({
+  root: Schema.String,
+  oldSeal: Schema.String,
+  oldLedger: Schema.String,
+  seal: Schema.String,
+  ledger: Schema.String,
+  stop: Schema.Literals(pairStops),
+});
 
-export interface Responses {
-  readonly archive: ArchiveResult;
-  readonly "archive-existing": ArchiveResult;
-  readonly "lease-read": readonly boolean[];
-  readonly "lease-write": readonly string[];
-  readonly "pair-read": readonly {
-    readonly ledger: string;
-    readonly seal: string;
-    readonly settled: PairFiles;
-  }[];
-  readonly "pair-reopen": readonly {
-    readonly ledger: string;
-    readonly report?: string;
-    readonly seal: string;
-  }[];
-  readonly "pair-write": readonly (PairFiles & {
-    readonly hit: number;
-    readonly rejected: boolean;
-  })[];
-  readonly wire: {
-    readonly sampled: readonly WireCase[];
-    readonly written: readonly WireResult[];
+export type PairChange = typeof PairChangeSchema.Type;
+
+const archive = { root: Schema.String, seal: Schema.String };
+const pairs = Schema.Array(PairChangeSchema);
+
+const RequestSchema = Schema.Union([
+  Schema.Struct({
+    op: Schema.Literal("wire"),
+    cases: Schema.Array(WireCaseSchema),
+    directory: Schema.String,
+    sample: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  Schema.Struct({ op: Schema.Literal("pair-write"), pairs }),
+  Schema.Struct({ op: Schema.Literal("pair-read"), pairs }),
+  Schema.Struct({ op: Schema.Literal("pair-reopen"), pairs }),
+  Schema.Struct({
+    op: Schema.Literal("archive"),
+    ...archive,
+    ledger: Schema.String,
+  }),
+  Schema.Struct({ op: Schema.Literal("archive-existing"), ...archive }),
+  Schema.Struct({
+    op: Schema.Literal("lease-write"),
+    root: Schema.String,
+    tokens: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({
+    op: Schema.Literal("lease-read"),
+    root: Schema.String,
+    texts: Schema.Array(Schema.String),
+  }),
+]);
+
+export type Request = typeof RequestSchema.Type;
+
+export const decodeRequest = Schema.decodeSync(
+  Schema.fromJsonString(RequestSchema)
+);
+
+const files = {
+  journal: Schema.NullOr(Schema.String),
+  ledger: Schema.NullOr(Schema.String),
+  seal: Schema.NullOr(Schema.String),
+};
+
+const archived = Schema.Struct({ file: Schema.String, message: Schema.String });
+const contents = { ledger: Schema.String, seal: Schema.String };
+
+const responses = {
+  archive: archived,
+  "archive-existing": archived,
+  "lease-read": Schema.Array(Schema.Boolean),
+  "lease-write": Schema.Array(Schema.String),
+  "pair-read": Schema.Array(
+    Schema.Struct({ ...contents, settled: Schema.Struct(files) })
+  ),
+  "pair-reopen": Schema.Array(
+    Schema.Struct({ ...contents, report: Schema.optionalKey(Schema.String) })
+  ),
+  "pair-write": Schema.Array(
+    Schema.Struct({ ...files, hit: Schema.Finite, rejected: Schema.Boolean })
+  ),
+  wire: Schema.Struct({
+    sampled: Schema.Array(WireCaseSchema),
+    written: Schema.Array(WireResultSchema),
+  }),
+} satisfies Record<Request["op"], Schema.Top>;
+
+export type Responses = {
+  readonly [Op in keyof typeof responses]: (typeof responses)[Op]["Type"];
+};
+
+type ReplySchemas = {
+  readonly [Op in keyof Responses]: Schema.Codec<Responses[Op], Responses[Op]>;
+};
+
+const replySchemas: ReplySchemas = responses;
+
+const decodeResult = <A>(schema: Schema.Codec<A, A>, input: Schema.Json): A =>
+  Schema.decodeUnknownSync(schema)(input);
+
+export const decodeReply = <Op extends keyof Responses>(
+  op: Op,
+  text: string
+) => {
+  const reply = Schema.decodeSync(
+    Schema.fromJsonString(
+      Schema.Struct({ pid: Schema.Int, result: Schema.Json })
+    )
+  )(text);
+
+  return {
+    pid: reply.pid,
+    result: decodeResult<Responses[Op]>(replySchemas[op], reply.result),
   };
-}
-
-export type Request =
-  | {
-      readonly op: "wire";
-      readonly cases: readonly WireCase[];
-      readonly directory: string;
-      readonly sample?: true;
-    }
-  | { readonly op: "pair-write"; readonly pairs: readonly PairChange[] }
-  | { readonly op: "pair-read"; readonly pairs: readonly PairChange[] }
-  | { readonly op: "pair-reopen"; readonly pairs: readonly PairChange[] }
-  | {
-      readonly op: "archive";
-      readonly root: string;
-      readonly seal: string;
-      readonly ledger: string;
-    }
-  | {
-      readonly op: "archive-existing";
-      readonly root: string;
-      readonly seal: string;
-    }
-  | {
-      readonly op: "lease-write";
-      readonly root: string;
-      readonly tokens: readonly string[];
-    }
-  | {
-      readonly op: "lease-read";
-      readonly root: string;
-      readonly texts: readonly string[];
-    };
+};

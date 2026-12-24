@@ -78,28 +78,38 @@ export const settings = Arbitrary.all({
     Arbitrary.flatMap((set) => (set ? panelSettings : Arbitrary.Constant(null)))
   ),
 }).pipe(
-  Arbitrary.map(({ fields, panel, selection, folder, includeUntracked }) =>
-    SettingsSchema.make({
+  Arbitrary.map(({ fields, panel, selection, folder, includeUntracked }) => {
+    const scopesFields =
+      selection.default_scope === "draft"
+        ? {
+            scopes: {
+              draft: {
+                scope: "unstaged" as const,
+                paths: [folder],
+                exclude: [`${folder}/generated`],
+                includeUntracked,
+              },
+            },
+          }
+        : {};
+
+    const panelFields =
+      panel === null
+        ? {}
+        : {
+            panel:
+              panel.enabled === undefined
+                ? { models: panel.models }
+                : { enabled: panel.enabled, models: panel.models },
+          };
+
+    return SettingsSchema.make({
       ...fields,
       ...selection,
-      ...(selection.default_scope === "draft" && {
-        scopes: {
-          draft: {
-            scope: "unstaged",
-            paths: [folder],
-            exclude: [`${folder}/generated`],
-            includeUntracked,
-          },
-        },
-      }),
-      ...(panel !== null && {
-        panel:
-          panel.enabled === undefined
-            ? { models: panel.models }
-            : { enabled: panel.enabled, models: panel.models },
-      }),
-    })
-  )
+      ...scopesFields,
+      ...panelFields,
+    });
+  })
 );
 
 export const panelRequest = Arbitrary.array(modelRef, {
@@ -200,7 +210,11 @@ export const bindingStart = Arbitrary.all({
 
 /** Two valid startup modes, with one shared clock and one seal identity per case. */
 export const reviewStart = Arbitrary.all({
-  clock: clockMillis.pipe(Arbitrary.map(EpochMillis.make)),
+  clock: clockMillis.pipe(
+    Arbitrary.map((value: Parameters<typeof EpochMillis.make>[0]) =>
+      EpochMillis.make(value)
+    )
+  ),
   requestId: ids.request,
   seal: storedArbitraries.seal.arbitrary,
   window,

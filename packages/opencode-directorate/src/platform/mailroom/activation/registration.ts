@@ -56,4 +56,4 @@ export const activationRegistration = Effect.gen(
       watch,
     };
   }
-);
+).pipe(Effect.withSpan("Directorate.activationRegistration"));

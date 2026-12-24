@@ -48,9 +48,14 @@ test.concurrent("tool test coverage rejects unassigned siblings in both director
 
     writeFileSync(path.join(directory, "tools/new.test.ts"), "");
     writeFileSync(path.join(directory, scripts, "new.test.mjs"), "");
-    assert.throws(() => validateToolTestCoverage(directory), {
-      message: `tools/test-tools.ts has no jobs for: ${scripts}/new.test.mjs, tools/new.test.ts`,
-    });
+    assert.throws(
+      () => {
+        validateToolTestCoverage(directory);
+      },
+      {
+        message: `tools/test-tools.ts has no jobs for: ${scripts}/new.test.mjs, tools/new.test.ts`,
+      }
+    );
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
@@ -67,27 +72,41 @@ test.concurrent("Bun output accepts version and timer variations but no extra by
       failure: undefined,
       passed: 1,
     });
-    assert.ok(validateBunTest(`${banner}\n`, stderr, junit, false).failure);
-    assert.ok(validateBunTest(banner, `${stderr}\n`, junit, false).failure);
     assert.ok(
-      validateBunTest(
-        banner,
-        stderr,
-        junit.replace('assertions="1"', 'assertions="2"'),
-        false
-      ).failure
+      Boolean(validateBunTest(`${banner}\n`, stderr, junit, false).failure)
     );
     assert.ok(
-      validateBunTest(
-        banner,
-        stderr,
-        junit.replace('failures="0"', 'failures="1"'),
-        false
-      ).failure
+      Boolean(validateBunTest(banner, `${stderr}\n`, junit, false).failure)
     );
     assert.ok(
-      validateBunTest(banner, stderr, junit.replace(">", ' errors="1">'), false)
-        .failure
+      Boolean(
+        validateBunTest(
+          banner,
+          stderr,
+          junit.replace('assertions="1"', 'assertions="2"'),
+          false
+        ).failure
+      )
+    );
+    assert.ok(
+      Boolean(
+        validateBunTest(
+          banner,
+          stderr,
+          junit.replace('failures="0"', 'failures="1"'),
+          false
+        ).failure
+      )
+    );
+    assert.ok(
+      Boolean(
+        validateBunTest(
+          banner,
+          stderr,
+          junit.replace(">", ' errors="1">'),
+          false
+        ).failure
+      )
     );
   }
 });
@@ -107,16 +126,18 @@ test.concurrent("Bun accepts only explicitly filtered or named platform skips", 
   const allowance = { files: ["/suite.test.ts"], name: "platform skip" };
 
   assert.equal(validateBunTest(banner, filtered, junit, true).passed, 1);
-  assert.ok(validateBunTest(banner, filtered, junit, false).failure);
-  assert.ok(validateBunTest(banner, skipped, junit, true).failure);
+  assert.ok(Boolean(validateBunTest(banner, filtered, junit, false).failure));
+  assert.ok(Boolean(validateBunTest(banner, skipped, junit, true).failure));
   assert.equal(
     validateBunTest(banner, skipped, junit, false, [allowance]).passed,
     1
   );
   assert.ok(
-    validateBunTest(banner, skipped, junit, false, [
-      { ...allowance, files: ["/other.test.ts"] },
-    ]).failure
+    Boolean(
+      validateBunTest(banner, skipped, junit, false, [
+        { ...allowance, files: ["/other.test.ts"] },
+      ]).failure
+    )
   );
 });
 
@@ -213,14 +234,14 @@ ok 1 - pass
 test.concurrent("real Node TAP passes clean output and rejects an exit-zero warning", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "directorate-node-reporter-"));
 
-  const probe = (name: string, body: string) => {
+  const probe = async (name: string, body: string) => {
     const file = path.join(dir, `${name}.test.mjs`);
     writeFileSync(
       file,
       `import { test } from "node:test";\ntest("pass", () => {});\n${body}\n`
     );
 
-    return run(["node", "--test", "--test-reporter=tap", file], dir);
+    return await run(["node", "--test", "--test-reporter=tap", file], dir);
   };
 
   try {
@@ -251,7 +272,7 @@ test.concurrent("the Bun CI CLI passes a clean multi-file suite and forwards a f
   try {
     const cli = fileURLToPath(new URL("ci-bun-test.ts", import.meta.url));
 
-    const probe = (name: string, ...bodies: string[]) => {
+    const probe = async (name: string, ...bodies: string[]) => {
       const files = bodies.map((body, index) => {
         const file = path.join(dir, `${name}-${index}.test.ts`);
 
@@ -272,7 +293,7 @@ test.concurrent("the Bun CI CLI passes a clean multi-file suite and forwards a f
         NO_COLOR: "1",
       };
 
-      return run([process.execPath, cli, ...files], dir, env);
+      return await run([process.execPath, cli, ...files], dir, env);
     };
 
     const [clean, failed] = await Promise.all([

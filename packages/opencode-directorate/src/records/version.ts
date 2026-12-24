@@ -45,7 +45,9 @@ export const versionOf = (
     path: string
   ): Effect.Effect<FileStamp | null, PlatformError> =>
     fs.stat(path).pipe(
-      Effect.map(FileStamp.observed),
+      Effect.map((value: Parameters<typeof FileStamp.observed>[0]) =>
+        FileStamp.observed(value)
+      ),
       Effect.catchReason("PlatformError", "NotFound", () =>
         Effect.succeed(null)
       )

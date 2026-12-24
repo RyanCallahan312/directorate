@@ -183,5 +183,6 @@ export class GitCommands extends Context.Service<
   GitCommands,
   Effect.Success<typeof make>
 >()("directorate/GitCommands") {
-  static readonly layer = Layer.effect(GitCommands, make);
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }

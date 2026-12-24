@@ -3,6 +3,7 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import type { Plugin } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
   Arbitrary,
   Context,
@@ -153,6 +154,18 @@ const sessionHost = Effect.fnUntraced(function* sessionHost(
     }
   });
 
+  const nativeFork = native
+    ? {
+        fork: Effect.fnUntraced(function* fork(input: { sessionID: string }) {
+          const id = `ses_native${(yield* Ref.get(forked)).length + 1}`;
+
+          yield* Ref.update(forked, (all) => [...all, input.sessionID]);
+
+          return { id, parentID: native === "child" ? LEAD : input.sessionID };
+        }),
+      }
+    : {};
+
   const session = {
     ...seedingSessions(records, "ses_fork", ({ id }) => held("create", id)),
     synthetic: Effect.fnUntraced(function* synthetic(input: {
@@ -165,19 +178,11 @@ const sessionHost = Effect.fnUntraced(function* sessionHost(
         { sessionID: input.sessionID, text: input.text },
       ]);
     }),
-    ...(native && {
-      fork: Effect.fnUntraced(function* fork(input: { sessionID: string }) {
-        const id = `ses_native${(yield* Ref.get(forked)).length + 1}`;
-
-        yield* Ref.update(forked, (all) => [...all, input.sessionID]);
-
-        return { id, parentID: native === "child" ? LEAD : input.sessionID };
-      }),
-    }),
+    ...nativeFork,
   };
 
   // SAFETY: SessionForks reads only session.create, synthetic, remove, and fork from its host.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     session,
   });
 
@@ -513,8 +518,8 @@ const Interleaving = Schema.Struct({
   releaseAfter: Schema.Int.check(Schema.isBetween({ maximum: 12, minimum: 0 })),
 });
 
-test("[case:prep-fork-property] for any interleaving of concurrent seeds and a release, every fork shares one prefix and none survives release unless a run claimed it", () =>
-  runScoped(
+test("[case:prep-fork-property] for any interleaving of concurrent seeds and a release, every fork shares one prefix and none survives release unless a run claimed it", async () =>
+  await runScoped(
     check(
       Arbitrary.schema(Interleaving),
       ({ agents, claimed, releaseAfter }) =>

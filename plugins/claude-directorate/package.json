@@ -22,12 +22,12 @@
     "build": "vite build",
     "prepack": "bun run build",
     "test": "vitest run",
-    "typecheck": "effect-tsgo tsc --noEmit"
+    "typecheck": "tsrs --noEmit"
   },
   "devDependencies": {
     "@rc312/directorate-mcp": "workspace:*",
     "@types/node": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   },

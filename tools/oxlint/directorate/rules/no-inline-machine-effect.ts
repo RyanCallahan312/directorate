@@ -1,5 +1,6 @@
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
+import { Predicate } from "effect";
 
 import {
   bindingOf,
@@ -32,12 +33,17 @@ const EFFECT_VALUES = new Set([
   "yieldNow",
 ]);
 
-const xstateExport = (source: SourceCode, expression: ESTree.Node) => {
+const xstateExport = (
+  source: SourceCode,
+  expression: ESTree.Node
+): string | undefined => {
   const ref = importedReference(source, expression);
 
   if (ref?.module === "@xstate/effect" && ref.path.length === 1) {
     return ref.path[0];
   }
+
+  return undefined;
 };
 
 const isSetup = (
@@ -117,7 +123,7 @@ const resolvesToEffect = (
 ): boolean => {
   const member = effectMember(source, node);
 
-  if (member && EFFECT_VALUES.has(member)) {
+  if (member !== undefined && member !== "" && EFFECT_VALUES.has(member)) {
     return true;
   }
 
@@ -174,7 +180,8 @@ export const noInlineMachineEffectRule = defineRule({
         logic.type === "CallExpression" && xstateExport(source, logic.callee);
 
       if (
-        constructor &&
+        Predicate.isString(constructor) &&
+        constructor !== "" &&
         EFFECT_LOGIC.has(constructor) &&
         !coveredSpawn(callee, first)
       ) {
@@ -260,8 +267,10 @@ export const noInlineMachineEffectRule = defineRule({
           if (
             !first ||
             ref?.root.type !== "Identifier" ||
-            !bindingOf(source, ref.root)?.defs.some((def) =>
-              enqueueParameters.has(def.name)
+            !(
+              bindingOf(source, ref.root)?.defs.some((def) =>
+                enqueueParameters.has(def.name)
+              ) === true
             )
           ) {
             continue;

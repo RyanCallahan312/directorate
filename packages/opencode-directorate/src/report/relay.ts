@@ -121,7 +121,7 @@ export const directiveRelay = Effect.gen(function* directiveRelay() {
     for (const { index, liaison, message } of results) {
       const directives = filed.get(liaison);
 
-      if (!directives?.size) {
+      if (!(directives !== undefined && directives.size > 0)) {
         continue;
       }
 
@@ -140,7 +140,7 @@ export const directiveRelay = Effect.gen(function* directiveRelay() {
       }
     }
   });
-});
+}).pipe(Effect.withSpan("Directorate.directiveRelay"));
 
 /**
  * Relays each filed Directive a Liaison's result names by marker to the model reading it, verbatim from the

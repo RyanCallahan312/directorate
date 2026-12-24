@@ -10,8 +10,7 @@ import { withFixtures } from "./arbitraries/source-fixtures.ts";
 
 test("stored codec inventory classifies every JSON text boundary", async () => {
   const overrides = {
-    "records/boundary-probe.cts": `const codec = async () => {
-const { fromJsonString, String } = await import("effect/Schema");
+    "records/boundary-probe.cts": `const codec = ({ fromJsonString, String }: typeof import("effect/Schema")) => {
 const legacy = fromJsonString(String);
 return legacy;
 };
@@ -39,8 +38,9 @@ const { set: put } = storage;
 
   const [baseline, overridden] = await Promise.all([
     assertJsonCodecInventory(),
-    withFixtures(overrides, (project) =>
-      codecBoundaries(project, overrideFiles)
+    withFixtures(
+      overrides,
+      async (project) => await codecBoundaries(project, overrideFiles)
     ),
   ]);
 
@@ -52,21 +52,18 @@ const { set: put } = storage;
   ]);
 
   const original = "json:SealJson";
-  assert.throws(
-    () => assertRegisteredCodecs([...baseline, ...overridden].toSorted()),
-    /Stored boundary inventory changed/u
-  );
-  assert.throws(
-    () =>
-      assertRegisteredCodecs(
-        baseline
-          .map((identity) =>
-            identity === original ? "storage:review-probe:sample" : identity
-          )
-          .toSorted()
-      ),
-    /Stored boundary inventory changed/u
-  );
+  assert.throws(() => {
+    assertRegisteredCodecs([...baseline, ...overridden].toSorted());
+  }, /Stored boundary inventory changed/u);
+  assert.throws(() => {
+    assertRegisteredCodecs(
+      baseline
+        .map((identity) =>
+          identity === original ? "storage:review-probe:sample" : identity
+        )
+        .toSorted()
+    );
+  }, /Stored boundary inventory changed/u);
   // The inventory counts the role, regardless of which module supplies it.
   assertRegisteredCodecs(
     [

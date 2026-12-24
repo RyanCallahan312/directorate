@@ -61,9 +61,9 @@ export const resolveImport = (
   from: string,
   specifier: string,
   known: ReadonlySet<string>
-) => {
+): string | undefined => {
   if (!specifier.startsWith("./") && !specifier.startsWith("../")) {
-    return;
+    return undefined;
   }
 
   const base = Option.getOrUndefined(
@@ -73,7 +73,7 @@ export const resolveImport = (
   );
 
   if (base === undefined) {
-    return;
+    return undefined;
   }
 
   const emitted = SOURCE_FOR_EMITTED.flatMap(([pattern, sources]) =>

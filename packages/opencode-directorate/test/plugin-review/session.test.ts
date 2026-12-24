@@ -30,11 +30,11 @@ test(
       "export const draft = 1\n"
     );
 
-    const { call } = yield* Effect.promise(() => harness(dir));
+    const { call } = yield* Effect.promise(async () => await harness(dir));
     const target = { kind: "paths", paths: ["packages/"] };
 
-    const { content } = yield* Effect.promise(() =>
-      call("directorate_seal", { target })
+    const { content } = yield* Effect.promise(
+      async () => await call("directorate_seal", { target })
     );
 
     const seal = yield* readSealJson(sealOf(content));
@@ -49,8 +49,8 @@ test(
       ]
     );
 
-    const diff = yield* Effect.promise(() =>
-      call("directorate_diff", { seal: seal.id })
+    const diff = yield* Effect.promise(
+      async () => await call("directorate_diff", { seal: seal.id })
     );
 
     assert.match(diff.content, /export const keep = 1/u);
@@ -82,7 +82,7 @@ test("one review per session; explicit abandon files the prior review", async ()
   assert.notEqual(first, second);
 
   const prior = await runScoped(readSealJson(first));
-  assert.ok(prior.reportedAt && prior.abandoned);
+  assert.ok(prior.reportedAt && prior.abandoned === true);
   const active = await runScoped(readSealJson(second));
   assert.equal(active.reportedAt, undefined);
   assert.deepEqual(notices, []);
@@ -92,18 +92,18 @@ test(
   "simultaneous starts in one session seal one review; abandon keeps the active review when the new target fails",
   scopedTest(function* simultaneousStarts() {
     const fs = yield* FileSystem.FileSystem;
-    const { call } = yield* Effect.promise(() => harness(repo()));
+    const { call } = yield* Effect.promise(async () => await harness(repo()));
 
-    const start = () =>
-      call(
+    const start = async () =>
+      await call(
         "directorate_seal",
         { target: { kind: "local" } },
         "directorate_liaison",
         "racer"
       );
 
-    const results = yield* Effect.promise(() =>
-      Promise.allSettled([start(), start()])
+    const results = yield* Effect.promise(
+      async () => await Promise.allSettled([start(), start()])
     );
 
     const won = results.filter((r) => r.status === "fulfilled");
@@ -120,11 +120,12 @@ test(
 
     const seals = yield* Effect.forEach(
       entries.filter((id) => /^directorate-\d{14}-[0-9a-f]{6}$/u.test(id)),
-      readSealJson
+      readSealJson,
+      { concurrency: 1 }
     );
 
     const open = seals.filter(
-      (s) => !s.reportedAt && s.ownerSession?.startsWith("ses_racer")
+      (s) => !s.reportedAt && s.ownerSession?.startsWith("ses_racer") === true
     );
 
     assert.deepEqual(
@@ -133,8 +134,8 @@ test(
     );
 
     // The new target is resolved before abandon files the active review.
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         call(
           "directorate_seal",
           { abandon: true, target: { base: "no-such-ref", kind: "range" } },
@@ -142,8 +143,8 @@ test(
           "racer"
         ),
         /no-such-ref/u
-      )
-    );
+      );
+    });
     assert.equal((yield* readSealJson(winner)).reportedAt, undefined);
   })
 );
@@ -294,8 +295,8 @@ test("coverage: 'reviewed' needs a real reader; auditors keep their own read off
   assert.match(out, /R1 recorded as skimmed/u);
 });
 
-test("budget: drain denies auditors not compliance; lock strips tools; role-specific budget text; release after report", () =>
-  onVirtualTime(async ({ adjust, load }) => {
+test("budget: drain denies auditors not compliance; lock strips tools; role-specific budget text; release after report", async () => {
+  await onVirtualTime(async ({ adjust, load }) => {
     const { S, call, hooks } = await load(repo());
 
     const contentResult56 = await call("directorate_seal", {
@@ -415,10 +416,11 @@ test("budget: drain denies auditors not compliance; lock strips tools; role-spec
     const e3 = ev("directorate_auditor");
     await present(hooks["permission.evaluate"])(e3);
     assert.equal(e3.effect, "allow");
-  }));
+  });
+});
 
-test("a diff read from a model step that began before lockdown records no coverage after it", () =>
-  onVirtualTime(async ({ adjust, load }) => {
+test("a diff read from a model step that began before lockdown records no coverage after it", async () => {
+  await onVirtualTime(async ({ adjust, load }) => {
     const { S, call, hooks } = await load(repo());
 
     const { content } = await call("directorate_seal", {
@@ -451,7 +453,7 @@ test("a diff read from a model step that began before lockdown records no covera
     );
     const stored = await runScoped(readSealJson(seal));
     assert.ok(
-      stored.regions.every((r) => !r.ownerRead && !r.readBy.length),
+      stored.regions.every((r) => !(r.ownerRead === true) && !r.readBy.length),
       "no read receipts after lockdown"
     );
 
@@ -461,10 +463,11 @@ test("a diff read from a model step that began before lockdown records no covera
     // A reported seal stays readable.
     const reread = await call("directorate_diff", { seal });
     assert.match(reread.content, /\[coverage 0\//u);
-  }));
+  });
+});
 
-test("the report gate does not ask for Seat dispatches during drain", () =>
-  onVirtualTime(async ({ adjust, load }) => {
+test("the report gate does not ask for Seat dispatches during drain", async () => {
+  await onVirtualTime(async ({ adjust, load }) => {
     const { call } = await load(repo());
 
     const { content } = await call("directorate_seal", {
@@ -482,7 +485,8 @@ test("the report gate does not ask for Seat dispatches during drain", () =>
     );
     const report = await call("directorate_report", { seal });
     assert.match(report.content, /status: \*\*partial\*\*/u);
-  }));
+  });
+});
 
 test("directorate_read, directorate_grep, directorate_ls, directorate_history read the seal, not later edits", async () => {
   const dir = repo();
@@ -676,7 +680,10 @@ test("directorate_diff stays inside OpenCode's output cut (50 KiB, 2,000 lines),
   await readUntilDone();
 
   const s = await runScoped(readSealJson(seal));
-  assert.equal(s.regions.filter((r) => r.ownerRead).length, s.regions.length);
+  assert.equal(
+    s.regions.filter((r) => r.ownerRead === true).length,
+    s.regions.length
+  );
   assert.ok(calls > 10, `paged in ${calls} calls`);
 });
 
@@ -693,10 +700,10 @@ test(
         (_, i) => `export const v${i} = "${"x".repeat(400)}"`
       ).join("\n")}\n`
     );
-    const { call } = yield* Effect.promise(() => harness(dir));
+    const { call } = yield* Effect.promise(async () => await harness(dir));
 
-    const sealed = yield* Effect.promise(() =>
-      call("directorate_seal", { target: { kind: "local" } })
+    const sealed = yield* Effect.promise(
+      async () => await call("directorate_seal", { target: { kind: "local" } })
     );
 
     const seal = sealOf(sealed.content);
@@ -705,19 +712,21 @@ test(
       (yield* readSealJson(seal)).regions.find((r) => r.file === "src/wide.ts")
     ).id;
 
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         call("directorate_diff", { from: 2, regions: [wide], seal }),
         /is open, so directorate_diff continues long regions by itself/u
-      )
-    );
-    yield* Effect.promise(() =>
-      assert.rejects(
+      );
+    });
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         call("directorate_report", { seal }),
         /Protocol hold \(Coverage\)/u
-      )
+      );
+    });
+    yield* Effect.promise(
+      async () => await call("directorate_report", { seal })
     );
-    yield* Effect.promise(() => call("directorate_report", { seal }));
 
     const file = path.join(state, seal, "seal.json");
     const stored = yield* fs.readFileString(file);
@@ -732,21 +741,23 @@ test(
       return result.content;
     };
 
-    const first = yield* Effect.promise(() => page({}));
+    const first = yield* Effect.promise(async () => await page({}));
 
     const from = new RegExp(
       `\\[${wide} continues: \\d+ more lines; call directorate_diff again with regions \\["${wide}"\\] and from (?<from>\\d+)\\]`,
       "u"
     ).exec(first)?.groups?.["from"];
 
-    assert.ok(from, first);
+    assert.ok(from !== undefined && from !== "", first);
     assert.equal(
-      yield* Effect.promise(() => page({})),
+      yield* Effect.promise(async () => await page({})),
       first,
       "nothing advanced on its own"
     );
 
-    const second = yield* Effect.promise(() => page({ from: Number(from) }));
+    const second = yield* Effect.promise(
+      async () => await page({ from: Number(from) })
+    );
 
     assert.match(
       second,
@@ -758,11 +769,11 @@ test(
       stored,
       "no receipt or offset was saved"
     );
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         call("directorate_diff", { from: 2, seal }),
         /pass exactly one region id/u
-      )
-    );
+      );
+    });
   })
 );

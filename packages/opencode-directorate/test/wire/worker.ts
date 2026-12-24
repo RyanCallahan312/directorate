@@ -3,37 +3,42 @@ import { exportArchive } from "./export.ts";
 import { readLeases, writeLeases } from "./lease.ts";
 import { readLines } from "./lines.ts";
 import { readPair, reopenPair, writePair } from "./pair.ts";
+import { decodeRequest } from "./protocol.ts";
 import type { Request } from "./protocol.ts";
 
-const run = (request: Request) => {
+const run = async (request: Request) => {
   switch (request.op) {
     case "archive":
     case "archive-existing": {
-      return exportArchive(request);
+      return await exportArchive(request);
     }
 
     case "lease-read": {
-      return readLeases(request.root, request.texts);
+      return await readLeases(request.root, request.texts);
     }
 
     case "lease-write": {
-      return writeLeases(request.root, request.tokens);
+      return await writeLeases(request.root, request.tokens);
     }
 
     case "pair-read": {
-      return Promise.all(request.pairs.map(readPair));
+      return await Promise.all(request.pairs.map(readPair));
     }
 
     case "pair-reopen": {
-      return Promise.all(request.pairs.map(reopenPair));
+      return await Promise.all(request.pairs.map(reopenPair));
     }
 
     case "pair-write": {
-      return Promise.all(request.pairs.map(writePair));
+      return await Promise.all(request.pairs.map(writePair));
+    }
+
+    case "wire": {
+      return await readWrite(request);
     }
 
     default: {
-      return readWrite(request);
+      throw new Error("Unknown wire operation");
     }
   }
 };
@@ -43,7 +48,7 @@ for await (const line of readLines(Bun.stdin.stream())) {
     continue;
   }
 
-  const request: Request = JSON.parse(line);
+  const request = decodeRequest(line);
 
   process.stdout.write(
     `${JSON.stringify({ pid: process.pid, result: await run(request) })}\n`

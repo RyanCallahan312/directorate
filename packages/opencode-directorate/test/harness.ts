@@ -19,7 +19,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { Agent, Skill } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
+  Predicate,
+  Duration,
   Cause,
   Clock,
   ConfigProvider,
@@ -29,7 +32,7 @@ import {
   Layer,
   Scope,
 } from "effect";
-import type { Duration, Types } from "effect";
+import type { Types } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import pluginDefault from "../src/index.ts";
@@ -93,15 +96,21 @@ export type {
   ToolInput,
 } from "./blackbox/fake-host.ts";
 
-export const runEach = <T>(
+export const runEach = async <T>(
   items: readonly T[],
   fn: (item: T) => Promise<void>
-): Promise<void> =>
-  runPromise(
-    Effect.forEach(items, (item) => Effect.promise(() => fn(item)), {
-      discard: true,
-    })
+): Promise<void> => {
+  await runPromise(
+    Effect.forEach(
+      items,
+      (item) =>
+        Effect.promise(async () => {
+          await fn(item);
+        }),
+      { concurrency: 1, discard: true }
+    )
   );
+};
 
 export const state = mkdtempSync(path.join(tmpdir(), "directorate-state-"));
 
@@ -157,14 +166,14 @@ let ending = testEnd();
  * Waits for `held`, a read, write, admission, or event a test holds, or for the test's end, whichever is first: a test
  * whose assertion failed before it let go leaves nothing held, so closing its plugins never waits out a real cap.
  */
-export const releasable = <A>(held: Promise<A>) =>
-  Promise.race([held, ending.promise]);
+export const releasable = async <A>(held: Promise<A>) =>
+  await Promise.race([held, ending.promise]);
 
 /** `releasable` for an Effect, with the same Promise scheduling so scope close can interrupt held pulls. */
 export const orTestEnd = <A, E, R>(held: Effect.Effect<A, E, R>) =>
   Effect.raceFirst(
     held,
-    Effect.promise(() => ending.promise)
+    Effect.promise(async () => await ending.promise)
   );
 
 /**
@@ -176,7 +185,9 @@ export const orCancelAtTestEnd = <A, E, R>(
 ): Effect.Effect<GateOutcome, E, R> =>
   Effect.raceFirst(
     held.pipe(Effect.as("released" as const)),
-    Effect.promise(() => ending.promise).pipe(Effect.as("cancelled" as const))
+    Effect.promise(async () => await ending.promise).pipe(
+      Effect.as("cancelled" as const)
+    )
   );
 
 // No actor of any activation a test built may drop an event: a dead letter is a protocol bug. Counted process-wide, so
@@ -191,15 +202,15 @@ type AfterEachRegister = (fn: () => void | Promise<void>) => void;
  * preload `bun:test`'s global `afterEach` so every file in the shard receives the same isolation.
  */
 export const registerHarnessAfterEach = (register: AfterEachRegister) => {
-  register(() => {
+  register(async () => {
     // Release held operations before closing every plugin, even if one
     // activation's finalizers fail.
     Deferred.doneUnsafe(ending.signal, Effect.succeed(true));
 
-    return runChecks(
-      ...scopes
-        .splice(0)
-        .map((scope) => () => runPromise(Scope.close(scope, Exit.void))),
+    await runChecks(
+      ...scopes.splice(0).map((scope) => async () => {
+        await runPromise(Scope.close(scope, Exit.void));
+      }),
       () => {
         ending = testEnd();
       },
@@ -310,12 +321,12 @@ export const settled = async (
 
   await Effect.runPromise(Effect.yieldNow);
 
-  return settled(adjust, signal);
+  await settled(adjust, signal);
 };
 
 /** False once `count` turns of the event loop have passed. */
-const turns = (count: number): Promise<boolean> =>
-  Effect.runPromise(
+const turns = async (count: number): Promise<boolean> =>
+  await Effect.runPromise(
     (count === 0
       ? Effect.void
       : Effect.repeat(Effect.yieldNow, { times: count - 1 })
@@ -323,14 +334,14 @@ const turns = (count: number): Promise<boolean> =>
   );
 
 /** Whether `promise` has settled within `hops` turns of the event loop: no real time is waited for. */
-const settledWithin = (promise: Promise<unknown>, hops = 100) => {
+const settledWithin = async (promise: Promise<unknown>, hops = 100) => {
   const settling = async () => {
     await Promise.allSettled([promise]);
 
     return true;
   };
 
-  return Promise.race([settling(), turns(hops)]);
+  return await Promise.race([settling(), turns(hops)]);
 };
 
 export interface SettleOnClockOptions {
@@ -345,7 +356,7 @@ export interface SettleOnClockOptions {
  * delay: a step moves the clock only once the event loop has gone quiet without the work settling. If the work still
  * has not settled after all steps, fails immediately with a labeled `HarnessWatchdogError` instead of hanging.
  */
-export const settleOnClock = <A>(
+export const settleOnClock = async <A>(
   promise: Promise<A>,
   adjust: (duration: Duration.Input) => Promise<void>,
   step: Duration.Input,
@@ -354,12 +365,12 @@ export const settleOnClock = <A>(
 ): Promise<A> => {
   const stepUntilSettled = async (remaining: number): Promise<A> => {
     if (await settledWithin(promise)) {
-      return promise;
+      return await promise;
     }
 
     if (remaining <= 0) {
       const details = [
-        `did not settle after ${steps} step(s) of ${String(step)}`,
+        `did not settle after ${steps} step(s) of ${Predicate.isString(step) ? step : Duration.format(Duration.fromInputUnsafe(step))}`,
         `quiet=${quiet()}`,
         `blockedWaits=${blockedWaits()}`,
         options?.state?.(),
@@ -376,10 +387,10 @@ export const settleOnClock = <A>(
 
     await adjust(step);
 
-    return stepUntilSettled(remaining - 1);
+    return await stepUntilSettled(remaining - 1);
   };
 
-  return stepUntilSettled(steps);
+  return await stepUntilSettled(steps);
 };
 
 /**
@@ -398,7 +409,7 @@ export const secondsToSettle = async (
 
   await adjust("1 second");
 
-  return secondsToSettle(promise, adjust, most, moved + 1);
+  return await secondsToSettle(promise, adjust, most, moved + 1);
 };
 
 export type RpcMethodInput =
@@ -435,7 +446,7 @@ export const sealOf = (out: string): string => {
       out
     )?.groups?.["seal"];
 
-  assert.ok(seal, out);
+  assert.ok(seal !== undefined && seal !== "", out);
 
   return seal;
 };
@@ -494,10 +505,7 @@ export const harness = async (
   scopes.push(scope);
 
   // SAFETY: the fake host provides every HostContext domain that the plugin touches.
-  const hostContext = Object.assign(
-    Object.create(null) as HostContext,
-    fake.context
-  );
+  const hostContext = fromPartial<HostContext>(fake.context);
 
   await run(
     activate(hostContext).pipe(
@@ -571,10 +579,13 @@ export type Harness = Awaited<ReturnType<typeof harness>>;
  */
 export const reload = async (h: Harness, overlap = false) => {
   const { commandsLayer, deny, dir, existing, ids, run } = h.built;
-  const retire = () => run(Scope.close(h.scope, Exit.void));
 
-  const rebuild = () =>
-    harness(
+  const retire = async () => {
+    await run(Scope.close(h.scope, Exit.void));
+  };
+
+  const rebuild = async () =>
+    await harness(
       dir,
       ids,
       run,
@@ -588,7 +599,7 @@ export const reload = async (h: Harness, overlap = false) => {
   if (!overlap) {
     await retire();
 
-    return rebuild();
+    return await rebuild();
   }
 
   const successor = await rebuild();

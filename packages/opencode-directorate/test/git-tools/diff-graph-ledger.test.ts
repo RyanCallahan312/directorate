@@ -1,7 +1,7 @@
 import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime, Path } from "effect";
+import { Struct, DateTime, Path } from "effect";
 
 import { Ledger } from "../../src/ledger/entry.ts";
 import { RecordCommit, Records } from "../../src/records/records.ts";
@@ -38,16 +38,18 @@ const UI_C2 = "export const ui = 2\n";
 
 /** The owner read every region of `files` in this pass, then filed the review. */
 const readAndReported = (seal: Seal, files?: readonly string[]) =>
-  Seal.make({
-    ...markShown(
-      seal,
-      seal.regions
-        .filter((r) => files === undefined || files.includes(r.file))
-        .map((r) => Shown.make({ complete: true, id: r.id, next: 0 })),
-      leadOf(seal)
-    ),
-    reportedAt: T0,
-  });
+  Seal.make(
+    Struct.assign(
+      markShown(
+        seal,
+        seal.regions
+          .filter((r) => files === undefined || files.includes(r.file))
+          .map((r) => Shown.make({ complete: true, id: r.id, next: 0 })),
+        leadOf(seal)
+      ),
+      { reportedAt: T0 }
+    )
+  );
 
 const receipts = (seal: Seal) =>
   Object.fromEntries(
@@ -121,8 +123,9 @@ test(
       content: UI_C1,
       live: false,
     });
-    assert.ok(
+    assert.notEqual(
       yield* checkQuote(c2.seal, at("src/auth.ts", 1), AUTH_A2.trim()),
+      undefined,
       "F1 can be decided on c2's own auth.ts"
     );
 

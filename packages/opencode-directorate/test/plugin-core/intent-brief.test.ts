@@ -2,7 +2,15 @@ import { describe, test } from "bun:test";
 // The intent brief: what the requester stated, frozen at sealing, and appended read-only to every worker assignment.
 import assert from "node:assert/strict";
 
-import { DateTime, Effect, FileSystem, Layer, Result, Schema } from "effect";
+import {
+  Struct,
+  DateTime,
+  Effect,
+  FileSystem,
+  Layer,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
@@ -113,13 +121,14 @@ describe("withFocus", () => {
   test("a focus beside a stated goal", () => {
     assert.deepEqual(
       withFocus(goal, "concurrency"),
-      IntentBrief.make({
-        ...goal,
-        inScope: [
-          IntentClaim.stated("src/cache"),
-          IntentClaim.stated("concurrency"),
-        ],
-      })
+      IntentBrief.make(
+        Struct.assign(goal, {
+          inScope: [
+            IntentClaim.stated("src/cache"),
+            IntentClaim.stated("concurrency"),
+          ],
+        })
+      )
     );
   });
 
@@ -130,10 +139,14 @@ describe("withFocus", () => {
   test("a focus over an inferred goal", () => {
     assert.deepEqual(
       withFocus(
-        IntentBrief.make({ ...goal, goal: IntentClaim.inferred("Guard it") }),
+        IntentBrief.make(
+          Struct.assign(goal, { goal: IntentClaim.inferred("Guard it") })
+        ),
         "concurrency"
       ),
-      IntentBrief.make({ ...goal, goal: IntentClaim.stated("concurrency") })
+      IntentBrief.make(
+        Struct.assign(goal, { goal: IntentClaim.stated("concurrency") })
+      )
     );
   });
 });
@@ -234,7 +247,7 @@ test("[case:intent-brief-broadcast] every Auditor, Seat, and Compliance launch r
 
     await present(hooks["tool.execute.before"])(event);
 
-    return String(present(event.input?.["prompt"]));
+    return present(event.input?.prompt);
   };
 
   const prompts = [
@@ -291,8 +304,8 @@ const LEAD = SessionIdSchema.make("ses_brief-lead");
 const SEAL = SealIdSchema.make("directorate-20261201100000-b0b0b0");
 const START = DateTime.makeUnsafe("2026-12-01T10:00:00.000Z");
 
-test("a review sealed without an intent leaves assignments as the Liaison wrote them", () =>
-  runPromise(
+test("a review sealed without an intent leaves assignments as the Liaison wrote them", async () => {
+  await runPromise(
     Effect.gen(function* briefless() {
       yield* TestClock.setTime(DateTime.toEpochMillis(START));
       const fs = yield* FileSystem.FileSystem;
@@ -342,4 +355,5 @@ test("a review sealed without an intent leaves assignments as the Liaison wrote 
       Effect.scoped,
       Effect.provide(Layer.merge(TestClock.layer(), memoryFileSystemLayer))
     )
-  ));
+  );
+});

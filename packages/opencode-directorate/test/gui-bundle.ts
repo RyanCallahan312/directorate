@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { runInThisContext } from "node:vm";
 
-import { Predicate } from "effect";
+import { Schema, Predicate } from "effect";
 
 interface DesktopModule<Context> {
   exports: { default?: { setup: (ctx: Context) => void } };
 }
 
 /** The CommonJS loader shared by the packed entry check and the Desktop driver. */
-export const loadDesktopBundle = async <Context>(source: string) => {
+export const loadDesktopBundle = async <Context>(
+  source: string
+): Promise<NonNullable<DesktopModule<Context>["exports"]["default"]>> => {
   const modules = {
     "@opencode/plugin/gui": await import("@opencode/plugin/gui"),
     "@opencode/plugin/rpc": await import("@opencode/plugin/rpc"),
@@ -29,14 +31,23 @@ export const loadDesktopBundle = async <Context>(source: string) => {
     exports: {},
   };
 
-  const evaluate: (
-    exports: typeof module.exports,
-    requireFn: typeof require,
-    mod: typeof module
-  ) => void = runInThisContext(
+  const evaluate: unknown = runInThisContext(
     `(function(exports, require, module) {\n${source}\n})`
   );
 
+  assert.ok(
+    Schema.is(
+      Schema.declare(
+        (
+          value
+        ): value is (
+          exports: typeof module.exports,
+          loader: typeof require,
+          mod: typeof module
+        ) => void => Predicate.isFunction(value)
+      )
+    )(evaluate)
+  );
   evaluate(module.exports, require, module);
 
   const plugin = module.exports.default;

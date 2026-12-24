@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-import { API } from "typescript/sync";
+import { API } from "tsrs/sync";
 
 import { packageRoot } from "./source-paths.ts";
 

@@ -2,6 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import {
+  Data,
   Deferred,
   Effect,
   Fiber,
@@ -12,6 +13,7 @@ import {
   Stream,
 } from "effect";
 import { ChildProcess } from "effect/process";
+import type { ExitStatus } from "effect/process/ChildProcessSpawner";
 import {
   ChildProcessSpawner,
   ExitCode,
@@ -206,6 +208,9 @@ test(
             makeHandle({
               ...handle,
               exitCode: Effect.succeed(ExitCode(0)),
+              exitStatus: Effect.succeed(
+                Data.taggedEnum<ExitStatus>().Exited({ code: ExitCode(0) })
+              ),
               stderr: Stream.empty,
               stdout: listing ? overflow : Stream.empty,
             })
@@ -326,7 +331,9 @@ test(
     g(dir, "update-index", "--cacheinfo", `120000,${oid},link`);
 
     const [file, link] = yield* Worktree.use((tree) =>
-      Effect.all([tree.entry(dir, "run"), tree.entry(dir, "link")])
+      Effect.all([tree.entry(dir, "run"), tree.entry(dir, "link")], {
+        concurrency: 1,
+      })
     ).pipe(
       Effect.provide(Layer.fresh(Worktree.layer)),
       Effect.provideService(Path.Path, { ...paths, sep: "\\" })

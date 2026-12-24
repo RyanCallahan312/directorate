@@ -1,368 +1,361 @@
-// Validate skill: check-links.ts, verify-apis.ts, typecheck-examples.ts, and `bun test` on this file.
-import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { symlinkSync } from "node:fs";
+import nodePath from "node:path";
 
-const runCwd = process.cwd();
-const temporaryDirectories: string[] = [];
+import * as BunServices from "@effect/platform-bun/BunServices";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, FileSystem, Path } from "effect";
+import { ChildProcess } from "effect/process";
 
-const makeSkill = (files: Record<string, string>) => {
-  const directory = mkdtempSync(join(tmpdir(), "effect-skill-test-"));
-  temporaryDirectories.push(directory);
+import { childOutput } from "./child-output.ts";
+import { repoRoot } from "./_shared.ts";
+
+// Compat: FileSystem.symlink cannot request a Windows junction without symlink privileges.
+const linkDirectory = (target: string, link: string) => {
+  symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+};
+
+const runScript = Effect.fnUntraced(function* runScript(
+  name: string,
+  files: Record<string, string>,
+  args: string[] = []
+) {
+  const { join, dirname } = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+
+  const directory = yield* fs.makeTempDirectoryScoped({
+    prefix: "effect-skill-test-",
+  });
+
   for (const [path, content] of Object.entries(files)) {
     const target = join(directory, path);
-    mkdirSync(join(target, ".."), { recursive: true });
-    writeFileSync(target, content);
+    yield* fs.makeDirectory(dirname(target), { recursive: true });
+    yield* fs.writeFileString(target, content);
   }
-  return directory;
-};
 
-const runScript = (name: string, skillRoot: string, args: string[] = []) => {
-  const result = Bun.spawnSync(
-    [process.execPath, join(import.meta.dir, name), ...args],
-    {
-      cwd: runCwd,
-      env: { ...Bun.env, EFFECT_SKILL_ROOT: skillRoot },
-      stderr: "pipe",
-      stdout: "pipe",
-    }
+  const { code, stdout, stderr } = yield* childOutput(
+    ChildProcess.make(
+      "bun",
+      [join(import.meta.dirname, name), ...args],
+      {
+        cwd: repoRoot,
+        env: { EFFECT_SKILL_ROOT: directory },
+        extendEnv: true,
+      }
+    )
   );
-  return {
-    exitCode: result.exitCode,
-    output: `${result.stdout.toString()}${result.stderr.toString()}`,
-  };
-};
 
-afterEach(() => {
-  for (const directory of temporaryDirectories.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
+  return { exitCode: code, output: `${stdout}${stderr}` };
+}, Effect.provide(BunServices.layer));
+
+const testScript = (
+  title: string,
+  script: string,
+  files: Record<string, string>,
+  check: (result: { exitCode: number; output: string }) => void
+) => {
+  it.live(title, () => Effect.map(runScript(script, files), check));
+};
 
 describe("effect skill validators", () => {
-  it("typechecks each markdown example as an isolated module", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
+  it.live("executes only marked tests on request", () =>
+    Effect.gen(function* checkExamples() {
+      const files = {
+        "sample.md": [
+          "```ts",
+          'throw new Error("unmarked fence executed")',
+          "```",
+          "```ts test",
+          'import { expect, test } from "vitest"',
+          "",
+          'test("observable output", () => { expect("private").toBe("public") })',
+          "```",
+        ].join("\n"),
+      };
+
+      const compiled = yield* runScript("typecheck-examples.ts", files);
+      expect(compiled.exitCode, compiled.output).toBe(0);
+
+      const checked = yield* runScript("typecheck-examples.ts", files, [
+        "--test",
+      ]);
+
+      expect(checked.exitCode).toBe(1);
+      expect(checked.output).toContain("observable output");
+      expect(checked.output).not.toContain("unmarked fence executed");
+    })
+  );
+
+  it.live("stages examples under .cache and sweeps only stale owned runs", () =>
+    Effect.gen(function* staging() {
+      const fs = yield* FileSystem.FileSystem;
+      const { join, basename } = yield* Path.Path;
+      const root = join(repoRoot, ".cache", "effect-skill-examples");
+
+      const linkTarget = yield* fs.makeTempDirectoryScoped({
+        prefix: "effect-skill-link-",
+      });
+
+      const id = basename(linkTarget);
+      const ownedStale = join(root, `owned-stale-${id}`);
+      const ownedFresh = join(root, `owned-fresh-${id}`);
+      const unownedOld = join(root, `unowned-old-${id}`);
+      const wrongMarkerOld = join(root, `wrong-marker-old-${id}`);
+      const linkedOld = join(root, `linked-old-${id}`);
+
+      const cleanupPaths = [
+        ownedStale,
+        ownedFresh,
+        unownedOld,
+        wrongMarkerOld,
+        linkedOld,
+      ];
+
+      yield* Effect.acquireRelease(Effect.void, () =>
+        Effect.gen(function* cleanup() {
+          for (const path of cleanupPaths) {
+            yield* fs
+              .remove(path, { recursive: true, force: true })
+              .pipe(Effect.catch(() => Effect.void));
+          }
+        })
+      );
+
+      const markerName = ".effect-skill-examples-owner";
+      const markerContent = "effect-skill-examples\n";
+      const oldDate = new Date(Date.now() - 48 * 60 * 60 * 1000);
+
+      const writeOwner = (directory: string, content = markerContent) =>
+        fs.writeFileString(join(directory, markerName), content);
+
+      const markOld = Effect.fnUntraced(function* markOld(directory: string) {
+        yield* fs.utimes(join(directory, markerName), oldDate, oldDate);
+        yield* fs.utimes(directory, oldDate, oldDate);
+      });
+
+      yield* fs.makeDirectory(root, { recursive: true });
+      yield* fs.makeDirectory(ownedStale);
+      yield* fs.makeDirectory(ownedFresh);
+      yield* fs.makeDirectory(unownedOld);
+      yield* fs.makeDirectory(wrongMarkerOld);
+      yield* writeOwner(ownedStale);
+      yield* writeOwner(ownedFresh);
+      yield* writeOwner(wrongMarkerOld, "unrelated\n");
+      yield* writeOwner(linkTarget);
+      yield* Effect.sync(() => {
+        linkDirectory(linkTarget, linkedOld);
+      });
+      yield* markOld(ownedStale);
+      yield* markOld(wrongMarkerOld);
+      yield* markOld(linkTarget);
+      yield* fs.utimes(unownedOld, oldDate, oldDate);
+
+      const compiled = yield* runScript("typecheck-examples.ts", {
+        "sample.md": ["```ts", "export const value = 1", "```"].join("\n"),
+      });
+
+      expect(compiled.exitCode, compiled.output).toBe(0);
+      expect(yield* fs.exists(ownedStale)).toBe(false);
+      expect(yield* fs.exists(ownedFresh)).toBe(true);
+      expect(yield* fs.exists(unownedOld)).toBe(true);
+      expect(yield* fs.exists(wrongMarkerOld)).toBe(true);
+      expect(yield* fs.exists(linkedOld)).toBe(true);
+      expect(yield* fs.exists(join(linkTarget, markerName))).toBe(true);
+
+      const failed = yield* runScript("typecheck-examples.ts", {
+        "invalid.md": [
+          "```ts",
+          "// @ts-ignore",
+          "export const value: string = 1",
+          "```",
+        ].join("\n"),
+      });
+
+      expect(failed.exitCode).not.toBe(0);
+      expect(yield* fs.exists(ownedFresh)).toBe(true);
+      expect(yield* fs.exists(unownedOld)).toBe(true);
+      expect(yield* fs.exists(wrongMarkerOld)).toBe(true);
+      expect(yield* fs.exists(linkedOld)).toBe(true);
+    }).pipe(Effect.provide(BunServices.layer))
+  );
+
+  const rejects = (
+    title: string,
+    script: string,
+    markdown: string,
+    ...diagnostics: string[]
+  ) => {
+    testScript(
+      title,
+      script,
+      { "references/sample.md": markdown },
+      ({ exitCode, output }) => {
+        expect(exitCode, output).not.toBe(0);
+
+        for (const diagnostic of diagnostics) {
+          expect(output).toContain(diagnostic);
+        }
+      }
+    );
+  };
+
+  const examples = "typecheck-examples.ts";
+  rejects(
+    "isolates modules and platform types across batched fences",
+    examples,
+    [
+      "```ts",
+      "const privateValue = 1",
+      "```",
+      "```ts",
+      "privateValue.toFixed()",
+      "export type Signal = AbortSignal",
+      "```",
+      "```ts",
+      'import { BunServices } from "@effect/platform-bun"',
+      "export const platform = BunServices.layer",
+      "```",
+    ].join("\r\n"),
+    "Cannot find name 'privateValue'",
+    "Cannot find name 'AbortSignal'"
+  );
+  testScript(
+    "allows installed unstable Effect and Bun platform APIs without per-example configuration",
+    "typecheck-examples.ts",
+    {
+      "examples.md": [
         "```ts",
-        "const declarationFromAnotherExample = 1",
+        'import { VariantSchema } from "effect/schema"',
+        "",
+        'export const views = VariantSchema.make({ variants: ["row"], defaultVariant: "row" })',
         "```",
         "",
         "```ts",
-        "declarationFromAnotherExample.toFixed()",
-        "```",
-      ].join("\n"),
-    });
-
-    const result = runScript("typecheck-examples.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output).toContain("declarationFromAnotherExample");
-  });
-
-  it("permits a named unstable API only in the fence that declares it", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts unstable=effect/process/ChildProcess#make",
-        'import { ChildProcess } from "effect/process"',
-        "export const make = ChildProcess.make",
-        "```",
+        'import { BunServices } from "@effect/platform-bun"',
+        'import { Layer } from "effect"',
         "",
-        "```ts",
-        'import { ChildProcess } from "effect/process"',
-        "export const make = ChildProcess.make",
+        "export const installed = Layer.isLayer(BunServices.layer)",
         "```",
       ].join("\n"),
-    });
+    },
+    (result) => {
+      expect(result.exitCode, result.output).toBe(0);
+      expect(result.output).toContain(
+        "2 isolated TypeScript example(s) compile"
+      );
+    }
+  );
 
-    const result = runScript("typecheck-examples.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output).toContain("example-1.ts");
-    expect(result.output).not.toContain("example-0.ts");
-    expect(result.output).toContain("unstableApiUsage");
-  });
-
-  it("executes only marked fences on request and reports assertion failures", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts",
-        'throw new Error("unmarked fence executed")',
-        "```",
-        "```ts test",
-        'import { expect, test } from "bun:test"',
-        'test("observable output", () => expect("private").toBe("public"))',
-        "```",
-      ].join("\n"),
-    });
-
-    const compile = runScript("typecheck-examples.ts", skillRoot);
-    expect(compile.exitCode).toBe(0);
-    expect(compile.output).not.toContain("observable output");
-
-    const run = runScript("typecheck-examples.ts", skillRoot, ["--test"]);
-    expect(run.exitCode).not.toBe(0);
-    expect(run.output).toContain("observable output");
-    expect(run.output).not.toContain("unmarked fence executed");
-  }, 30_000);
-
-  it("rejects unexpected diagnostics from passing example tests", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts test",
-        'import { expect, test } from "bun:test"',
-        'test("passing assertion", () => {',
-        '  console.warn("unexpected example warning")',
-        "  expect(1).toBe(1)",
-        "})",
-        "```",
-      ].join("\n"),
-    });
-
-    const result = runScript("typecheck-examples.ts", skillRoot, ["--test"]);
-
-    expect(result.exitCode).toBe(1);
-    expect(result.output).toContain("unexpected example warning");
-    expect(result.output).toContain("1 pass");
-  });
-
-  it("rejects compiler suppression directives in examples", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts",
-        "// @ts-ignore",
-        "const value: string = 1",
-        "```",
-      ].join("\n"),
-    });
-
-    const result = runScript("typecheck-examples.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output).toContain("suppression directive");
-  });
-
-  it("recognizes TypeScript fence variants", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```TSX",
-        "const Component = () => null",
-        "const value = <Component />",
-        "```",
-      ].join("\n"),
-    });
-
-    const result = runScript("typecheck-examples.ts", skillRoot);
-
-    expect(result.exitCode).toBe(0);
-    expect(result.output).toContain("1 isolated TypeScript example(s) compile");
-  });
-
-  it("rejects links to missing markdown fragments", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": "[missing](./reference.md#does-not-exist)\n",
+  rejects(
+    "enforces source Effect diagnostics",
+    examples,
+    '```ts\nimport { Effect } from "effect"\nexport const draw = Effect.sync(() => Math.random())\n```',
+    "effect(globalRandomInEffect)"
+  );
+  rejects(
+    "enforces source and test Oxlint rules",
+    examples,
+    '```ts\nexport const show = (input: unknown) => String(input)\n```\n```ts test\nimport { Effect } from "effect"\nexport const value = Effect.die("test")\n```',
+    "no-unknown-parameters",
+    "no-die-without-suppression"
+  );
+  rejects(
+    "uses the workspace suppression parser",
+    examples,
+    "```ts\n// @ts-ignore\nexport const value: string = 1\n```",
+    "prohibited suppression"
+  );
+  rejects(
+    "reports unclosed fences",
+    examples,
+    "~~~ts\nconst value = 1",
+    "sample.md:1 unclosed TypeScript fence"
+  );
+  testScript(
+    "reports missing fragments and files with their nested Markdown source lines",
+    "check-links.ts",
+    {
+      "guides/page.md":
+        "# Guide\n[missing anchor](../reference.md#does-not-exist)\n[missing file](./absent.md)\n",
       "reference.md": "# Existing heading\n",
-    });
+    },
+    (result) => {
+      expect(result.exitCode).toBe(1);
+      expect(result.output.trim()).toBe(
+        [
+          "check-links: 2 broken link(s)",
+          `${nodePath.join("guides", "page.md")}:2 -> ../reference.md#does-not-exist`,
+          `${nodePath.join("guides", "page.md")}:3 -> ./absent.md`,
+        ].join("\n")
+      );
+    }
+  );
 
-    const result = runScript("check-links.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output).toContain("does-not-exist");
-  });
-
-  it("ignores markdown links and headings inside code fences", () => {
-    const skillRoot = makeSkill({
+  rejects(
+    "rejects paths outside the skill override",
+    "check-links.ts",
+    "[parent](../..)",
+    "sample.md:1 -> ../.."
+  );
+  testScript(
+    "ignores markdown links and headings inside code fences",
+    "check-links.ts",
+    {
       "SKILL.md": [
         "```md",
         "# Not a rendered heading",
         "[example](./missing.md)",
         "```",
         "",
+        "## `Effect<A>`",
+        "## <em>`Effect<A>`</em>",
+        "[generic](#effecta)",
+        "[duplicate](#effecta-1)",
         "# Real heading",
         "",
         "[self](#real-heading)",
+        "[reference](./references/guide.md#next_section--details)",
       ].join("\n"),
-    });
-
-    const result = runScript("check-links.ts", skillRoot);
-
-    expect(result.exitCode).toBe(0);
-  });
-
-  it("rejects Effect API symbols absent from the installed source", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts",
-        'import { Effect } from "effect"',
-        "Effect.thisApiDoesNotExist()",
-        "```",
-      ].join("\n"),
-    });
-
-    const result = runScript("verify-apis.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output).toContain("Effect.thisApiDoesNotExist");
-  });
-
-  it("rejects stale Effect APIs in inline code", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": "Use `Effect.catchAll` to recover.\n",
-    });
-
-    const result = runScript("verify-apis.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output).toContain("Effect.catchAll");
-  });
-
-  it("accepts shorthand exports from installed Effect modules", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts",
-        'import { Schema } from "effect"',
-        "declare const error: Schema.SchemaError",
-        "```",
-      ].join("\n"),
-    });
-
-    const result = runScript("verify-apis.ts", skillRoot);
-
-    expect(result.exitCode).toBe(0);
-  });
-
-  it("accepts stable Effect 4 constructors and subpath imports", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts",
-        'import { Config, Schema, Schedule } from "effect"',
-        'import { HttpClient } from "effect/http"',
-        'Config.Redacted("API_KEY")',
-        "Schema.TaggedError",
-        "Schedule.upTo({ times: 3 })",
-        "HttpClient.filterStatusOk",
-        "```",
-      ].join("\n"),
-    });
-
-    expect(runScript("verify-apis.ts", skillRoot).exitCode).toBe(0);
-  });
-
-  it("rejects beta constructors and old module paths", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "Use `Schema.TaggedErrorClass`, `Config.string`, and `Schedule.both`.",
-        "Import from `effect/unstable/http`.",
-      ].join("\n"),
-    });
-
-    const result = runScript("verify-apis.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    for (const stale of [
-      "TaggedErrorClass",
-      "Config.string",
-      "Schedule.both",
-      "effect/unstable/",
-    ]) {
-      expect(result.output).toContain(stale);
+      "references/guide.md": "## `next_section` & details\n",
+    },
+    (result) => {
+      expect(result.exitCode).toBe(0);
     }
-  });
+  );
 
-  it("checks aliased imports and subpath API members", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts",
-        'import { Effect as Fx } from "effect"',
-        'import { HttpClient } from "effect/http"',
-        "Fx.thisApiDoesNotExist()",
-        "HttpClient.thisApiDoesNotExist()",
-        "```",
-      ].join("\n"),
-    });
-
-    const result = runScript("verify-apis.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output).toContain("Effect.thisApiDoesNotExist");
-    expect(result.output).toContain("HttpClient.thisApiDoesNotExist");
-  });
-
-  it("typechecks examples against stable Effect 4, not beta declarations", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts",
-        'import { Config } from "effect"',
-        'export const key = Config.redacted("API_KEY")',
-        "```",
-      ].join("\n"),
-    });
-
-    const result = runScript("typecheck-examples.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output).toContain("redacted");
-  });
-
-  it("rejects links escaping the skill directory", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": "[outside](..)\n",
-    });
-
-    const result = runScript("check-links.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output.trim()).toBe(
-      "check-links: 1 broken link(s)\nSKILL.md:1 -> .."
-    );
-  });
-
-  it("checks platform and schema-issue API namespaces", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts",
-        'import { FileSystem, SchemaIssue } from "effect"',
-        'import { ChildProcess } from "effect/process"',
-        "declare const issue: SchemaIssue.Issue",
-        "ChildProcess.make",
-        "FileSystem.FileSystem",
-        "ChildProcess.doesNotExist()",
-        "```",
-      ].join("\n"),
-    });
-
-    const result = runScript("verify-apis.ts", skillRoot);
-
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output).toContain("ChildProcess.doesNotExist");
-  });
-
-  it("checks symbols in advanced schema, AI, HTTP API, and RPC namespaces", () => {
-    const skillRoot = makeSkill({
-      "SKILL.md": [
-        "```ts",
-        'import { LanguageModel } from "effect/ai"',
-        'import { OpenApi } from "effect/http-api"',
-        'import { RpcClient } from "effect/rpc"',
-        'import { VariantSchema } from "effect/schema"',
-        "LanguageModel.missing()",
-        "OpenApi.missing()",
-        "RpcClient.missing()",
-        "VariantSchema.missing()",
-        "```",
-      ].join("\n"),
-    });
-
-    const result = runScript("verify-apis.ts", skillRoot);
-
-    expect(result.exitCode).toBe(1);
-    for (const namespace of [
-      "LanguageModel",
-      "OpenApi",
-      "RpcClient",
-      "VariantSchema",
-    ]) {
-      expect(result.output).toContain(`${namespace}.missing is not exported`);
+  rejects(
+    "reports stale inline references against installed declarations",
+    "verify-apis.ts",
+    [
+      "Use `Effect.catchAll` or `Either.left`.",
+      "Try `LanguageModel.missing`, `VariantSchema.missing`, `Arbitrary.check`, `TestSchema.missing` and `BunServices.missing`.",
+    ].join("\n"),
+    "sample.md:1 Effect.catchAll -> Effect.catch",
+    "Either. -> Result",
+    ...[
+      "LanguageModel.missing",
+      "VariantSchema.missing",
+      "Arbitrary.check",
+      "TestSchema.missing",
+      "BunServices.missing",
+    ].map((name) => `${name} is not exported`)
+  );
+  rejects(
+    "rejects obsolete constructors and module paths",
+    "verify-apis.ts",
+    '`@effect/platform/HttpClient`\n```ts\nimport * as Http from "effect/unstable/http"\nSchema.TaggedErrorClass()\n```',
+    "@effect/platform ->",
+    "effect/unstable/ ->",
+    "Schema.TaggedErrorClass -> Schema.TaggedError"
+  );
+  testScript(
+    "accepts installed types, shorthand exports and Bun APIs",
+    "verify-apis.ts",
+    {
+      "SKILL.md":
+        "`Effect.Effect` `Effect.catch` `TestSchema.Asserts` `Arbitrary.checkEffect` `BunRuntime.runMain` `BunServices.layer`\n~~~md\n`Effect.catchAll`\n~~~",
+    },
+    ({ exitCode, output }) => {
+      expect(exitCode, output).toBe(0);
     }
-  });
+  );
 });

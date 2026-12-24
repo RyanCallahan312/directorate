@@ -42,7 +42,10 @@ test("a failing cleanup is logged without failing the filing epilogue", async ()
   const seal = bareSeal({});
 
   const markers = Layer.mock(SessionMarkers, {
-    close: () => Effect.die(new Error("host gone")),
+    close: () =>
+      Effect.sync(() => {
+        throw new Error("host gone");
+      }),
   });
 
   expectWarnings(/closing the sessions of the filed \S+: [\s\S]*host gone/u);

@@ -155,9 +155,8 @@ export class WriterClaims extends Context.Service<
   WriterClaims,
   ReturnType<typeof writerClaimsOf>
 >()("directorate/WriterClaims") {
-  static readonly layer = Layer.sync(WriterClaims, () =>
-    writerClaimsOf(claimsTable())
-  );
+  static readonly make = Effect.sync(() => writerClaimsOf(claimsTable()));
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 export const writerCapabilities = Layer.mergeAll(

@@ -298,5 +298,6 @@ export class PrepSessions extends Context.Service<
   PrepSessions,
   Effect.Success<typeof makePrepSessions>
 >()("directorate/PrepSessions") {
-  static readonly layer = Layer.effect(PrepSessions, makePrepSessions);
+  static readonly make = makePrepSessions;
+  static readonly layer = Layer.effect(this, this.make);
 }

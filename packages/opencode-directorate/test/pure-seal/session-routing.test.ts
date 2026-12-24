@@ -1,6 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
+import { fromPartial } from "@total-typescript/shoehorn";
 import { DateTime, Effect } from "effect";
 
 import { Dispatch } from "../../src/dispatch/run.ts";
@@ -11,8 +12,8 @@ import { sessionRouting } from "../../src/seal/session-routing.ts";
 import { bareSeal } from "../fixtures.ts";
 import { runPromise } from "../logs.ts";
 
-test("active session routing reads a cold child once and a parent-hint hit zero times", () =>
-  runPromise(
+test("active session routing reads a cold child once and a parent-hint hit zero times", async () => {
+  await runPromise(
     Effect.gen(function* countLookups() {
       const hints = yield* SessionHints;
       const agent = "directorate_auditor";
@@ -43,7 +44,7 @@ test("active session routing reads a cold child once and a parent-hint hit zero 
       const reads: string[] = [];
 
       // SAFETY: routing reads only the child's agent and parentID from session.get.
-      const host = Object.assign(Object.create(null) as Host["Service"], {
+      const host = fromPartial<Host["Service"]>({
         session: {
           get: ({ sessionID }: { sessionID: string }) =>
             Effect.sync(() => {
@@ -89,4 +90,5 @@ test("active session routing reads a cold child once and a parent-hint hit zero 
         "parent-hint miss reads session.get exactly once"
       );
     }).pipe(Effect.provide(SessionHints.layer))
-  ));
+  );
+});

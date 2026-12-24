@@ -76,5 +76,6 @@ export class GitHub extends Context.Service<
   GitHub,
   Effect.Success<typeof make>
 >()("directorate/GitHub") {
-  static readonly layer = Layer.effect(GitHub, make);
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }

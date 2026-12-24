@@ -35,8 +35,8 @@ const builtAt = <S, E, R>(layer: Layer.Layer<S, E, R>) =>
 const invokeAt = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.provideService(Clock.Clock, clockAt(200)));
 
-test("GitHub runs its build-time spawner with the invocation clock", () =>
-  runPromise(
+test("GitHub runs its build-time spawner with the invocation clock", async () => {
+  await runPromise(
     Effect.gen(function* githubContext() {
       const native = yield* ChildProcessSpawner;
       const calls: [string, number][] = [];
@@ -97,10 +97,11 @@ test("GitHub runs its build-time spawner with the invocation clock", () =>
         ["git", 200],
       ]);
     }).pipe(Effect.scoped, Effect.provide(nodeLayer))
-  ));
+  );
+});
 
-test("Worktree runs its build-time lstat with the invocation clock", () =>
-  runPromise(
+test("Worktree runs its build-time lstat with the invocation clock", async () => {
+  await runPromise(
     Effect.gen(function* worktreeContext() {
       const native = yield* FileSystem.FileSystem;
       const directory = import.meta.dirname;
@@ -134,4 +135,5 @@ test("Worktree runs its build-time lstat with the invocation clock", () =>
       );
       assert.deepEqual(calls, [200]);
     }).pipe(Effect.scoped, Effect.provide(nodeLayer))
-  ));
+  );
+});

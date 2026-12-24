@@ -25,14 +25,14 @@ export const reviewFilingChannels = Effect.fnUntraced(function* filingChannels(
   const reports = yield* mailroom.channel<string, ReportError>();
   const abandons = yield* mailroom.channel<undefined, AbandonError>();
 
-  const services = yield* Effect.context<
+  const provide = yield* Effect.context<
     | Effect.Services<ReturnType<typeof issueDirective<LedgerError>>>
     | Effect.Services<ReturnType<typeof abandonReview<LedgerError>>>
-  >();
+  >().pipe(Effect.map((services) => Effect.provideContext(services)));
 
   return {
     filing: {
-      file: reviewFiling(cancels, doorWork, reports, abandons, services),
+      file: reviewFiling(cancels, doorWork, reports, abandons, provide),
     },
     submit: (typed: ReturnType<typeof submitTypedReviewCommand>) => ({
       abandon: (sealId: SealId, abandonedBy: SessionId) =>

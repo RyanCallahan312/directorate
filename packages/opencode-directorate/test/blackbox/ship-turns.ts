@@ -205,9 +205,11 @@ export const expand = ({ edit: changed, next, perturb, resume }: Turn) => {
   const slots = { ...PLAIN, ...PERTURBATIONS[perturb] };
   const edits = EDITS[changed];
 
+  const resumeItems = resume ? (["resume"] as const) : [];
+
   return [
     ...slots.fault,
-    ...(resume ? (["resume"] as const) : []),
+    ...resumeItems,
     ...edits.early,
     ...slots.early,
     ...slots.deliver,

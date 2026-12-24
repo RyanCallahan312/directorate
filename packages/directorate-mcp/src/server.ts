@@ -71,11 +71,15 @@ export const makeReviewTool = (sessionTitle: string) =>
             : `OpenCode refused ${failure.operation}: ${failure.message}`,
         InvalidReviewRequest: (failure) => failure.message,
         OpenCodeUnavailable: (failure) => failure.message,
-        ReviewFailed: (failure) =>
-          [
+        ReviewFailed: (failure) => {
+          const failureItems =
+            failure.reply === "" ? [] : ["---", failure.reply];
+
+          return [
             `The review in OpenCode session ${failure.session} did not finish: ${failure.message}. Never present what follows as a complete Directive.`,
-            ...(failure.reply === "" ? [] : ["---", failure.reply]),
-          ].join("\n\n"),
+            ...failureItems,
+          ].join("\n\n");
+        },
         ReviewUnobserved: (failure) =>
           `Lost sight of the review in OpenCode session ${failure.session}: ${failure.message} The review may still be running: call ${TOOL_NAME} with ${encodeInput(failure)} to keep waiting.`,
         UnexpectedReply: (failure) =>

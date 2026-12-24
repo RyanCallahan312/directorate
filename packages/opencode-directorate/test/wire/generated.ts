@@ -3,7 +3,7 @@ import { Arbitrary, Effect, Schema } from "effect";
 import { storedArbitraries } from "./bindings.ts";
 import type { WireCase, WireFormat } from "./protocol.ts";
 
-const sample = <S extends Schema.Codec<unknown, string, never, never>>(
+const sample = <S extends Schema.Codec<unknown, string>>(
   format: WireFormat,
   {
     arbitrary,
@@ -32,8 +32,11 @@ const sample = <S extends Schema.Codec<unknown, string, never, never>>(
     )
   );
 
-export const generated = Effect.all([
-  sample("ledger", storedArbitraries.ledger),
-  sample("seal", storedArbitraries.seal),
-  sample("settings", storedArbitraries.settings),
-]).pipe(Effect.map((groups) => groups.flat()));
+export const generated = Effect.all(
+  [
+    sample("ledger", storedArbitraries.ledger),
+    sample("seal", storedArbitraries.seal),
+    sample("settings", storedArbitraries.settings),
+  ],
+  { concurrency: 1 }
+).pipe(Effect.map((groups) => groups.flat()));

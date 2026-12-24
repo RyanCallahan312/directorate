@@ -56,7 +56,10 @@ export const runRealHostRelease = async (
   const host = /^opencode v(?<version>[^\s]+)\n$/u.exec(version.stdout)
     ?.groups?.["version"];
 
-  assert.ok(host, `Unrecognized OpenCode version: ${version.stdout}`);
+  assert.ok(
+    host !== undefined && host !== "",
+    `Unrecognized OpenCode version: ${version.stdout}`
+  );
 
   return {
     host,

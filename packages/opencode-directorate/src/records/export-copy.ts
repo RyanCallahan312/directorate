@@ -34,6 +34,8 @@ const copyArtifact: (
       (name) => copyArtifact(paths.join(source, name), paths.join(dest, name)),
       { concurrency: 1, discard: true }
     );
+
+    return yield* Effect.undefined;
   });
 
 const isReportFile = Schema.is(Schema.Literal("report.md"));
@@ -48,26 +50,36 @@ const committedArtifact = (name: string, seal: Seal) => {
   return gen === undefined ? isRecordFile(name) : gen <= seal.gen;
 };
 
-const sessionIdsForExport = (seal: Seal) => [
-  ...new Set(
-    [
-      seal.ownerSession,
-      ...(seal.previousOwnerSessions ?? []),
-      ...seal.children.map((child) => child.session),
-      ...seal.regions.flatMap((region) =>
-        region.readBy.flatMap((reader) => (isOwnerMark(reader) ? [] : [reader]))
-      ),
-    ].filter(Predicate.isNotUndefined)
-  ),
-];
+const sessionIdsForExport = (seal: Seal) => {
+  const sealItems = seal.previousOwnerSessions ?? [];
 
-const missingExpectedArtifacts = (seal: Seal, files: readonly string[]) =>
-  [
+  return [
+    ...new Set(
+      [
+        seal.ownerSession,
+        ...sealItems,
+        ...seal.children.map((child) => child.session),
+        ...seal.regions.flatMap((region) =>
+          region.readBy.flatMap((reader) =>
+            isOwnerMark(reader) ? [] : [reader]
+          )
+        ),
+      ].filter(Predicate.isNotUndefined)
+    ),
+  ];
+};
+
+const missingExpectedArtifacts = (seal: Seal, files: readonly string[]) => {
+  const snapshotFiles = seal.pinsCommit ? [] : [snapshotName(seal.gen)];
+  const reportFiles = seal.reportedAt ? ["report.md"] : [];
+
+  return [
     "ledger.json",
     diffName(seal.gen),
-    ...(seal.pinsCommit ? [] : [snapshotName(seal.gen)]),
-    ...(seal.reportedAt ? ["report.md"] : []),
+    ...snapshotFiles,
+    ...reportFiles,
   ].filter((name) => !files.includes(name));
+};
 
 export const copyReview = Effect.fn("Directorate.copyReview")(
   function* copyReview(id: SealId, staging: string) {
@@ -113,7 +125,7 @@ export const copyReview = Effect.fn("Directorate.copyReview")(
     return {
       artifacts: files.map((name) => `seal/${name}`),
       missingArtifacts: missingExpectedArtifacts(seal, files),
-      reported: Boolean(seal.reportedAt),
+      reported: seal.reportedAt !== undefined,
       runsWithoutSession: seal.children
         .filter((child) => !child.session)
         .map((child) => child.call),

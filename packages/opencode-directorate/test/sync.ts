@@ -53,7 +53,10 @@ export class HarnessWatchdogError extends Data.TaggedError(
     const open =
       this.openGates.length === 0 ? "none" : this.openGates.join(", ");
 
-    const detail = this.state ? `; state: ${this.state}` : "";
+    const detail =
+      this.state !== undefined && this.state !== ""
+        ? `; state: ${this.state}`
+        : "";
 
     return `Harness watchdog [${this.label}] timed out (checkpoints seen: ${seen}; open gates: ${open}${detail})`;
   }

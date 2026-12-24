@@ -12,14 +12,14 @@ const SEALS_LISTED = 10;
 
 const sealStatus = (seal: Seal, now: DateTime.Utc) => {
   if (seal.reportedAt) {
-    return seal.abandoned ? "reported (abandoned)" : "reported";
+    return seal.abandoned === true ? "reported (abandoned)" : "reported";
   }
 
-  if (seal.abandoned) {
+  if (seal.abandoned === true) {
     return "abandoned";
   }
 
-  if (seal.halted) {
+  if (seal.halted === true) {
     return "interrupted";
   }
 
@@ -63,20 +63,20 @@ export const entryRow = (seal: Seal, e: Entry, brief: boolean) =>
     ? `- ${e.id} [${e.status}] ${currentSeverity(e)} · ${e.title} — ${e.anchor.path}:${e.anchor.line} · by ${actorName(seal, e.raisedBy)}${carried(seal, e)}`
     : [
         `### ${e.id} [${e.status}] ${currentSeverity(e)} ${e.kind} · ${e.lens} · ${e.title}`,
-        `anchor: ${e.anchor.path}:${e.anchor.line}${e.anchor.endLine === e.anchor.line ? "" : `-${e.anchor.endLine}`} (${e.anchor.side} side) · raised by ${actorName(seal, e.raisedBy)}${carried(seal, e)}${e.staleReason ? `\nSTALE: ${e.staleReason}` : ""}`,
+        `anchor: ${e.anchor.path}:${e.anchor.line}${e.anchor.endLine === e.anchor.line ? "" : `-${e.anchor.endLine}`} (${e.anchor.side} side) · raised by ${actorName(seal, e.raisedBy)}${carried(seal, e)}${e.staleReason !== undefined && e.staleReason !== "" ? `\nSTALE: ${e.staleReason}` : ""}`,
         `quote:\n\`\`\`\n${e.quote}\n\`\`\``,
         `trigger: ${e.trigger}`,
         `consequence: ${e.consequence}`,
         e.risk
-          ? `risk: ${e.risk.impact} · ${e.risk.triggerRealism} · ${e.risk.blastRadius}${e.risk.rootCause ? ` · root cause: ${e.risk.rootCause}` : ""}${e.isGateAdvised ? " · advisory (no Compliance decision needed)" : ""}`
+          ? `risk: ${e.risk.impact} · ${e.risk.triggerRealism} · ${e.risk.blastRadius}${e.risk.rootCause !== undefined && e.risk.rootCause !== "" ? ` · root cause: ${e.risk.rootCause}` : ""}${e.isGateAdvised ? " · advisory (no Compliance decision needed)" : ""}`
           : "",
         `evidence: ${e.evidence.join(", ")}`,
-        e.fix ? `fix: ${e.fix}` : "",
-        e.brief ? `brief: ${e.brief}` : "",
+        e.fix !== undefined && e.fix !== "" ? `fix: ${e.fix}` : "",
+        e.brief !== undefined && e.brief !== "" ? `brief: ${e.brief}` : "",
         e.verdicts.length
           ? `verdicts:\n${e.verdicts.map((v) => `- ${v.verdict}${v.severity ? ` (${v.severity})` : ""}${v.of ? ` of ${v.of}` : ""} by ${v.by.agent}: ${v.rationale} [${v.evidence.join(", ")}]`).join("\n")}`
           : "",
-        e.history?.length
+        e.history !== undefined && e.history.length > 0
           ? `earlier verdicts (before the code changed): ${e.history.map((v) => `${v.verdict} by ${v.by.agent}`).join(", ")}`
           : "",
       ]

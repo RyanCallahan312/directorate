@@ -13,10 +13,13 @@ const platformLayer = NodeChildProcessSpawner.layer.pipe(
 );
 
 // Why: a client ends a stdio server by closing its input, which interrupts the launch. That is a clean exit.
-const teardown: Runtime.Teardown = (exit, onExit) =>
-  Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-    ? onExit(0)
-    : Runtime.defaultTeardown(exit, onExit);
+const teardown: Runtime.Teardown = (exit, onExit) => {
+  if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+    onExit(0);
+  } else {
+    Runtime.defaultTeardown(exit, onExit);
+  }
+};
 
 const ServerOptions = Schema.Struct({
   sessionTitle: Schema.NonEmptyString,
@@ -24,7 +27,7 @@ const ServerOptions = Schema.Struct({
 });
 
 /** Each client owns its session label and the version advertised over MCP. */
-export const runServer = (options: typeof ServerOptions.Type) =>
+export const runServer = (options: typeof ServerOptions.Type) => {
   serverLayer(options.sessionTitle, options.version).pipe(
     Layer.provide(OpenCode.layer),
     Layer.provide(Layer.merge(platformLayer, NodeStdio.layer)),
@@ -33,3 +36,4 @@ export const runServer = (options: typeof ServerOptions.Type) =>
     Layer.launch,
     NodeRuntime.runMain({ teardown })
   );
+};

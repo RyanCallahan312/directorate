@@ -3,16 +3,16 @@ import { afterAll, test } from "bun:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import type { CallExpression, Node } from "typescript/ast";
+import type { CallExpression, Identifier, Node } from "tsrs/ast";
 import {
   isCallExpression,
   isFunctionDeclaration,
   isIdentifier,
   isMethodSignatureDeclaration,
   isVariableDeclaration,
-} from "typescript/ast/is";
-import { SignatureKind } from "typescript/async";
-import type { Project, Signature } from "typescript/async";
+} from "tsrs/ast/is";
+import { SignatureKind } from "tsrs/async";
+import type { Project, Signature } from "tsrs/async";
 
 import { machineContexts } from "./boundary-types.ts";
 import { machines, pureMachines } from "./machines/fixtures.ts";
@@ -43,11 +43,13 @@ const typeScriptFiles = (root: string) =>
     }),
   ].toSorted();
 
-const declarationName = async (signature: Signature | undefined) => {
+const declarationName = async (
+  signature: Signature | undefined
+): Promise<Identifier | undefined> => {
   const declaration = signature?.declaration;
 
   if (!declaration) {
-    return;
+    return undefined;
   }
 
   const origin = await declaration.resolve();
@@ -61,6 +63,8 @@ const declarationName = async (signature: Signature | undefined) => {
   ) {
     return origin.name;
   }
+
+  return undefined;
 };
 
 const visitCalls = (node: Node, calls: CallExpression[]): void => {
@@ -68,7 +72,9 @@ const visitCalls = (node: Node, calls: CallExpression[]): void => {
     calls.push(node);
   }
 
-  node.forEachChild((child) => visitCalls(child, calls));
+  node.forEachChild((child) => {
+    visitCalls(child, calls);
+  });
 };
 
 /** The public factories' compiler symbols, resolved in the project we inspect. */
@@ -79,7 +85,7 @@ const factorySymbols = async ({ checker, program }: Project) => {
   visitCalls(source, calls);
 
   const signatures = await Promise.all(
-    calls.map((call) => checker.getResolvedSignature(call))
+    calls.map(async (call) => await checker.getResolvedSignature(call))
   );
 
   const names = await Promise.all(signatures.map(declarationName));
@@ -216,7 +222,7 @@ const collectMachines = async (project: Project, fixture?: string) => {
     if (matched) {
       const binding = call.parent;
       assert.ok(
-        binding && isVariableDeclaration(binding) && isIdentifier(binding.name),
+        isVariableDeclaration(binding) && isIdentifier(binding.name),
         `Unlisted createMachine call without a named binding in ${call.getSourceFile().fileName}`
       );
       definitions.push({
@@ -232,9 +238,10 @@ const collectMachines = async (project: Project, fixture?: string) => {
 };
 
 /** Visit construction calls, regardless of where their setup or individual state configs are defined. */
-const definedMachines = (fixture?: string) =>
-  withTypeScriptProject(packageRoot, (project) =>
-    collectMachines(project, fixture)
+const definedMachines = async (fixture?: string) =>
+  await withTypeScriptProject(
+    packageRoot,
+    async (project) => await collectMachines(project, fixture)
   );
 
 const discoveryFixtures = path.dirname(aliasFixture);
@@ -243,12 +250,13 @@ const registered = [...machines, ...pureMachines]
   .map(({ exported }) => exported)
   .toSorted();
 
-const assertRegistered = (found: readonly string[]) =>
+const assertRegistered = (found: readonly string[]) => {
   assert.deepEqual(
     found,
     registered,
     "Machine definitions must be classified in the inventory"
   );
+};
 
 test("discovery finds aliased constructors in TypeScript variants, not unrelated methods", async () => {
   assert.ok(typeScriptFiles(discoveryFixtures).includes(aliasFixture));
@@ -260,7 +268,9 @@ test("discovery finds aliased constructors in TypeScript variants, not unrelated
     "setupAliasProbe",
   ]);
   assert.throws(
-    () => assertRegistered([...registered, ...aliases].toSorted()),
+    () => {
+      assertRegistered([...registered, ...aliases].toSorted());
+    },
     {
       message: /Machine definitions must be classified in the inventory/u,
     }
@@ -270,7 +280,7 @@ test("discovery finds aliased constructors in TypeScript variants, not unrelated
 test("discovery rejects an unnamed machine returned by a factory", async () => {
   const factory = path.join(discoveryFixtures, "machine-factory.cts");
   assert.ok(typeScriptFiles(discoveryFixtures).includes(factory));
-  await assert.rejects(() => definedMachines(factory), {
+  await assert.rejects(async () => await definedMachines(factory), {
     message: /Unlisted createMachine call without a named binding/u,
   });
 });
@@ -278,7 +288,10 @@ test("discovery rejects an unnamed machine returned by a factory", async () => {
 const documentSection = async (file: string, title: string) => {
   const document = await Bun.file(path.join(packageRoot, file)).text();
   const section = document.split(`\n## ${title}\n`)[1]?.split("\n## ")[0];
-  assert.ok(section, `Missing ${title} section in ${file}`);
+  assert.ok(
+    section !== undefined && section !== "",
+    `Missing ${title} section in ${file}`
+  );
 
   return section;
 };
@@ -347,7 +360,7 @@ test("compiler machine definitions agree with registrations and architecture doc
     .toArray();
 
   assert.deepEqual(
-    references.toSorted(),
+    references.toSorted((a, b) => (a ?? "").localeCompare(b ?? "")),
     found.map(({ name }) => name),
     "Update the machine references in the src/AGENTS.md overview"
   );

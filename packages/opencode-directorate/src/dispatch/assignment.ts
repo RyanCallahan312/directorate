@@ -103,7 +103,7 @@ export const assignedLens = (
     );
   }
 
-  if (seal.lensesOff?.includes(lens)) {
+  if (seal.lensesOff?.includes(lens) === true) {
     return refuse(
       `The ${lens} lens is disabled for this review (directorate.jsonc); use ${choices}. Nothing was dispatched.`
     );
@@ -149,13 +149,16 @@ export const registeredRun = (
     },
     Fresh: () => {
       const automatic =
-        awaited && SeatAgent.is(agent) && !model ? openSeat(seal) : undefined;
+        awaited && SeatAgent.is(agent) && !(model !== undefined && model !== "")
+          ? openSeat(seal)
+          : undefined;
 
       return new Dispatch({
         ...base,
-        description: automatic
-          ? `${description ?? SeatAgent.title} · ${seatName(automatic)}`
-          : description,
+        description:
+          automatic !== undefined && automatic !== ""
+            ? `${description ?? SeatAgent.title} · ${seatName(automatic)}`
+            : description,
         model: automatic ?? model,
       });
     },
@@ -167,18 +170,23 @@ export const unassignedRun = (
   call: CallId,
   startedAt: DateTime.Utc,
   lens: Lens | undefined
-) =>
-  new Dispatch({
+) => {
+  const followUpFields = continues(assignment)
+    ? {
+        followUp: {},
+        session: assignment.sessionID,
+      }
+    : {};
+
+  return new Dispatch({
     agent: assignment.agent,
     call,
     description: assignment.description,
     lens,
-    ...(continues(assignment) && {
-      followUp: {},
-      session: assignment.sessionID,
-    }),
+    ...followUpFields,
     model: assignment.model,
     prompt: assignment.prompt ?? "",
     startedAt,
     status: "launching",
   });
+};

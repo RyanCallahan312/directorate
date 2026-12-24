@@ -9,15 +9,14 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { isBuiltin } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
   isImportDeclaration,
   isNamedImports,
   isStringLiteral,
-} from "typescript/ast/is";
-import { API } from "typescript/async";
+} from "tsrs/ast/is";
+import { API } from "tsrs/async";
 
 import { decodeOxlintOutput } from "../packages/opencode-directorate/test/ci/oxlint-output.ts";
 import {
@@ -33,11 +32,11 @@ const canonicalNodeBuiltin = (specifier: string): string | undefined => {
     ignoredBuiltins.has(specifier) ||
     (specifier.includes(":") && !specifier.startsWith("node:"))
   ) {
-    return;
+    return undefined;
   }
 
   if (!isBuiltin(specifier)) {
-    return;
+    return undefined;
   }
 
   return specifier.startsWith("node:") ? specifier : `node:${specifier}`;
@@ -78,7 +77,7 @@ const validateSentinel = (
     );
   }
 
-  assert.deepEqual(outcome.diagnostics, expectedCodes);
+  assert.deepEqual(outcome.diagnostics.toSorted(), expectedCodes.toSorted());
 };
 
 const runOxlintFixture = async (
@@ -136,20 +135,36 @@ const runOxlintFixture = async (
 const fixtureRoots: string[] = [];
 
 const makeFixtureDir = async () => {
-  const base = process.env["DIRECTORATE_SYSTEM_TMPDIR"] ?? tmpdir();
+  const base = path.join(repoRoot, ".cache", "oxlint-sentinels");
+  await mkdir(base, { recursive: true });
 
   const dir = await mkdtemp(
     path.join(await realpath(base), "directorate-oxlint-sentinel-")
   );
 
   fixtureRoots.push(dir);
+  await writeFile(
+    path.join(dir, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        module: "NodeNext",
+        target: "ES2022",
+        strict: true,
+        types: ["bun"],
+        skipLibCheck: true,
+      },
+      include: ["**/*.ts", "**/*.mts", "**/*.cts"],
+    })
+  );
 
   return dir;
 };
 
 afterAll(async () => {
   await Promise.all(
-    fixtureRoots.map((root) => rm(root, { force: true, recursive: true }))
+    fixtureRoots.map(async (root) => {
+      await rm(root, { force: true, recursive: true });
+    })
   );
 });
 
@@ -172,6 +187,7 @@ test.concurrent("effect-starter/no-global-this-or-declare-module fires on violat
 
   validateSentinel(globalThisViolation, [
     "effect-starter(no-global-this-or-declare-module)",
+    "strict(no-ambient-module-or-global-this)",
   ]);
 
   const declareModuleViolation = await runOxlintFixture(
@@ -182,6 +198,7 @@ test.concurrent("effect-starter/no-global-this-or-declare-module fires on violat
 
   validateSentinel(declareModuleViolation, [
     "effect-starter(no-global-this-or-declare-module)",
+    "strict(no-ambient-module-or-global-this)",
   ]);
 });
 
@@ -244,50 +261,44 @@ test.concurrent("xstate-effect/no-inline-effect fires on inline action and spawn
 });
 
 test("sentinel validator rejects loader stderr, extra diagnostics, and clean exits on violations", () => {
-  assert.throws(
-    () =>
-      validateSentinel(
-        {
-          code: 1,
-          diagnostics: ["xstate-effect(no-inline-effect)"],
-          files: 1,
-          stderr: "Failed to load JS plugin",
-        },
-        ["xstate-effect(no-inline-effect)"]
-      ),
-    /unexpected stderr/u
-  );
+  assert.throws(() => {
+    validateSentinel(
+      {
+        code: 1,
+        diagnostics: ["xstate-effect(no-inline-effect)"],
+        files: 1,
+        stderr: "Failed to load JS plugin",
+      },
+      ["xstate-effect(no-inline-effect)"]
+    );
+  }, /unexpected stderr/u);
 
-  assert.throws(
-    () =>
-      validateSentinel(
-        {
-          code: 1,
-          diagnostics: [
-            "xstate-effect(no-inline-effect)",
-            "eslint(no-unused-vars)",
-          ],
-          files: 1,
-          stderr: "",
-        },
-        ["xstate-effect(no-inline-effect)"]
-      ),
-    /AssertionError/u
-  );
+  assert.throws(() => {
+    validateSentinel(
+      {
+        code: 1,
+        diagnostics: [
+          "xstate-effect(no-inline-effect)",
+          "eslint(no-unused-vars)",
+        ],
+        files: 1,
+        stderr: "",
+      },
+      ["xstate-effect(no-inline-effect)"]
+    );
+  }, /AssertionError/u);
 
-  assert.throws(
-    () =>
-      validateSentinel(
-        {
-          code: 0,
-          diagnostics: ["effect-starter(no-global-this-or-declare-module)"],
-          files: 1,
-          stderr: "",
-        },
-        ["effect-starter(no-global-this-or-declare-module)"]
-      ),
-    /must exit non-zero/u
-  );
+  assert.throws(() => {
+    validateSentinel(
+      {
+        code: 0,
+        diagnostics: ["effect-starter(no-global-this-or-declare-module)"],
+        files: 1,
+        stderr: "",
+      },
+      ["effect-starter(no-global-this-or-declare-module)"]
+    );
+  }, /must exit non-zero/u);
 });
 
 const writeMirroredRootConfig = async (dir: string) => {
@@ -353,8 +364,13 @@ describe("shared Oxlint presets", () => {
     },
     {
       content:
-        "// oxlint-disable-next-line typescript/consistent-type-assertions\nexport const value = 1;\n",
-      expected: ["anti-slop(no-disabled-type-assertion-rules)"],
+        "// oxlint-disable-next-line typescript/no-unsafe-type-assertion\nexport const narrow = (input:unknown) => input as string;\n",
+      expected: [
+        "anti-slop(no-disabled-type-assertion-rules)",
+        "anti-slop(no-unknown-parameters)",
+        "anti-slop(require-safety-comment-for-type-assertion)",
+        "strict(no-type-assertions)",
+      ],
       file: "test/disabled-type-assertion.ts",
     },
     {
@@ -381,6 +397,7 @@ describe("shared Oxlint presets", () => {
         "promise(prefer-await-to-callbacks)",
         "anti-slop-effect(no-manual-effect-error-tag)",
         "strict(no-name-comparison)",
+        "strict(no-direct-tag-branching)",
       ],
       file: "src/manual-effect-error-tag.ts",
     },
@@ -393,12 +410,15 @@ describe("shared Oxlint presets", () => {
     {
       content:
         'import { Effect } from "effect";\n\nexport const run = Effect.gen(function* run() {\n  yield* Effect.void;\n  throw new Error("boom");\n});\n',
-      expected: ["anti-slop-effect(throw-in-effect-gen)"],
+      expected: [
+        "strict(no-exported-plain-effect-gen)",
+        "anti-slop-effect(throw-in-effect-gen)",
+      ],
       file: "src/throw-in-gen.ts",
     },
     {
       content:
-        'import { Effect } from "effect";\n\nexport const load = () => Effect.promise(() => Promise.resolve(1));\n',
+        'import { Effect } from "effect";\n\nexport const load = () => Effect.promise(async () => await Promise.resolve(1));\n',
       expected: ["strict(no-promise-without-catch)"],
       file: "src/promise-without-catch.ts",
     },
@@ -414,7 +434,7 @@ describe("shared Oxlint presets", () => {
       file: "src/misplaced.test.ts",
     },
     {
-      content: 'export const dependency = require("effect");\n',
+      content: 'export const dependency: unknown = require("effect");\n',
       expected: [
         "typescript(no-require-imports)",
         "node(global-require)",
@@ -445,6 +465,13 @@ describe("strict/no-manual-test-process-control", () => {
   test.concurrent("rejects group signalling and allows PID liveness probes via the root config", async () => {
     const dir = await makeFixtureDir();
     const config = await writeMirroredRootConfig(dir);
+
+    const support = path.join(dir, "packages/opencode-directorate/test");
+    await mkdir(support, { recursive: true });
+    await writeFile(
+      path.join(support, "process.ts"),
+      "export const probeSync = (args: readonly string[]) => args;\n"
+    );
 
     const [probe, group, shell, ownedLauncher] = await Promise.all([
       runOxlintFixture(
@@ -525,7 +552,7 @@ test.concurrent("strict/no-node-builtins fires on .ts, .mjs, and timer-exception
   const cleanTimerException = await runOxlintFixture(
     dir,
     "packages/opencode-directorate/test/overlap/stuck-worker.ts",
-    "export const timer = setTimeout(() => 1, 10);\n",
+    "export const timer = setTimeout(() => { process.exitCode = 1; }, 10);\n",
     mirroredConfig
   );
 
@@ -537,7 +564,7 @@ test.concurrent("strict/no-node-builtins fires on .ts, .mjs, and timer-exception
     [
       'import { readFileSync } from "node:fs";',
       "",
-      "export const timer = setTimeout(() => 1, 10);",
+      "export const timer = setTimeout(() => { process.exitCode = 1; }, 10);",
       "",
       'export const read = (file: string) => readFileSync(file, "utf-8");',
       "",
@@ -570,7 +597,7 @@ test.concurrent("strict wait, slot, and platform rules cover executable test hel
       "mjs",
       "prefer-effect-platform-service",
       'import { Effect, Schema } from "effect";\n\nclass ReadError extends Schema.TaggedError()("ReadError", { cause: Schema.Unknown }) {}\n\nexport const read = Effect.tryPromise({\n  try: () => Bun.file("fixture.txt").text(),\n  catch: (cause) => new ReadError({ cause }),\n});\n',
-      'import { Effect, FileSystem } from "effect";\n\nexport const read = Effect.gen(function* readFixture() {\n  const fs = yield* FileSystem.FileSystem;\n\n  return yield* fs.readFileString("fixture.txt");\n});\n',
+      'import { Effect, FileSystem } from "effect";\n\nexport const read = Effect.fn("Example.read")(function* read() {\n  const fs = yield* FileSystem.FileSystem;\n\n  return yield* fs.readFileString("fixture.txt");\n});\n',
     ],
   ] as const;
 
@@ -617,7 +644,7 @@ test("directorate/module-boundaries names the importer, resolved target, and leg
 
     validateSentinel(violating, ["directorate(module-boundaries)"]);
     const [message] = violating.messages;
-    assert.ok(message);
+    assert.ok(message !== undefined && message !== "");
     assert.ok(
       message.includes(`Importer "src/review/${path.basename(dir)}/${name}"`)
     );
@@ -813,7 +840,7 @@ test("node-builtins policy has no stale ratchet entries or stale permanent allow
           : await importedMembers(api, file, content, module);
 
       return allowedMembers
-        .filter((member) => !actual?.has(member))
+        .filter((member) => !(actual?.has(member) === true))
         .map((member) => `${file} -> ${module}#${member}`);
     })
   );

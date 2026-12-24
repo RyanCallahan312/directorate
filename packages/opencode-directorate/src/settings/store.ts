@@ -1,4 +1,5 @@
 import {
+  Predicate,
   Config,
   Context,
   Effect,
@@ -43,7 +44,7 @@ export const settingsUnavailable = (
 ) =>
   new SettingsUnavailable({
     cause: error,
-    message: `${what}: ${error.message}${advice ? `. ${advice}` : ""}`,
+    message: `${what}: ${error.message}${advice !== undefined && advice !== "" ? `. ${advice}` : ""}`,
   });
 
 export class SettingsChanged extends Schema.TaggedError<
@@ -168,7 +169,8 @@ const scopeSettingsFile = (
     const configDir = path.join(top, ".opencode");
 
     const sharesGlobal =
-      globalFile &&
+      globalFile !== undefined &&
+      globalFile !== "" &&
       path.dirname(globalFile) === configDir &&
       isDefaultFilename(path.basename(globalFile));
 
@@ -193,7 +195,7 @@ const decodeFile = Effect.fnUntraced(function* decodeFile(
   const value = yield* Effect.try({
     try: () => parseSettingsDocument(text),
     catch: (cause) =>
-      invalid(cause instanceof Error ? cause : new Error(String(cause))),
+      invalid(Predicate.isError(cause) ? cause : new Error(String(cause))),
   });
 
   const migrated = migrateSettingsJson(value);
@@ -259,7 +261,7 @@ const settingsFile = (
             catch: (error) =>
               settingsUnavailable(
                 `Cannot update ${at}`,
-                error instanceof Error ? error : new Error(String(error))
+                Predicate.isError(error) ? error : new Error(String(error))
               ),
           });
 
@@ -332,13 +334,30 @@ const loadSettings = (
     const globalFile = yield* globalPath;
     const projectFile = yield* file("project", directory, globalFile);
 
+    const globalFields =
+      globalFile !== undefined && globalFile !== ""
+        ? { global: globalFile }
+        : {};
+
+    const projectFields =
+      projectFile !== undefined && projectFile !== ""
+        ? { project: projectFile }
+        : {};
+
     const files = {
-      ...(globalFile && { global: globalFile }),
-      ...(projectFile && { project: projectFile }),
+      ...globalFields,
+      ...projectFields,
     };
 
-    const global = globalFile ? yield* read(globalFile) : {};
-    const project = projectFile ? yield* read(projectFile) : {};
+    const global =
+      globalFile !== undefined && globalFile !== ""
+        ? yield* read(globalFile)
+        : {};
+
+    const project =
+      projectFile !== undefined && projectFile !== ""
+        ? yield* read(projectFile)
+        : {};
 
     return { effective: merge(global, project), files, global, project };
   });
@@ -370,7 +389,8 @@ const planReplacement = (
       ? yield* file("project", directory, globalFile)
       : globalFile;
 
-    const unchanged = other ? yield* read(other) : {};
+    const unchanged =
+      other !== undefined && other !== "" ? yield* read(other) : {};
 
     const effective = isGlobalScope(scope)
       ? merge(settings, unchanged)
@@ -428,6 +448,8 @@ const writeSettings = (
         }
 
         yield* replaced(at, settings, yield* text(at, fail), fail);
+
+        return yield* Effect.undefined;
       })
     );
 
@@ -467,5 +489,6 @@ export class SettingsStore extends Context.Service<
   SettingsStore,
   Effect.Success<typeof make>
 >()("directorate/Settings") {
-  static readonly layer = Layer.effect(SettingsStore, make);
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }

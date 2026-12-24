@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import { Effect, FileSystem } from "effect";
+import { Schema, Effect, FileSystem } from "effect";
 
 import { runScoped } from "../effect-test.ts";
 import { globalSettings, harness, present, repo, state } from "../harness.ts";
@@ -37,7 +37,10 @@ test("[case:station-boot-migration] the Station's boot migrates a released revie
     new URL("../stored/ledger.json", import.meta.url)
   ).text();
 
-  const { id } = JSON.parse(legacy);
+  const { id } = Schema.decodeSync(
+    Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
+  )(legacy);
+
   const review = path.join(state, id);
 
   // The shared state root stands in for one an earlier release left behind: unstamped.
@@ -60,7 +63,16 @@ test("[case:station-boot-migration] the Station's boot migrates a released revie
   assert.match(content, /^Effective: mode deep-audit\.$/mu);
   assert.equal(
     await Bun.file(path.join(review, "seal.json")).text(),
-    JSON.stringify({ ...JSON.parse(legacy), mode: "deep-audit" }, null, 2)
+    JSON.stringify(
+      {
+        ...Schema.decodeSync(
+          Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+        )(legacy),
+        mode: "deep-audit",
+      },
+      null,
+      2
+    )
   );
   assert.deepEqual(await Bun.file(path.join(state, "migrations.json")).json(), {
     records: 2,

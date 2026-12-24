@@ -209,7 +209,7 @@ const candidateAnchor = Effect.fnUntraced(function* candidateAnchor(
   seal: Seal,
   input: typeof AddInput.Type
 ) {
-  if (seal.lensesOff?.includes(input.lens)) {
+  if (seal.lensesOff?.includes(input.lens) === true) {
     return yield* new EntryRejected({
       reason: `the ${input.lens} lens is disabled for this review (directorate.jsonc). File it under the lens it also fits, or leave it.`,
     });
@@ -304,7 +304,7 @@ const executeLedgerAdd = function* executeLedgerAdd(
   );
 };
 
-export const registerLedgerAdd = (tool: DefineLedgerTool) =>
+export const registerLedgerAdd = (tool: DefineLedgerTool) => {
   tool({
     description:
       "File a candidate finding to the dossier the moment you find it. The quote must contain at least one complete line (8+ non-space characters) of the code at the anchor on the sealed side; the anchor snaps to the nearest place it is. Evidence is path:line refs you read. Entries stay unverified until a different session clears them.",
@@ -313,3 +313,4 @@ export const registerLedgerAdd = (tool: DefineLedgerTool) =>
     lockdown: [Auditor, SeatAgent],
     name: "directorate_ledger_add",
   });
+};

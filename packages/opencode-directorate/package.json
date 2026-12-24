@@ -32,12 +32,12 @@
     "build": "vite build && vite build --mode tui",
     "controls": "bun test/controls/run.ts",
     "prepack": "npm run build",
-    "lsp": "effect-tsgo tsc --lsp --stdio",
+    "lsp": "tsrs --lsp --stdio",
     "test": "bun test/run.ts",
     "test:all": "bun test/run.ts --all",
     "test:changed": "bun test/changed.ts --run",
     "test:file": "bun test/run.ts --file",
-    "typecheck": "effect-tsgo tsc --noEmit",
+    "typecheck": "tsrs --noEmit",
     "verify": "bun run --cwd ../.. ci"
   },
   "dependencies": {
@@ -50,10 +50,11 @@
   },
   "devDependencies": {
     "@opencode/plugin": "catalog:",
+    "@total-typescript/shoehorn": "0.1.2",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "solid-js": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vite-plugin-solid": "catalog:"
   },

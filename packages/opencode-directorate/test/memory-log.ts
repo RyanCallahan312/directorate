@@ -8,13 +8,14 @@ const logged: { level: LogLevel.LogLevel; text: string }[] = [];
 const memory = Logger.make(({ cause, logLevel, message }) => {
   const parts: unknown[] = Array.isArray(message) ? message : [message];
 
+  const causeItems = cause.reasons.length > 0 ? [Cause.pretty(cause)] : [];
   logged.push({
     level: logLevel,
     text: [
       ...parts.map((part) =>
         Predicate.isString(part) ? part : Bun.inspect(part, { depth: 8 })
       ),
-      ...(cause.reasons.length > 0 ? [Cause.pretty(cause)] : []),
+      ...causeItems,
     ].join(" "),
   });
 });
@@ -22,16 +23,16 @@ const memory = Logger.make(({ cause, logLevel, message }) => {
 const quiet = Logger.layer([memory]);
 
 /** `Effect.runPromise`, logging into memory. */
-export const runPromise = <A, E>(
+export const runPromise = async <A, E>(
   effect: Effect.Effect<A, E>,
   options?: Effect.RunOptions
-) => Effect.runPromise(effect.pipe(Effect.provide(quiet)), options);
+) => await Effect.runPromise(effect.pipe(Effect.provide(quiet)), options);
 
 /** `Effect.runPromiseExit`, logging into memory. */
-export const runPromiseExit = <A, E>(
+export const runPromiseExit = async <A, E>(
   effect: Effect.Effect<A, E>,
   options?: Effect.RunOptions
-) => Effect.runPromiseExit(effect.pipe(Effect.provide(quiet)), options);
+) => await Effect.runPromiseExit(effect.pipe(Effect.provide(quiet)), options);
 
 /** Everything logged since the last call, oldest first. */
 export const takeLogged = () => logged.splice(0);

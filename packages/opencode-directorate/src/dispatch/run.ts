@@ -96,7 +96,9 @@ export const dispatchQuestion = (c: Pick<Dispatch, "prompt">) =>
 export const seatName = (model: string) => model.slice(model.indexOf("/") + 1);
 
 export const dispatchName = (c: Pick<Dispatch, "agent" | "model">) =>
-  SeatAgent.is(c.agent) && c.model ? seatName(c.model) : c.agent;
+  SeatAgent.is(c.agent) && c.model !== undefined && c.model !== ""
+    ? seatName(c.model)
+    : c.agent;
 
 export const actorName = (seal: Seal, a: Actor) => {
   const c = seal.children.find((x) => x.session === a.session);

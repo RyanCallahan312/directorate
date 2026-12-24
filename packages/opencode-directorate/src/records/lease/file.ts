@@ -327,7 +327,7 @@ export const openLeaseFile = Effect.gen(function* openLeaseFile() {
     vacate: (root: string, token: LeaseToken) =>
       vacate(root, token).pipe(ignore(`releasing the server lease in ${root}`)),
   };
-});
+}).pipe(Effect.withSpan("Directorate.openLeaseFile"));
 
 export class LeaseFile extends Context.Service<
   LeaseFile,

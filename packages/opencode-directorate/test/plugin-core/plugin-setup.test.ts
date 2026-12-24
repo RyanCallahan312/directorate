@@ -4,7 +4,16 @@ import assert from "node:assert/strict";
 
 import { Agent, Skill } from "@opencode/plugin/effect";
 import { Session } from "@opencode/schema/session";
-import { DateTime, Effect, FileSystem, Path, Schema, Stream } from "effect";
+import {
+  Result,
+  Struct,
+  DateTime,
+  Effect,
+  FileSystem,
+  Path,
+  Schema,
+  Stream,
+} from "effect";
 import type { Types } from "effect";
 import { Yaml, Zip } from "effect/encoding";
 
@@ -25,6 +34,7 @@ import {
   sealOf,
   state,
 } from "../harness.ts";
+import { hostResult } from "../host-failure.ts";
 import { runPromise } from "../logs.ts";
 
 const sealJson = Effect.fnUntraced(function* sealJson(id: string) {
@@ -62,13 +72,20 @@ const openCodeFixture = fakeCommandLayer("opencode", (args) => {
   return { exitCode: 2 };
 });
 
-const exportHarness = (dir: string) =>
-  harness(dir, undefined, undefined, undefined, undefined, openCodeFixture);
+const exportHarness = async (dir: string) =>
+  await harness(
+    dir,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    openCodeFixture
+  );
 
 const readArchive = Effect.fnUntraced(function* readArchive(archive: string) {
   const fs = yield* FileSystem.FileSystem;
 
-  return yield* Stream.fromEffect(fs.readFile(archive)).pipe(
+  return yield* fs.stream(archive).pipe(
     Stream.pipeThroughChannel(Zip.decode()),
     Stream.filter((entry) => entry.header.type === "File"),
     Stream.mapEffect((entry) =>
@@ -147,16 +164,20 @@ test(
     git("switch", "-qc", "feature");
     git("add", "src/a.ts");
     git("commit", "-qm", "branch change");
-    const { call } = yield* Effect.promise(() => harness(dir));
+    const { call } = yield* Effect.promise(async () => await harness(dir));
 
-    const seal = Effect.fnUntraced(function* seal(session: string, input = {}) {
-      const result = yield* Effect.promise(() =>
-        call(
-          "directorate_seal",
-          { mode: "deep-audit", ...input },
-          "directorate_liaison",
-          session
-        )
+    const seal = Effect.fnUntraced(function* seal(
+      session: string,
+      input: Parameters<typeof call>[1] = {}
+    ) {
+      const result = yield* Effect.promise(
+        async () =>
+          await call(
+            "directorate_seal",
+            { mode: "deep-audit", ...input },
+            "directorate_liaison",
+            session
+          )
       );
 
       return yield* sealJson(sealOf(result.content));
@@ -182,16 +203,17 @@ test(
       ["src/b.ts"]
     );
 
-    yield* Effect.promise(() =>
-      call(
-        "directorate_configure",
-        {
-          action: "write",
-          scope: "project",
-          settings: { default_scope: "repository" },
-        },
-        "build"
-      )
+    yield* Effect.promise(
+      async () =>
+        await call(
+          "directorate_configure",
+          {
+            action: "write",
+            scope: "project",
+            settings: { default_scope: "repository" },
+          },
+          "build"
+        )
     );
     const targetResult = yield* seal("project");
     assert.equal(targetResult.target.kind, "paths");
@@ -200,14 +222,14 @@ test(
     const targetResult2 = yield* seal("target", { target: { kind: "commit" } });
     assert.equal(targetResult2.target.kind, "commit");
 
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         runScoped(
           seal("ambiguous", { scope: "branch", target: { kind: "local" } })
         ),
         /Pass either scope or target/u
-      )
-    );
+      );
+    });
   })
 );
 
@@ -217,34 +239,35 @@ test(
     const dir = repo();
     const path = yield* Path.Path;
 
-    const { call, commands, prompts, S } = yield* Effect.promise(() =>
-      harness(dir)
+    const { call, commands, prompts, S } = yield* Effect.promise(
+      async () => await harness(dir)
     );
 
     fixtureGit(dir, ["add", "src/a.ts"]);
     yield* writeText(path.join(dir, "src/a.ts"), "later\n");
-    yield* Effect.promise(() =>
-      call(
-        "directorate_configure",
-        {
-          action: "write",
-          scope: "project",
-          settings: {
-            default_scope: "staged",
-            scopes: {
-              draft: {
-                scope: "unstaged",
-                paths: ["src"],
-                exclude: ["src/b.ts"],
+    yield* Effect.promise(
+      async () =>
+        await call(
+          "directorate_configure",
+          {
+            action: "write",
+            scope: "project",
+            settings: {
+              default_scope: "staged",
+              scopes: {
+                draft: {
+                  scope: "unstaged",
+                  paths: ["src"],
+                  exclude: ["src/b.ts"],
+                },
               },
             },
           },
-        },
-        "build"
-      )
+          "build"
+        )
     );
     const review = present(commands.get("directorate-review"));
-    yield* review.execute({
+    yield* hostResult(review.execute.bind(review), {
       delivery: "queue",
       prompt: {
         text: '--scope draft --path "src/a.ts" --exclude tmp --include-untracked check callers',
@@ -258,9 +281,13 @@ test(
     );
     assert.match(text, /<user_request>\ncheck callers\n/u);
 
-    const open = Effect.fnUntraced(function* open(session: string, input = {}) {
-      const result = yield* Effect.promise(() =>
-        call("directorate_seal", input, "directorate_liaison", session)
+    const open = Effect.fnUntraced(function* open(
+      session: string,
+      input: Parameters<typeof call>[1] = {}
+    ) {
+      const result = yield* Effect.promise(
+        async () =>
+          await call("directorate_seal", input, "directorate_liaison", session)
       );
 
       return yield* sealJson(sealOf(result.content));
@@ -284,12 +311,12 @@ test(
         /either scope or target/u,
       ],
     ] as const) {
-      yield* Effect.promise(() =>
-        assert.rejects(
+      yield* Effect.promise(async () => {
+        await assert.rejects(
           call("directorate_seal", input, "directorate_liaison", session),
           expected
-        )
-      );
+        );
+      });
     }
 
     const staged = yield* open("default");
@@ -334,8 +361,8 @@ test(
     const path = yield* Path.Path;
     const fs = yield* FileSystem.FileSystem;
 
-    const { agents, skills, tools } = yield* Effect.promise(() =>
-      harness(repo())
+    const { agents, skills, tools } = yield* Effect.promise(
+      async () => await harness(repo())
     );
 
     for (const [id, mode, hidden] of [
@@ -347,7 +374,7 @@ test(
       const agent = present(agents.get(id));
       assert.equal(agent.mode, mode, id);
       assert.equal(agent.hidden, hidden, id);
-      assert.ok(agent.system?.startsWith("# "), id);
+      assert.ok(agent.system?.startsWith("# ") === true, id);
     }
 
     const skill = skills.get("directorate-lenses");
@@ -360,11 +387,21 @@ test(
     );
 
     // Verify bundled skill conforms to agentskills.io constraints and stays in sync with LENSES.
-    const rawSkill = yield* fs.readFileString(skill.path);
+    const rawSkill = yield* fs.stream(skill.path).pipe(
+      Stream.decodeText(),
+      Stream.runFold(
+        () => "",
+        (text, part) => text + part
+      )
+    );
+
     const lines = rawSkill.split(/\r?\n/u);
     assert.ok(lines.length < 500, `SKILL.md is ${lines.length} lines (<500)`);
     const fmMatch = /^---\r?\n(?<yaml>[\s\S]*?)\r?\n---\r?\n/u.exec(rawSkill);
-    assert.ok(fmMatch?.groups?.["yaml"], "SKILL.md has YAML frontmatter");
+    assert.ok(
+      (fmMatch?.groups?.["yaml"]?.length ?? 0) > 0,
+      "SKILL.md has YAML frontmatter"
+    );
 
     const PortableFrontmatter = Schema.Struct({
       "allowed-tools": Schema.optionalKey(Schema.String),
@@ -381,7 +418,7 @@ test(
     });
 
     const fm = Schema.decodeUnknownSync(PortableFrontmatter)(
-      Yaml.parse(fmMatch.groups["yaml"]),
+      Result.getOrThrow(Yaml.parse(present(fmMatch?.groups?.["yaml"]))),
       { onExcessProperty: "error" }
     );
 
@@ -444,11 +481,12 @@ test(
       path: Skill.Info.fields.path.make(path.join(dir, "SKILL.md")),
     });
 
-    const { agents, skills } = yield* Effect.promise(() =>
-      harness(dir, undefined, undefined, undefined, {
-        agent,
-        skill,
-      })
+    const { agents, skills } = yield* Effect.promise(
+      async () =>
+        await harness(dir, undefined, undefined, undefined, {
+          agent,
+          skill,
+        })
     );
 
     assert.deepEqual(agents.get(agent.id), agent);
@@ -469,14 +507,15 @@ test(
     const fs = yield* FileSystem.FileSystem;
     const dir = repo();
 
-    const { call, prompts, requests, S } = yield* Effect.promise(() =>
-      exportHarness(dir)
+    const { call, prompts, requests, S } = yield* Effect.promise(
+      async () => await exportHarness(dir)
     );
 
-    const { content } = yield* Effect.promise(() =>
-      call("directorate_seal", {
-        target: { kind: "local" },
-      })
+    const { content } = yield* Effect.promise(
+      async () =>
+        await call("directorate_seal", {
+          target: { kind: "local" },
+        })
     );
 
     const id = sealOf(content);
@@ -509,27 +548,28 @@ test(
     yield* fs.writeFileString(
       path.join(reviewDir, "seal.json"),
       yield* Schema.encodeEffect(SealJson)(
-        Seal.make({
-          ...s,
-          children: [
-            new Dispatch({ ...run, session: child, status: "completed" }),
-            new Dispatch({
-              ...run,
-              call: CallIdSchema.make("call-2"),
-              session: child,
-              status: "completed",
-            }),
-            new Dispatch({
-              ...run,
-              call: CallIdSchema.make("call-3"),
-              session: absent,
-              status: "completed",
-            }),
-          ],
-          gen: 1,
-          previousOwnerSessions: [oldOwner],
-          reportedAt: s.createdAt,
-        })
+        Seal.make(
+          Struct.assign(s, {
+            children: [
+              new Dispatch({ ...run, session: child, status: "completed" }),
+              new Dispatch({
+                ...run,
+                call: CallIdSchema.make("call-2"),
+                session: child,
+                status: "completed",
+              }),
+              new Dispatch({
+                ...run,
+                call: CallIdSchema.make("call-3"),
+                session: absent,
+                status: "completed",
+              }),
+            ],
+            gen: 1,
+            previousOwnerSessions: [oldOwner],
+            reportedAt: s.createdAt,
+          })
+        )
       )
     );
     yield* fs.writeFileString(
@@ -541,13 +581,16 @@ test(
       "not a review artifact"
     );
 
-    const invoke = (seal: string) =>
-      call("directorate_export", { seal }, "build", "requester");
+    const invoke = async (seal: string) =>
+      await call("directorate_export", { seal }, "build", "requester");
 
-    yield* Effect.promise(() =>
-      assert.rejects(invoke("directorate-../outside"), /Unknown seal id/u)
-    );
-    const exported = yield* Effect.promise(() => invoke(id));
+    yield* Effect.promise(async () => {
+      await assert.rejects(
+        invoke("directorate-../outside"),
+        /Unknown seal id/u
+      );
+    });
+    const exported = yield* Effect.promise(async () => await invoke(id));
     assert.deepEqual(requests.at(-1), {
       action: "directorate_export",
       resources: [id],
@@ -565,7 +608,7 @@ test(
       assert.equal((yield* fs.stat(archive)).mode % 0o1000, 0o600);
     }
 
-    const manifest = JSON.parse(unzip("manifest.json"));
+    const manifest = readManifest(unzip("manifest.json"));
     assert.equal(manifest.seal, id);
     assert.deepEqual(manifest.missingArtifacts, []);
     assert.deepEqual(
@@ -573,7 +616,7 @@ test(
       [S("lead"), oldOwner, child, absent]
     );
     assert.match(
-      manifest.sessions.at(-1).error,
+      present(manifest.sessions.at(-1)?.error),
       /Could not export transcript or event log/u
     );
     assert.deepEqual(manifest.artifacts, [
@@ -604,14 +647,15 @@ test(
     const linked = path.join(dir, "linked workspace");
     fixtureGit(dir, ["worktree", "add", "-q", "--detach", linked]);
 
-    const { call, commands, prompts, S } = yield* Effect.promise(() =>
-      harness(dir)
+    const { call, commands, prompts, S } = yield* Effect.promise(
+      async () => await harness(dir)
     );
 
-    const { content } = yield* Effect.promise(() =>
-      call("directorate_seal", {
-        target: { kind: "local" },
-      })
+    const { content } = yield* Effect.promise(
+      async () =>
+        await call("directorate_seal", {
+          target: { kind: "local" },
+        })
     );
 
     const first = sealOf(content);
@@ -635,13 +679,17 @@ test(
       yield* fs.writeFileString(
         path.join(directory, "seal.json"),
         yield* Schema.encodeEffect(SealJson)(
-          Seal.make({
-            ...template,
-            createdAt,
-            id,
-            ownerSession: undefined,
-            repo: fixtureGit(location, ["rev-parse", "--show-toplevel"]).trim(),
-          })
+          Seal.make(
+            Struct.assign(template, {
+              createdAt,
+              id,
+              ownerSession: undefined,
+              repo: fixtureGit(location, [
+                "rev-parse",
+                "--show-toplevel",
+              ]).trim(),
+            })
+          )
         )
       );
       yield* fs.writeFileString(
@@ -659,14 +707,14 @@ test(
     yield* fs.writeFileString(
       path.join(state, first, "seal.json"),
       yield* Schema.encodeEffect(SealJson)(
-        Seal.make({ ...template, ownerSession: undefined })
+        Seal.make(Struct.assign(template, { ownerSession: undefined }))
       )
     );
 
     const exportCommand = present(commands.get("directorate-export"));
 
     const invoke = (text: string) =>
-      exportCommand.execute({
+      hostResult(exportCommand.execute.bind(exportCommand), {
         delivery: "queue",
         prompt: { text },
         sessionID: Session.ID.make(S("requester")),
@@ -689,15 +737,15 @@ test(
     const list = async (before?: string) => {
       const result = await call(
         "directorate_export_list",
-        before ? { before } : {},
+        before !== undefined && before !== "" ? { before } : {},
         "build",
         "requester"
       );
 
-      return JSON.parse(result.content);
+      return readPage(result.content);
     };
 
-    const page = yield* Effect.promise(() => list());
+    const page = yield* Effect.promise(async () => await list());
     const ids = page.reviews.map((review: { seal: string }) => review.seal);
     assert.deepEqual(new Set(ids), new Set([first, recent, worktree, old]));
     assert.ok(!ids.includes(unrelated));
@@ -706,7 +754,7 @@ test(
         Number.isFinite(Date.parse(review.createdAt))
       )
     );
-    const earlier = yield* Effect.promise(() => list(worktree));
+    const earlier = yield* Effect.promise(async () => await list(worktree));
 
     assert.deepEqual(
       earlier.reviews.map((review: { seal: string }) => review.seal),
@@ -721,22 +769,29 @@ test(
     const path = yield* Path.Path;
     const fs = yield* FileSystem.FileSystem;
     const dir = repo();
-    const { call, S } = yield* Effect.promise(() => exportHarness(dir));
 
-    const { content } = yield* Effect.promise(() =>
-      call("directorate_seal", {
-        target: { kind: "local" },
-      })
+    const { call, S } = yield* Effect.promise(
+      async () => await exportHarness(dir)
+    );
+
+    const { content } = yield* Effect.promise(
+      async () =>
+        await call("directorate_seal", {
+          target: { kind: "local" },
+        })
     );
 
     const id = sealOf(content);
-    yield* Effect.promise(() => call("directorate_diff", { seal: id }));
+    yield* Effect.promise(
+      async () => await call("directorate_diff", { seal: id })
+    );
     assert.ok(
       (yield* sealJson(id)).regions.some((r) => r.readBy.includes("owner"))
     );
 
-    const exported = yield* Effect.promise(() =>
-      call("directorate_export", { seal: id }, "build", "requester")
+    const exported = yield* Effect.promise(
+      async () =>
+        await call("directorate_export", { seal: id }, "build", "requester")
     );
 
     const output = path.join(state, "exports");
@@ -748,7 +803,7 @@ test(
     );
 
     const files = yield* readArchive(archive);
-    const manifest = JSON.parse(present(files.get("manifest.json")));
+    const manifest = readManifest(present(files.get("manifest.json")));
 
     assert.deepEqual(manifest.sessions, [
       {
@@ -766,12 +821,13 @@ test(
   scopedTest(function* pagesRetainedHistory() {
     const path = yield* Path.Path;
     const dir = repo();
-    const { call } = yield* Effect.promise(() => harness(dir));
+    const { call } = yield* Effect.promise(async () => await harness(dir));
 
-    const { content } = yield* Effect.promise(() =>
-      call("directorate_seal", {
-        target: { kind: "local" },
-      })
+    const { content } = yield* Effect.promise(
+      async () =>
+        await call("directorate_seal", {
+          target: { kind: "local" },
+        })
     );
 
     const first = sealOf(content);
@@ -787,7 +843,7 @@ test(
       yield* writeText(
         path.join(state, id, "seal.json"),
         yield* Schema.encodeEffect(SealJson)(
-          Seal.make({ ...template, id, ownerSession: undefined })
+          Seal.make(Struct.assign(template, { id, ownerSession: undefined }))
         )
       );
     }
@@ -796,12 +852,12 @@ test(
     const walk = async (before?: string): Promise<string[][]> => {
       const result = await call(
         "directorate_export_list",
-        before ? { before } : {},
+        before !== undefined && before !== "" ? { before } : {},
         "build",
         "requester"
       );
 
-      const page = JSON.parse(result.content);
+      const page = readPage(result.content);
       const ids = page.reviews.map((review: { seal: string }) => review.seal);
 
       return page.nextBefore === undefined
@@ -809,7 +865,7 @@ test(
         : [ids, ...(await walk(page.nextBefore))];
     };
 
-    const pages = yield* Effect.promise(() => walk());
+    const pages = yield* Effect.promise(async () => await walk());
 
     assert.ok(pages.length > 1, "the retained history needs a continuation");
     assert.deepEqual(pages.flat(), [first, ...seeded].toSorted().toReversed());
@@ -828,7 +884,7 @@ test("/directorate-review forwards free-form requests and only offers setup ques
 
   const files = [{ uri: "file:///tmp/context.md" }];
   await runPromise(
-    review.execute({
+    hostResult(review.execute.bind(review), {
       delivery: "queue",
       prompt: { files, text },
       sessionID,
@@ -861,7 +917,11 @@ test("/directorate-review forwards free-form requests and only offers setup ques
 
   await runEach(["", " \n\t"], async (blank) => {
     await runPromise(
-      review.execute({ delivery: "queue", prompt: { text: blank }, sessionID })
+      hostResult(review.execute.bind(review), {
+        delivery: "queue",
+        prompt: { text: blank },
+        sessionID,
+      })
     );
     assert.match(
       prompts.at(-1)?.text ?? "",
@@ -875,7 +935,7 @@ test("/directorate-review forwards free-form requests and only offers setup ques
   });
 
   await runPromise(
-    review.execute({
+    hostResult(review.execute.bind(review), {
       delivery: "queue",
       prompt: { text: "--scope local focus on tests" },
       sessionID,
@@ -890,7 +950,7 @@ test("/directorate-review forwards free-form requests and only offers setup ques
   assert.match(scopedWithFocus, /pass scope: "local"/u);
 
   await runPromise(
-    review.execute({
+    hostResult(review.execute.bind(review), {
       delivery: "queue",
       prompt: { text: "--scope local" },
       sessionID,
@@ -905,7 +965,7 @@ test("/directorate-review forwards free-form requests and only offers setup ques
   const count = prompts.length;
   await assert.rejects(
     runPromise(
-      review.execute({
+      hostResult(review.execute.bind(review), {
         delivery: "queue",
         prompt: { text: "--scope nonsense" },
         sessionID,
@@ -916,7 +976,7 @@ test("/directorate-review forwards free-form requests and only offers setup ques
   assert.equal(prompts.length, count);
 
   await runPromise(
-    review.execute({
+    hostResult(review.execute.bind(review), {
       delivery: "queue",
       prompt: {
         text: "--recheck directorate-20260101000000-abcdef focus on the lock",
@@ -933,7 +993,7 @@ test("/directorate-review forwards free-form requests and only offers setup ques
   assert.match(recheck, /send that session a follow-up/u);
   assert.match(recheck, /pass recheck: "directorate-20260101000000-abcdef"/u);
   await runPromise(
-    review.execute({
+    hostResult(review.execute.bind(review), {
       delivery: "queue",
       prompt: { text: "--recheck" },
       sessionID,
@@ -949,7 +1009,7 @@ test("/directorate-review forwards free-form requests and only offers setup ques
   );
   await assert.rejects(
     runPromise(
-      review.execute({
+      hostResult(review.execute.bind(review), {
         delivery: "queue",
         prompt: { text: "--recheck=oops" },
         sessionID,
@@ -1049,3 +1109,32 @@ test("registered agents receive their role-specific tool permissions", async () 
   );
   assert.deepEqual(allowed("directorate_liaison"), ["directorate_*"]);
 });
+
+const readManifest = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      seal: Schema.String,
+      missingArtifacts: Schema.Json,
+      artifacts: Schema.Json,
+      sessions: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          error: Schema.optional(Schema.String),
+          log: Schema.optional(Schema.String),
+          transcript: Schema.optional(Schema.String),
+        })
+      ),
+    })
+  )
+);
+
+const readPage = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      reviews: Schema.Array(
+        Schema.Struct({ seal: Schema.String, createdAt: Schema.String })
+      ),
+      nextBefore: Schema.optional(Schema.String),
+    })
+  )
+);

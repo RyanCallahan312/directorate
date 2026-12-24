@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { Struct, Schema } from "effect";
 
 import { Dispatch } from "../../../src/dispatch/run.ts";
 import {
@@ -135,9 +135,10 @@ const checkRevision = (
   for (const old of toReopen) {
     const next = ended.ledger.entryById(old.id);
     assert.ok(next);
+    const oldItems = old.history ?? [];
     assert.deepEqual(
       next.history,
-      [...(old.history ?? []), ...old.verdicts],
+      [...oldItems, ...old.verdicts],
       "L-GRAPH archives old history before current verdicts"
     );
     assert.deepEqual(next.verdicts, []);
@@ -163,10 +164,11 @@ const checkRevision = (
 test("L-GRAPH: refute or resolve reopens just the target's entire duplicate chain", () => {
   const confirmed = verdict("confirmed", { severity: "important" });
 
-  const root = Entry.make({
-    ...entry(1).decided(confirmed),
-    carried: Carried.make({ id: nthEntryId(98), status: "confirmed" }),
-  });
+  const root = Entry.make(
+    Struct.assign(entry(1).decided(confirmed), {
+      carried: Carried.make({ id: nthEntryId(98), status: "confirmed" }),
+    })
+  );
 
   const other = entry(50).decided(confirmed);
 
@@ -177,10 +179,11 @@ test("L-GRAPH: refute or resolve reopens just the target's entire duplicate chai
 
   for (let length = 2; length <= 9; length += 1) {
     const rest = Array.from({ length }, (_, index) =>
-      Entry.make({
-        ...entry(index + 2).decided(confirmed),
-        history: [verdict("refuted")],
-      })
+      Entry.make(
+        Struct.assign(entry(index + 2).decided(confirmed), {
+          history: [verdict("refuted")],
+        })
+      )
     );
 
     const graph = duplicateChain(root, rest, independent);
@@ -205,10 +208,11 @@ test("L-GRAPH: refute or resolve reopens just the target's entire duplicate chai
 test("L-GRAPH: confirmed, resolved, missing and cyclic duplicate targets differ", () => {
   const root = entry(1).decided(verdict("confirmed"));
 
-  const resolved = Entry.make({
-    ...entry(2).decided(verdict("resolved")),
-    carried: Carried.make({ id: nthEntryId(98), status: "confirmed" }),
-  });
+  const resolved = Entry.make(
+    Struct.assign(entry(2).decided(verdict("resolved")), {
+      carried: Carried.make({ id: nthEntryId(98), status: "confirmed" }),
+    })
+  );
 
   const duplicate = (id: number, target: number) =>
     entry(id).decided(verdict("duplicate", { of: nthEntryId(target) }));
@@ -280,7 +284,7 @@ test("R-GATES: ordered holds accumulate IDs, are quiet when repeated and are byp
       expected,
       "R-GATES Coverage > Seats > Personnel > Dossier"
     );
-    assert.ok(hold);
+    assert.notEqual(hold, undefined);
     seal = pushedBack(seal, hold.remembered);
     validSeal(seal);
   }
@@ -310,7 +314,7 @@ test("R-GATES: Drift holds for a changed fingerprint and remembers only the last
     { freshness: changed.fingerprint },
     "R-GATES changed fingerprint triggers Drift"
   );
-  assert.ok(drift);
+  assert.notEqual(drift, undefined);
   const remembered = pushedBack(seal, drift.remembered);
   assert.deepEqual(
     heldDrift(remembered, changed),
@@ -341,11 +345,12 @@ test("R-GATES: Drift holds for a changed fingerprint and remembers only the last
   const fresh = freshnessChecked(remembered, {});
   assert.deepEqual(
     fresh,
-    bareSeal({
-      ...remembered,
-      freshnessUnverified: undefined,
-      staleFiles: undefined,
-    }),
+    bareSeal(
+      Struct.assign(remembered, {
+        freshnessUnverified: undefined,
+        staleFiles: undefined,
+      })
+    ),
     "R-GATES a fresh observation clears stale files and uncertainty while preserving gate memory"
   );
   validSeal(fresh);

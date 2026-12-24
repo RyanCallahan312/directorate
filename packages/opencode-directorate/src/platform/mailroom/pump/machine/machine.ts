@@ -58,7 +58,7 @@ export const pumpMachine = setup.createMachine({
   on: {
     CANCEL: ({ actions, context, event, self }, enq) => {
       if (!queues(context, event.id)) {
-        return;
+        return noTransition;
       }
 
       enq(actions.settle, {
@@ -100,3 +100,5 @@ export const pumpMachine = setup.createMachine({
 export type PumpActor = EffectActor<typeof pumpMachine>;
 
 export type PumpEvent = Parameters<PumpActor["send"]>[0];
+
+const noTransition = undefined;

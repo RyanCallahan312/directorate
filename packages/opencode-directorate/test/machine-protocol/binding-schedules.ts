@@ -2,6 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import { Location } from "@opencode/schema/location";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
   Context,
   Effect,
@@ -78,7 +79,7 @@ const scheduledBinding = Effect.fnUntraced(function* scheduledBinding(
 
   const host = Host.of(
     // SAFETY: capture, retirement and marker operations only use these host ports.
-    Object.assign(Object.create(null) as Host["Service"], {
+    fromPartial<Host["Service"]>({
       location,
       session: {
         get: () =>
@@ -127,7 +128,7 @@ const scheduledBinding = Effect.fnUntraced(function* scheduledBinding(
   const fs = Context.get(platform, FileSystem.FileSystem);
   const root = Context.get(platform, StateRoot);
 
-  const recordsLayer = Records.layer.pipe(
+  const recordsLayer = Records.services.pipe(
     Layer.provide(
       Layer.succeedContext(
         Context.add(platform, FileSystem.FileSystem, {
@@ -235,13 +236,16 @@ const scheduledBinding = Effect.fnUntraced(function* scheduledBinding(
     prior,
     publishing,
     raw,
-    release: Effect.all([
-      prepare.release,
-      writing.release,
-      publishing.release,
-      retiring.release,
-      marking.release,
-    ]),
+    release: Effect.all(
+      [
+        prepare.release,
+        writing.release,
+        publishing.release,
+        retiring.release,
+        marking.release,
+      ],
+      { concurrency: 1 }
+    ),
     removed,
     replacement: () => replacement,
     retiring,
@@ -386,7 +390,9 @@ const runSchedule = Effect.fnUntraced(function* exerciseSchedule(
     yield* comparedTwice.awaitBounded();
     yield* sync.watchdog(
       "Binding finished both clears",
-      Effect.promise((signal) => settled(undefined, signal))
+      Effect.promise(async (signal) => {
+        await settled(undefined, signal);
+      })
     );
     assert.deepEqual(compared, [next, next]);
     assert.deepEqual(fixture.removed, []);

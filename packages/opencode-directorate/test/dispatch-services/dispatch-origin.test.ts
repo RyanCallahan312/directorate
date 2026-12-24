@@ -29,8 +29,8 @@ const CALL = CallIdSchema.make("call-origin");
 const SEAL = SealIdSchema.make("directorate-20261012100000-0a1b2c");
 
 for (const retainedHint of [true, false]) {
-  test(`a subagent result after a clean restart settles its saved launch without scanning ${retainedHint ? "with its origin hint" : "by the parent's marker"}`, () =>
-    runPromise(
+  test(`a subagent result after a clean restart settles its saved launch without scanning ${retainedHint ? "with its origin hint" : "by the parent's marker"}`, async () => {
+    await runPromise(
       Effect.gen(function* restart() {
         yield* TestClock.setTime(DateTime.toEpochMillis(START));
         const fs = yield* FileSystem.FileSystem;
@@ -123,5 +123,6 @@ for (const retainedHint of [true, false]) {
         Effect.scoped,
         Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))
       )
-    ));
+    );
+  });
 }

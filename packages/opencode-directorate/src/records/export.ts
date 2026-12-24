@@ -62,9 +62,11 @@ export const exportReview = Effect.fn("Directorate.exportReview")(
     const archive = yield* publishFinishedArchive(id, output, staging);
 
     const incomplete =
-      sessionExports.some((entry) => entry.error) ||
-      review.missingArtifacts.length ||
-      review.runsWithoutSession.length;
+      sessionExports.some(
+        (entry) => entry.error !== undefined && entry.error !== ""
+      ) ||
+      review.missingArtifacts.length > 0 ||
+      review.runsWithoutSession.length > 0;
 
     return `Exported ${id} to ${archive}.${incomplete ? " Some review data was unavailable; see manifest.json." : ""} This archive is unredacted and may contain private code, prompts, and tool output. Nothing was uploaded.`;
   },

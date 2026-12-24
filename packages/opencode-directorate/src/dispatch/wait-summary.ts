@@ -43,7 +43,7 @@ export const unroutedLeads = (seal: Seal, ledger: Ledger) => {
   return (seal.leads ?? []).flatMap((id) => {
     const entry = ledger.entries.find((e) => e.id === id);
 
-    return entry?.isOpen && !routed.has(id) ? [entry] : [];
+    return entry?.isOpen === true && !routed.has(id) ? [entry] : [];
   });
 };
 
@@ -80,13 +80,16 @@ const recordedInRound = (ledger: Ledger, run: Dispatch) => {
     .filter((e) => e.raisedBy.session === run.session && since(e.createdAt))
     .map((e) => e.id);
 
-  const decided = ledger.entries.flatMap((e) =>
-    [...(e.history ?? []), ...e.verdicts]
+  const decided = ledger.entries.flatMap((e) => {
+    const previousHistory = e.history ?? [];
+
+    return [...previousHistory, ...e.verdicts]
+
       .values()
       .filter((v) => v.by.session === run.session && since(v.at))
       .map((v) => `${e.id} ${v.verdict}`)
-      .toArray()
-  );
+      .toArray();
+  });
 
   return (
     [

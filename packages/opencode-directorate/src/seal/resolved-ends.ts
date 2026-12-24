@@ -1,4 +1,4 @@
-import { Result, Schema } from "effect";
+import { Struct, Result, Schema } from "effect";
 
 import { sha256 } from "#platform/platform.ts";
 import type { PullRequest } from "#platform/platform.ts";
@@ -47,14 +47,14 @@ export class Ends extends Schema.Class<Ends, { readonly brand: unique symbol }>(
   postImage: PostImageSchema,
   target: Target,
 }) {
-  described() {
+  described(this: Ends) {
     const { target } = this;
 
     const restrictions = [
       target.scope && !target.wholeFiles
         ? `under ${target.scope.join(", ")}`
         : undefined,
-      target.exclude?.length
+      target.exclude !== undefined && target.exclude.length > 0
         ? `excluding ${target.exclude.join(", ")}`
         : undefined,
       target.includeUntracked === false ? "tracked files only" : undefined,
@@ -64,10 +64,11 @@ export class Ends extends Schema.Class<Ends, { readonly brand: unique symbol }>(
     ].filter(Boolean);
 
     return restrictions.length
-      ? Ends.make({
-          ...this,
-          description: [this.description, ...restrictions].join(" · "),
-        })
+      ? Ends.make(
+          Struct.assign(this, {
+            description: [this.description, ...restrictions].join(" · "),
+          })
+        )
       : this;
   }
 
@@ -135,7 +136,7 @@ export class Ends extends Schema.Class<Ends, { readonly brand: unique symbol }>(
 
     return Ends.make({
       baseSha: head,
-      description: `files under ${(scope ?? ["the whole repository"]).join(", ")} at ${target.head ?? "HEAD"} ${head.slice(0, 10)}${target.head ? "" : " plus working-tree edits"}`,
+      description: `files under ${(scope ?? ["the whole repository"]).join(", ")} at ${target.head ?? "HEAD"} ${head.slice(0, 10)}${target.head !== undefined && target.head !== "" ? "" : " plus working-tree edits"}`,
       headSha: head,
       postImage: target.postImage,
       target,
@@ -148,7 +149,9 @@ export class Ends extends Schema.Class<Ends, { readonly brand: unique symbol }>(
       description: `commit ${pair.headSha.slice(0, 10)}`,
       headSha: pair.headSha,
       postImage: "commit",
-      target: Target.make({ ...target, head: undefined, commit: pair.headSha }),
+      target: Target.make(
+        Struct.assign(target, { head: undefined, commit: pair.headSha })
+      ),
     });
   }
 
@@ -160,7 +163,7 @@ export class Ends extends Schema.Class<Ends, { readonly brand: unique symbol }>(
         : `${base}...${head} (merge-base ${pair.label})`,
       headSha: pair.headSha,
       postImage: "commit",
-      target: Target.make({ ...target, base }),
+      target: Target.make(Struct.assign(target, { base })),
     });
   }
 

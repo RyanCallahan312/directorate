@@ -5,7 +5,8 @@ import { afterEach, describe, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import type { Plugin } from "@opencode/plugin/effect";
-import { DateTime, Effect, Fiber, Layer, Ref } from "effect";
+import { fromPartial } from "@total-typescript/shoehorn";
+import { Struct, DateTime, Effect, Fiber, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -46,11 +47,9 @@ const running = new Dispatch({
   status: "running",
 });
 
-const completed = new Dispatch({
-  ...running,
-  endedAt: at(2),
-  status: "completed",
-});
+const completed = new Dispatch(
+  Struct.assign(running, { endedAt: at(2), status: "completed" } as const)
+);
 
 const review = bareSeal({ children: [running], ownerSession: LEAD });
 
@@ -72,7 +71,7 @@ const setup = (stored: Seal, o: { fails?: boolean } = {}) => {
   const commits: Seal[] = [];
 
   // SAFETY: reading a host end reaches only session.get.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     session: {
       get: ({ sessionID }: { sessionID: string }) =>
         Effect.suspend(() => {
@@ -102,12 +101,16 @@ const setup = (stored: Seal, o: { fails?: boolean } = {}) => {
     _writer: Writer,
     transition: (r: DoorReview) => Effect.Effect<T, E, R>
   ) {
-    if (o.fails) {
+    if (o.fails === true) {
       return yield* new SealNotFound({ id: stored.id });
     }
 
     // SAFETY: settling reads only the review's seal.
-    const revision = yield* transition({ seal: stored } as DoorReview);
+    const revision = yield* transition({
+      seal: stored,
+      checkpoint: () => Effect.never,
+      ledger: Effect.never,
+    });
 
     if (revision.seal) {
       commits.push(revision.seal);
@@ -120,17 +123,17 @@ const setup = (stored: Seal, o: { fails?: boolean } = {}) => {
     Layer.succeed(Host, host),
     // SAFETY: settling calls mutate with a background writer and a transition that cannot fail.
     Layer.mock(ReviewDoor, {
-      mutate: mutate as ReviewDoor["Service"]["mutate"],
+      mutate,
     })
   );
 
   return { commits, layer, records };
 };
 
-const run = <A, E>(
+const run = async <A, E>(
   effect: Effect.Effect<A, E, Host | ReviewDoor>,
   layer: Layer.Layer<Host | ReviewDoor>
-) => runPromise(effect.pipe(Effect.provide([layer, TestClock.layer()])));
+) => await runPromise(effect.pipe(Effect.provide([layer, TestClock.layer()])));
 
 describe("settleFromHost", () => {
   test("a fresh run the host ended", async () => {
@@ -143,10 +146,11 @@ describe("settleFromHost", () => {
 
   test("a run that took a follow-up after the host was read", async () => {
     const followed = review.withDispatches([
-      new Dispatch({
-        ...running,
-        followUp: { inbox: MessageIdSchema.make("msg_q") },
-      }),
+      new Dispatch(
+        Struct.assign(running, {
+          followUp: { inbox: MessageIdSchema.make("msg_q") },
+        })
+      ),
     ]);
 
     const { commits, layer, records } = setup(followed);

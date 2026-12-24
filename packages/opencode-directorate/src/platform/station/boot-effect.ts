@@ -30,6 +30,8 @@ export const bootLogic = createEffectLogic({
     }
 
     yield* duties.boot;
+
+    return yield* Effect.undefined;
   }).pipe(
     Effect.tapCause((cause) =>
       Effect.logWarning(

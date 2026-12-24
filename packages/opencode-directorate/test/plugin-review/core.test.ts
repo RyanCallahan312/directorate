@@ -136,8 +136,8 @@ test("ownership: only the sealing session may cover or report", async () => {
   );
 
   // A well-formed id with no entry and a malformed one read the same.
-  const noEntry = (id: string) =>
-    assert.rejects(
+  const noEntry = async (id: string) => {
+    await assert.rejects(
       call("directorate_ledger_verdict", {
         evidence: ["src/a.ts:1"],
         id,
@@ -147,12 +147,13 @@ test("ownership: only the sealing session may cover or report", async () => {
       }),
       { message: `No entry ${id}.` }
     );
+  };
 
   await noEntry("F9");
   await noEntry("E1");
 
-  const noDuplicateTarget = (evidence: string) =>
-    assert.rejects(
+  const noDuplicateTarget = async (evidence: string) => {
+    await assert.rejects(
       call(
         "directorate_ledger_verdict",
         {
@@ -168,6 +169,7 @@ test("ownership: only the sealing session may cover or report", async () => {
       ),
       { message: `duplicate needs "of": an existing entry id.` }
     );
+  };
 
   await noDuplicateTarget("src/a.ts:1");
   // A missing duplicate target is refused even when evidence validation would also fail.
@@ -184,8 +186,8 @@ test("deciding a duplicate root through the verdict tool persists reopened desce
 
   const seal = sealOf(content);
 
-  const file = (title: string) =>
-    call(
+  const file = async (title: string) =>
+    await call(
       "directorate_ledger_add",
       add(seal, { title }),
       "directorate_auditor",
@@ -196,8 +198,8 @@ test("deciding a duplicate root through the verdict tool persists reopened desce
   await file("Direct duplicate");
   await file("Transitive duplicate");
 
-  const decide = (input: { id: string; verdict: string; of?: string }) =>
-    call(
+  const decide = async (input: { id: string; verdict: string; of?: string }) =>
+    await call(
       "directorate_ledger_verdict",
       {
         evidence: ["src/a.ts:2"],
@@ -592,9 +594,9 @@ test("[case:panel-reply-privacy] panel: seats assigned at launch, separate reads
   assert.match(duplicate.content, /F2 → duplicate/u);
   assert.doesNotMatch(duplicate.content, findingText);
 
-  await runEach(["pa", "pb"], (p) =>
-    bus.emit({ data: { sessionID: S(p) }, type: "session.idle" })
-  );
+  await runEach(["pa", "pb"], async (p) => {
+    await bus.emit({ data: { sessionID: S(p) }, type: "session.idle" });
+  });
 
   await bus.emit({
     data: { error: { message: "execution failed" }, sessionID: S("pc") },
@@ -1242,8 +1244,8 @@ test("a queued terminal event from a background run cannot finish an undelivered
   assert.equal(present(completed.children[1]).status, "completed");
 });
 
-test("directorate_wait: a budget that locks while it waits says to report, not to wait again", () =>
-  onVirtualTime(async ({ adjust, entered, load }) => {
+test("directorate_wait: a budget that locks while it waits says to report, not to wait again", async () => {
+  await onVirtualTime(async ({ adjust, entered, load }) => {
     const { call, launch } = await load(repo());
 
     const contentResult38 = await call("directorate_seal", {
@@ -1281,7 +1283,9 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
         return true;
       }
 
-      yield* Effect.promise(() => adjust("50 millis"));
+      yield* Effect.promise(async () => {
+        await adjust("50 millis");
+      });
       yield* Effect.yieldNow;
 
       return false;
@@ -1293,4 +1297,5 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
     const out = await waiting;
     assert.match(out, /^The budget is locked: call directorate_report now/mu);
     assert.doesNotMatch(out, /directorate_wait again/u);
-  }));
+  });
+});

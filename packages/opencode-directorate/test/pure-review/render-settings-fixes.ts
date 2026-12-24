@@ -81,7 +81,7 @@ test("the settings dialog accepts exactly the budgets directorate.json's decoder
   const values = [2, 2.5, 240, 1.99, 0, -5, 241, 1000, Number.NaN];
 
   const walks = await Promise.all(
-    values.map((minutes) => enterBudget(String(minutes)))
+    values.map(async (minutes) => await enterBudget(String(minutes)))
   );
 
   for (const [i, { errors, written }] of walks.entries()) {

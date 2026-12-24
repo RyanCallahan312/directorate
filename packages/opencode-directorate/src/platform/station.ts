@@ -66,7 +66,7 @@ const installStation = Effect.fnUntraced(function* installStation(
     Effect.provideService(StationBoot, duties),
     Effect.provideService(StationLease, duties),
     Effect.provideService(StationTap, duties),
-    Effect.provide(StreamItems.layer),
+    Effect.provideServiceEffect(StreamItems, StreamItems.make),
     Effect.provideContext(services),
     Scope.provide(stationScope)
   );
@@ -111,10 +111,6 @@ const makeAt = Effect.fnUntraced(function* makeAt(location: HostLocationKey) {
   };
 });
 
-const make = Effect.flatMap(Effect.service(Host), (host) =>
-  makeAt(hostLocationKey(host.location))
-);
-
 export class Station extends Context.Service<
   Station,
   Effect.Success<ReturnType<typeof makeAt>>
@@ -128,10 +124,14 @@ export class Station extends Context.Service<
       }))
     ).pipe(Layer.provideMerge(station));
 
-  static readonly layer = Station.gated(Layer.effect(Station, make));
-
+  static readonly make = makeAt;
+  static readonly layer = (location: HostLocationKey) =>
+    Layer.effect(this, this.make(location)).pipe(Station.gated);
+  static readonly live = Layer.unwrap(
+    Effect.map(Effect.service(Host), (host) =>
+      Station.layer(hostLocationKey(host.location))
+    )
+  );
   static readonly layerAt = (location: string) =>
-    Station.gated(
-      Layer.effect(Station, makeAt(HostLocationKeySchema.make(location)))
-    );
+    Station.layer(HostLocationKeySchema.make(location));
 }

@@ -16,7 +16,9 @@ const STRICT = { onExcessProperty: "error" } as const;
 
 /** A released input's value with the literal V2 mode: its expected migration, independent of the migrator. */
 const withMode = (name: string, mode: string) => ({
-  ...JSON.parse(fixture(name)),
+  ...Schema.decodeSync(
+    Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+  )(fixture(name)),
   mode,
 });
 

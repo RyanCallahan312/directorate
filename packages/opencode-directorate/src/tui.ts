@@ -1,4 +1,5 @@
 import type { Plugin } from "@opencode/plugin/tui";
+import { Function } from "effect";
 
 import {
   CONFIGURE_DESCRIPTION,
@@ -19,43 +20,52 @@ const terminalToast = (
     toast.show(title === undefined ? options : { ...options, title });
   });
 
+declare const selectDialog: Dialogs["select"];
+
+type SelectOptions<V> = Parameters<typeof selectDialog<V>>[0];
+
 const tuiDialogs = (context: Plugin.Context): Dialogs => {
   const { dialog, toast, format } = context.ui;
 
   return {
     alert: (o) =>
-      fromHost(() => dialog.alert({ message: o.description, title: o.title })),
+      fromHost(
+        dialog.alert.bind(dialog, { message: o.description, title: o.title })
+      ),
     confirm: (o) =>
-      fromHost(() =>
-        dialog.confirm({
+      fromHost(
+        dialog.confirm.bind(dialog, {
           label: { cancel: o.cancel, confirm: o.confirm },
           message: o.description,
           title: o.title,
         })
       ),
     path: (p) => format.path(p),
-    prompt: (o) => fromHost(() => dialog.prompt(o)),
-    select: (o) =>
-      fromHost(() =>
-        dialog.select({
+    prompt: (o) => fromHost(dialog.prompt.bind(dialog, o)),
+    select: <V>(o: SelectOptions<V>) => {
+      const select = dialog.select.bind(dialog);
+
+      return fromHost(
+        (select<V | undefined>).bind(undefined, {
           ...o,
           options: o.options.map(({ group, ...rest }) =>
             group === undefined ? rest : { ...rest, category: group }
           ),
         })
-      ),
+      );
+    },
     toast: (options) => terminalToast(toast, options),
   };
 };
 
-const configureInTerminal = (context: Plugin.Context) => {
+const configureInTerminal = Function.flow((context: Plugin.Context) => {
   const location = context.location ?? context.data.location.default();
 
-  return configureFromHost(
+  return [
     tuiDialogs(context),
-    rpcBackend(context.client.rpc(DirectorateRpc), { location })
-  );
-};
+    rpcBackend(context.client.rpc(DirectorateRpc), { location }),
+  ] satisfies Parameters<typeof configureFromHost>;
+}, Function.tupled(configureFromHost));
 
 const plugin: Plugin.Definition = {
   id: "directorate",
@@ -67,7 +77,7 @@ const plugin: Plugin.Definition = {
           group: "The Directorate",
           id: "directorate.configure",
           palette: true,
-          run: () => configureInTerminal(context),
+          run: configureInTerminal.bind(undefined, context),
           slash: { name: "directorate-configure" },
           title: "Configure The Directorate",
         },

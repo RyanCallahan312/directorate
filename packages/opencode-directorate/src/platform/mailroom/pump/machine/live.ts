@@ -32,7 +32,7 @@ const whileServing = (setup: PumpSetup) =>
         }
 
         if (!queues(context, event.id)) {
-          return;
+          return noTransition;
         }
 
         enq(actions.settle, {
@@ -78,7 +78,7 @@ export const live = (setup: PumpSetup) =>
             self,
           });
 
-          return;
+          return noTransition;
         }
 
         return {
@@ -98,7 +98,7 @@ export const live = (setup: PumpSetup) =>
           const [head, ...rest] = context.queue;
 
           if (head === undefined) {
-            return;
+            return noTransition;
           }
 
           return EntrySchema.match(head, {
@@ -180,7 +180,7 @@ export const live = (setup: PumpSetup) =>
                 }
 
                 if (!queues(context, event.id)) {
-                  return;
+                  return noTransition;
                 }
 
                 enq(actions.settle, {
@@ -334,7 +334,7 @@ export const live = (setup: PumpSetup) =>
                 }
 
                 if (!queues(context, event.id)) {
-                  return;
+                  return noTransition;
                 }
 
                 enq(actions.settle, {
@@ -352,3 +352,5 @@ export const live = (setup: PumpSetup) =>
       },
     },
   });
+
+const noTransition = undefined;

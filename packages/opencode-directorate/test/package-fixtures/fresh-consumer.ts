@@ -47,6 +47,7 @@ export const freshRegistryInstall = async (
   manifest: {
     readonly dependencies: Readonly<Record<string, string>>;
     readonly imports?: Readonly<Record<string, string>>;
+    readonly overrides?: Readonly<Record<string, string>>;
   },
   env = isolatedTestEnv(root)
 ) => {
@@ -120,7 +121,7 @@ export const installFreshConsumer = async (
     "@types/node": workspace.catalog["@types/node"],
     [host]: candidateOpenCode,
     "solid-js": workspace.catalog["solid-js"],
-    typescript: workspace.catalog.typescript,
+    tsrs: workspace.catalog.tsrs,
   };
 
   assert.equal(pins["@opencode/plugin"], candidateOpenCode);
@@ -136,7 +137,7 @@ export const installFreshConsumer = async (
         "@types/node": pins["@types/node"],
         [host]: candidateOpenCode,
         "solid-js": pins["solid-js"],
-        typescript: pins.typescript,
+        tsrs: pins.tsrs,
       },
     },
     env

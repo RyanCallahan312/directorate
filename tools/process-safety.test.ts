@@ -11,6 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { Schema } from "effect";
+
 import { isolatedTestEnv } from "../packages/opencode-directorate/test/env.ts";
 import { runAsync } from "../packages/opencode-directorate/test/process.ts";
 import { assertProcessSafety } from "./process-safety.ts";
@@ -32,16 +34,17 @@ test("preflight uses the Oxlint rule and parses PTY source without running eithe
       pty,
       "def cleanup(child):\n    child.terminate()\n    child.kill()\n"
     );
-    assert.doesNotThrow(() => assertProcessSafety(repo, { files, pty }));
+    assert.doesNotThrow(() => {
+      assertProcessSafety(repo, { files, pty });
+    });
 
     await writeFile(
       script,
       'const kill = process.kill;\nexport const stop = (pid: number) => kill(-pid, "SIGKILL");\n'
     );
-    assert.throws(
-      () => assertProcessSafety(repo, { files, pty }),
-      /no-manual-test-process-control[\s\S]*owned handle/u
-    );
+    assert.throws(() => {
+      assertProcessSafety(repo, { files, pty });
+    }, /no-manual-test-process-control[\s\S]*owned handle/u);
 
     await writeFile(
       script,
@@ -59,10 +62,9 @@ test("preflight uses the Oxlint rule and parses PTY source without running eithe
         const unsafePty = path.join(root, `driver-${index}.py`);
 
         await writeFile(unsafePty, bad);
-        assert.throws(
-          () => assertProcessSafety(repo, { files, pty: unsafePty }),
-          /driver-\d+\.py:/u
-        );
+        assert.throws(() => {
+          assertProcessSafety(repo, { files, pty: unsafePty });
+        }, /driver-\d+\.py:/u);
       })
     );
   } finally {
@@ -120,7 +122,9 @@ console.log(JSON.stringify(process.env));
       { cwd: root, env }
     );
 
-    const childEnv: NodeJS.ProcessEnv = JSON.parse(stdout);
+    const childEnv: NodeJS.ProcessEnv = Schema.decodeSync(
+      Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
+    )(stdout);
 
     for (const key of Object.keys(ambient)) {
       assert.equal(childEnv[key], env[key], key);

@@ -53,7 +53,12 @@ export const settingsLogic = createEffectLogic({
       return yield* store.load(input.seal.repo).pipe(
         Effect.map((loaded) => ({
           frozen: true,
-          line: describe(loaded.effective) || undefined,
+          line: Option.getOrUndefined(
+            Option.filter(
+              Option.fromNullishOr(describe(loaded.effective)),
+              (value) => value !== ""
+            )
+          ),
         })),
         Effect.catch((error) =>
           Effect.succeed({

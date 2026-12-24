@@ -40,13 +40,16 @@ const readRawPaths = (
   let i = 0;
   let field = fields[i];
 
-  while (field?.startsWith(":")) {
+  while (field?.startsWith(":") === true) {
     const code = field.split(" ")[4]?.[0] ?? "M";
     const hasOldPath = isRenameOrCopy(code);
     const path = fields[i + (hasOldPath ? 2 : 1)];
     const oldPath = hasOldPath ? fields[i + 1] : undefined;
 
-    if (!path || (hasOldPath && !oldPath)) {
+    if (
+      !(path !== undefined && path !== "") ||
+      (hasOldPath && !(oldPath !== undefined && oldPath !== ""))
+    ) {
       return failInvalidSchemaValue(
         field,
         options,
@@ -54,7 +57,11 @@ const readRawPaths = (
       );
     }
 
-    records.push(oldPath ? { code, oldPath, path } : { code, path });
+    records.push(
+      oldPath !== undefined && oldPath !== ""
+        ? { code, oldPath, path }
+        : { code, path }
+    );
     i += hasOldPath ? 3 : 2;
     field = fields[i];
   }

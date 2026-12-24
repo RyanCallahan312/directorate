@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Cause, DateTime, Effect, Exit, Schema } from "effect";
+import { Struct, Cause, DateTime, Effect, Exit, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Actor, agentOf, budgetLine } from "../../src/agents/agent.ts";
@@ -118,8 +118,10 @@ test("review selection flags compose, stay ahead of prose, and fail closed on ma
       invalid,
       (request) =>
         Effect.flip(reviewRequest(request)).pipe(
-          Effect.map((error) =>
-            assert.ok(Schema.is(InvalidRequest)(error), request)
+          Effect.tap((error) =>
+            Effect.sync(() => {
+              assert.ok(Schema.is(InvalidRequest)(error), request);
+            })
           )
         ),
       { concurrency: "unbounded" }
@@ -180,21 +182,23 @@ test("budget lines are written for each role", async () => {
   );
 });
 
-test("the budget footer uses the caller's role, defaults to the Liaison, and leaves reported text alone", () =>
-  runPromise(
+test("the budget footer uses the caller's role, defaults to the Liaison, and leaves reported text alone", async () => {
+  await runPromise(
     Effect.gen(function* footer() {
       const at = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
       yield* TestClock.setTime(DateTime.toEpochMillis(at));
 
       const open = bareSeal({ createdAt: at, deadline: at });
-      const reported = Seal.make({ ...open, reportedAt: at });
+      const reported = Seal.make(Struct.assign(open, { reportedAt: at }));
 
       const auditor = Actor.make({
         agent: "directorate_auditor",
         session: SessionIdSchema.make("ses_lead"),
       });
 
-      const unknown = Actor.make({ ...auditor, agent: "build" });
+      const unknown = Actor.make(
+        Struct.assign(auditor, { agent: "build" } as const)
+      );
 
       assert.match(
         (yield* withBudgetFooter(open, "body", auditor)).content,
@@ -211,7 +215,8 @@ test("the budget footer uses the caller's role, defaults to the Liaison, and lea
         content: "body",
       });
     }).pipe(Effect.provide(TestClock.layer()))
-  ));
+  );
+});
 
 test("Review output codecs retain exact finite epochs and decoded records", () => {
   const seal = bareSeal({});
@@ -227,7 +232,7 @@ test("Review output codecs retain exact finite epochs and decoded records", () =
     assert.equal(result.seal, seal);
     assert.equal(result.version, version);
     assert.equal(
-      isResult({ ...fields, seal: { ...seal } }),
+      isResult({ ...fields, seal: Struct.assign(seal, {}) }),
       false,
       "plain seal data is not a decoded Seal instance"
     );

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
   DateTime,
   Deferred,
@@ -122,7 +123,7 @@ test("freshness stays pending before 20 seconds and reports its exact timeout at
 
 test("the reported door skips background writes and keeps the stored seal unchanged", async () => {
   // SAFETY: hydrating this reported review only needs the location and its marker lookup during the epilogue.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     location: { directory: "/test" },
     session: {
       instructions: { entry: { list: () => Effect.succeed([]) } },
@@ -167,7 +168,7 @@ test("the reported door skips background writes and keeps the stored seal unchan
 
 test("a tool queued before lockdown is refused at admission after its deadline", async () => {
   // SAFETY: an unarmed review only reads the host's location while opening here.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     location: { directory: "/test" },
   });
 
@@ -757,7 +758,15 @@ test(
     yield* writeText(path.join(dir, "src/math.ts"), `${MATH}// edit\n`);
     const seal = yield* captureLocal(dir);
     const file = path.join(state, seal.id, "seal.json");
-    const stored = JSON.parse(yield* fs.readFileString(file));
+
+    const stored = Schema.decodeSync(
+      Schema.fromJsonString(
+        Schema.StructWithRest(Schema.Struct({ gen: Schema.Unknown }), [
+          Schema.Record(Schema.String, Schema.Json),
+        ])
+      )
+    )(yield* fs.readFileString(file));
+
     const { gen: _gen, ...withoutGen } = stored;
 
     // A non-ISO deadline used to parse as NaN, which made the deadline filing report at once.

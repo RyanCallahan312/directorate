@@ -39,7 +39,7 @@ export const grepSealed = Effect.fn("Directorate.grepSealed")(
     opts: typeof GrepSearchSchema.Type = {}
   ) {
     const scope = scopeOf(opts.paths) ?? [];
-    const translate = !opts.fixed && /\\\|/u.test(pattern);
+    const translate = !(opts.fixed === true) && /\\\|/u.test(pattern);
     const git = yield* GitCommands;
     const store = yield* CaptureArtifacts;
     const copied = fromSecrets(seal);
@@ -51,8 +51,13 @@ export const grepSealed = Effect.fn("Directorate.grepSealed")(
       directory: string,
       accepts: (file: string) => boolean,
       rev?: string
-    ) =>
-      git
+    ) => {
+      const indexArgs = rev !== undefined && rev !== "" ? [] : ["--no-index"];
+      const caseArgs = opts.ignoreCase === true ? ["-i"] : [];
+      const revisionArgs = rev !== undefined && rev !== "" ? [rev] : [];
+
+      return git
+
         .run(
           directory,
           [
@@ -62,12 +67,12 @@ export const grepSealed = Effect.fn("Directorate.grepSealed")(
             "-I",
             "--no-color",
             "--no-textconv",
-            ...(rev ? [] : ["--no-index"]),
-            opts.fixed ? "-F" : "-E",
-            ...(opts.ignoreCase ? ["-i"] : []),
+            ...indexArgs,
+            opts.fixed === true ? "-F" : "-E",
+            ...caseArgs,
             "-e",
             translate ? pattern.replaceAll("\\|", "|") : pattern,
-            ...(rev ? [rev] : []),
+            ...revisionArgs,
             "--",
             ...scope,
           ],
@@ -80,7 +85,11 @@ export const grepSealed = Effect.fn("Directorate.grepSealed")(
               .filter(Boolean)
               .flatMap((row) => {
                 const [name = "", line = "", ...text] = row.split("\0");
-                const file = rev ? name.slice(rev.length + 1) : name;
+
+                const file =
+                  rev !== undefined && rev !== ""
+                    ? name.slice(rev.length + 1)
+                    : name;
 
                 if (!accepts(file)) {
                   return [];
@@ -92,21 +101,26 @@ export const grepSealed = Effect.fn("Directorate.grepSealed")(
               })
           )
         );
+    };
 
     const inSnapshot = (p: string) => Object.hasOwn(snapshot, p);
     const inIndex = (p: string) => Object.hasOwn(indexed, p);
 
+    const snapshotSearches = Object.keys(snapshot).length
+      ? [search(store.snapDir(seal), inSnapshot)]
+      : [];
+
+    const baseSearches = Object.entries(indexed).some(([path, sig]) =>
+      storesBytes(path, sig)
+    )
+      ? [search(store.baseDir(seal), (p) => inIndex(p) && !inSnapshot(p))]
+      : [];
+
     const results = yield* Effect.all(
       [
         search(seal.repo, (p) => !inSnapshot(p) && !inIndex(p), revision),
-        ...(Object.keys(snapshot).length
-          ? [search(store.snapDir(seal), inSnapshot)]
-          : []),
-        ...(Object.entries(indexed).some(([path, sig]) =>
-          storesBytes(path, sig)
-        )
-          ? [search(store.baseDir(seal), (p) => inIndex(p) && !inSnapshot(p))]
-          : []),
+        ...snapshotSearches,
+        ...baseSearches,
       ],
       { concurrency: 3 }
     );
@@ -188,7 +202,9 @@ export const listFiles = Effect.fn("Directorate.listFiles")(function* listFiles(
   dir?: string
 ) {
   const git = yield* GitCommands;
-  const scope = scopeOf(dir ? [dir] : undefined) ?? [];
+
+  const scope =
+    scopeOf(dir !== undefined && dir !== "" ? [dir] : undefined) ?? [];
 
   const filesAtRevision = (rev: string) =>
     git
@@ -230,7 +246,12 @@ export const listFiles = Effect.fn("Directorate.listFiles")(function* listFiles(
         .filter((p) => inScope(p, scope) && !gone.has(p))
         .toSorted();
 
-  if (!names.length && dir && inDependencyDir(dir)) {
+  if (
+    !names.length &&
+    dir !== undefined &&
+    dir !== "" &&
+    inDependencyDir(dir)
+  ) {
     return yield* listInstalledDirectoryLevel(seal, dir);
   }
 

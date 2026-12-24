@@ -3,6 +3,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import {
+  Struct,
   Deferred,
   Duration,
   Effect,
@@ -513,7 +514,9 @@ test(
         repo: dir,
         mode: "standard",
         target: { kind, paths: ["src"] },
-      }).pipe(Effect.map((seal) => Seal.make({ ...seal, reportedAt: T0 })));
+      }).pipe(
+        Effect.map((seal) => Seal.make(Struct.assign(seal, { reportedAt: T0 })))
+      );
 
     const staged = yield* reported("staged");
     const unstaged = yield* reported("unstaged");
@@ -555,7 +558,7 @@ test(
 const reportForComparison = Effect.fnUntraced(function* reportForComparison(
   seal: Seal
 ) {
-  const reported = Seal.make({ ...seal, reportedAt: T0 });
+  const reported = Seal.make(Struct.assign(seal, { reportedAt: T0 }));
   yield* (yield* recordFixture).commit(reported.id, {
     seal: reported,
     out: undefined,
@@ -718,13 +721,15 @@ for (const { path, scoped } of [
 
       yield* stage("first");
 
+      const pathsFields = scoped ? { paths: [path] } : {};
+
       const staged = yield* reportForComparison(
         yield* createSeal({
           repo: dir,
           mode: "standard",
           target: {
             kind: "staged",
-            ...(scoped && { paths: [path] }),
+            ...pathsFields,
           },
         })
       );
@@ -874,7 +879,7 @@ test(
     yield* writeTree(dir, { "src/math.ts": "new edit\n" });
 
     const rechecked = yield* recheckSeal({
-      prior: Seal.make({ ...delta, reportedAt: T0 }),
+      prior: Seal.make(Struct.assign(delta, { reportedAt: T0 })),
       ledger: emptyLedger,
       owner: lead,
     });
@@ -1263,9 +1268,18 @@ test(
     assert.ok(
       !(yield* readText(yield* diffFile(seal))).includes("supersecret")
     );
-    assert.ok(yield* checkQuote(seal, at("has space.ts", 2), "const x = 1"));
-    assert.ok(yield* checkQuote(seal, at("café.ts", 2), "const y = 2"));
-    assert.ok(yield* checkQuote(seal, at(tabbed, 1), "const tab = 1"));
+    assert.notEqual(
+      yield* checkQuote(seal, at("has space.ts", 2), "const x = 1"),
+      undefined
+    );
+    assert.notEqual(
+      yield* checkQuote(seal, at("café.ts", 2), "const y = 2"),
+      undefined
+    );
+    assert.notEqual(
+      yield* checkQuote(seal, at(tabbed, 1), "const tab = 1"),
+      undefined
+    );
     const tc = seal.regions.filter((r) => r.file === "t.ts");
     assert.ok(tc.length >= 2, "both sections of the typechange are regions");
     const shown = yield* renderRegions(seal, tc, leadOf(seal));
@@ -1391,8 +1405,9 @@ test(
     );
 
     assert.match(rejected.message, /does not exist/u);
-    assert.ok(
-      yield* checkQuote(seal, at("src/math.ts", 2, "old"), "return a / b")
+    assert.notEqual(
+      yield* checkQuote(seal, at("src/math.ts", 2, "old"), "return a / b"),
+      undefined
     );
 
     const p = yield* createSeal({

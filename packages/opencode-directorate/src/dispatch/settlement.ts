@@ -54,9 +54,9 @@ export const claimed = (
   session: SessionId,
   agent: string,
   title: string | undefined
-) => {
+): Seal | undefined => {
   if (seal.children.some((run) => run.session === session)) {
-    return;
+    return undefined;
   }
 
   for (const [index, run] of seal.children.entries()) {
@@ -66,6 +66,8 @@ export const claimed = (
       return seal.withDispatches(seal.children.with(index, linked));
     }
   }
+
+  return undefined;
 };
 
 export const enqueued = (

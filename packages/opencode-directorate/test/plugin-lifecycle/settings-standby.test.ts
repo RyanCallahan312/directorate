@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 
 import type { Context as GuiContext } from "@opencode/plugin/gui";
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";
-import { Clock, Effect, FileSystem, Function, Path } from "effect";
+import { fromPartial } from "@total-typescript/shoehorn";
+import { Clock, Effect, FileSystem, Path } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -78,23 +79,24 @@ afterEach(
 );
 
 /** Runs `body` on a test clock, with a loader that boots the plugin and settles it. */
-const onTestClock = <BodyError>(
+const onTestClock = async <BodyError>(
   body: (
     load: (dir: string) => Promise<Harness>
   ) => Effect.Effect<void, BodyError, TestPlatformServices>
-) =>
-  runScoped(
+) => {
+  await runScoped(
     Effect.gen(function* testClock() {
       yield* TestClock.setTime(
         yield* TestClock.withLive(Clock.currentTimeMillis)
       );
-      const context = yield* Effect.context<never>();
+      const context = yield* Effect.context();
 
-      const run = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.runPromiseWith(context)(effect);
+      const run = async <A, E>(effect: Effect.Effect<A, E>) =>
+        await Effect.runPromiseWith(context)(effect);
 
-      const adjust = (duration: Duration.Input) =>
-        run(TestClock.adjust(duration));
+      const adjust = async (duration: Duration.Input) => {
+        await run(TestClock.adjust(duration));
+      };
 
       yield* body(async (dir) => {
         const loaded = await harness(dir, undefined, run);
@@ -104,14 +106,15 @@ const onTestClock = <BodyError>(
       });
     }).pipe(Effect.provide(TestClock.layer()))
   );
+};
 
 const elsewhere = new RegExp(
   `already running in OpenCode server process ${holder}\\b`,
   "u"
 );
 
-test("[case:standby-settings-rpc] a standby server's settings RPC refuses to read or write, naming the lease holder, and leaves the file untouched", () =>
-  onTestClock(
+test("[case:standby-settings-rpc] a standby server's settings RPC refuses to read or write, naming the lease holder, and leaves the file untouched", async () => {
+  await onTestClock(
     Effect.fnUntraced(function* refusesSettingsRpc(load) {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -126,17 +129,18 @@ test("[case:standby-settings-rpc] a standby server's settings RPC refuses to rea
 
       yield* plantForeign;
 
-      const standby = yield* Effect.promise(() => load(repo()));
+      const standby = yield* Effect.promise(async () => await load(repo()));
       const rpc = standby.client.rpc(DirectorateRpc);
 
-      const [write] = yield* Effect.promise(() =>
-        Promise.allSettled([
-          present(rpc["write"])({
-            previous: { mode: "deep-audit" },
-            scope: "global",
-            settings: { mode: "standard" },
-          }),
-        ])
+      const [write] = yield* Effect.promise(
+        async () =>
+          await Promise.allSettled([
+            present(rpc["write"])({
+              previous: { mode: "deep-audit" },
+              scope: "global",
+              settings: { mode: "standard" },
+            }),
+          ])
       );
 
       assert.equal(
@@ -150,12 +154,12 @@ test("[case:standby-settings-rpc] a standby server's settings RPC refuses to rea
         },
         { message: elsewhere, type: "rejected" }
       );
-      yield* Effect.promise(() =>
-        assert.rejects(present(rpc["settings"])(Function.constUndefined()), {
+      yield* Effect.promise(async () => {
+        await assert.rejects(present(rpc["settings"])(undefined), {
           message: elsewhere,
           type: "rejected",
-        })
-      );
+        });
+      });
 
       assert.equal(
         yield* fs.readFileString(globalSettings),
@@ -163,53 +167,67 @@ test("[case:standby-settings-rpc] a standby server's settings RPC refuses to rea
         "the standby server did not write the shared settings"
       );
     })
-  ));
+  );
+});
 
-test("on a standby server, /directorate-configure tells the user which server holds the lease, in the TUI and in Desktop", () =>
-  onTestClock(
+test("on a standby server, /directorate-configure tells the user which server holds the lease, in the TUI and in Desktop", async () => {
+  await onTestClock(
     Effect.fnUntraced(function* showsLeaseHolder(load) {
       yield* plantForeign;
 
-      const standby = yield* Effect.promise(() => load(repo()));
+      const standby = yield* Effect.promise(async () => await load(repo()));
       const dir = repo();
       const shown: string[] = [];
       const commands: { readonly run: () => Promise<void> }[] = [];
 
       // The TUI runs the walk from the command its keymap layer registers.
       // SAFETY: the TUI part reaches only the client, the location, the keymap, and the alert dialog here.
-      tuiPlugin.setup(
-        Object.assign(Object.create(null) as TuiPlugin.Context, {
-          client: standby.client,
-          keymap: {
-            layer: (factory: () => { readonly commands: typeof commands }) => {
-              commands.push(...factory().commands);
-            },
-          },
-          location: { directory: dir },
-          ui: {
-            dialog: {
-              alert: ({ message }: { readonly message: string }) => {
-                shown.push(`tui: ${message}`);
-
-                return Promise.resolve();
+      assert.equal(
+        tuiPlugin.setup(
+          Object.assign(
+            fromPartial<TuiPlugin.Context>({
+              keymap: {
+                layer: (
+                  factory: () => { readonly commands: typeof commands }
+                ) => {
+                  commands.push(...factory().commands);
+                },
               },
-            },
-            format: { path: (p: string) => p },
-          },
-        })
+              location: { directory: dir },
+              ui: {
+                dialog: {
+                  alert: async ({ message }: { readonly message: string }) => {
+                    shown.push(`tui: ${message}`);
+
+                    await Promise.resolve();
+                  },
+                },
+                format: { path: (p: string) => p },
+              },
+            }),
+            { client: standby.client }
+          )
+        ),
+        undefined
       );
-      yield* Effect.promise(() => present(commands[0]).run());
+      yield* Effect.promise(async () => {
+        await present(commands[0]).run();
+      });
 
       // Desktop runs the same walk on the open session's server.
       // SAFETY: the GUI part reaches only the session's server client, the alert dialog, and the signal here.
-      yield* Effect.promise(() =>
-        configureInGui(
-          Object.assign(Object.create(null) as GuiContext, {
+      yield* Effect.promise(async () => {
+        await configureInGui(
+          fromPartial<GuiContext>({
             dialogs: {
-              alert: ({ description }: { readonly description: string }) => {
+              alert: async ({
+                description,
+              }: {
+                readonly description: string;
+              }) => {
                 shown.push(`gui: ${description}`);
 
-                return Promise.resolve();
+                await Promise.resolve();
               },
             },
             sessions: {
@@ -220,8 +238,8 @@ test("on a standby server, /directorate-configure tells the user which server ho
             },
             signal: new AbortController().signal,
           })
-        )
-      );
+        );
+      });
 
       assert.equal(shown.length, 2, "each app showed one alert");
       assert.match(present(shown[0]), /^tui: /u);
@@ -229,4 +247,5 @@ test("on a standby server, /directorate-configure tells the user which server ho
       assert.match(present(shown[1]), /^gui: /u);
       assert.match(present(shown[1]), elsewhere);
     })
-  ));
+  );
+});

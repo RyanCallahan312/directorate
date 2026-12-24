@@ -143,9 +143,12 @@ export const instructionEntries = (
     hold({ kind: "instructionRead", sessionID }).pipe(
       Effect.andThen(
         Effect.sync(() => {
-          const entries = [...(instructions.get(sessionID) ?? [])].map(
-            ([key, value]) => ({ key, value })
-          );
+          const instructionsItems = instructions.get(sessionID) ?? [];
+
+          const entries = [...instructionsItems].map(([key, value]) => ({
+            key,
+            value,
+          }));
 
           listed?.(sessionID, entries);
 
@@ -284,7 +287,9 @@ export const storageDouble = (
             const refused = refuse?.(key, value, before);
 
             if (refused !== undefined) {
-              return Effect.die(refused);
+              return Effect.sync(() => {
+                throw refused;
+              });
             }
 
             storage.set(key, structuredClone(value));

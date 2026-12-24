@@ -130,6 +130,16 @@ export const editLenses = Effect.fnUntraced(function* editLenses(
   while (true) {
     const off = new Set(lensesOff(ctx.base, current));
 
+    const projectOptions = isProjectScope(ctx.scope)
+      ? [
+          {
+            disabled: !current.lenses?.disabled,
+            title: "Use the global setting",
+            value: "inherit" as const,
+          },
+        ]
+      : [];
+
     const pick = yield* ctx.dialog.select<Lens | "inherit">({
       current: at,
       options: [
@@ -138,15 +148,7 @@ export const editLenses = Effect.fnUntraced(function* editLenses(
           title: l,
           value: l,
         })),
-        ...(isProjectScope(ctx.scope)
-          ? [
-              {
-                disabled: !current.lenses?.disabled,
-                title: "Use the global setting",
-                value: "inherit" as const,
-              },
-            ]
-          : []),
+        ...projectOptions,
       ],
       title: "Lenses: Enter turns one on or off; Escape when done",
     });
@@ -229,7 +231,9 @@ export const editReviewScope = (ctx: FlowContext, draft: Settings) => {
     set: (default_scope) => {
       const { default_scope: _, ...rest } = draft;
 
-      return default_scope ? { ...rest, default_scope } : rest;
+      return default_scope !== undefined && default_scope !== ""
+        ? { ...rest, default_scope }
+        : rest;
     },
     title: "Default review scope",
   });

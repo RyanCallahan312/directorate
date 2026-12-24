@@ -129,6 +129,10 @@ export class InvalidRequest extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("InvalidRequest", { message: Schema.String }) {}
 
+const encodeFilterPaths = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Array(Schema.String))
+);
+
 class ReviewRequest extends Schema.Class<
   ReviewRequest,
   { readonly brand: unique symbol }
@@ -142,9 +146,9 @@ class ReviewRequest extends Schema.Class<
 }) {
   get filters() {
     return [
-      this.paths.length ? `paths: ${JSON.stringify(this.paths)}` : undefined,
+      this.paths.length ? `paths: ${encodeFilterPaths(this.paths)}` : undefined,
       this.exclude.length
-        ? `exclude: ${JSON.stringify(this.exclude)}`
+        ? `exclude: ${encodeFilterPaths(this.exclude)}`
         : undefined,
       this.untracked ? "includeUntracked: true" : undefined,
     ]
@@ -172,7 +176,8 @@ const leadingFlags = (body: string) => {
 };
 
 const validPath = (value: string | undefined, path: boolean): value is string =>
-  Boolean(value?.trim()) &&
+  value !== undefined &&
+  value.trim() !== "" &&
   !value?.startsWith("--") &&
   Option.isSome(path ? decodePath(value) : decodeExclude(value));
 
@@ -197,7 +202,7 @@ const parseRequest = (text: string) => {
       break;
     }
 
-    if ((preset || previous) && (scope || since)) {
+    if ((preset || previous) && (scope !== undefined || since)) {
       return Result.fail("Choose one --scope or --since-last-review.");
     }
 
@@ -260,7 +265,7 @@ const targetInstructions = (request: ReviewRequest) => {
     return `Tell the Liaison to pass target: { kind: "since" }${filters ? ` and ${filters}` : ""} to directorate_seal, without a scope or recheck.`;
   }
 
-  if (scope) {
+  if (scope !== undefined && scope !== "") {
     return `The --scope flag selects ${scope}. Tell the Liaison to pass scope: "${scope}"${filters ? ` and ${filters}` : ""} to directorate_seal, without a target. If the request also names a conflicting target, ask which to use.`;
   }
 
@@ -278,7 +283,10 @@ const requestText = (request: ReviewRequest) => {
 
   return [
     hasBody ? `<user_request>\n${body}\n</user_request>` : "",
-    scope || hasBody || request.since || request.filters
+    (scope !== undefined && scope !== "") ||
+    hasBody ||
+    request.since ||
+    request.filters
       ? carryRequest(hasBody)
       : "Start a Directorate code review. Before dispatching, use the question tool to offer the mode (configured default, iterate, standard, or deep-audit) and panel preference (configured default, single model, or Directorate Seats). If the user cancels, do not start a review.",
     `Dispatch ${Liaison.id} with the user's request and any clarified options. Leave configured defaults unset rather than guessing them. Wait for the Liaison and relay its final Directive verbatim. Do not run the review yourself.`,
@@ -299,7 +307,12 @@ export const reviewRequest = Effect.fnUntraced(function* requestPrompt(
 
   const { scope } = request;
 
-  if (scope && !isReviewScope(scope) && !(yield* names).includes(scope)) {
+  if (
+    scope !== undefined &&
+    scope !== "" &&
+    !isReviewScope(scope) &&
+    !(yield* names).includes(scope)
+  ) {
     return yield* new InvalidRequest({ message: scopeHelp });
   }
 

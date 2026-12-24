@@ -74,10 +74,10 @@ const parts = (
 });
 
 /** Runs the relay over `messages` and returns them, with each seal and Directive the fakes were asked for. */
-const relayed = (messages: Message[]) => {
+const relayed = async (messages: Message[]) => {
   const reads: string[] = [];
 
-  return runPromise(
+  return await runPromise(
     Effect.gen(function* relayOnce() {
       const relay = yield* directiveRelay;
       yield* relay(messages);

@@ -1,3 +1,4 @@
+import { Records as RecordStore } from "../../src/records/records.ts";
 // Installed as bindings.ts only beside the source from release-pin.ts. Drop this adapter when that layout expires.
 import { Arbitrary, Effect, Option, Schema, Struct } from "effect";
 import { LedgerJson } from "../../src/feature/ledger/entry.ts";
@@ -42,3 +43,5 @@ export const storedArbitraries = {
   seal: { arbitrary: Arbitrary.schema(SealJson), schema: SealJson },
   settings: { arbitrary: settings, schema: SettingsJson },
 };
+
+export const recordServices = RecordStore.layer;

@@ -1,45 +1,31 @@
 # Runtime and Observability
 
-Read this only for process entrypoints, framework interop, shutdown, or
-telemetry. Effects run at boundaries, never from domain logic or services.
+Run effects at process or framework boundaries, not in domain logic or services.
 
 ## Choose
 
-- Use `BunRuntime.runMain(program)` (`@effect/platform-bun`) or
-  `NodeRuntime.runMain(program)` (`@effect/platform-node`) for a process
-  entrypoint—verify the matching platform package is installed first.
-- Use `BunRuntime.runMain(Layer.launch(AppLive))` (or `NodeRuntime.runMain`)
-  for a long-running Layer application whose scope should live for the process.
+- Use `BunRuntime.runMain(program)` from `@effect/platform-bun` for process
+  entrypoints, including the skill validators.
+- Use `BunRuntime.runMain(Layer.launch(AppLive))` for a long-running Layer
+  application whose scope should live for the process.
 - Use one `ManagedRuntime.make(AppLive)` for repeated framework callbacks;
   execute requests through it and dispose it during framework shutdown.
-- Use a matching runtime runner only at a small Promise, callback, test, script,
-  or framework boundary. `runSync` is only valid for a guaranteed-synchronous
-  Effect.
+- In workspace package tests, return the effect to `it.effect` or `it.live`.
+  See the [testing skill](../../testing/SKILL.md) for runner boundaries.
 
 ## Rules
 
-- Build and provide Layers near the runtime boundary. Reuse one Layer value when
-  its scoped resources must be shared; dispose the `ManagedRuntime` that owns
-  them.
-- Inside Effect operations use `Config`, `Clock` / `DateTime`, `Random`, the
-  `SecureRandom` / `Digest` services from `effect/crypto`, and `HttpClient`, not environment, clock, timer,
-  UUID, randomness, or fetch globals.
-- Name useful Effect tracing boundaries with `Effect.fn("Domain.operation")`
-  and stream tracing boundaries with `Stream.withSpan("Domain.stream")`.
-  Prefer `Effect.fnUntraced` for library glue that should not add tracing.
+- [Compose layers](./services-layers.md#build-and-compose-layers) once and follow the [repository rules](../SKILL.md#repository-rules) for platform services and randomness.
+- Pair named `Effect.fn` operations with `Stream.withSpan("Domain.stream")` on lazy pipelines at tracing boundaries.
 - Annotate spans and logs with stable, bounded domain identifiers. Redact
   credentials, tokens, personal data, and unbounded request or response bodies.
 
 ## Do not
 
-- Do not call a runtime runner from a service implementation, generator, or
-  reusable domain operation.
-- Do not create one `ManagedRuntime` per request or neglect its shutdown
-  disposal.
 - Do not impose application tracing or runtime ownership on library consumers.
 
-Use `effect/observability` for built-in Otlp modules. Verify
-`@effect/opentelemetry` is installed before using its exporter Layers, and check
+Use `effect/observability` for built-in Otlp modules. `@effect/opentelemetry`
+is not installed here; do not assume its exporter Layers are available. Verify
 existing application setup before introducing a second telemetry pipeline.
 
 Pinned starting points:

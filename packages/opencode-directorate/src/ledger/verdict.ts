@@ -77,7 +77,7 @@ const confirmationAnchor = Effect.fnUntraced(function* confirmationAnchor(
   input: typeof VerdictInput.Type
 ) {
   const want =
-    input.path || input.line || input.side
+    Boolean(input.path) || Boolean(input.line) || input.side
       ? {
           endLine: input.line ?? entry.anchor.endLine,
           line: input.line ?? entry.anchor.line,
@@ -166,7 +166,7 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
   );
 };
 
-export const registerLedgerVerdict = (tool: DefineLedgerTool) =>
+export const registerLedgerVerdict = (tool: DefineLedgerTool) => {
   tool({
     description: `Decide a dossier (ledger) entry: confirmed (you retraced trigger → path → consequence; evidence = deciding lines), refuted (evidence = counterevidence), duplicate (of an open or confirmed entry), or, in a re-check, resolved (a finding carried from the earlier review no longer holds; evidence = the lines that fix it). ${Liaison.id} decides only minor entries raised by others and may withdraw its own open entries; ${Compliance.id} decides everything else, including every carried verified finding, and may re-decide. Refuting or resolving an entry reopens its duplicates. Pass path/line/quote (and side) to re-anchor a reopened entry.`,
     execute: executeLedgerVerdict,
@@ -174,3 +174,4 @@ export const registerLedgerVerdict = (tool: DefineLedgerTool) =>
     lockdown: [Compliance],
     name: "directorate_ledger_verdict",
   });
+};

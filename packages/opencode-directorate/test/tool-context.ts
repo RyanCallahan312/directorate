@@ -10,6 +10,8 @@ export const stubToolContext = {
   progress: () => Effect.void,
   tool: {
     call: (name) =>
-      Effect.die(new Error(`Unexpected nested tool call to ${name}`)),
+      Effect.sync(() => {
+        throw new Error(`Unexpected nested tool call to ${name}`);
+      }),
   },
 } satisfies Pick<Tool.Context, "progress" | "tool">;

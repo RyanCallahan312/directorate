@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 
 import {
+  Data,
   ConfigProvider,
   Effect,
   FileSystem,
@@ -38,6 +39,11 @@ const notAGitRepoLayer = Layer.succeed(
         ChildProcessSpawner.makeHandle({
           all: stderr,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(128)),
+          exitStatus: Effect.succeed(
+            Data.taggedEnum<ChildProcessSpawner.ExitStatus>().Exited({
+              code: ChildProcessSpawner.ExitCode(128),
+            })
+          ),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),
@@ -51,9 +57,9 @@ const notAGitRepoLayer = Layer.succeed(
       );
     }
 
-    return Effect.die(
-      new Error(`unexpected command in wire codecs: ${command._tag}`)
-    );
+    return Effect.sync(() => {
+      throw new Error(`unexpected command in wire codecs: ${command._tag}`);
+    });
   })
 );
 
@@ -62,7 +68,7 @@ const jsonCodecs = {
   seal: SealJson,
 };
 
-const textCodec = <S extends Schema.Codec<unknown, string, never, never>>(
+const textCodec = <S extends Schema.Codec<unknown, string>>(
   schema: S,
   value: string
 ) => {
@@ -73,14 +79,14 @@ const textCodec = <S extends Schema.Codec<unknown, string, never, never>>(
     : Schema.encodeSync(schema)(read.success);
 };
 
-export const readWrite = ({
+export const readWrite = async ({
   cases,
   directory,
   sample,
 }: Extract<Request, { op: "wire" }>) => {
   const file = path.join(directory, "directorate.json");
 
-  return Effect.runPromise(
+  return await Effect.runPromise(
     Effect.gen(function* roundTrip() {
       const settings = yield* SettingsStore;
       const fs = yield* FileSystem.FileSystem;

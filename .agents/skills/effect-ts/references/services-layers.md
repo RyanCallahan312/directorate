@@ -1,20 +1,12 @@
 # Services, Layers, and Modules
 
-Contents: Colocate a Capability · Pure Models and Ports · Build and Compose Layers
-
-Use this for capability seams, `make` factories, service tags, layer
-implementations, runtime wiring, and reusable Effect operations. Target
-installed Effect 4.1.2; verify unfamiliar APIs in the installed Context and
-Layer sources.
+Contents: [Colocate a Capability](#colocate-a-capability) · [Pure Models and Ports](#pure-models-and-ports) · [Build and Compose Layers](#build-and-compose-layers)
 
 ## Colocate a Capability
 
-Start a new stateful or effectful capability in one domain-named module (for
-example `draft-slot.ts`). Define its owned schemas and typed errors first,
-implement the capability in a `const make = Effect.gen(...)` factory that
-captures dependencies so public methods expose `R = never`, and derive the
-`Context.Service` shape from `Effect.Success<typeof make>` with
-`static readonly layer = Layer.effect(Self, make)`.
+Follow [Directorate’s slice conventions](./architecture.md#slice-anatomy). Keep schemas, errors, factory and service together until they need distinct modules.
+
+The standalone example combines model and service. Expose `make` and `layer` as static members:
 
 ```ts
 import { Context, Effect, Layer, Option, Ref, Schema } from "effect"
@@ -31,13 +23,16 @@ export class NoDraft extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("NoDraft", {}) {}
 
-const make = Effect.gen(function* () {
+const make = Effect.gen(function* makeDraftSlot() {
   const current = yield* Ref.make(Option.none<Draft>())
 
   return {
-    save: (draft: Draft) => Ref.set(current, Option.some(draft)),
-    read: Effect.fn("DraftSlot.read")(function* () {
+    save: Effect.fn("DraftSlot.save")(function* save(draft: Draft) {
+      yield* Ref.set(current, Option.some(draft))
+    }),
+    read: Effect.fn("DraftSlot.read")(function* read() {
       const draft = yield* Ref.get(current)
+
       return yield* Effect.fromOption(draft, () => NoDraft.make({}))
     })
   }
@@ -47,7 +42,8 @@ export class DraftSlot extends Context.Service<
   DraftSlot,
   Effect.Success<typeof make>
 >()("app/DraftSlot") {
-  static readonly layer = Layer.effect(DraftSlot, make)
+  static readonly make = make
+  static readonly layer = Layer.effect(this, this.make)
 }
 ```
 
@@ -67,14 +63,15 @@ classes or exported functions—do not wrap pure logic in a service.
 When callers across features or light client bundles need pure models without
 importing a service or layer, keep the pure schemas and functions in a sibling
 primitive module inside the same slice (importing only `effect` and other pure
-primitives). For graduating a module into a vertical slice, dependency bands,
-guarded multi-writer records, and ports pointing up, see
+primitives). For slice boundaries, guarded records with multiple writers,
+and consumer-owned ports, see
 [Architecture](./architecture.md).
 
 ```ts
 import { Schema } from "effect"
 
 export const PhaseSchema = Schema.Literals(["normal", "drain", "locked"])
+
 export type Phase = typeof PhaseSchema.Type
 
 export class Budget extends Schema.Class<
@@ -91,21 +88,18 @@ export const openBudget = (minutes: number) =>
   Budget.make({ minutes, phase: "normal" })
 ```
 
-When a capability is an abstract port with multiple implementations and no
-single `make` (for example a host adapter or swappable transport), declare the
-method bag on `Context.Service<Self, { ... }>()` and construct implementations
-with `Self.of(...)` in each adapter's `Layer`.
+For a port with multiple implementations, derive the contract from the
+factory and check each alternate implementation with `Self.of(...)`. Provide
+an existing implementation with `Layer.succeed`. Do not duplicate the method
+signatures in a handwritten object type.
 
 Name service classes after the domain capability and give them package-qualified
-identifiers. Follow the package's relative `.ts` imports rather than
-self-referential module namespaces or incidental barrel imports. Do not add
-`export * as Domain from "./domain.ts"`, TypeScript `namespace` declarations, or
-a barrel that re-imports its own leaf; use direct, intentional named exports
-instead.
+identifiers. Keep the slice facade's exports explicit. Do not add TypeScript
+namespaces, namespace re-exports, or imports from the facade in its own leaves.
 
-Use named `Effect.fn` values with hierarchical names such as `"DraftSlot.read"`
-for useful tracing boundaries; use `Effect.fnUntraced` for library glue without
-a tracing boundary. Put the operation's meaning in its generator; attach retry,
+Use `Effect.fn("Namespace.method")` for every Effect-returning service operation
+and every exported generator operation, including zero-argument reads.
+Put the operation's meaning in its generator; attach retry,
 timeout, logging, tracing, and provisioning policy to a specific invocation
 unless it is intrinsic to every call.
 
@@ -128,35 +122,36 @@ provide it once. Reuse the same layer value when its scoped resource must be
 shared.
 
 Fork long-lived streams, listeners, workers, and loops into layer scope with
-`Effect.forkScoped`; layer acquisition must complete. Use
-`Effect.acquireRelease` inside `make` for a reusable scoped resource and
-`Effect.acquireUseRelease` for one local bracket.
+`Effect.forkScoped`; layer acquisition must complete. See [resource ownership](./resources-concurrency.md#ownership) for scoped and local acquisition.
 
 ```ts
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Redacted, Schema } from "effect"
+import type { SqlError } from "effect/sql"
 
 export class QueryFailed extends Schema.TaggedError<
   QueryFailed,
   { readonly brand: unique symbol }
 >()("QueryFailed", {
-  message: Schema.String
+  cause: Schema.Redacted(Schema.Unknown)
 }) {}
 
-declare const openConnection: Effect.Effect<{
-  readonly query: (
-    sql: string
-  ) => Effect.Effect<ReadonlyArray<unknown>, QueryFailed>
-}>
-declare const closeConnection: (
-  conn: Effect.Success<typeof openConnection>
-) => Effect.Effect<void>
+const ConnectionId = Schema.String.pipe(Schema.brand("ConnectionId"))
+declare const openConnection: Effect.Effect<typeof ConnectionId.Type, QueryFailed>
+declare const closeConnection: (id: typeof ConnectionId.Type) => Effect.Effect<void>
 
-const make = Effect.gen(function* () {
+declare const executeQuery: (
+  id: typeof ConnectionId.Type,
+  sql: string
+) => Effect.Effect<readonly Schema.Json[], SqlError.SqlError>
+
+const make = Effect.gen(function* makeDatabase() {
   const conn = yield* Effect.acquireRelease(openConnection, closeConnection)
 
   return {
-    query: Effect.fn("Database.query")(function* (sql: string) {
-      return yield* conn.query(sql)
+    query: Effect.fn("Database.query")(function* query(sql: string) {
+      return yield* executeQuery(conn, sql).pipe(
+        Effect.mapError((cause) => QueryFailed.make({ cause: Redacted.make(cause) }))
+      )
     })
   }
 })
@@ -165,7 +160,8 @@ export class Database extends Context.Service<
   Database,
   Effect.Success<typeof make>
 >()("app/Database") {
-  static readonly layer = Layer.effect(Database, make)
+  static readonly make = make
+  static readonly layer = Layer.effect(this, this.make)
 }
 ```
 
@@ -173,6 +169,16 @@ export class Database extends Context.Service<
 stays open for that Layer instance and closes on normal shutdown, failure, or
 interruption. Do not wrap this acquisition in `Effect.scoped` before returning
 the Layer, which would close the resource before consumers can use it.
+
+**Lifetime rule:** Retain one shared client per `Layer.effect` service scope.
+Acquire the database or other shared client once when that layer is built, close
+it with the layer's Scope, and reuse it for every operation. Never acquire a
+shared client per query or per call. Short-lived connection leases belong
+inside the operations that borrow them. Reuse
+the same layer value when multiple services must share a client, and provide
+the driver layer once near the runtime boundary. See [SQLite](./sqlite.md) for
+the SQLite client lifetime, shared-connection serialization, and initialization
+order.
 
 Keep the runtime at the application boundary; reusable library code should not
 construct application services or Layers on the caller's behalf.

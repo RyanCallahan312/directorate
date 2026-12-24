@@ -15,7 +15,7 @@ const brokenToday = {
   trigger_realism: "proven-caller",
 } as const;
 
-const storedSeal = (seal: string) => runScoped(readSealJson(seal));
+const storedSeal = async (seal: string) => await runScoped(readSealJson(seal));
 
 /** Whether the run launched by `call` is still going (launching or running). */
 const stillGoing = async (seal: string, call: string) => {

@@ -116,7 +116,11 @@ const expectedBunSkips = (
   return matched.size === skipped;
 };
 
-const bunJunitTotals = (junit: string) => {
+const bunJunitTotals = (
+  junit: string
+):
+  | { assertions: string | undefined; skipped: number; tests: number }
+  | undefined => {
   const header = /^<testsuites\b[^\r\n]*>/mu.exec(junit)?.[0] ?? "";
   const attributes = header.matchAll(/\s(?<key>[a-z]+)="(?<value>[^"]*)"/gu);
 
@@ -137,6 +141,8 @@ const bunJunitTotals = (junit: string) => {
       tests,
     };
   }
+
+  return undefined;
 };
 
 export const validateBunTest = (
@@ -336,7 +342,7 @@ export const execute = Effect.fnUntraced(function* execute(
   const baseEnv = {
     ...testEnv,
     ...isolatedEnv,
-    DIRECTORATE_NATIVE_GIT: nativeGit ? "1" : undefined,
+    DIRECTORATE_NATIVE_GIT: nativeGit === true ? "1" : undefined,
   };
 
   const child = yield* ChildProcess.make(command, args, {
@@ -374,6 +380,8 @@ export const execute = Effect.fnUntraced(function* execute(
   if (stderr !== "") {
     return yield* new StageError({ message: "printed a diagnostic on stderr" });
   }
+
+  return yield* Effect.undefined;
 });
 
 const stage = Effect.fnUntraced(function* stage(
@@ -420,7 +428,9 @@ const build = Effect.all(
     testPath.pipe(
       Effect.mapError(
         (failure) =>
-          new StageError({ message: `Harness — test PATH: ${failure.message}` })
+          new StageError({
+            message: `Harness — test PATH: ${failure.message}`,
+          })
       )
     ),
     bun("Product — GUI build", "build", pkg),
@@ -542,7 +552,7 @@ const stress = (firstSeed: number) =>
             config,
             ["--stress-seed", String(firstSeed + index), "--jobs", String(jobs)]
           ),
-        { discard: true }
+        { concurrency: 1, discard: true }
       )
     )
   );

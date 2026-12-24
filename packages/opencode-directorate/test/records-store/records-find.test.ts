@@ -48,7 +48,7 @@ const fresh = Effect.gen(function* freshRecords() {
     }
   });
 
-  const layer = Records.layer.pipe(
+  const layer = Records.services.pipe(
     Layer.provide(Layer.succeed(StateRoot, state))
   );
 
@@ -134,7 +134,7 @@ test(
       malformed.what,
       `Ledger for ${GOOD} is damaged; refusing to treat it as empty`
     );
-    assert.ok(malformed.detail);
+    assert.ok(Boolean(malformed.detail));
     assert.equal(malformed.message, `${malformed.what}: ${malformed.detail}`);
 
     yield* fs.remove(ledger);
@@ -143,7 +143,7 @@ test(
     assert.ok(Schema.is(RecordDamaged)(unreadable));
     assert.equal(unreadable.id, GOOD);
     assert.equal(unreadable.what, `Cannot read ledger for ${GOOD}`);
-    assert.ok(unreadable.detail);
+    assert.ok(Boolean(unreadable.detail));
     assert.equal(
       unreadable.message,
       `${unreadable.what}: ${unreadable.detail}`
@@ -264,7 +264,7 @@ test(
             )
           );
         }).pipe(
-          Effect.provide(Layer.fresh(Records.layer)),
+          Effect.provide(Layer.fresh(Records.services)),
           Effect.provideService(FileSystem.FileSystem, injected),
           Effect.provideService(StateRoot, state)
         );

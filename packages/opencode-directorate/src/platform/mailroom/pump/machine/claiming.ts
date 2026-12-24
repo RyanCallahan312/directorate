@@ -32,7 +32,7 @@ export const claiming = (setup: PumpSetup) =>
     on: {
       CANCEL: ({ actions, context, event, self }, enq) => {
         if (!queues(context, event.id)) {
-          return;
+          return noTransition;
         }
 
         enq(actions.settle, {
@@ -58,3 +58,5 @@ export const claiming = (setup: PumpSetup) =>
     },
     tags: ["busy"],
   });
+
+const noTransition = undefined;

@@ -35,12 +35,17 @@ const schemas = (
   );
 };
 
-const stateSchemas = (id: string, node: StateNode): MachineSchemaRoot[] => [
-  ...(node.parent === undefined
-    ? []
-    : schemas(`${id}.state.${node.path.join(".")}`, reflection(node.schemas))),
-  ...Object.values(node.states).flatMap((child) => stateSchemas(id, child)),
-];
+const stateSchemas = (id: string, node: StateNode): MachineSchemaRoot[] => {
+  const nodeItems =
+    node.parent === undefined
+      ? []
+      : schemas(`${id}.state.${node.path.join(".")}`, reflection(node.schemas));
+
+  return [
+    ...nodeItems,
+    ...Object.values(node.states).flatMap((child) => stateSchemas(id, child)),
+  ];
+};
 
 // These actors have an output schema but no declared input.
 const outputOnly = new Set([

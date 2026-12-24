@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { RuleTester } from "oxlint/plugins-dev";
-import type { SourceFile } from "typescript/ast";
-import { API } from "typescript/sync";
+import type { SourceFile } from "tsrs/ast";
+import { API } from "tsrs/sync";
 
 import {
   classifySourceFiles,

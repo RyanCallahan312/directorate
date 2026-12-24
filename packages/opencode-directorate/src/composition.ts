@@ -36,14 +36,14 @@ type RequiredPlatformServices =
   | WriterClaims;
 
 export const platformLayer = Layer.mergeAll(
-  Records.layer,
+  Records.services,
   Worktree.layer,
   SettingsStore.layer,
   ToolCatalog.layer,
-  Mailroom.layer.pipe(Layer.provideMerge(writerCapabilities))
+  Mailroom.services.pipe(Layer.provideMerge(writerCapabilities))
 ).pipe(
   Layer.provideMerge(Layer.merge(gitLayer, StateRoot.layer)),
   Layer.provideMerge(nodeLayer)
-) satisfies Layer.Layer<RequiredPlatformServices, unknown, never>;
+) satisfies Layer.Layer<RequiredPlatformServices, unknown>;
 
 export type Platform = Layer.Success<typeof platformLayer>;

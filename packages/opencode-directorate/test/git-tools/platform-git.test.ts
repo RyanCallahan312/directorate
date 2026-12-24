@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import nodePath from "node:path";
 
 import {
+  Data,
   Cause,
   Deferred,
   Duration,
@@ -17,6 +18,7 @@ import {
   Stream,
 } from "effect";
 import { ChildProcess } from "effect/process";
+import type { ExitStatus } from "effect/process/ChildProcessSpawner";
 import {
   ChildProcessSpawner,
   ExitCode,
@@ -42,10 +44,10 @@ import { makeTestDir } from "../scratch.ts";
 
 afterEach(verifyLogs);
 
-const { join } = nodePath;
+const join = nodePath.join.bind(nodePath);
 
-const run = <A, E>(effect: Effect.Effect<A, E, GitCommands>) =>
-  runPromise(
+const run = async <A, E>(effect: Effect.Effect<A, E, GitCommands>) =>
+  await runPromise(
     effect.pipe(
       Effect.provide(GitCommands.layer.pipe(Layer.provide(nodeLayer)))
     )
@@ -70,7 +72,14 @@ test("rootOption is the work tree's top from inside it", async () => {
   );
 
   const root = await run(GitCommands.use((git) => git.rootOption(sub)));
-  assert.deepEqual(root.pipe(Option.map(nodePath.normalize)), Option.some(dir));
+  assert.deepEqual(
+    root.pipe(
+      Option.map((value: Parameters<typeof nodePath.normalize>[0]) =>
+        nodePath.normalize(value)
+      )
+    ),
+    Option.some(dir)
+  );
 });
 
 test("rootOption fails for anything but a missing repository", async () => {
@@ -155,8 +164,8 @@ test("merge-base failures use the caller's labels without substituting an endpoi
   );
 });
 
-test("child stdout and stderr drain together with independent caps", () =>
-  runPromise(
+test("child stdout and stderr drain together with independent caps", async () => {
+  await runPromise(
     Effect.gen(function* draining() {
       const native = yield* ChildProcessSpawner;
 
@@ -191,6 +200,9 @@ test("child stdout and stderr drain together with independent caps", () =>
               makeHandle({
                 ...handle,
                 exitCode: Effect.succeed(ExitCode(0)),
+                exitStatus: Effect.succeed(
+                  Data.taggedEnum<ExitStatus>().Exited({ code: ExitCode(0) })
+                ),
                 stderr,
                 stdout,
               })
@@ -208,7 +220,8 @@ test("child stdout and stderr drain together with independent caps", () =>
       );
       assert.deepEqual(exit.value, chunks);
     }).pipe(Effect.scoped, Effect.provide([nodeLayer, TestClock.layer()]))
-  ));
+  );
+});
 
 test("command accepts the exact cap and retains raw stdout and trimmed stderr on nonzero exit", async () => {
   const opts = { maxOutputBytes: 4, timeout: Duration.seconds(5) };
@@ -241,8 +254,8 @@ test("command accepts the exact cap and retains raw stdout and trimmed stderr on
   assert.equal(silent.message, "exited with code 8");
 });
 
-const interruptedCommand = (deadline: boolean) =>
-  runPromise(
+const interruptedCommand = async (deadline: boolean) =>
+  await runPromise(
     Effect.gen(function* supervise() {
       const native = yield* ChildProcessSpawner;
 

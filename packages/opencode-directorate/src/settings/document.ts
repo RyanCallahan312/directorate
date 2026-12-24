@@ -14,6 +14,10 @@ import type { Edit, JSONPath, Node, ParseError } from "jsonc-parser";
 
 import { JsonObjectSchema } from "#platform/stored.ts";
 
+const encodeDocumentValue = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Unknown)
+);
+
 const jsonc = { allowTrailingComma: true };
 const isArrayNode = Schema.is(Schema.Literal("array"));
 const isPropertyNode = Schema.is(Schema.Literal("property"));
@@ -114,9 +118,9 @@ const appendMember = (
 
   const key = isArrayNode(parent.type)
     ? ""
-    : `${JSON.stringify(path.at(-1))}: `;
+    : `${encodeDocumentValue(path.at(-1))}: `;
 
-  const entry = key + JSON.stringify(value);
+  const entry = key + encodeDocumentValue(value);
 
   const source =
     text.slice(0, offset) + comma + tail + entry + text.slice(close);

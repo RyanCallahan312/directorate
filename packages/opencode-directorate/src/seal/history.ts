@@ -34,13 +34,13 @@ const historyShow = Effect.fnUntraced(function* historyShow(
   inputRev: string | undefined,
   path: string | undefined
 ) {
-  if (!inputRev) {
+  if (!(inputRev !== undefined && inputRev !== "")) {
     return yield* new InvalidRead({ message: "show needs rev" });
   }
 
   const git = yield* GitCommands;
 
-  if (path) {
+  if (path !== undefined && path !== "") {
     const isFile = (commit: string) =>
       git
         .run(repo, ["cat-file", "-t", `${commit}:${path}`], [0, 128])
@@ -53,6 +53,9 @@ const historyShow = Effect.fnUntraced(function* historyShow(
     }
   }
 
+  const patchArgs = path !== undefined && path !== "" ? ["--patch"] : [];
+  const pathArgs = path !== undefined && path !== "" ? [path] : [];
+
   const out = yield* git
     .run(repo, [
       "show",
@@ -61,14 +64,14 @@ const historyShow = Effect.fnUntraced(function* historyShow(
       "--no-textconv",
       "--stat",
       "--format=fuller",
-      ...(path ? ["--patch"] : []),
+      ...patchArgs,
       rev,
       "--",
-      ...(path ? [path] : []),
+      ...pathArgs,
     ])
     .pipe(asInvalidHistoryRead);
 
-  if (path) {
+  if (path !== undefined && path !== "") {
     return out;
   }
 
@@ -104,8 +107,11 @@ const historyOutput = (
   const { path } = input;
 
   return Match.value(input.kind).pipe(
-    Match.when("log", () =>
-      git
+    Match.when("log", () => {
+      const pathArgs = path !== undefined && path !== "" ? [path] : [];
+
+      return git
+
         .run(repo, [
           "log",
           "--no-color",
@@ -115,12 +121,12 @@ const historyOutput = (
           `-n${Math.min(input.limit ?? 30, 200)}`,
           rev,
           "--",
-          ...(path ? [path] : []),
+          ...pathArgs,
         ])
-        .pipe(asInvalidHistoryRead)
-    ),
+        .pipe(asInvalidHistoryRead);
+    }),
     Match.when("blame", () => {
-      if (!path) {
+      if (!(path !== undefined && path !== "")) {
         return Effect.fail(new InvalidRead({ message: "blame needs path" }));
       }
 
@@ -149,19 +155,23 @@ export const history = Effect.fn("Directorate.history")(function* history(
   const git = yield* GitCommands;
   const { path } = input;
 
-  if (path && isSecret(path)) {
+  if (path !== undefined && path !== "" && isSecret(path)) {
     return yield* new Withheld({
       message: `${path} is a secret-like path; withheld.`,
     });
   }
 
-  if (path && withheldHistoryLineage(seal, path, input.kind)) {
+  if (
+    path !== undefined &&
+    path !== "" &&
+    withheldHistoryLineage(seal, path, input.kind)
+  ) {
     return yield* new Withheld({
       message: `${path} was renamed or copied from a secret-like path; withheld.`,
     });
   }
 
-  if (input.rev && !REV.test(input.rev)) {
+  if (input.rev !== undefined && input.rev !== "" && !REV.test(input.rev)) {
     return yield* new InvalidRead({
       message: `Invalid revision ${input.rev}.`,
     });
@@ -171,11 +181,12 @@ export const history = Effect.fn("Directorate.history")(function* history(
     ? seal.headSha
     : undefined;
 
-  const rev = input.rev
-    ? yield* (yield* GitHistory).revParse(seal.repo, input.rev)
-    : committedHead;
+  const rev =
+    input.rev !== undefined && input.rev !== ""
+      ? yield* (yield* GitHistory).revParse(seal.repo, input.rev)
+      : committedHead;
 
-  if (!rev) {
+  if (!(rev !== undefined && rev !== "")) {
     return "(no committed history)";
   }
 

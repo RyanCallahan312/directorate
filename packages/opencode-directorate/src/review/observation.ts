@@ -104,7 +104,7 @@ const elsewhere = (
           }
 
           if (yield* hasLocal) {
-            return;
+            return yield* Effect.undefined;
           }
 
           return yield* readCommittedUnlessUnchanged(store, sealId, last);

@@ -125,7 +125,7 @@ const start =
       const pump = yield* createEffectActor(pumpMachine).pipe(
         Effect.provideService(
           PumpDesk,
-          bindPumpDesk(handle, runtime, services, spec)
+          bindPumpDesk(handle, runtime, Effect.provideContext(services), spec)
         ),
         Effect.provideService(Scope.Scope, scope)
       );
@@ -138,9 +138,9 @@ const start =
         Effect.ensuring(
           Scope.close(scope, Exit.void).pipe(
             Effect.ensuring(
-              Effect.sync(() => pumps.remove(claim, handle)).pipe(
-                Effect.andThen(Deferred.succeed(handle.stopped, true))
-              )
+              Effect.sync(() => {
+                pumps.remove(claim, handle);
+              }).pipe(Effect.andThen(Deferred.succeed(handle.stopped, true)))
             )
           )
         ),

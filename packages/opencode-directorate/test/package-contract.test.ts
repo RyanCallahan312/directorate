@@ -93,6 +93,8 @@ const finiteTargets = (
 
     return left && right ? [...left, ...right] : undefined;
   }
+
+  return undefined;
 };
 
 const visitNativeLoaders = (
@@ -478,7 +480,13 @@ const assertPackedServerReloads = async (
         stdout
       )?.groups ?? {};
 
-    assert.ok(pid && activation, stdout);
+    assert.ok(
+      pid !== undefined &&
+        pid !== "" &&
+        activation !== undefined &&
+        activation !== "",
+      stdout
+    );
     assert.equal(description, expected);
 
     return { activation, pid };
@@ -649,8 +657,8 @@ const packageCheck = <A>(run: () => PromiseLike<A>) =>
     try: run,
   });
 
-test("the packed GUI and TUI exports load with only the modules OpenCode provides", () =>
-  Effect.runPromise(
+test("the packed GUI and TUI exports load with only the modules OpenCode provides", async () => {
+  await Effect.runPromise(
     Effect.gen(function* packedGui() {
       const fs = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;
@@ -670,7 +678,10 @@ test("the packed GUI and TUI exports load with only the modules OpenCode provide
         paths.resolve(directory, stdout.trim())
       );
 
-      const files = yield* packageCheck(() => readArchiveTextFiles(archive));
+      const files = yield* packageCheck(
+        async () => await readArchiveTextFiles(archive)
+      );
+
       const assets = requiredBundledAssets();
       const issues = validatePackedArchive(files, assets);
 
@@ -678,16 +689,19 @@ test("the packed GUI and TUI exports load with only the modules OpenCode provide
 
       const guiSource = files.get("package/dist/gui-experimental.cjs");
       assert.ok(
-        guiSource,
+        guiSource !== undefined && guiSource !== "",
         "the tarball contains package/dist/gui-experimental.cjs"
       );
 
-      yield* packageCheck(() => assertDesktopBundleLoads(guiSource));
+      yield* packageCheck(async () => {
+        await assertDesktopBundleLoads(guiSource);
+      });
     }).pipe(Effect.scoped, Effect.provide(platform))
-  ));
+  );
+});
 
-test("a clean-staging pack builds both bundles via prepack and ships complete, resolved artifacts", () =>
-  Effect.runPromise(
+test("a clean-staging pack builds both bundles via prepack and ships complete, resolved artifacts", async () => {
+  await Effect.runPromise(
     Effect.gen(function* cleanStagingPack() {
       const fs = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;
@@ -727,10 +741,14 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
         `expected one tarball, found: ${tarballs.join(", ")}`
       );
       const [tarball] = tarballs;
-      assert.ok(tarball);
+      assert.ok(tarball !== undefined && tarball !== "");
 
       const archive = yield* fs.readFile(paths.join(outDir, tarball));
-      const files = yield* packageCheck(() => readArchiveTextFiles(archive));
+
+      const files = yield* packageCheck(
+        async () => await readArchiveTextFiles(archive)
+      );
+
       const assets = requiredBundledAssets();
       const issues = validatePackedArchive(files, assets);
 
@@ -738,17 +756,22 @@ test("a clean-staging pack builds both bundles via prepack and ships complete, r
 
       const guiSource = files.get("package/dist/gui-experimental.cjs");
       assert.ok(
-        guiSource,
+        guiSource !== undefined && guiSource !== "",
         "prepack produced package/dist/gui-experimental.cjs"
       );
 
-      yield* packageCheck(() => assertDesktopBundleLoads(guiSource));
-      yield* packageCheck(() => assertPackedTuiLoads(archive, stagingRoot));
-      yield* packageCheck(() =>
-        assertPackedServerReloads(archive, stagingRoot)
-      );
+      yield* packageCheck(async () => {
+        await assertDesktopBundleLoads(guiSource);
+      });
+      yield* packageCheck(async () => {
+        await assertPackedTuiLoads(archive, stagingRoot);
+      });
+      yield* packageCheck(async () => {
+        await assertPackedServerReloads(archive, stagingRoot);
+      });
     }).pipe(Effect.scoped, Effect.provide(platform))
-  ));
+  );
+});
 
 test("bundle inspection rejects leaked # specifiers, unapproved CJS/ESM/dynamic externals, and extra chunks", () => {
   const cleanGui =
@@ -898,8 +921,8 @@ test("bundle inspection rejects unresolved native loaders and checks all explici
   );
 });
 
-test("Vite-inlined dynamic imports pass the emitted bundle scan", () =>
-  Effect.runPromise(
+test("Vite-inlined dynamic imports pass the emitted bundle scan", async () => {
+  await Effect.runPromise(
     Effect.gen(function* viteInlineWitness() {
       const fs = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;
@@ -916,16 +939,17 @@ test("Vite-inlined dynamic imports pass the emitted bundle scan", () =>
         'export const message = "directorate-vite-inline-value";'
       );
 
-      const output = yield* packageCheck(() =>
-        viteBuild({
-          build: {
-            lib: { entry, fileName: () => "tui.js", formats: ["es"] },
-            rolldownOptions: { output: { codeSplitting: false } },
-            write: false,
-          },
-          configFile: false,
-          logLevel: "silent",
-        })
+      const output = yield* packageCheck(
+        async () =>
+          await viteBuild({
+            build: {
+              lib: { entry, fileName: () => "tui.js", formats: ["es"] },
+              rolldownOptions: { output: { codeSplitting: false } },
+              write: false,
+            },
+            configFile: false,
+            logLevel: "silent",
+          })
       );
 
       assert.ok(Array.isArray(output));
@@ -942,7 +966,8 @@ test("Vite-inlined dynamic imports pass the emitted bundle scan", () =>
         []
       );
     }).pipe(Effect.scoped, Effect.provide(platform))
-  ));
+  );
+});
 
 test("build-time client bundle guard rejects inlined server modules and unexpected extra chunks", () => {
   const allowedIds = [
@@ -1012,8 +1037,8 @@ test("build-time client bundle guard rejects inlined server modules and unexpect
   );
 });
 
-test("Vite build hook fails when a client bundle inlines a server module or imports an unapproved external", () =>
-  Effect.runPromise(
+test("Vite build hook fails when a client bundle inlines a server module or imports an unapproved external", async () => {
+  await Effect.runPromise(
     Effect.gen(function* viteInlinedWitness() {
       const fs = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;
@@ -1028,10 +1053,10 @@ test("Vite build hook fails when a client bundle inlines a server module or impo
         `export { createMachine } from ${JSON.stringify(xstateEntry)};\n`
       );
 
-      yield* packageCheck(() =>
-        assert.rejects(
-          () =>
-            viteBuild({
+      yield* packageCheck(async () => {
+        await assert.rejects(
+          async () =>
+            await viteBuild({
               build: {
                 lib: {
                   entry: inlinedEntry,
@@ -1046,8 +1071,8 @@ test("Vite build hook fails when a client bundle inlines a server module or impo
               root: packageRoot,
             }),
           /inlined forbidden server package "xstate"/u
-        )
-      );
+        );
+      });
 
       const externalEntry = paths.join(scratch, "unapproved-external.ts");
 
@@ -1056,10 +1081,10 @@ test("Vite build hook fails when a client bundle inlines a server module or impo
         'export { readFileSync } from "node:fs";\n'
       );
 
-      yield* packageCheck(() =>
-        assert.rejects(
-          () =>
-            viteBuild({
+      yield* packageCheck(async () => {
+        await assert.rejects(
+          async () =>
+            await viteBuild({
               build: {
                 lib: {
                   entry: externalEntry,
@@ -1075,10 +1100,11 @@ test("Vite build hook fails when a client bundle inlines a server module or impo
               root: packageRoot,
             }),
           /imports unapproved external "node:fs"/u
-        )
-      );
+        );
+      });
     }).pipe(Effect.scoped, Effect.provide(platform))
-  ));
+  );
+});
 
 test("archive contract check rejects missing exports, missing assets, unresolved catalog ranges, and extra chunks", () => {
   const validManifest = JSON.stringify({
@@ -1188,7 +1214,9 @@ test("the isolated import reports output from a successful child", async () => {
 
   assert.equal(diagnostics.length, 2);
   assert.equal(diagnostics[0], `${fixture} wrote to stdout:\nimport stdout\n`);
-  assert.ok(diagnostics[1]?.startsWith(`${fixture} wrote to stderr:\n`));
+  assert.ok(
+    diagnostics[1]?.startsWith(`${fixture} wrote to stderr:\n`) === true
+  );
   assert.match(diagnostics.join("\n"), /Warning: import warning/u);
 });
 
@@ -1197,7 +1225,9 @@ test("the isolated import retains stderr when the child fails", async () => {
   const failures = await loadAlone(missing);
 
   assert.equal(failures.length, 1);
-  assert.ok(failures[0]?.startsWith(`${missing} failed to load on its own:\n`));
+  assert.ok(
+    failures[0]?.startsWith(`${missing} failed to load on its own:\n`) === true
+  );
   assert.match(failures.join("\n"), /Error \[ERR_MODULE_NOT_FOUND\]/u);
 });
 
@@ -1207,8 +1237,8 @@ const REQUIRED_EXPORTS = {
   "@rc312/opencode-directorate/tui": "default",
 };
 
-test("the workspace and its adapters resolve one physical Effect installation", () =>
-  Effect.runPromise(
+test("the workspace and its adapters resolve one physical Effect installation", async () => {
+  await Effect.runPromise(
     Effect.gen(function* singleEffectInstallation() {
       const fs = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;
@@ -1243,13 +1273,15 @@ test("the workspace and its adapters resolve one physical Effect installation", 
         assert.equal(adapterEffect, rootEffect, adapter);
       }
     }).pipe(Effect.provide(platform))
-  ));
+  );
+});
 
 test("published entries provide their required runtime exports", async () => {
   await Promise.all(
     Object.entries(REQUIRED_EXPORTS).map(async ([specifier, name]) => {
       // Resolve through the package's exports map as a consumer would.
-      const entry = await import(specifier);
+      const entry: unknown = await import(specifier);
+      assert.ok(entry !== null && Predicate.isObject(entry));
 
       assert.ok(
         Object.hasOwn(entry, name),

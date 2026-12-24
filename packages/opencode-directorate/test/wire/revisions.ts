@@ -15,6 +15,7 @@ import nodePath from "node:path";
 import { releasePin } from "../release-pin.ts";
 import { historicalWireInputs } from "./cases.ts";
 import { readLines } from "./lines.ts";
+import { decodeReply } from "./protocol.ts";
 import type { Request, Responses } from "./protocol.ts";
 import {
   extractRevision,
@@ -23,7 +24,7 @@ import {
   resolveRevision,
 } from "./revision.ts";
 
-const { join } = nodePath;
+const join = nodePath.join.bind(nodePath);
 
 const packageRoot = nodePath.resolve(import.meta.dirname, "../..");
 const repoRoot = nodePath.resolve(import.meta.dirname, "../../../..");
@@ -67,19 +68,19 @@ const withSpawnedWorker = async <T>(
   const stderrPromise = new Response(child.stderr).text();
   const iterator = readLines(child.stdout)[Symbol.asyncIterator]();
 
-  const worker: Worker = async (request) => {
-    child.stdin.write(`${JSON.stringify(request)}\n`);
+  const worker: Worker = async <R extends Request>(request: R) => {
+    await child.stdin.write(`${JSON.stringify(request)}\n`);
     await child.stdin.flush();
     const next = await iterator.next();
 
-    if (next.done) {
+    if (next.done === true) {
       const [code, stderr] = await Promise.all([child.exited, stderrPromise]);
       assert.fail(
         `${request.op} worker in ${root} closed early (code=${code}, signal=${child.signalCode}): ${stderr}`
       );
     }
 
-    const reply = JSON.parse(next.value);
+    const reply = decodeReply<R["op"]>(request.op, next.value);
     assert.ok(
       reply.pid > 0 && reply.pid !== process.pid,
       "adapter must run in a separate process"
@@ -230,27 +231,30 @@ const withPinnedWorker = async <T>(
 
   checkHistoricalInputs(previousPackageRoot);
 
-  return withReleaseWorker(previousPackageRoot, signal, use);
+  return await withReleaseWorker(previousPackageRoot, signal, use);
 };
 
-const withCandidateWorker = <T>(
+const withCandidateWorker = async <T>(
   signal: AbortSignal,
   use: (candidate: Worker) => Promise<T>
 ) =>
-  withSpawnedWorker(
+  await withSpawnedWorker(
     packageRoot,
     join(import.meta.dirname, "worker.ts"),
     signal,
     use
   );
 
-export const withWireRevisions = (
+export const withWireRevisions = async (
   signal: AbortSignal,
   use: (previous: Worker, candidate: Worker) => Promise<void>
-) =>
-  withPinnedWorker(signal, (previous) =>
-    withCandidateWorker(signal, (candidate) => use(previous, candidate))
-  );
+) => {
+  await withPinnedWorker(signal, async (previous) => {
+    await withCandidateWorker(signal, async (candidate) => {
+      await use(previous, candidate);
+    });
+  });
+};
 
 export const withRestartedWireRevisions = async <T>(
   signal: AbortSignal,
@@ -258,5 +262,7 @@ export const withRestartedWireRevisions = async <T>(
   read: (candidate: Worker, written: T) => Promise<void>
 ) => {
   const written = await withPinnedWorker(signal, write);
-  await withCandidateWorker(signal, (candidate) => read(candidate, written));
+  await withCandidateWorker(signal, async (candidate) => {
+    await read(candidate, written);
+  });
 };

@@ -18,7 +18,7 @@ const hold = Effect.gen(function* hold() {
   const lease = yield* ServerLease;
   const outcome = yield* lease.acquire;
 
-  assert.ok(process.send, "holder requires an IPC channel");
+  assert.ok(process.send !== undefined, "holder requires an IPC channel");
   process.send(
     LeaseOutcomeSchema.match(outcome, {
       Granted: () => "granted",

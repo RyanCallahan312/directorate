@@ -15,14 +15,14 @@ import {
 import { RecordDiscovery, Records, sealIdOf } from "#records/records.ts";
 import { ReviewDoor, SessionRouting, withBudgetFooter } from "#seal/seal.ts";
 
-export const registerLedgerList = (tool: DefineLedgerTool) =>
+export const registerLedgerList = (tool: DefineLedgerTool) => {
   tool({
     description:
       "Show dossier (ledger) entries (optionally by status or ids; brief = one line each), with the seal's SHAs, coverage, and budget. Without a seal, lists recent seals for this repository and their status (reported, abandoned, open, expired, or interrupted), so you can inspect evidence or start a re-check.",
     *execute(input, c) {
       const store = yield* Records;
 
-      if (!input.seal) {
+      if (!(input.seal !== undefined && input.seal !== "")) {
         const dir =
           (yield* (yield* SessionRouting).directory(c.sessionID)) ??
           (yield* Host).location.directory;
@@ -49,7 +49,8 @@ export const registerLedgerList = (tool: DefineLedgerTool) =>
       const pick = ledger.entries.filter(
         (e) =>
           (!input.status || e.status === input.status) &&
-          (!input.ids?.length || input.ids.includes(e.id))
+          (!(input.ids !== undefined && input.ids.length > 0) ||
+            input.ids.includes(e.id))
       );
 
       return yield* withBudgetFooter(
@@ -71,3 +72,4 @@ export const registerLedgerList = (tool: DefineLedgerTool) =>
     lockdown: [Liaison, Compliance],
     name: "directorate_ledger_list",
   });
+};

@@ -83,28 +83,34 @@ const differsFromBase = (
 const make = Effect.gen(function* make() {
   const git = yield* GitCommands;
 
-  const listUnignoredUntracked = (repo: string, paths?: readonly string[]) =>
-    git
+  const listUnignoredUntracked = (repo: string, paths?: readonly string[]) => {
+    const pathArgs = paths ?? [];
+
+    return git
       .run(repo, [
         "ls-files",
         "--others",
         "--exclude-standard",
         "-z",
         "--",
-        ...(paths ?? []),
+        ...pathArgs,
       ])
       .pipe(Effect.map(listingFields));
+  };
 
-  const splitListing = (repo: string, paths?: readonly string[]) =>
-    Effect.all(
+  const splitListing = (repo: string, paths?: readonly string[]) => {
+    const pathArgs = paths ?? [];
+
+    return Effect.all(
       {
         additionalUntracked: listUnignoredUntracked(repo, paths),
         flagged: git
-          .run(repo, ["ls-files", "-v", "-s", "-z", "--", ...(paths ?? [])])
+          .run(repo, ["ls-files", "-v", "-s", "-z", "--", ...pathArgs])
           .pipe(Effect.map((out) => parseListing(out).flagged)),
       },
       { concurrency: 2 }
     );
+  };
 
   const worktreeListing = Effect.fnUntraced(
     function* worktreeListing(
@@ -112,16 +118,20 @@ const make = Effect.gen(function* make() {
       paths: readonly string[] | undefined,
       untracked: boolean
     ) {
+      const untrackedArgs = untracked ? ["--others", "--exclude-standard"] : [];
+
+      const pathArgs = paths ?? [];
+
       const combined = yield* Effect.result(
         git.execGit(repo, [
           "ls-files",
           "--cached",
-          ...(untracked ? ["--others", "--exclude-standard"] : []),
+          ...untrackedArgs,
           "-v",
           "-s",
           "-z",
           "--",
-          ...(paths ?? []),
+          ...pathArgs,
         ])
       );
 
@@ -229,8 +239,11 @@ const make = Effect.gen(function* make() {
     repo: string,
     base: string | undefined,
     paths?: readonly string[],
-    untracked = true
+    includeUntracked?: boolean
   ) {
+    const baseArgs = base === undefined ? [] : [base];
+    const pathArgs = paths ?? [];
+
     const [tracked, listing] = yield* Effect.all(
       [
         git.run(repo, [
@@ -238,11 +251,11 @@ const make = Effect.gen(function* make() {
           "--name-status",
           "-z",
           "--no-renames",
-          ...(base === undefined ? [] : [base]),
+          ...baseArgs,
           "--",
-          ...(paths ?? []),
+          ...pathArgs,
         ]),
-        listedWorktree(repo, base, paths, untracked),
+        listedWorktree(repo, base, paths, includeUntracked ?? true),
       ],
       { concurrency: 2 }
     );
@@ -268,5 +281,6 @@ export class GitListing extends Context.Service<
   GitListing,
   Effect.Success<typeof make>
 >()("directorate/GitListing") {
-  static readonly layer = Layer.effect(GitListing, make);
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }

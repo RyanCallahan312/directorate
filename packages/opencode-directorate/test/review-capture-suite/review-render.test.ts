@@ -627,8 +627,9 @@ test("paths mode: unchanged committed files render, read, and anchor; '.' and no
       await run(readLines(s, "src/keep.ts", "new")),
       /export const two = 2/u
     );
-    assert.ok(
-      await run(checkQuote(s, at("src/keep.ts", 2), "export const two = 2"))
+    assert.notEqual(
+      await run(checkQuote(s, at("src/keep.ts", 2), "export const two = 2")),
+      undefined
     );
     assert.match(
       (await run(sealedFile(s, "lib/b.ts"))) ?? "",
@@ -804,9 +805,13 @@ test("[case:withheld-rename-views] registered review tools withhold content rena
     input: Parameters<typeof call>[1],
     assertion: string
   ) => {
-    const result = await response(name, input)
-      .then((content) => ({ content, rejected: false }))
-      .catch((error) => ({ content: String(error), rejected: true }));
+    let result;
+
+    try {
+      result = { content: await response(name, input), rejected: false };
+    } catch (error) {
+      result = { content: String(error), rejected: true };
+    }
 
     assert.ok(
       result.rejected &&
@@ -936,8 +941,8 @@ test("[case:withheld-rename-views] registered review tools withhold content rena
   assert.ok(dossier.includes(`evidence: ${safePath}:1`));
   assert.doesNotMatch(dossier, protectedText);
 
-  const verdict = (path: string) =>
-    call(
+  const verdict = async (path: string) =>
+    await call(
       "directorate_ledger_verdict",
       {
         evidence: [`${path}:1`],

@@ -38,8 +38,8 @@ const machine = setup.createMachine({
   },
 });
 
-test("routing: driver validates starts and observes a complete admitted trace without rejection", () =>
-  runPromise(
+test("routing: driver validates starts and observes a complete admitted trace without rejection", async () => {
+  await runPromise(
     Effect.gen(function* driverRouting() {
       const input = { count: 1 };
       checkInput(machine, input);
@@ -54,4 +54,5 @@ test("routing: driver validates starts and observes a complete admitted trace wi
       trace.assertNoRejections();
       witness.assertComplete();
     }).pipe(Effect.scoped)
-  ));
+  );
+});

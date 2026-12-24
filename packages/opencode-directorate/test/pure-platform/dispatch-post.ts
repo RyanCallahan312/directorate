@@ -16,10 +16,10 @@ afterEach(verifyLogs);
 
 const seal = SealIdSchema.make("directorate-20261128100000-d17abc");
 
-test("a timed-out tap releases delivery, and the posted callback logs its later refusal once", () => {
+test("a timed-out tap releases delivery, and the posted callback logs its later refusal once", async () => {
   expectWarnings(/probe:[\s\S]*ClaimContested/u);
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* postedRefusal() {
       const failure = new ClaimContested({
         holder: ActivationIdSchema.make("elsewhere"),

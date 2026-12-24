@@ -27,7 +27,7 @@ export const tapRegion = (setup: StationSetup) =>
                 if (isDrainLocation(event.output.outcome)) {
                   enq.raise({ type: "SHUTDOWN" });
 
-                  return;
+                  return noTransition;
                 }
 
                 enq(actions.settle, { item: event.output.item, self });
@@ -64,3 +64,5 @@ export const tapRegion = (setup: StationSetup) =>
       },
     },
   });
+
+const noTransition = undefined;

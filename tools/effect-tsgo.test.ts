@@ -65,7 +65,7 @@ const runEffectTsgo = async (
   tsconfig: string,
   files: readonly (readonly [string, string])[]
 ) => {
-  const cacheDir = path.join(repoRoot, ".cache");
+  const cacheDir = path.join(repoRoot, ".cache", "effect-skill-examples");
   mkdirSync(cacheDir, { recursive: true });
   const dir = mkdtempSync(path.join(cacheDir, "effect-tsgo-witness-"));
 
@@ -84,8 +84,7 @@ const runEffectTsgo = async (
         process.execPath,
         "run",
         "--silent",
-        "effect-tsgo",
-        "tsc",
+        "tsrs",
         "--noEmit",
         "--pretty",
         "false",
@@ -123,7 +122,7 @@ const packageTsconfig = JSON.stringify(
     compilerOptions: {
       rootDir: ".",
     },
-    extends: "../../packages/opencode-directorate/tsconfig.json",
+    extends: "../../../packages/opencode-directorate/tsconfig.json",
     include: ["./**/*.ts"],
   },
   null,
@@ -139,14 +138,14 @@ const baseTsconfig = JSON.stringify(
       rootDir: ".",
       types: ["node", "bun"],
     },
-    extends: "../../tsconfig.base.json",
+    extends: "../../../tsconfig.base.json",
     include: ["./**/*.ts"],
   },
   null,
   2
 );
 
-test.concurrent("patched effect-tsgo exits 0 with zero diagnostics on a clean fixture", async () => {
+test.concurrent("patched tsrs exits 0 with zero diagnostics on a clean fixture", async () => {
   const result = await runEffectTsgo(packageTsconfig, [
     [
       "clean.ts",
@@ -193,7 +192,7 @@ test.concurrent("patched effect-tsgo exits 0 with zero diagnostics on a clean fi
   assert.deepEqual(result.diagnostics, []);
 });
 
-test.concurrent("patched effect-tsgo reports unknownInEffectCatch, globalErrorInEffectFailure, and missingEffectContext with exact spans", async () => {
+test.concurrent("patched tsrs reports unknownInEffectCatch, globalErrorInEffectFailure, and missingEffectContext with exact spans", async () => {
   const result = await runEffectTsgo(packageTsconfig, [
     [
       "violations.ts",
@@ -258,61 +257,60 @@ test.concurrent("patched effect-tsgo reports unknownInEffectCatch, globalErrorIn
   assert.equal(missingContext.column, 14);
 });
 
-test.concurrent("patched effect-tsgo fails exit code on Effect LS suggestions via ignoreEffectSuggestionsInTscExitCode: false", async () => {
-  const [baseSuggestion, packagePromoted, packageSuggestion] =
-    await Promise.all([
-      runEffectTsgo(baseTsconfig, [
+test.concurrent("patched tsrs fails exit code on Effect LS suggestions via ignoreEffectSuggestionsInTscExitCode: false", async () => {
+  const [basePromoted, packagePromoted, packageSuggestion] = await Promise.all([
+    runEffectTsgo(baseTsconfig, [
+      [
+        "unbranded.ts",
         [
-          "unbranded.ts",
-          [
-            'import { Schema } from "effect";',
-            "",
-            'export class Unbranded extends Schema.Class<Unbranded>("witness/Unbranded")({',
-            "  name: Schema.String,",
-            "}) {}",
-            "",
-          ].join("\n"),
-        ],
-      ]),
-      runEffectTsgo(packageTsconfig, [
+          'import { Schema } from "effect";',
+          "",
+          'export class Unbranded extends Schema.Class<Unbranded>("witness/Unbranded")({',
+          "  name: Schema.String,",
+          "}) {}",
+          "",
+        ].join("\n"),
+      ],
+    ]),
+    runEffectTsgo(packageTsconfig, [
+      [
+        "unbranded.ts",
         [
-          "unbranded.ts",
-          [
-            'import { Schema } from "effect";',
-            "",
-            'export class Unbranded extends Schema.Class<Unbranded>("witness/Unbranded")({',
-            "  name: Schema.String,",
-            "}) {}",
-            "",
-          ].join("\n"),
-        ],
-      ]),
-      runEffectTsgo(packageTsconfig, [
+          'import { Schema } from "effect";',
+          "",
+          'export class Unbranded extends Schema.Class<Unbranded>("witness/Unbranded")({',
+          "  name: Schema.String,",
+          "}) {}",
+          "",
+        ].join("\n"),
+      ],
+    ]),
+    runEffectTsgo(packageTsconfig, [
+      [
+        "tagged-struct.ts",
         [
-          "tagged-struct.ts",
-          [
-            'import { Schema } from "effect";',
-            "",
-            "export const Tagged = Schema.Struct({",
-            '  _tag: Schema.Literal("Example"),',
-            "  value: Schema.String,",
-            "});",
-            "",
-          ].join("\n"),
-        ],
-      ]),
-    ]);
+          'import { Schema } from "effect";',
+          "",
+          "export const Tagged = Schema.Struct({",
+          '  _tag: Schema.Literal("Example"),',
+          "  value: Schema.String,",
+          "});",
+          "",
+        ].join("\n"),
+      ],
+    ]),
+  ]);
 
   assert.notEqual(
-    baseSuggestion.exitCode,
+    basePromoted.exitCode,
     0,
-    "expected suggestion schemaClassMissingBrand to fail tsconfig.base.json exit code"
+    "expected error schemaClassMissingBrand to fail tsconfig.base.json exit code"
   );
-  assert.equal(baseSuggestion.stderr, "");
-  assert.equal(baseSuggestion.diagnostics.length, 1, baseSuggestion.stdout);
-  const [baseDiag] = baseSuggestion.diagnostics;
+  assert.equal(basePromoted.stderr, "");
+  assert.equal(basePromoted.diagnostics.length, 1, basePromoted.stdout);
+  const [baseDiag] = basePromoted.diagnostics;
   assert.ok(baseDiag);
-  assert.equal(baseDiag.severity, "suggestion");
+  assert.equal(baseDiag.severity, "error");
   assert.equal(baseDiag.rule, "schemaClassMissingBrand");
   assert.ok(baseDiag.file.endsWith("/unbranded.ts"), baseDiag.file);
   assert.equal(baseDiag.line, 3);
@@ -355,7 +353,7 @@ test.concurrent("patched effect-tsgo fails exit code on Effect LS suggestions vi
   assert.equal(pkgSuggestionDiag.column, 23);
 });
 
-test.concurrent("the Directorate tsconfig promotes concurrency and date diagnostics only in src", async () => {
+test.concurrent("the shared tsrs policy requires concurrency everywhere and restricts dates in src", async () => {
   const fixture = [
     'import { Effect } from "effect";',
     "export const values = Effect.all([Effect.succeed(1), Effect.succeed(2)]);",
@@ -369,17 +367,20 @@ test.concurrent("the Directorate tsconfig promotes concurrency and date diagnost
     "utf-8"
   );
 
-  const result = await runEffectTsgo(config, [
-    ["src/timing.ts", fixture],
+  const result = await runEffectTsgo(
+    config.replace("../../tsconfig.base.json", "../../../tsconfig.base.json"),
     [
-      "test/timing.ts",
+      ["src/timing.ts", fixture],
       [
-        fixture,
-        'import { Schema } from "effect";',
-        'export const Tagged = Schema.Struct({ _tag: Schema.Literal("Test") });',
-      ].join("\n"),
-    ],
-  ]);
+        "test/timing.ts",
+        [
+          fixture,
+          'import { Schema } from "effect";',
+          'export const Tagged = Schema.Struct({ _tag: Schema.Literal("Test") });',
+        ].join("\n"),
+      ],
+    ]
+  );
 
   assert.notEqual(result.exitCode, 0, result.stdout + result.stderr);
   assert.equal(result.stderr, "");
@@ -389,12 +390,20 @@ test.concurrent("the Directorate tsconfig promotes concurrency and date diagnost
   );
 
   assert.deepEqual(
-    errors.map(({ rule }) => rule).toSorted(),
-    ["globalDateInEffect", "missingConcurrencyOption"],
+    errors
+      .map(({ rule }) => rule)
+      .toSorted((a, b) => (a ?? "").localeCompare(b ?? "")),
+    [
+      "globalDateInEffect",
+      "missingConcurrencyOption",
+      "missingConcurrencyOption",
+    ],
     result.stdout
   );
   assert.ok(
-    errors.every(({ file }) => file.endsWith("/src/timing.ts")),
+    errors
+      .filter(({ rule }) => rule === "globalDateInEffect")
+      .every(({ file }) => file.endsWith("/src/timing.ts")),
     result.stdout
   );
   assert.ok(

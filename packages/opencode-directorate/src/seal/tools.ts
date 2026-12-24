@@ -84,7 +84,7 @@ class DiffPageRequest extends Schema.Class<
   }
 
   get emptyText() {
-    return this.regions?.length || this.file
+    return Boolean(this.regions?.length) || Boolean(this.file)
       ? "No matching regions."
       : "All regions have been read.";
   }
@@ -110,7 +110,7 @@ const diffTail = (
           .map((s) => {
             const progress = s.complete ? "" : " (partial; call again)";
 
-            return `${s.id}${s.missing ? " (unavailable)" : progress}`;
+            return `${s.id}${s.missing === true ? " (unavailable)" : progress}`;
           })
           .join(" ")}]`,
     notShown.length

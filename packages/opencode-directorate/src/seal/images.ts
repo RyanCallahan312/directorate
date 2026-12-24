@@ -21,12 +21,14 @@ const isUnmerged = Schema.is(Schema.Literal("U"));
 const isSubmodule = Schema.is(Schema.Literal("160000"));
 
 const withheld = (path: string, identity?: string) =>
-  identity ? `${identity}:withheld:${path}` : `withheld:${path}`;
+  identity !== undefined && identity !== ""
+    ? `${identity}:withheld:${path}`
+    : `withheld:${path}`;
 
 // Why: an excluded destination already withholds its own bytes; retain the origin when that name alone would expose them.
 const needsOrigin = (oldPath: string, path: string) =>
   isSecret(oldPath) ||
-  (!exclusionReason(path) && Boolean(exclusionReason(oldPath)));
+  (exclusionReason(path) === undefined && Boolean(exclusionReason(oldPath)));
 
 const WITHHELD = /^(?:\d{6}:[0-9a-f]+:)?withheld(?::(?<path>.*))?$/su;
 
@@ -35,12 +37,14 @@ export const isWithheldSignature = Schema.is(
 );
 
 export const withheldOrigin = (signature: string | undefined) =>
-  signature ? WITHHELD.exec(signature)?.groups?.["path"] : undefined;
+  signature !== undefined && signature !== ""
+    ? WITHHELD.exec(signature)?.groups?.["path"]
+    : undefined;
 
 export const storesBytes = (path: string, sig: string) =>
   !isDeletedSignature(sig) &&
   !isWithheldSignature(sig) &&
-  !exclusionReason(path);
+  exclusionReason(path) === undefined;
 
 export const isIndexedBlob = Schema.is(
   Schema.String.check(
@@ -49,9 +53,11 @@ export const isIndexedBlob = Schema.is(
 );
 
 const postImageOverlay = (source: Seal) => {
+  const sourceFields = source.target.fromIndex ? source.baseSigs : {};
+
   const entries = new Map(
     Object.entries({
-      ...(source.target.fromIndex && source.baseSigs),
+      ...sourceFields,
       ...source.sigs,
     })
   );
@@ -62,7 +68,8 @@ const postImageOverlay = (source: Seal) => {
 
   for (const file of source.files) {
     if (
-      file.oldPath &&
+      file.oldPath !== undefined &&
+      file.oldPath !== "" &&
       needsOrigin(file.oldPath, file.path) &&
       !file.isDeleted &&
       !isWithheldSignature(entries.get(file.path))
@@ -94,7 +101,11 @@ class IndexEntry extends Schema.Class<
     const identity = `${this.mode}:${this.oid}`;
     const secret = isSecret(this.path);
 
-    if (this.oldPath && needsOrigin(this.oldPath, this.path)) {
+    if (
+      this.oldPath !== undefined &&
+      this.oldPath !== "" &&
+      needsOrigin(this.oldPath, this.path)
+    ) {
       return withheld(
         this.oldPath,
         secret || isSecret(this.oldPath) ? undefined : identity
@@ -145,12 +156,12 @@ const indexEntries = Effect.fn("Directorate.indexEntries")(
     const entries = new Map<string, string>();
     const { files } = target;
 
-    for (let i = 0; i < records.length && records[i];) {
+    for (let i = 0; i < records.length && Boolean(records[i]);) {
       const entry = yield* indexRecord(records, i);
       const { oldPath, path } = entry;
-      i += oldPath ? 3 : 2;
+      i += oldPath !== undefined && oldPath !== "" ? 3 : 2;
 
-      if (oldPath && files.includes(oldPath)) {
+      if (oldPath !== undefined && oldPath !== "" && files.includes(oldPath)) {
         entries.set(oldPath, "deleted");
       }
 
@@ -178,8 +189,8 @@ const indexBytes = Effect.fnUntraced(function* indexBytes(
 ) {
   const [mode, oid] = signature.split(":");
 
-  if (!oid || !storesBytes(path, signature)) {
-    return;
+  if (!(oid !== undefined && oid !== "") || !storesBytes(path, signature)) {
+    return yield* Effect.undefined;
   }
 
   if (isSubmodule(mode)) {
@@ -273,14 +284,17 @@ export const imageFingerprint = Effect.fnUntraced(function* imageFingerprint(
 const selectedTree = (repo: string, rev: string, target: Target) => {
   const { files } = target;
 
-  return GitCommands.use((git) =>
-    git.run(repo, ["ls-tree", "-r", "-z", rev, "--", ...(target.scope ?? [])])
-  ).pipe(
+  return GitCommands.use((git) => {
+    const targetItems = target.scope ?? [];
+
+    return git.run(repo, ["ls-tree", "-r", "-z", rev, "--", ...targetItems]);
+  }).pipe(
     Effect.map((out) =>
       out
         .split("\0")
         .filter(
-          (line) => line && files.includes(line.slice(line.indexOf("\t") + 1))
+          (line) =>
+            line !== "" && files.includes(line.slice(line.indexOf("\t") + 1))
         )
         .join("\0")
     )
@@ -367,7 +381,7 @@ export const copyBaseline = Effect.fn("Directorate.copyBaseline")(
       entries,
       Effect.fnUntraced(function* copy([path, sig]) {
         if (!storesBytes(path, sig)) {
-          return;
+          return yield* Effect.undefined;
         }
 
         const bytes =
@@ -382,6 +396,8 @@ export const copyBaseline = Effect.fn("Directorate.copyBaseline")(
         }
 
         yield* store.writeBase(seal, path, bytes);
+
+        return yield* Effect.undefined;
       }),
       { concurrency: IO_CONCURRENCY, discard: true }
     );

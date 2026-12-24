@@ -48,10 +48,12 @@ export type AbandonError =
 const fileLiaison = (
   review: DoorReview,
   prose: typeof ProseSchema.Type,
-  services: Context.Context<
-    Effect.Services<ReturnType<typeof issueDirective<LedgerError>>>
+  provide: ReturnType<
+    typeof Effect.provideContext<
+      Effect.Services<ReturnType<typeof issueDirective<LedgerError>>>
+    >
   >
-) => issueDirective(review, prose).pipe(Effect.provideContext(services));
+) => issueDirective(review, prose).pipe(provide);
 
 const reportMarkdown = (
   out: Effect.Success<ReturnType<typeof fileLiaison>>["out"] | undefined
@@ -72,9 +74,11 @@ export const reviewFiling =
     doorWork: ReturnType<typeof reviewDoorWork>,
     reports: Channel<string, ReportError>,
     abandons: Channel<undefined, AbandonError>,
-    services: Context.Context<
-      | Effect.Services<ReturnType<typeof issueDirective<LedgerError>>>
-      | Effect.Services<ReturnType<typeof abandonReview<LedgerError>>>
+    provide: ReturnType<
+      typeof Effect.provideContext<
+        | Effect.Services<ReturnType<typeof issueDirective<LedgerError>>>
+        | Effect.Services<ReturnType<typeof abandonReview<LedgerError>>>
+      >
     >
   ) =>
   (sealId: SealId, request: FilingRequest) =>
@@ -88,9 +92,7 @@ export const reviewFiling =
       return yield* FilingRequestSchema.match(request, {
         Abandon: ({ abandonedBy, requestId }) => {
           const work = doorWork(sealId, BackgroundWrite.make({}), (review) =>
-            abandonReview(review, abandonedBy).pipe(
-              Effect.provideContext(services)
-            )
+            abandonReview(review, abandonedBy).pipe(provide)
           );
 
           return reviewJob(
@@ -105,7 +107,7 @@ export const reviewFiling =
         },
         Report: ({ call, prose, requestId }) => {
           const work = doorWork(sealId, call, (review) =>
-            fileLiaison(review, prose, services)
+            fileLiaison(review, prose, provide)
           );
 
           return reviewJob(

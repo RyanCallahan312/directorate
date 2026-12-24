@@ -23,7 +23,7 @@ try {
   if (
     args.length !== 0 &&
     !(args.length === 1 && stress) &&
-    !(args.length === 2 && releaseSource && !stress)
+    !(args.length === 2 && Boolean(releaseSource) && !stress)
   ) {
     throw new Error("Usage: bun run ci [--stress | --release-source <sha>]");
   }

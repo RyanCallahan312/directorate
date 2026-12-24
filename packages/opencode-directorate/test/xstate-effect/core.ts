@@ -41,6 +41,7 @@ const deliver = createEffectLogic({
 const machine = setupEffect({
   actors: { deliver },
   schemas: {
+    context: Schema.Struct({ parcel: Schema.String, receipt: Schema.String }),
     events: {
       SEND: Schema.Struct({}),
     },
@@ -53,7 +54,7 @@ const machine = setupEffect({
     delivered: { type: "final" },
     delivering: {
       invoke: {
-        input: ({ context }) => ({ parcel: context["parcel"] }),
+        input: ({ context }) => ({ parcel: context.parcel }),
         onDone: ({ context, event }) => ({
           context: { ...context, receipt: event.output },
           target: "delivered",
@@ -65,8 +66,8 @@ const machine = setupEffect({
   },
 });
 
-test("a hosted machine processes an event through its service, and closing the scope interrupts the invocation", () =>
-  runPromise(
+test("a hosted machine processes an event through its service, and closing the scope interrupts the invocation", async () => {
+  await runPromise(
     Effect.gen(function* hosted() {
       const started = yield* Deferred.make<string>();
       const finalized = yield* Ref.make(false);
@@ -95,7 +96,7 @@ test("a hosted machine processes an event through its service, and closing the s
 
         const done = yield* waitFor(actor, (s) => s.matches("delivered"));
 
-        return done.context["receipt"];
+        return done.context.receipt;
       }).pipe(Effect.scoped, Effect.provideService(Carrier, answering));
 
       assert.equal(receipt, "receipt:p1");
@@ -115,7 +116,8 @@ test("a hosted machine processes an event through its service, and closing the s
 
       assert.equal(yield* Ref.get(finalized), true);
     })
-  ));
+  );
+});
 
 const numbers = Arbitrary.array(
   Arbitrary.schema(
@@ -127,8 +129,8 @@ const numbers = Arbitrary.array(
 const noLargeNumber = (values: readonly number[]) =>
   Effect.succeed(values.every((value) => value < 500));
 
-test("a falsified property shrinks to its smallest failure, replays it, and fails the test", () =>
-  runPromise(
+test("a falsified property shrinks to its smallest failure, replays it, and fails the test", async () => {
+  await runPromise(
     Effect.gen(function* falsified() {
       const first = yield* Arbitrary.checkEffect(numbers, noLargeNumber, {
         runs: 200,
@@ -146,8 +148,11 @@ test("a falsified property shrinks to its smallest failure, replays it, and fail
       assert.deepEqual(replayed.shrunkInput, first.shrunkInput);
       assert.equal(replayed.replay, first.replay);
 
-      const exit = yield* Effect.promise(() =>
-        runPromiseExit(check(numbers, noLargeNumber, { runs: 200, seed: 7 }))
+      const exit = yield* Effect.promise(
+        async () =>
+          await runPromiseExit(
+            check(numbers, noLargeNumber, { runs: 200, seed: 7 })
+          )
       );
 
       assert.ok(Exit.isFailure(exit));
@@ -159,4 +164,5 @@ test("a falsified property shrinks to its smallest failure, replays it, and fail
 
       assert.equal(passed._tag, "Passed");
     })
-  ));
+  );
+});

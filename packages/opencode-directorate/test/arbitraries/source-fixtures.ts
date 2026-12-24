@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import type { Project } from "typescript/async";
-import { createFileSystemLayer } from "typescript/fs";
+import type { Project } from "tsrs/async";
+import { createFileSystemLayer } from "tsrs/fs";
 
 import { withTypeScriptProject } from "../typescript-project.ts";
 
-const { join, relative } = path;
+const join = path.join.bind(path);
+const relative = path.relative.bind(path);
 
 const packageRoot = join(import.meta.dirname, "../..");
 const sourceRoot = join(packageRoot, "src");
@@ -39,7 +40,7 @@ export const withFixtures = async <A>(
       })
     );
 
-    return run(project);
+    return await run(project);
   };
 
   const roots = fixtures.map(([file]) => relative(packageRoot, file));
@@ -54,7 +55,7 @@ export const withFixtures = async <A>(
 
   return await withTypeScriptProject(
     packageRoot,
-    (project) => {
+    async (project) => {
       assert.deepEqual(
         project.parsedCommandLine.fileNames
           .map((file) => relative(packageRoot, file))
@@ -63,7 +64,7 @@ export const withFixtures = async <A>(
         "Only overrides should be TypeScript fixture roots"
       );
 
-      return checkFixtures(project);
+      return await checkFixtures(project);
     },
     createFileSystemLayer(fixtures)
   );

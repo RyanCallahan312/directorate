@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
-import { Effect } from "effect";
+import { Struct, Effect } from "effect";
 
 import { Liaison } from "#agents/agent.ts";
 import { submitHostPrompt } from "#platform/platform.ts";
@@ -34,19 +34,24 @@ export const reviewCommand = (
           );
         }
 
-        const directive = seal ? `\`${seal}\`` : "the latest Directive";
+        const directive =
+          seal !== undefined && seal !== ""
+            ? `\`${seal}\``
+            : "the latest Directive";
 
-        return submitHostPrompt(host, {
-          ...prompt,
-          delivery,
-          sessionID,
-          text: [
-            rest ? `<user_request>\n${rest}\n</user_request>` : "",
-            `Re-check ${directive} after fixes${rest ? `, with the <user_request> above as its focus` : ""}. If you dispatched the ${Liaison.id} that issued it in this conversation, send that session a follow-up asking for the re-check. Otherwise dispatch ${Liaison.id} to re-check it: ${seal ? `tell it to pass recheck: "${seal}" to directorate_seal` : "it finds the latest reported seal with directorate_ledger_list and passes it as recheck to directorate_seal"}. Wait for the Liaison and relay its final Directive verbatim. Do not run the review yourself.`,
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
-        });
+        return submitHostPrompt(
+          host,
+          Struct.assign(prompt, {
+            delivery,
+            sessionID,
+            text: [
+              rest ? `<user_request>\n${rest}\n</user_request>` : "",
+              `Re-check ${directive} after fixes${rest ? `, with the <user_request> above as its focus` : ""}. If you dispatched the ${Liaison.id} that issued it in this conversation, send that session a follow-up asking for the re-check. Otherwise dispatch ${Liaison.id} to re-check it: ${seal !== undefined && seal !== "" ? `tell it to pass recheck: "${seal}" to directorate_seal` : "it finds the latest reported seal with directorate_ledger_list and passes it as recheck to directorate_seal"}. Wait for the Liaison and relay its final Directive verbatim. Do not run the review yourself.`,
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
+          })
+        );
       }
 
       return Effect.gen(function* submitReviewPrompt() {
@@ -58,7 +63,10 @@ export const reviewCommand = (
         );
 
         const text = yield* reviewRequest(prompt.text, names);
-        yield* submitHostPrompt(host, { ...prompt, delivery, sessionID, text });
+        yield* submitHostPrompt(
+          host,
+          Struct.assign(prompt, { delivery, sessionID, text })
+        );
       });
     },
     name: "directorate-review",

@@ -25,12 +25,12 @@ import {
 
 const at = new Date("2026-01-01T00:00:00.000Z");
 
-const withLease = <A, E>(
+const withLease = async <A, E>(
   root: string,
   pid: number,
   effect: Effect.Effect<A, E, ServerLease | FileSystem.FileSystem | Path.Path>
 ) =>
-  Effect.runPromise(
+  await Effect.runPromise(
     Effect.gen(function* provideLease() {
       const fs = yield* FileSystem.FileSystem;
       yield* fs.makeDirectory(root, { recursive: true });
@@ -79,8 +79,8 @@ const onClock = <A, E, R>(effect: Effect.Effect<A, E, R>, time: number) =>
     })
   );
 
-export const writeLeases = (root: string, tokens: readonly string[]) =>
-  withLease(
+export const writeLeases = async (root: string, tokens: readonly string[]) =>
+  await withLease(
     root,
     4242,
     Effect.gen(function* writingLeases() {
@@ -109,8 +109,8 @@ export const writeLeases = (root: string, tokens: readonly string[]) =>
     })
   );
 
-export const readLeases = (root: string, texts: readonly string[]) =>
-  withLease(
+export const readLeases = async (root: string, texts: readonly string[]) =>
+  await withLease(
     root,
     4243,
     Effect.gen(function* readingLeases() {

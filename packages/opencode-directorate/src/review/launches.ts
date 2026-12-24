@@ -87,7 +87,7 @@ const takeOrigin =
       const actor = yield* running(sealId);
 
       if (actor === undefined) {
-        return;
+        return yield* Effect.undefined;
       }
 
       const took = yield* tookOriginFrom(

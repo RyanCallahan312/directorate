@@ -1,11 +1,13 @@
 import type { ESTree, Scope, SourceCode, Variable } from "@oxlint/plugins";
-import { Predicate } from "effect";
+import { Schema, Predicate } from "effect";
 
 const GLOBAL_OBJECTS = new Set(["globalThis", "window", "self", "global"]);
 
-export const staticStringOf = (node: ESTree.Node | null | undefined) => {
+export const staticStringOf = (
+  node: ESTree.Node | null | undefined
+): string | undefined => {
   if (!node) {
-    return;
+    return undefined;
   }
 
   if (node.type === "Literal" && Predicate.isString(node.value)) {
@@ -15,6 +17,8 @@ export const staticStringOf = (node: ESTree.Node | null | undefined) => {
   if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
     return node.quasis[0]?.value.cooked ?? undefined;
   }
+
+  return undefined;
 };
 
 export const nameOf = (node: ESTree.Node) => {
@@ -31,7 +35,9 @@ export const memberName = (node: ESTree.Node) =>
     ? nameOf(node.property)
     : undefined;
 
-export const enclosingFunction = (node: ESTree.Node) => {
+export const enclosingFunction = (
+  node: ESTree.Node
+): ESTree.ArrowFunctionExpression | ESTree.Function | undefined => {
   for (let { parent } = node; parent; { parent } = parent) {
     if (
       parent.type === "ArrowFunctionExpression" ||
@@ -41,6 +47,8 @@ export const enclosingFunction = (node: ESTree.Node) => {
       return parent;
     }
   }
+
+  return undefined;
 };
 
 export const bindingOf = (
@@ -58,6 +66,8 @@ export const bindingOf = (
       return binding;
     }
   }
+
+  return undefined;
 };
 
 export type NamedNode =
@@ -68,50 +78,36 @@ export type NamedNode =
 const isUnboundGlobal = (source: SourceCode, node: NamedNode) =>
   !(bindingOf(source, node)?.defs.length ?? 0);
 
+const wrappedExpression = (node: ESTree.Node) =>
+  node.type === "TSAsExpression" ||
+  node.type === "TSSatisfiesExpression" ||
+  node.type === "TSTypeAssertion" ||
+  node.type === "TSNonNullExpression" ||
+  node.type === "ParenthesizedExpression" ||
+  node.type === "ChainExpression"
+    ? node.expression
+    : undefined;
+
 export const carriesValue = (parent: ESTree.Node, node: ESTree.Node) => {
-  switch (parent.type) {
-    case "TSAsExpression":
-    case "TSSatisfiesExpression":
-    case "TSTypeAssertion":
-    case "TSNonNullExpression":
-    case "ParenthesizedExpression":
-    case "ChainExpression": {
-      return parent.expression === node;
-    }
-
-    case "ConditionalExpression": {
-      return parent.consequent === node || parent.alternate === node;
-    }
-
-    case "LogicalExpression": {
-      return parent.right === node || parent.operator !== "&&";
-    }
-
-    case "SequenceExpression": {
-      return parent.expressions.at(-1) === node;
-    }
-
-    default: {
-      return false;
-    }
+  if (parent.type === "ConditionalExpression") {
+    return parent.consequent === node || parent.alternate === node;
   }
+
+  if (parent.type === "LogicalExpression") {
+    return parent.right === node || parent.operator !== "&&";
+  }
+
+  if (parent.type === "SequenceExpression") {
+    return parent.expressions.at(-1) === node;
+  }
+
+  return wrappedExpression(parent) === node;
 };
 
 export const unwrap = (node: ESTree.Node): ESTree.Node => {
-  switch (node.type) {
-    case "TSAsExpression":
-    case "TSSatisfiesExpression":
-    case "TSTypeAssertion":
-    case "TSNonNullExpression":
-    case "ParenthesizedExpression":
-    case "ChainExpression": {
-      return unwrap(node.expression);
-    }
+  const inner = wrappedExpression(node);
 
-    default: {
-      return node;
-    }
-  }
+  return inner === undefined ? node : unwrap(inner);
 };
 
 export const destructuredPathOf = (
@@ -125,7 +121,7 @@ export const destructuredPathOf = (
     const { parent } = current;
 
     if (!parent) {
-      return;
+      return undefined;
     }
 
     if (parent.type === "AssignmentPattern" && parent.left === current) {
@@ -140,20 +136,20 @@ export const destructuredPathOf = (
           : undefined;
 
       if (key === undefined) {
-        return;
+        return undefined;
       }
 
       path.push(key);
       current = parent.parent;
 
       if (current.type !== "ObjectPattern") {
-        return;
+        return undefined;
       }
 
       continue;
     }
 
-    return;
+    return undefined;
   }
 
   return path.toReversed();
@@ -171,13 +167,13 @@ export const immutableVariableBinding = (
   const binding = bindingOf(source, node);
 
   if (!binding || binding.defs.length !== 1) {
-    return;
+    return undefined;
   }
 
   const [def] = binding.defs;
 
   if (!def || def.node.type !== "VariableDeclarator" || !def.node.init) {
-    return;
+    return undefined;
   }
 
   const isConst =
@@ -188,13 +184,13 @@ export const immutableVariableBinding = (
     isConst || binding.references.every((ref) => !ref.isWrite() || ref.init);
 
   if (!neverReassigned) {
-    return;
+    return undefined;
   }
 
   const path = destructuredPathOf(def.node, def.name);
 
   if (!path) {
-    return;
+    return undefined;
   }
 
   return { init: def.node.init, path };
@@ -213,7 +209,7 @@ export const referencePath = (
   const node = unwrap(expression);
 
   if (seen.has(node)) {
-    return;
+    return undefined;
   }
 
   seen.add(node);
@@ -250,11 +246,11 @@ export const importedReference = (
   source: SourceCode,
   expression: ESTree.Node,
   allowTypeOnly = false
-) => {
+): { module: string; path: readonly string[] } | undefined => {
   const ref = referencePath(source, expression);
 
   if (ref?.root.type !== "Identifier") {
-    return;
+    return undefined;
   }
 
   const [def] = bindingOf(source, ref.root)?.defs ?? [];
@@ -266,13 +262,13 @@ export const importedReference = (
       specifier.type !== "ImportDefaultSpecifier" &&
       specifier.type !== "ImportNamespaceSpecifier")
   ) {
-    return;
+    return undefined;
   }
 
   const declaration = specifier.parent;
 
   if (declaration.type !== "ImportDeclaration") {
-    return;
+    return undefined;
   }
 
   if (
@@ -280,7 +276,7 @@ export const importedReference = (
     (declaration.importKind === "type" ||
       (specifier.type === "ImportSpecifier" && specifier.importKind === "type"))
   ) {
-    return;
+    return undefined;
   }
 
   const imported =
@@ -291,7 +287,9 @@ export const importedReference = (
   return {
     module: declaration.source.value,
     path:
-      imported && imported !== "default" ? [imported, ...ref.path] : ref.path,
+      imported !== undefined && imported !== "" && imported !== "default"
+        ? [imported, ...ref.path]
+        : ref.path,
   };
 };
 
@@ -300,7 +298,7 @@ export const effectMember = (
   source: SourceCode,
   expression: ESTree.Node,
   typeOnly = false
-) => {
+): string | undefined => {
   const ref = importedReference(source, expression, typeOnly);
 
   if (
@@ -314,16 +312,18 @@ export const effectMember = (
   if (ref?.module === "effect/Effect" && ref.path.length === 1) {
     return ref.path[0];
   }
+
+  return undefined;
 };
 
 export const globalReference = (
   source: SourceCode,
   expression: ESTree.Node
-) => {
+): string[] | undefined => {
   const ref = referencePath(source, expression);
 
   if (ref?.root.type !== "Identifier" || !isUnboundGlobal(source, ref.root)) {
-    return;
+    return undefined;
   }
 
   const path = [ref.root.name, ...ref.path];
@@ -343,15 +343,13 @@ export const isCallback = (
 export const resolvedValue = (source: SourceCode, expression: ESTree.Node) => {
   const ref = referencePath(source, expression);
 
-  if (ref?.path.length === 0) {
-    return ref.root;
-  }
+  return ref?.path.length === 0 ? ref.root : undefined;
 };
 
 export const resolvedCallback = (
   source: SourceCode,
   expression: ESTree.Node
-) => {
+): ESTree.ArrowFunctionExpression | ESTree.Function | undefined => {
   const node = resolvedValue(source, expression);
 
   if (isCallback(node) || node?.type === "FunctionDeclaration") {
@@ -365,10 +363,16 @@ export const resolvedCallback = (
       return def.node;
     }
   }
+
+  return undefined;
 };
 
-const isSyntaxNode = (value: unknown): value is ESTree.Node =>
-  Predicate.isObject(value) && Predicate.isString(value["type"]);
+const isSyntaxNode = Schema.is(
+  Schema.declare(
+    (value): value is ESTree.Node =>
+      Predicate.isObject(value) && Predicate.isString(value["type"])
+  )
+);
 
 export const syntaxChildren = function* syntaxChildren(
   source: SourceCode,
@@ -381,10 +385,14 @@ export const syntaxChildren = function* syntaxChildren(
       continue;
     }
 
-    if (isSyntaxNode(value)) {
-      yield value;
-    } else if (Array.isArray(value)) {
-      yield* value.filter(isSyntaxNode);
+    const candidates: readonly unknown[] = Array.isArray(value)
+      ? value
+      : [value];
+
+    for (const candidate of candidates) {
+      if (isSyntaxNode(candidate)) {
+        yield candidate;
+      }
     }
   }
 };

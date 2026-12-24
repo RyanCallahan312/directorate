@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Struct, Schema } from "effect";
 import type { DateTime } from "effect";
 
 import { Time } from "#platform/stored.ts";
@@ -87,8 +87,8 @@ export class IntentGate extends Schema.Class<
     return this.confirmedAt === undefined;
   }
 
-  confirmed(at: DateTime.Utc) {
-    return IntentGate.make({ ...this, confirmedAt: at });
+  confirmed(this: IntentGate, at: DateTime.Utc) {
+    return IntentGate.make(Struct.assign(this, { confirmedAt: at }));
   }
 }
 
@@ -152,12 +152,16 @@ const statedAll = (items: readonly string[] | undefined) =>
   );
 
 const statedOne = (text: string | undefined) =>
-  text?.trim() ? IntentClaim.stated(text) : undefined;
+  text !== undefined && text.trim() !== ""
+    ? IntentClaim.stated(text)
+    : undefined;
 
 const GENERIC_GOAL = "Find defects the sealed change introduces";
 
 /** Formalize what the requester stated, or nothing when they stated nothing. */
-export const statedBrief = (stated: StatedIntent | undefined) => {
+export const statedBrief = (
+  stated: StatedIntent | undefined
+): IntentBrief | undefined => {
   const goal = statedOne(stated?.goal);
   const inScope = statedAll(stated?.in_scope);
   const explicitExclusions = statedAll(stated?.exclusions);
@@ -173,7 +177,7 @@ export const statedBrief = (stated: StatedIntent | undefined) => {
     !expectedTarget &&
     !unverifiableExternal.length
   ) {
-    return;
+    return undefined;
   }
 
   return IntentBrief.make({
@@ -196,7 +200,7 @@ export const withFocus = (
 ) => {
   const claim = statedOne(focus);
 
-  if (!claim || brief?.states(claim.text)) {
+  if (!claim || brief?.states(claim.text) === true) {
     return brief;
   }
 
@@ -210,26 +214,29 @@ export const withFocus = (
   }
 
   return brief.goal.userStated
-    ? IntentBrief.make({ ...brief, inScope: [...brief.inScope, claim] })
-    : IntentBrief.make({ ...brief, goal: claim });
+    ? IntentBrief.make(
+        Struct.assign(brief, { inScope: [...brief.inScope, claim] })
+      )
+    : IntentBrief.make(Struct.assign(brief, { goal: claim }));
 };
 
 /** Apply the requester's answer to a paused brief: each field they answered replaces the recorded one as user-stated. */
 export const amendBrief = (brief: IntentBrief, answer: StatedIntent) =>
-  IntentBrief.make({
-    ...brief,
-    expectedTarget: statedOne(answer.expected_target) ?? brief.expectedTarget,
-    explicitExclusions:
-      answer.exclusions === undefined
-        ? brief.explicitExclusions
-        : statedAll(answer.exclusions),
-    goal: statedOne(answer.goal) ?? brief.goal,
-    inScope:
-      answer.in_scope === undefined
-        ? brief.inScope
-        : statedAll(answer.in_scope),
-    riskAppetite: statedOne(answer.risk_appetite) ?? brief.riskAppetite,
-  });
+  IntentBrief.make(
+    Struct.assign(brief, {
+      expectedTarget: statedOne(answer.expected_target) ?? brief.expectedTarget,
+      explicitExclusions:
+        answer.exclusions === undefined
+          ? brief.explicitExclusions
+          : statedAll(answer.exclusions),
+      goal: statedOne(answer.goal) ?? brief.goal,
+      inScope:
+        answer.in_scope === undefined
+          ? brief.inScope
+          : statedAll(answer.in_scope),
+      riskAppetite: statedOne(answer.risk_appetite) ?? brief.riskAppetite,
+    })
+  );
 
 const listed = (items: readonly IntentClaim[]) =>
   items.map((c) => c.tagged).join("; ");
@@ -245,7 +252,9 @@ const briefRows = (brief: IntentBrief) =>
       ["unverifiable external", brief.unverifiableExternal.join("; ")],
       ["references", brief.references?.join("; ")],
     ] as const
-  ).flatMap(([label, value]) => (value ? [`${label}: ${value}`] : []));
+  ).flatMap(([label, value]) =>
+    value !== undefined && value !== "" ? [`${label}: ${value}`] : []
+  );
 
 export const BRIEF_HEADING = "[intent brief · read-only · frozen at sealing]";
 

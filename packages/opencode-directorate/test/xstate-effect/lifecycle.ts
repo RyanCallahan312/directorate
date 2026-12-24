@@ -23,6 +23,7 @@ import {
   Schema,
   Scope,
 } from "effect";
+import type { SnapshotFrom } from "xstate";
 import { setup } from "xstate";
 
 import { runPromise, verifyLogs } from "../logs.ts";
@@ -74,8 +75,8 @@ const committing = setupEffect({
   },
 });
 
-test("closing the actor's scope waits for an uninterruptible invocation to finish and delivers no onDone after the stop", () =>
-  runPromise(
+test("closing the actor's scope waits for an uninterruptible invocation to finish and delivers no onDone after the stop", async () => {
+  await runPromise(
     Effect.gen(function* joined() {
       const journal = Journal.of({
         committed: yield* Ref.make(false),
@@ -93,7 +94,7 @@ test("closing the actor's scope waits for an uninterruptible invocation to finis
       const seen: string[] = [];
 
       actor.subscribe((s) => {
-        seen.push(`${s.status}:${String(s.value)}:${s.context.receipt}`);
+        seen.push(`${s.status}:${s.value}:${s.context.receipt}`);
       });
 
       yield* sendAndAwait(actor, { type: "COMMIT" });
@@ -123,7 +124,8 @@ test("closing the actor's scope waits for an uninterruptible invocation to finis
       assert.ok(seen.every((line) => !line.endsWith(":receipt")));
       assert.ok(seen.every((line) => !line.includes(":adopted:")));
     })
-  ));
+  );
+});
 
 class Replies extends Context.Service<
   Replies,
@@ -241,8 +243,8 @@ const driving = setupEffect({
   },
 });
 
-test("the parallel `context` region services RENDER_PLAN and completes its reply while `progress.submitting` is paused on a barrier", () =>
-  runPromise(
+test("the parallel `context` region services RENDER_PLAN and completes its reply while `progress.submitting` is paused on a barrier", async () => {
+  await runPromise(
     Effect.gen(function* reentrant() {
       const gates = Gates.of({
         barrier: yield* Deferred.make<true>(),
@@ -302,7 +304,8 @@ test("the parallel `context` region services RENDER_PLAN and completes its reply
         Effect.provideService(Replies, replies)
       );
     })
-  ));
+  );
+});
 
 class Effects extends Context.Service<
   Effects,
@@ -330,8 +333,8 @@ const acknowledging = setupEffect({
   },
 });
 
-test("sendAndAwait resolves after the synchronous transition, not after the invocation it starts", () =>
-  runPromise(
+test("sendAndAwait resolves after the synchronous transition, not after the invocation it starts", async () => {
+  await runPromise(
     Effect.gen(function* acknowledged() {
       const effects = Effects.of({
         finished: yield* Ref.make(false),
@@ -351,7 +354,8 @@ test("sendAndAwait resolves after the synchronous transition, not after the invo
         assert.equal(yield* Ref.get(effects.finished), true);
       }).pipe(Effect.scoped, Effect.provideService(Effects, effects));
     })
-  ));
+  );
+});
 
 const kid = setup({
   schemas: { events: { PING: Schema.toStandardSchemaV1(Schema.Struct({})) } },
@@ -366,19 +370,22 @@ const parent = setupEffect({ actors: { kid } }).createMachine({
   },
 });
 
-test("a spawned child is a plain XState actor ref, not an EffectActor", () =>
-  runPromise(
+test("a spawned child is a plain XState actor ref, not an EffectActor", async () => {
+  await runPromise(
     Effect.gen(function* spawned() {
       const actor = yield* createEffectActor(parent);
       const child = actor.getSnapshot().children["kid"];
 
-      assert.ok(actor instanceof EffectActor);
+      assert.ok(Schema.is(Schema.instanceOf(EffectActor))(actor));
       assert.ok(child);
-      assert.equal(child instanceof EffectActor, false);
+      assert.equal(Schema.is(Schema.instanceOf(EffectActor))(child), false);
 
       // The child processes its own mailbox, hosted beside the parent.
       child.send({ type: "PING" });
 
-      yield* waitFor(child, (s) => s.matches("pinged"));
+      yield* waitFor(child, (s: SnapshotFrom<typeof kid>) =>
+        s.matches("pinged")
+      );
     }).pipe(Effect.scoped)
-  ));
+  );
+});

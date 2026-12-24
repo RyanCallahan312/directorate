@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 // What a negative control is: one mutation that re-introduces one defect, and the tests that must fail under it.
 
 /** One source transform: `find` must match exactly once in `file` (relative to the package), or the control is void. */
@@ -113,7 +114,7 @@ const define =
     return {
       ...definition,
       edits: definition.edits.map((edit) =>
-        edit.find instanceof RegExp
+        Predicate.isRegExp(edit.find)
           ? edit
           : { ...edit, find: sourceAnchor(edit.find) }
       ),

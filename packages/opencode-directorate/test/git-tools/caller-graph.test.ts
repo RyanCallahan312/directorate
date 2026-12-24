@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime, Effect, Path } from "effect";
+import { Struct, DateTime, Effect, Path } from "effect";
 
 import { Ledger } from "../../src/ledger/entry.ts";
 import {
@@ -258,16 +258,18 @@ const DB =
 const UI = "const ui = 1\n";
 
 const reportedAfterReading = (seal: Seal) =>
-  Seal.make({
-    ...markShown(
-      seal,
-      seal.regions.map((r) =>
-        Shown.make({ complete: true, id: r.id, next: 0 })
+  Seal.make(
+    Struct.assign(
+      markShown(
+        seal,
+        seal.regions.map((r) =>
+          Shown.make({ complete: true, id: r.id, next: 0 })
+        ),
+        leadOf(seal)
       ),
-      leadOf(seal)
-    ),
-    reportedAt: T0,
-  });
+      { reportedAt: T0 }
+    )
+  );
 
 const receipts = (seal: Seal) =>
   Object.fromEntries(

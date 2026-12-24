@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime, Schema, SchemaIssue } from "effect";
+import { Predicate, Struct, DateTime, Schema, SchemaIssue } from "effect";
 
 import { Gates } from "../../src/report/directive.ts";
 import { SealInputSchema } from "../../src/review/binding/protocol.ts";
@@ -49,24 +49,21 @@ test("opening a seal pins the request and starts an empty generation, with its w
 
   const opened = Seal.open(pins, prior.window, custody);
 
-  assert.deepEqual(
-    { ...opened },
-    {
-      ...custody,
-      ...pins,
-      budgetMinutes: prior.budgetMinutes,
-      children: [],
-      createdAt: prior.createdAt,
-      deadline: prior.deadline,
-      deleted: [],
-      files: [],
-      fingerprint: "",
-      gates: Gates.make({}),
-      gen: 0,
-      refreshes: 0,
-      regions: [],
-    }
-  );
+  assert.deepEqual(Struct.assign(opened, {}), {
+    ...custody,
+    ...pins,
+    budgetMinutes: prior.budgetMinutes,
+    children: [],
+    createdAt: prior.createdAt,
+    deadline: prior.deadline,
+    deleted: [],
+    files: [],
+    fingerprint: "",
+    gates: Gates.make({}),
+    gen: 0,
+    refreshes: 0,
+    regions: [],
+  });
   assert.equal(
     Seal.open({ ...pins, postImage: "worktree" }, prior.window, custody)
       .pinsCommit,
@@ -85,7 +82,7 @@ test("Seal rebuilds without changing its source and still rejects a reversed win
   const rebuilt = seal.withWindow(window);
 
   assert.notEqual(rebuilt, seal);
-  assert.ok(rebuilt instanceof Seal);
+  assert.ok(Schema.is(Seal)(rebuilt));
   assert.equal(encodeSeal(rebuilt), fixture);
   assert.ok(
     Reflect.set(
@@ -97,7 +94,9 @@ test("Seal rebuilds without changing its source and still rejects a reversed win
   assert.throws(
     () => seal.withWindow(window),
     (failure) => {
-      assert.ok(failure instanceof Error && SchemaIssue.isIssue(failure.cause));
+      assert.ok(
+        Predicate.isError(failure) && SchemaIssue.isIssue(failure.cause)
+      );
       assert.match(
         SchemaIssue.makeFormatterDefault()(failure.cause),
         /deadline must not precede createdAt/u
@@ -181,21 +180,23 @@ test("a lineage node's file delta caches equal hashes, reads changed or new file
 
   assert.ok(prior);
 
-  const parent = DeltaNode.make({
-    ...prior,
-    files: { ...prior.files, "src/gone.ts": hash("e") },
-  });
+  const parent = DeltaNode.make(
+    Struct.assign(prior, {
+      files: { ...prior.files, "src/gone.ts": hash("e") },
+    })
+  );
 
-  const node = DeltaNode.make({
-    ...prior,
-    exports: { ...prior.exports, "src/modified.ts": hash("f") },
-    files: {
-      "src/added.ts": hash("a"),
-      "src/modified.ts": hash("c"),
-      "src/new.ts": hash("d"),
-    },
-    imports: { "src/added.ts": ["src/modified.ts"] },
-  });
+  const node = DeltaNode.make(
+    Struct.assign(prior, {
+      exports: { ...prior.exports, "src/modified.ts": hash("f") },
+      files: {
+        "src/added.ts": hash("a"),
+        "src/modified.ts": hash("c"),
+        "src/new.ts": hash("d"),
+      },
+      imports: { "src/added.ts": ["src/modified.ts"] },
+    })
+  );
 
   assert.deepEqual(
     node.deltaFrom(parent),
@@ -208,8 +209,9 @@ test("a lineage node's file delta caches equal hashes, reads changed or new file
     })
   );
   assert.deepEqual(
-    DeltaNode.make({ ...node, exports: undefined }).deltaFrom(parent)
-      .signatureMoved,
+    DeltaNode.make(Struct.assign(node, { exports: undefined })).deltaFrom(
+      parent
+    ).signatureMoved,
     ["src/gone.ts", "src/modified.ts", "src/new.ts"],
     "a node without signatures proves no signature unchanged"
   );

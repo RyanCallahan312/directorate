@@ -2,7 +2,7 @@ import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { Effect, FileSystem, Layer, Path } from "effect";
+import { Data, Schema, Effect, FileSystem, Layer, Path } from "effect";
 
 import * as Scratch from "../scratch.ts";
 import { resolveBunCache, validateBunCache } from "./bun-cache.ts";
@@ -31,20 +31,22 @@ const diagnostic = /^\s*(?:error|warn(?:ing)?|hint|notice)\b/iu;
 const offlineCacheMiss =
   /^error: --offline: (?:(?:git repository for )?"[^"\r\n]+" is not in the cache|no cached manifest for "[^"\r\n]+")$/u;
 
-class CommandFailureError extends Error {
+class CommandFailureError extends Data.TaggedError("CommandFailureError")<{
+  readonly message: string;
   readonly diagnostics: readonly string[];
-
+}> {
   constructor(
     command: string,
     status: string | number,
     output: string,
     errors: string
   ) {
-    super(`${command} (${status}):\n${errors}${output}`);
-    this.name = "CommandFailureError";
-    this.diagnostics = `${errors}\n${output}`
-      .split(/\r?\n/u)
-      .filter((line) => diagnostic.test(line));
+    super({
+      message: `${command} (${status}):\n${errors}${output}`,
+      diagnostics: `${errors}\n${output}`
+        .split(/\r?\n/u)
+        .filter((line) => diagnostic.test(line)),
+    });
   }
 }
 
@@ -57,7 +59,7 @@ const command = async (
 ) => {
   signal?.throwIfAborted();
 
-  const options: Bun.SpawnOptions.OptionsObject<"ignore", "pipe", "pipe"> = {
+  const options: Bun.Spawn.SpawnOptions<"ignore", "pipe", "pipe"> = {
     cwd,
     stderr: "pipe",
     stdin: "ignore",
@@ -84,7 +86,7 @@ const command = async (
     new Response(child.stderr).text(),
   ]);
 
-  if (signal?.aborted) {
+  if (signal?.aborted === true) {
     throw signal.reason;
   }
 
@@ -130,7 +132,7 @@ export const installRevision = async (
     await command(checkout, "bun", [...args, "--offline"], signal, env);
   } catch (error) {
     if (
-      !(error instanceof CommandFailureError) ||
+      !Schema.is(Schema.instanceOf(CommandFailureError))(error) ||
       error.diagnostics.length === 0 ||
       !error.diagnostics.every((line) => offlineCacheMiss.test(line))
     ) {
@@ -141,8 +143,11 @@ export const installRevision = async (
   }
 };
 
-const git = (root: string, args: readonly string[], signal?: AbortSignal) =>
-  command(root, "git", args, signal);
+const git = async (
+  root: string,
+  args: readonly string[],
+  signal?: AbortSignal
+) => await command(root, "git", args, signal);
 
 export const resolveRevision = async (
   repoRoot: string,
@@ -253,7 +258,7 @@ export const withRevision = async <T>(
     return result;
   };
 
-  return Effect.runPromise(
+  return await Effect.runPromise(
     Effect.gen(function* materializeRevision() {
       const fs = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;
@@ -271,26 +276,27 @@ export const withRevision = async <T>(
 
         const archive = paths.join(scratch, "src.tar");
 
-        yield* Effect.promise(() =>
-          extractRevision(
+        yield* Effect.promise(async () => {
+          await extractRevision(
             repoRoot,
             `${commit}:${packagePath}/src`,
             archive,
             source,
             signal
-          )
-        );
+          );
+        });
 
-        return yield* Effect.promise(() =>
-          deliver(revision(commit, packageRoot, source))
+        return yield* Effect.promise(
+          async () => await deliver(revision(commit, packageRoot, source))
         );
       }
 
       const home = paths.join(scratch, "home");
       yield* fs.makeDirectory(home);
 
-      return yield* Effect.promise(() =>
-        withInstalledRevision(options, commit, scratch, home, deliver)
+      return yield* Effect.promise(
+        async () =>
+          await withInstalledRevision(options, commit, scratch, home, deliver)
       );
     }).pipe(
       Effect.scoped,

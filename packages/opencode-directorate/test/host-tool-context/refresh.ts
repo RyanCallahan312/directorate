@@ -2,7 +2,7 @@ import path from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { Effect, FileSystem, Layer, Path } from "effect";
+import { Schema, Effect, FileSystem, Layer, Path } from "effect";
 
 import workspace from "../../../../package.json" with { type: "json" };
 import manifest from "../../package.json" with { type: "json" };
@@ -42,6 +42,7 @@ const captureWitness = async (scratch: string) => {
         xstate: workspace.catalog.xstate,
       },
       imports: manifest.imports,
+      overrides: workspace.overrides,
     },
     env
   );
@@ -59,7 +60,9 @@ const captureWitness = async (scratch: string) => {
     throw new Error("Could not capture the OpenCode host contract");
   }
 
-  const captured = JSON.parse(capture.stdout.toString());
+  const captured = Schema.decodeSync(
+    Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+  )(capture.stdout.toString());
 
   const trace = path.join(fixture, "trace.json");
 
@@ -99,7 +102,9 @@ await Effect.runPromise(
         fs.copy(paths.join(directorate, name), paths.join(scratch, name)),
       { concurrency: "unbounded", discard: true }
     );
-    yield* Effect.promise(() => captureWitness(scratch));
+    yield* Effect.promise(async () => {
+      await captureWitness(scratch);
+    });
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))

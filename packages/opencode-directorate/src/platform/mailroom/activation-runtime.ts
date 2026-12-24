@@ -34,7 +34,7 @@ export const activationScopes = Effect.gen(function* allocateScopes() {
     registration,
     root,
   };
-});
+}).pipe(Effect.withSpan("Directorate.activationScopes"));
 
 export type ActivationScopes = Effect.Success<typeof activationScopes>;
 

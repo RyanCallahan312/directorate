@@ -41,7 +41,7 @@ test("the plugin's actors run under Bun: one activation leases, serves a review,
   await settled();
 
   const acquired = await Promise.all(
-    leases.map((lease) => Bun.file(lease).exists())
+    leases.map(async (lease) => await Bun.file(lease).exists())
   );
 
   assert.ok(acquired.every(Boolean), "the Station took the lease");
@@ -60,7 +60,7 @@ test("the plugin's actors run under Bun: one activation leases, serves a review,
   await settled();
 
   const remaining = await Promise.all(
-    leases.map((lease) => Bun.file(lease).exists())
+    leases.map(async (lease) => await Bun.file(lease).exists())
   );
 
   assert.ok(

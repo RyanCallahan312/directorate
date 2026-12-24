@@ -55,12 +55,12 @@ type SettingsFailure = typeof SettingsFailureSchema.Type;
 
 const STANDBY = SettingsFailureSchema.make("unavailable");
 
-const encodeSettingsSummary = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.Unknown, { space: 2 })
-);
+const SettingsSummaryJson = Schema.fromJsonString(Schema.Unknown, { space: 2 });
+const encodeSettingsSummary = Schema.encodeEffect(SettingsSummaryJson);
+const renderSettingsSummary = Schema.encodeSync(SettingsSummaryJson);
 
 const show = (label: string, file: string, s: Settings) =>
-  `${label} (${file}): ${isUnset(s) ? "not set" : `\n\`\`\`json\n${JSON.stringify(s, null, 2)}\n\`\`\``}`;
+  `${label} (${file}): ${isUnset(s) ? "not set" : `\n\`\`\`json\n${renderSettingsSummary(s)}\n\`\`\``}`;
 
 const MAX_LISTED = 40;
 
@@ -115,7 +115,11 @@ const saveSettings = (host: Host["Service"], store: SettingsStore["Service"]) =>
           return [`${s.model} is not an available chat model`];
         }
 
-        if (s.variant && !m.variants.includes(s.variant)) {
+        if (
+          s.variant !== undefined &&
+          s.variant !== "" &&
+          !m.variants.includes(s.variant)
+        ) {
           return [
             `${s.model} has no thinking level "${s.variant}" (it has: ${m.variants.join(", ") || "none"})`,
           ];

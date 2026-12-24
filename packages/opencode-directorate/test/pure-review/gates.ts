@@ -154,7 +154,7 @@ test("gates refire for unseen gap IDs or a different drift fingerprint", () => {
   const unread = bareSeal({ regions: [region("R1")] });
   const firstGap = heldBeforeFreshness(unread, emptyLedger, "normal");
   assert.deepEqual(firstGap?.remembered, { coverage: ["R1"] });
-  assert.ok(firstGap);
+  assert.notEqual(firstGap, undefined);
 
   const remembered = pushedBack(unread, firstGap.remembered);
   assert.equal(
@@ -203,9 +203,13 @@ test("an iterate seal with a lineage snapshot queues drift as the next delta; ot
     undefined
   );
   assert.ok(
-    driftGate(bareSeal({ delta, mode: "standard" }), "moved", ["src/a.ts"])
+    (driftGate(bareSeal({ delta, mode: "standard" }), "moved", ["src/a.ts"]) ??
+      "") !== ""
   );
-  assert.ok(driftGate(bareSeal({ mode: "iterate" }), "moved", ["src/a.ts"]));
+  assert.ok(
+    (driftGate(bareSeal({ mode: "iterate" }), "moved", ["src/a.ts"]) ?? "") !==
+      ""
+  );
 });
 
 test("Coverage, Seats, Active Personnel, and the Dossier are considered in order before freshness", () => {

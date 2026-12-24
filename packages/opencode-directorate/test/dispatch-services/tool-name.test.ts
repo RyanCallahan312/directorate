@@ -10,6 +10,7 @@ import { Agent } from "@opencode/schema/agent";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Tool } from "@opencode/schema/tool";
+import { fromPartial } from "@total-typescript/shoehorn";
 import { Clock, ConfigProvider, Effect, Layer, Path, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -103,20 +104,28 @@ test("every door-guarded tool hands the door the name it registered under", asyn
   /** Records the call and stops: what the tool body did before the door is all this test reads. */
   const door = (_sealId: string, call: ToolCall) =>
     Effect.sync(() => reached.push({ call, tool: running })).pipe(
-      Effect.andThen(Effect.die("stopped at the door"))
+      Effect.andThen(
+        Effect.sync(() => {
+          throw new Error("stopped at the door");
+        })
+      )
     );
 
   const toolDoor = {
     mutate: (id, writer) =>
       isToolCall(writer)
         ? door(id, writer)
-        : Effect.die("a guarded tool must reach the door with a ToolCall"),
+        : Effect.sync(() => {
+            throw new Error(
+              "a guarded tool must reach the door with a ToolCall"
+            );
+          }),
     read: door,
     report: door,
   } satisfies Partial<ReviewDoor["Service"]>;
 
   // SAFETY: registration and the adapter use only permission.assert; nothing here registers hooks.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     permission: { assert: () => Effect.void },
   });
 
@@ -178,7 +187,7 @@ test("every door-guarded tool hands the door the name it registered under", asyn
 
       // SAFETY: the adapter only adds tools.
       toolList(
-        Object.assign(Object.create(null) as ToolEditor, {
+        fromPartial<ToolEditor>({
           add: (definition: Tool.Info) => registered.push(definition),
         })
       );
@@ -234,7 +243,7 @@ test("the tool transform registers once and adds the same tools, in order, to ev
   const editors: Tool.Info[][] = [[], []];
 
   // SAFETY: the adapter uses only permission.assert.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     permission: { assert: () => Effect.void },
   });
 
@@ -260,25 +269,32 @@ test("the tool transform registers once and adds the same tools, in order, to ev
       for (const registered of editors) {
         // SAFETY: the adapter only adds tools.
         toolList(
-          Object.assign(Object.create(null) as ToolEditor, {
+          fromPartial<ToolEditor>({
             add: (definition: Tool.Info) => registered.push(definition),
           })
         );
       }
 
-      return yield* Effect.forEach(editors.flat(), (definition) =>
-        definition
-          .execute(
-            {},
-            {
-              agent: Agent.ID.make("build"),
-              id: Tool.CallID.make("c"),
-              messageID: SessionMessage.ID.make("msg_m"),
-              ...stubToolContext,
-              sessionID: Session.ID.make("ses_lead"),
-            }
-          )
-          .pipe(Effect.map((reply) => String(reply.content)))
+      return yield* Effect.forEach(
+        editors.flat(),
+        (definition) =>
+          definition
+            .execute(
+              {},
+              {
+                agent: Agent.ID.make("build"),
+                id: Tool.CallID.make("c"),
+                messageID: SessionMessage.ID.make("msg_m"),
+                ...stubToolContext,
+                sessionID: Session.ID.make("ses_lead"),
+              }
+            )
+            .pipe(
+              Effect.map((reply) =>
+                Schema.decodeUnknownSync(Schema.String)(reply.content)
+              )
+            ),
+        { concurrency: 1 }
       );
     }).pipe(
       Effect.provide(Layer.merge(Layer.succeed(Host, host), ToolCatalog.layer))

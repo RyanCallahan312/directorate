@@ -19,7 +19,6 @@ import {
   RecordDiscovery,
   Records,
 } from "#records/records.ts";
-import type { ReportReader } from "#records/records.ts";
 import type { AbandonRefused } from "#review/custody.ts";
 import { budget } from "#review/window.ts";
 import {
@@ -223,7 +222,7 @@ export const sessionsBase = Effect.gen(function* sessionsBase() {
     ...doorSteps(store, revisions, catalog, routing.attend),
     store,
   };
-});
+}).pipe(Effect.withSpan("Directorate.sessionsBase"));
 
 export type DoorStepError =
   | Effect.Error<ReturnType<Effect.Success<typeof sessionsBase>["loaded"]>>
@@ -254,9 +253,7 @@ interface Mutate {
   ): Effect.Effect<T["out"] | undefined, DoorError | E, R>;
 }
 
-type FilingReadError =
-  | Effect.Error<ReturnType<Store["loadLedger"]>>
-  | Effect.Error<ReturnType<ReportReader["Service"]["readReport"]>>;
+type FilingReadError = Effect.Error<ReturnType<Store["loadLedger"]>>;
 
 interface ReviewDoorService extends Record<"mutate", Mutate> {
   readonly abandon: (
@@ -299,13 +296,7 @@ interface SessionRoutingService extends Record<
   "hintedSeals",
   Effect.Effect<ReadonlySet<SealId>>
 > {
-  active: (
-    sessionID: SessionId
-  ) => Effect.Effect<
-    Seal | undefined,
-    | Effect.Error<ReturnType<Store["find"]>>
-    | Effect.Error<ReturnType<RecordDiscovery["Service"]["list"]>>
-  >;
+  active: (sessionID: SessionId) => Effect.Effect<Seal | undefined>;
   agent: (
     sessionID: SessionId
   ) => Effect.Effect<HostSession["agent"] | undefined>;
@@ -314,10 +305,7 @@ interface SessionRoutingService extends Record<
   ) => Effect.Effect<HostSession["location"]["directory"] | undefined>;
   hinted: (
     sessionID: SessionId
-  ) => Effect.Effect<
-    Seal | undefined,
-    HookDeadlinePassed | Effect.Error<ReturnType<Store["find"]>>
-  >;
+  ) => Effect.Effect<Seal | undefined, HookDeadlinePassed>;
   hintSession: (sessionID: SessionId, sealId: SealId) => Effect.Effect<void>;
   hintedSeal: (sessionID: SessionId) => Effect.Effect<SealId | undefined>;
   info: (sessionID: SessionId) => Effect.Effect<HostSession | undefined>;

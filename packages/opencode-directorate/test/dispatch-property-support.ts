@@ -11,6 +11,7 @@ import type { Plugin } from "@opencode/plugin/effect";
 import { Location } from "@opencode/schema/location";
 import { ProjectID } from "@opencode/schema/project-id";
 import { AbsolutePath } from "@opencode/schema/schema";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
   Cause,
   Clock,
@@ -87,12 +88,16 @@ export interface SessionRecord {
 }
 
 /** A child session as the host creates it: never run, nothing in its history. */
-export const newSession = (agent: string, parent?: string): SessionRecord => ({
-  agent,
-  executing: false,
-  history: [],
-  ...(parent !== undefined && { parent }),
-});
+export const newSession = (agent: string, parent?: string): SessionRecord => {
+  const parentFields = parent === undefined ? {} : { parent };
+
+  return {
+    agent,
+    executing: false,
+    history: [],
+    ...parentFields,
+  };
+};
 
 /** An execution starts now with `entry`, its first message: `busy` is stamped with this millisecond. */
 export const start = (
@@ -169,11 +174,13 @@ export const makeHost = Effect.gen(function* makeHost() {
   const info = (sessionID: string) => {
     const r = record(sessionID);
 
+    const outcomeFields = r.outcome ? { outcome: r.outcome } : {};
+
     return {
       agent: r.agent,
       id: sessionID,
       location: { directory: "/test" },
-      ...(r.outcome && { outcome: r.outcome }),
+      ...outcomeFields,
       parentID: r.parent,
       time: { busy: time(r.busy), idle: time(r.idle) },
     };
@@ -234,7 +241,7 @@ export const makeHost = Effect.gen(function* makeHost() {
   };
 
   // SAFETY: Dispatch and the Review ports touch only the host domains above.
-  const host = Object.assign(Object.create(null) as Plugin.Context, ctx);
+  const host = fromPartial<Plugin.Context>(ctx);
 
   return {
     /** Resolves once the plugin's consumer has handled the event, stamped with the host's (test) clock. */
@@ -248,9 +255,12 @@ export const makeHost = Effect.gen(function* makeHost() {
 
         return handlers.length > 0
           ? Effect.forEach(handlers, (handler) => handler(event), {
+              concurrency: 1,
               discard: true,
             })
-          : Effect.die(`no ${name} hook`);
+          : Effect.sync(() => {
+              throw new Error(`no ${name} hook`);
+            });
       }),
     host,
     /** A new event bus for a new plugin instance: the old consumer is gone with its scope. */
@@ -261,7 +271,7 @@ export const makeHost = Effect.gen(function* makeHost() {
     record,
     sessions,
   };
-});
+}).pipe(Effect.withSpan("Directorate.makeHost"));
 
 export type FakeHost = Effect.Success<typeof makeHost>;
 
@@ -288,7 +298,7 @@ export const dispatchConsumer = Effect.gen(function* dispatchConsumer() {
     ),
     Effect.forkScoped
   );
-});
+}).pipe(Effect.withSpan("Directorate.dispatchConsumer"));
 
 // Reuse the layer graph, but build its stateful services in each new plugin scope.
 const dispatchReviewLayer = coldReviewLayer.pipe(

@@ -11,8 +11,8 @@ import {
 import { runPromise } from "../logs.ts";
 import { coverage, observe } from "../machine-routing.ts";
 
-test("routing: observer locates again after a writer moves and ends when no work remains", () =>
-  runPromise(
+test("routing: observer locates again after a writer moves and ends when no work remains", async () => {
+  await runPromise(
     Effect.gen(function* observerRouting() {
       const witness = coverage(observerMachine);
       const local = yield* Deferred.make<"moved">();
@@ -55,4 +55,5 @@ test("routing: observer locates again after a writer moves and ends when no work
       trace.assertNoRejections();
       witness.assertComplete();
     }).pipe(Effect.scoped)
-  ));
+  );
+});

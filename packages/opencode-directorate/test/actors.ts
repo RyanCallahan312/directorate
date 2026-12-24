@@ -103,13 +103,13 @@ export const watchDeadLetters = Effect.fnUntraced(function* watching(
   yield* settled;
 
   return {
-    assertNone: Effect.sync(() =>
+    assertNone: Effect.sync(() => {
       assert.deepEqual(
         letters.map((letter) => `${letter.event.type} (${letter.reason})`),
         [],
         "the actor system reported dead letters"
-      )
-    ),
+      );
+    }),
     letters,
   };
 });
@@ -117,8 +117,10 @@ export const watchDeadLetters = Effect.fnUntraced(function* watching(
 /** Fails the test unless the Mailroom's actors delivered every event they were sent. */
 export const assertNoDeadLetters = MailroomTelemetry.use((telemetry) =>
   telemetry.deadLetters.pipe(
-    Effect.map((count) =>
-      assert.equal(count, 0, "the Mailroom's actors reported dead letters")
+    Effect.tap((count) =>
+      Effect.sync(() => {
+        assert.equal(count, 0, "the Mailroom's actors reported dead letters");
+      })
     )
   )
 );

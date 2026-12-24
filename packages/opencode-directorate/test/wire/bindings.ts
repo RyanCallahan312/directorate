@@ -1,3 +1,5 @@
+import { Records as RecordStore } from "../../src/records/records.ts";
+
 export { platformLayer } from "../../src/composition.ts";
 
 export { LedgerJson } from "../../src/ledger/entry.ts";
@@ -34,3 +36,5 @@ export {
 export { SealJson } from "../../src/seal/record.ts";
 
 export { storedArbitraries } from "../arbitraries.ts";
+
+export const recordServices = RecordStore.services;

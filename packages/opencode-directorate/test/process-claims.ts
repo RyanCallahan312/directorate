@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { Effect } from "effect";
+import { Schema, Effect } from "effect";
 
 import {
   ChangeBulletin,
@@ -24,7 +24,7 @@ export const processClaims = Effect.gen(function* processClaimFixture() {
   const bulletin = yield* ChangeBulletin;
 
   return { ...writers, ...hints, ...bulletin };
-});
+}).pipe(Effect.withSpan("Directorate.processClaims"));
 
 export type ProcessClaims = Effect.Success<typeof processClaims>;
 
@@ -35,17 +35,18 @@ export const useProcessClaims = <A, E, R>(
 export const reviewClaimKey = (seal: string) =>
   reviewClaim(SealIdSchema.make(seal));
 
-const holderOf = (key: ClaimKey) =>
-  runPromise(
+const holderOf = async (key: ClaimKey) =>
+  await runPromise(
     useProcessClaims((claims) => claims.holderOf(key)).pipe(
       Effect.provide(writerCapabilities)
     )
   );
 
 /** Observe ownership across whole-plugin activations. */
-export const reviewHolder = (seal: string) => holderOf(reviewClaimKey(seal));
+export const reviewHolder = async (seal: string) =>
+  await holderOf(reviewClaimKey(seal));
 
 export const leaseFileAt = (root: string) => path.join(root, LEASE_FILE);
 
 export const isLeaseHeldElsewhere = (outcome: typeof LeaseOutcomeSchema.Type) =>
-  outcome instanceof HeldElsewhere;
+  Schema.is(HeldElsewhere)(outcome);

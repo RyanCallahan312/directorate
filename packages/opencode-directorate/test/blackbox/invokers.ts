@@ -1,7 +1,9 @@
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
 import { Effect, Predicate, Schema } from "effect";
 
-export const field = <A>(data: A, key: string) =>
+import { hostResult } from "../host-failure.ts";
+
+export const field = (data: Schema.Unknown["Type"], key: string) =>
   Predicate.hasProperty(data, key) ? data[key] : undefined;
 
 /**
@@ -49,5 +51,5 @@ export const runCommand = (
     throw new Error(`Blackbox host has no command ${name}`);
   }
 
-  return definition.execute(invocation);
+  return hostResult(definition.execute.bind(definition), invocation);
 };

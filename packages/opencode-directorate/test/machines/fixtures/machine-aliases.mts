@@ -1,7 +1,8 @@
 import { setupEffect } from "@xstate/effect";
 import { createMachine as define, setup } from "xstate";
 
-const { createMachine: assemble } = setup({});
+const machineSetup = setup({});
+const assemble = machineSetup.createMachine.bind(machineSetup);
 const { createMachine: assembleEffect } = setupEffect({});
 
 export const aliasProbe = define({});

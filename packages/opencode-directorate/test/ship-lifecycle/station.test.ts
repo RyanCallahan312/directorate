@@ -37,6 +37,7 @@ import {
   state,
 } from "../harness.ts";
 import type { Harness } from "../harness.ts";
+import { hostResult } from "../host-failure.ts";
 import { expectWarnings, runPromise } from "../logs.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
 
@@ -89,7 +90,9 @@ const removeForeign = Effect.gen(function* removeForeign() {
 });
 
 // A test's foreign server goes with the test.
-afterEach(() => runScoped(removeForeign));
+afterEach(async () => {
+  await runScoped(removeForeign);
+});
 
 const elsewhere = new RegExp(
   `already running in OpenCode server process ${holder}\\b`,
@@ -97,7 +100,7 @@ const elsewhere = new RegExp(
 );
 
 /** Runs `body` on a test clock, with a runner for the plugin and a way to move the clock on. */
-const onTestClock = (
+const onTestClock = async (
   body: (clock: {
     readonly adjust: (duration: Duration.Input) => Promise<void>;
     readonly load: (dir: string) => Promise<Harness>;
@@ -105,22 +108,24 @@ const onTestClock = (
       effect: Effect.Effect<A, E, TestPlatformServices>
     ) => Promise<A>;
   }) => Promise<void>
-) =>
-  runScoped(
+) => {
+  await runScoped(
     Effect.gen(function* testClock() {
       yield* TestClock.setTime(
         yield* TestClock.withLive(Clock.currentTimeMillis)
       );
       const context = yield* Effect.context<TestPlatformServices>();
 
-      const run = <A, E>(effect: Effect.Effect<A, E, TestPlatformServices>) =>
-        Effect.runPromiseWith(context)(effect);
+      const run = async <A, E>(
+        effect: Effect.Effect<A, E, TestPlatformServices>
+      ) => await Effect.runPromiseWith(context)(effect);
 
-      const adjust = (duration: Duration.Input) =>
-        run(TestClock.adjust(duration));
+      const adjust = async (duration: Duration.Input) => {
+        await run(TestClock.adjust(duration));
+      };
 
-      yield* Effect.promise(() =>
-        body({
+      yield* Effect.promise(async () => {
+        await body({
           adjust,
           load: async (dir) => {
             const loaded = await harness(dir, undefined, run);
@@ -129,16 +134,17 @@ const onTestClock = (
             return loaded;
           },
           run,
-        })
-      );
+        });
+      });
     }).pipe(Effect.provide(TestClock.layer()))
   );
+};
 
 /** Yields to real I/O with a live timeout; Station timers still run on the test's clock. */
 const eventually = async (done: () => boolean | Promise<boolean>) => {
   const finished = await runPromise(
     Effect.gen(function* waitForStation() {
-      const check = Effect.promise(() => Promise.resolve(done()));
+      const check = Effect.promise(async () => await done());
 
       while (!(yield* check)) {
         yield* Effect.yieldNow;
@@ -157,8 +163,8 @@ const decide = async (h: Harness, agent: string, target: string) => {
   return event.effect;
 };
 
-test("a second server's activation stands by: hooks are inert, a tool and a command name the holder, and it takes over within 15 seconds once the holder goes", () =>
-  onTestClock(async ({ adjust, load, run }) => {
+test("a second server's activation stands by: hooks are inert, a tool and a command name the holder, and it takes over within 15 seconds once the holder goes", async () => {
+  await onTestClock(async ({ adjust, load, run }) => {
     await run(plantForeign);
 
     const h = await load(repo());
@@ -173,7 +179,7 @@ test("a second server's activation stands by: hooks are inert, a tool and a comm
     const review = present(h.commands.get("directorate-review"));
     await assert.rejects(
       run(
-        review.execute({
+        hostResult(review.execute.bind(review), {
           delivery: "queue",
           prompt: { text: "" },
           sessionID: Session.ID.make(h.S("lead")),
@@ -207,10 +213,11 @@ test("a second server's activation stands by: hooks are inert, a tool and a comm
       "deny",
       "the access hook runs once this server holds the lease"
     );
-  }));
+  });
+});
 
-test("a server that loses its lease stops every writer at once and stands by, naming the new holder", () =>
-  onTestClock(async ({ adjust, load, run }) => {
+test("a server that loses its lease stops every writer at once and stands by, naming the new holder", async () => {
+  await onTestClock(async ({ adjust, load, run }) => {
     expectWarnings(/this server lost its lease/u);
 
     const h = await load(repo());
@@ -222,8 +229,8 @@ test("a server that loses its lease stops every writer at once and stands by, na
 
     const seal = SealIdSchema.make(sealOf(sealed.content));
 
-    const holderOf = () =>
-      run(
+    const holderOf = async () =>
+      await run(
         useProcessClaims((claims) => claims.holderOf(reviewClaim(seal))).pipe(
           Effect.provide(writerCapabilities)
         )
@@ -241,10 +248,11 @@ test("a server that loses its lease stops every writer at once and stands by, na
 
     assert.equal(await holderOf(), undefined, "the review's writer stopped");
     await assert.rejects(h.call("directorate_ledger_list", {}), elsewhere);
-  }));
+  });
+});
 
-test("a server whose lease vanished stops every writer and stands by until its next check, then takes the lease again", () =>
-  onTestClock(async ({ adjust, load, run }) => {
+test("a server whose lease vanished stops every writer and stands by until its next check, then takes the lease again", async () => {
+  await onTestClock(async ({ adjust, load, run }) => {
     expectWarnings(/this server lost its lease/u);
 
     const h = await load(repo());
@@ -256,8 +264,8 @@ test("a server whose lease vanished stops every writer and stands by until its n
 
     const seal = SealIdSchema.make(sealOf(sealed.content));
 
-    const holderOf = () =>
-      run(
+    const holderOf = async () =>
+      await run(
         useProcessClaims((claims) => claims.holderOf(reviewClaim(seal))).pipe(
           Effect.provide(writerCapabilities)
         )
@@ -283,7 +291,8 @@ test("a server whose lease vanished stops every writer and stands by until its n
     await h.call("directorate_ledger_list", {});
     await h.call("directorate_diff", { seal });
     assert.ok(await holderOf(), "the writer runs here again");
-  }));
+  });
+});
 
 const decodeSeal = Schema.decodeUnknownSync(SealJson);
 
@@ -298,8 +307,8 @@ const childrenOf = Effect.fnUntraced(function* childrenOf(seal: string) {
   return record.children.map(({ call, status }) => ({ call, status }));
 });
 
-test("a dropped subscription resumes live delivery after 5 seconds without settling from the gap", () =>
-  onTestClock(async ({ adjust, load, run }) => {
+test("a dropped subscription resumes live delivery after 5 seconds without settling from the gap", async () => {
+  await onTestClock(async ({ adjust, load, run }) => {
     expectWarnings(/the host's event stream failed/u);
 
     const h = await load(repo());
@@ -345,11 +354,12 @@ test("a dropped subscription resumes live delivery after 5 seconds without settl
     assert.deepEqual(await run(childrenOf(seal)), [
       { call: "c1", status: "completed" },
     ]);
-  }));
+  });
+});
 
 /** Who holds `seal`'s review writer now, if anyone. */
-const reviewHolder = (seal: string) =>
-  runPromise(
+const reviewHolder = async (seal: string) =>
+  await runPromise(
     useProcessClaims((claims) =>
       claims.holderOf(reviewClaim(SealIdSchema.make(seal)))
     ).pipe(Effect.provide(writerCapabilities))
@@ -368,10 +378,10 @@ const openReview = async (h: Harness) => {
   return seal;
 };
 
-const overlap = (h: Harness) => {
+const overlap = async (h: Harness) => {
   const { commandsLayer, deny, dir, existing, ids, run } = h.built;
 
-  return harness(
+  return await harness(
     dir,
     ids,
     run,
@@ -417,31 +427,40 @@ test(
         ),
     };
 
-    const run: typeof runPromise = (effect, options) =>
-      runPromise(
+    const run: typeof runPromise = async (effect, options) =>
+      await runPromise(
         effect.pipe(Effect.provideService(FileSystem.FileSystem, witnessed)),
         options
       );
 
-    const h = yield* Effect.promise(() => harness(dir, undefined, run));
+    const h = yield* Effect.promise(
+      async () => await harness(dir, undefined, run)
+    );
 
-    const opened = yield* Effect.promise(() =>
-      h.call("directorate_seal", {
-        mode: "standard",
-        target: { kind: "local" },
-      })
+    const opened = yield* Effect.promise(
+      async () =>
+        await h.call("directorate_seal", {
+          mode: "standard",
+          target: { kind: "local" },
+        })
     );
 
     const seal = sealOf(opened.content);
     writes = 0;
 
     const diff = { regions: ["R1"], seal };
-    yield* Effect.promise(() => h.call("directorate_diff", diff));
+    yield* Effect.promise(async () => await h.call("directorate_diff", diff));
     assert.equal(writes, 1, "the first reader writes a receipt");
-    yield* Effect.promise(() => h.call("directorate_diff", diff));
+    yield* Effect.promise(async () => await h.call("directorate_diff", diff));
     assert.equal(writes, 1, "an identical reader receipt writes nothing");
-    yield* Effect.promise(() =>
-      h.call("directorate_diff", diff, "directorate_auditor", "another-reader")
+    yield* Effect.promise(
+      async () =>
+        await h.call(
+          "directorate_diff",
+          diff,
+          "directorate_auditor",
+          "another-reader"
+        )
     );
     assert.equal(writes, 2, "a different reader writes its own receipt");
 
@@ -452,19 +471,24 @@ test(
       seal,
     };
 
-    yield* Effect.promise(() => h.call("directorate_coverage", coverage));
+    yield* Effect.promise(
+      async () => await h.call("directorate_coverage", coverage)
+    );
     assert.equal(writes, 3, "the first disposition writes");
-    yield* Effect.promise(() => h.call("directorate_coverage", coverage));
+    yield* Effect.promise(
+      async () => await h.call("directorate_coverage", coverage)
+    );
     assert.equal(
       writes,
       3,
       "an identical coverage disposition and note writes nothing"
     );
-    yield* Effect.promise(() =>
-      h.call("directorate_coverage", {
-        ...coverage,
-        note: "Deferred to another review",
-      })
+    yield* Effect.promise(
+      async () =>
+        await h.call("directorate_coverage", {
+          ...coverage,
+          note: "Deferred to another review",
+        })
     );
     assert.equal(writes, 4, "a changed note writes");
 
@@ -477,13 +501,16 @@ test(
     ).id;
 
     const page = { regions: [wide], seal };
-    const first = yield* Effect.promise(() => h.call("directorate_diff", page));
+
+    const first = yield* Effect.promise(
+      async () => await h.call("directorate_diff", page)
+    );
 
     assert.match(first.content, /continues: /u);
     assert.equal(writes, 5, "the first partial page writes its offset");
 
-    const second = yield* Effect.promise(() =>
-      h.call("directorate_diff", page)
+    const second = yield* Effect.promise(
+      async () => await h.call("directorate_diff", page)
     );
 
     assert.match(second.content, /continued from body line/u);

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Struct, Schema } from "effect";
 
 import { Dispatch } from "#dispatch/run.ts";
 import { StreamedLeads } from "#ledger/leads.ts";
@@ -59,16 +59,16 @@ class Containment extends Schema.Class<
     refreshes: Count,
   })
 ) {
-  captured(capture: typeof Captured.Type) {
-    return Containment.make({ ...this, ...capture });
+  captured(this: Containment, capture: typeof Captured.Type) {
+    return Containment.make(Struct.assign(this, capture));
   }
 
-  withRegions(regions: readonly Region[]) {
-    return Containment.make({ ...this, regions });
+  withRegions(this: Containment, regions: readonly Region[]) {
+    return Containment.make(Struct.assign(this, { regions }));
   }
 
-  withDelta(delta: DeltaNode) {
-    return Containment.make({ ...this, delta });
+  withDelta(this: Containment, delta: DeltaNode) {
+    return Containment.make(Struct.assign(this, { delta }));
   }
 }
 
@@ -160,37 +160,38 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
     return Containment.make(this);
   }
 
-  withContainment(containment: Containment) {
-    return new Seal({ ...this, ...containment });
+  withContainment(this: Seal, containment: Containment) {
+    return new Seal(Struct.assign(this, containment));
   }
 
-  withWindow(window: Window) {
-    return new Seal({
-      ...this,
-      budgetMinutes: window.budgetMinutes,
-      createdAt: window.createdAt,
-      deadline: window.deadline,
-    });
+  withWindow(this: Seal, window: Window) {
+    return new Seal(
+      Struct.assign(this, {
+        budgetMinutes: window.budgetMinutes,
+        createdAt: window.createdAt,
+        deadline: window.deadline,
+      })
+    );
   }
 
-  withCustody(custody: Partial<typeof Custody.Type>) {
-    return new Seal({ ...this, ...custody });
+  withCustody(this: Seal, custody: Partial<typeof Custody.Type>) {
+    return new Seal({ ...Struct.assign({}, this), ...custody });
   }
 
-  withProtocol(protocol: Partial<typeof Protocol.Type>) {
-    return new Seal({ ...this, ...protocol });
+  withProtocol(this: Seal, protocol: Partial<typeof Protocol.Type>) {
+    return new Seal({ ...Struct.assign({}, this), ...protocol });
   }
 
-  withIntent(intent: typeof Intent.Type) {
-    return new Seal({ ...this, ...intent });
+  withIntent(this: Seal, intent: typeof Intent.Type) {
+    return new Seal(Struct.assign(this, intent));
   }
 
-  withLeads(leads: typeof StreamedLeads.Type) {
-    return new Seal({ ...this, ...leads });
+  withLeads(this: Seal, leads: typeof StreamedLeads.Type) {
+    return new Seal(Struct.assign(this, leads));
   }
 
-  withDispatches(children: readonly Dispatch[]) {
-    return new Seal({ ...this, children });
+  withDispatches(this: Seal, children: readonly Dispatch[]) {
+    return new Seal(Struct.assign(this, { children }));
   }
 }
 

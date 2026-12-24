@@ -2,7 +2,9 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import { Location } from "@opencode/schema/location";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
+  Struct,
   Clock,
   Context,
   Data,
@@ -69,7 +71,7 @@ const hostAt = Effect.fnUntraced(function* hostAt(directory: string) {
 
   return Host.of(
     // SAFETY: Station only reads Location; the unarmed observer may also read the marker.
-    Object.assign(Object.create(null) as Host["Service"], {
+    fromPartial<Host["Service"]>({
       location,
       session: { instructions: { entry: { list: () => Effect.succeed([]) } } },
     })
@@ -78,7 +80,7 @@ const hostAt = Effect.fnUntraced(function* hostAt(directory: string) {
 
 const stationEvent = (id: string) =>
   // SAFETY: the tap and the recording duties read only the id, type and session id.
-  Object.assign(Object.create(null) as HostEvent, {
+  fromPartial<HostEvent>({
     data: { sessionID: id },
     id,
     type: "session.idle",
@@ -87,16 +89,16 @@ const stationEvent = (id: string) =>
 test(
   "Station protocol: a held handler gates delivery of the next buffered event and a failure does not stop the tap",
   { timeout: 5000 },
-  () => {
+  async () => {
     expectWarnings(/station injected handler failure/u);
 
-    return runProtocol(
+    await runProtocol(
       Effect.gen(function* stationScenario() {
         const host = yield* hostAt(repo());
         const trace = protocolTrace();
         const context = yield* protocolContext(host, trace);
 
-        const services = yield* Layer.build(Station.layer).pipe(
+        const services = yield* Layer.build(Station.live).pipe(
           Effect.provideContext(context)
         );
 
@@ -168,8 +170,8 @@ const leaseRecord = Schema.decodeEffect(
 test(
   "Lease protocol: the link publishes a whole holding and only its last user vacates it",
   { timeout: 5000 },
-  () =>
-    runProtocol(
+  async () => {
+    await runProtocol(
       Effect.gen(function* leaseScenario() {
         const path = yield* Path;
 
@@ -215,7 +217,7 @@ test(
         const two = yield* Scope.fork(yield* Effect.scope);
         const files = lease.roots.map((root) => path.join(root, LEASE_FILE));
         const [first] = files;
-        assert.ok(first);
+        assert.ok(first !== undefined && first !== "");
 
         const a = yield* Effect.gen(function* cutAtLink() {
           const acquiring = yield* Scope.provide(lease.acquire, one).pipe(
@@ -269,14 +271,15 @@ test(
           );
         }
       })
-    )
+    );
+  }
 );
 
 test(
   "Observer protocol: same seal at a new phase, then follows a writer change",
   { timeout: 5000 },
-  () =>
-    runProtocol(
+  async () => {
+    await runProtocol(
       Effect.gen(function* observeHandover() {
         const directory = repo();
         const host = yield* hostAt(directory);
@@ -374,7 +377,9 @@ test(
           .mutate(seal.id, BackgroundWrite.make({}), ({ seal: current }) =>
             Effect.succeed({
               out: undefined,
-              seal: Seal.make({ ...current, description: "new writer" }),
+              seal: Seal.make(
+                Struct.assign(current, { description: "new writer" } as const)
+              ),
             })
           )
           .pipe(Effect.forkChild);
@@ -390,5 +395,6 @@ test(
           Context.get(b, Mailroom).epoch
         );
       })
-    )
+    );
+  }
 );

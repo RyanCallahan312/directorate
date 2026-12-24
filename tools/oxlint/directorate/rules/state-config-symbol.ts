@@ -3,14 +3,11 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Node } from "typescript/ast";
-import * as ast from "typescript/ast/is";
-import type { Project } from "typescript/sync";
+import type { Node } from "tsrs/ast";
+import * as ast from "tsrs/ast/is";
+import type { Project } from "tsrs/sync";
 
 import { withLintCompiler } from "./compiler.ts";
-
-const setupDeclaration =
-  /\/node_modules\/xstate\/dist\/declarations\/src\/setup\.d\.ts$/u;
 
 const sourceHash = (text: string) =>
   createHash("sha256").update(text, "utf16le").digest("hex");
@@ -30,12 +27,10 @@ const member = (node: Node) => {
     return node.name;
   }
 
-  if (
-    ast.isElementAccessExpression(node) &&
+  return ast.isElementAccessExpression(node) &&
     ast.isStringLiteral(node.argumentExpression)
-  ) {
-    return node.argumentExpression;
-  }
+    ? node.argumentExpression
+    : undefined;
 };
 
 const stateConfigSites = (
@@ -81,8 +76,10 @@ const stateConfigSites = (
 
           return name &&
             symbol?.declarations.some(({ path: declaration }) =>
-              setupDeclaration.test(declaration)
-            )
+              declaration.endsWith(
+                "/node_modules/xstate/dist/declarations/src/setup.d.ts"
+              )
+            ) === true
             ? [name.getStart(source)]
             : [];
         });
@@ -98,7 +95,7 @@ const stateConfigSites = (
     })
   );
 
-const nearestConfig = (filename: string) => {
+const nearestConfig = (filename: string): string | undefined => {
   for (let dir = path.dirname(filename); ; dir = path.dirname(dir)) {
     const config = path.join(dir, "tsconfig.json");
 
@@ -107,7 +104,7 @@ const nearestConfig = (filename: string) => {
     }
 
     if (path.dirname(dir) === dir) {
-      return;
+      return undefined;
     }
   }
 };
@@ -129,24 +126,27 @@ const oneShotCli =
   !languageServer &&
   !args.some((arg) => arg.startsWith("--fix"));
 
-export const standaloneStateConfigSites = (filename: string, text: string) => {
+export const standaloneStateConfigSites = (
+  filename: string,
+  text: string
+): readonly number[] | undefined => {
   // Oxlint does not supply the editor's unsaved dependency buffers to JS rules.
   if (
     languageServer ||
     !path.isAbsolute(filename) ||
-    !statSync(filename, { throwIfNoEntry: false })?.isFile()
+    !(statSync(filename, { throwIfNoEntry: false })?.isFile() === true)
   ) {
-    return;
+    return undefined;
   }
 
   if (readFileSync(filename, "utf-8") !== text) {
-    return;
+    return undefined;
   }
 
   const config = nearestConfig(filename);
 
-  if (!config) {
-    return;
+  if (!(config !== undefined && config !== "")) {
+    return undefined;
   }
 
   let sites = oneShotCli ? projects.get(config) : undefined;

@@ -62,7 +62,7 @@ export const seatsRaising = (seal: Seal, ledger: Ledger, roots: Roots) => {
     const root = roots.root.get(e);
     const seat = seatOf(e);
 
-    if (root && seat) {
+    if (root && seat !== undefined && seat !== "") {
       raised.set(root.id, (raised.get(root.id) ?? new Set()).add(seat));
     }
   }
@@ -76,7 +76,7 @@ const findingOrder = (a: Finding, b: Finding) =>
   a.e.anchor.line - b.e.anchor.line;
 
 const origin = (entry: Entry, recheckOf: string | undefined): string => {
-  if (!recheckOf) {
+  if (!(recheckOf !== undefined && recheckOf !== "")) {
     return "";
   }
 
@@ -127,18 +127,19 @@ const renderFinding = (
     `${indent}- **Consequence:** ${e.consequence}`,
   ];
 
-  if (e.fix) {
+  if (e.fix !== undefined && e.fix !== "") {
     out.push(`${indent}- **Fix:** ${e.fix}`);
   }
 
-  const ev = [...new Set([...(v?.evidence ?? []), ...e.evidence])].slice(0, 6);
+  const verdictEvidence = v?.evidence ?? [];
+  const ev = [...new Set([...verdictEvidence, ...e.evidence])].slice(0, 6);
 
   out.push(
     `${indent}- Evidence: ${ev.map((x) => `\`${x}\``).join(", ")} · raised by ${who(e.raisedBy)}, ${e.isOpen ? "routed past Compliance by its risk card" : `confirmed by ${v ? who(v.by) : "?"}`}${dupes.length ? ` · also raised by ${[...new Set(dupes.map((d) => who(d.raisedBy)))].join(", ")}` : ""}${higher.length ? ` · merged claims of higher severity (unverified): ${higher.map((d) => `${d.id} ${currentSeverity(d)}`).join(", ")}` : ""}`
   );
   const brief = e.brief?.trim();
 
-  if (brief) {
+  if (brief !== undefined && brief !== "") {
     out.push(
       `${indent}- **Technical brief:**`,
       "",
@@ -232,6 +233,12 @@ export const renderAdvisory = (
   const cap = ADVISORY_CAP[seal.mode];
   const omitted = advisory.length - shown.length;
 
+  const omittedItems = omitted
+    ? [
+        `_${omitted} more advisory ${omitted === 1 ? "note" : "notes"} beyond the ${seal.mode} cap of ${cap} ${omitted === 1 ? "stays" : "stay"} in the dossier (\`directorate_ledger_list\`)._`,
+      ]
+    : [];
+
   return [
     "",
     "### Advisory Notes",
@@ -239,11 +246,7 @@ export const renderAdvisory = (
     ...shown.flatMap((f, i) =>
       renderFinding(seal, who, roots, panel, `${advisoryLabel(i)}. `, f)
     ),
-    ...(omitted
-      ? [
-          `_${omitted} more advisory ${omitted === 1 ? "note" : "notes"} beyond the ${seal.mode} cap of ${cap} ${omitted === 1 ? "stays" : "stay"} in the dossier (\`directorate_ledger_list\`)._`,
-        ]
-      : []),
+    ...omittedItems,
   ];
 };
 
@@ -296,7 +299,10 @@ export const renderCandidates = (
     );
 
     for (const e of leads) {
-      const stale = e.staleReason ? `; ${e.staleReason}` : "";
+      const stale =
+        e.staleReason !== undefined && e.staleReason !== ""
+          ? `; ${e.staleReason}`
+          : "";
 
       const prior = e.carried
         ? `; ${e.carried.wasVerified ? "verified" : "unverified"} as ${e.carried.id} in \`${seal.recheckOf}\`, not re-checked`
@@ -334,14 +340,18 @@ export const renderSeats = (
     for (const seat of panel.seats) {
       const mine = ledger.entries.filter((e) => panel.seatOf(e) === seat.model);
 
-      const found = verified.filter(({ e }) =>
-        panel.raised.get(e.id)?.has(seat.model)
+      const found = verified.filter(
+        ({ e }) => panel.raised.get(e.id)?.has(seat.model) === true
       );
 
       const only = found.flatMap(({ e }) => {
         const label = displayed.get(e);
 
-        return label && panel.raised.get(e.id)?.size === 1 ? [label] : [];
+        return label !== undefined &&
+          label !== "" &&
+          panel.raised.get(e.id)?.size === 1
+          ? [label]
+          : [];
       });
 
       out.push(

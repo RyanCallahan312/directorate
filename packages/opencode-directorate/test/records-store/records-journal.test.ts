@@ -4,6 +4,7 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import {
+  Struct,
   Cause,
   DateTime,
   Deferred,
@@ -50,7 +51,7 @@ const fresh = Effect.gen(function* freshRecords() {
   const dir = yield* makeScratchDir("directorate-journal-");
   const state = join(dir, "state");
 
-  const layer = Records.layer.pipe(
+  const layer = Records.services.pipe(
     Layer.provideMerge(Layer.succeed(StateRoot, state))
   );
 
@@ -64,7 +65,7 @@ const fresh = Effect.gen(function* freshRecords() {
 /** A separate reader or writer on the same store, with its own filesystem. */
 const recordsWith = (files: FileSystem.FileSystem) =>
   recordFixture.pipe(
-    Effect.provide(Layer.fresh(Records.layer)),
+    Effect.provide(Layer.fresh(Records.services)),
     Effect.provideService(FileSystem.FileSystem, files)
   );
 
@@ -111,9 +112,9 @@ const sealTemplate = Schema.decodeUnknownSync(Seal)(storedSeal).withProtocol({
   reportedAt: undefined,
 });
 
-const g0 = Seal.make({ ...sealTemplate, gen: 0, id: ID });
-const g1 = Seal.make({ ...sealTemplate, gen: 1, id: ID });
-const g2 = Seal.make({ ...sealTemplate, gen: 2, id: ID });
+const g0 = Seal.make(Struct.assign(sealTemplate, { gen: 0, id: ID }));
+const g1 = Seal.make(Struct.assign(sealTemplate, { gen: 1, id: ID }));
+const g2 = Seal.make(Struct.assign(sealTemplate, { gen: 2, id: ID }));
 
 const ledgerFile = Effect.fnUntraced(function* ledgerFile(review: string) {
   const { join } = yield* Path.Path;
@@ -193,7 +194,7 @@ test(
   "invalid in-memory seals and ledgers defect before any stored document is replaced",
   scopedTest(function* rejectInvalidEncoding() {
     const { review, withRecords } = yield* fresh;
-    const seal = Seal.make({ ...g1 });
+    const seal = Seal.make(Struct.assign(g1, {}));
     const badLedger = Ledger.make({ entries: [], notes: [] });
 
     yield* withRecords(
@@ -433,7 +434,7 @@ test(
             "a report did not escape while the pair could not be recovered"
           );
         }).pipe(
-          Effect.provide(Layer.fresh(Records.layer)),
+          Effect.provide(Layer.fresh(Records.services)),
           Effect.provideService(
             FileSystem.FileSystem,
             yield* stoppingAt("seal.json")
@@ -707,7 +708,7 @@ test(
     const { review, withRecords } = yield* fresh;
     const { join } = yield* Path.Path;
     const embedded = SealIdSchema.make("directorate-20260101000000-fedcba");
-    const other = Seal.make({ ...g2, id: embedded });
+    const other = Seal.make(Struct.assign(g2, { id: embedded }));
     const text = Schema.encodeSync(SealJson)(other);
 
     yield* withRecords(
@@ -730,8 +731,8 @@ test(
           const expected = `Seal ${embedded} does not match directory ${ID}`;
           const loadError = yield* store.load(ID).pipe(Effect.flip);
           const openError = yield* store.open(ID).pipe(Effect.flip);
-          assert.ok(loadError instanceof RecordDamaged);
-          assert.ok(openError instanceof RecordDamaged);
+          assert.ok(Schema.is(RecordDamaged)(loadError));
+          assert.ok(Schema.is(RecordDamaged)(openError));
           assert.equal(loadError.id, ID);
           assert.equal(openError.id, ID);
           assert.equal(loadError.message, expected);
@@ -849,7 +850,7 @@ test(
                   return writer
                     .commit(ID, {
                       ledger: ledgerForGeneration(commits),
-                      seal: Seal.make({ ...g0, gen: commits }),
+                      seal: Seal.make(Struct.assign(g0, { gen: commits })),
                       out: undefined,
                     })
                     .pipe(Effect.orDie);
@@ -923,7 +924,7 @@ test(
                     yield* writer
                       .commit(ID, {
                         ledger: ledgerForGeneration(commits),
-                        seal: Seal.make({ ...g0, gen: commits }),
+                        seal: Seal.make(Struct.assign(g0, { gen: commits })),
                         out: undefined,
                       })
                       .pipe(Effect.orDie);
@@ -940,7 +941,7 @@ test(
           "[assert:mixed-generation-pair-refused] open refuses a mixed-generation pair after retry exhaustion"
         );
         assert.ok(
-          outcome.failure instanceof RecordChanged,
+          Schema.is(RecordChanged)(outcome.failure),
           "open fails with RecordChanged on retry exhaustion"
         );
         assert.equal(outcome.failure.id, ID);

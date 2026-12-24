@@ -3,8 +3,8 @@ import path from "node:path";
 
 import { Predicate } from "effect";
 import type { Schema } from "effect";
-import { SyntaxKind } from "typescript/ast";
-import type { Node } from "typescript/ast";
+import { SyntaxKind } from "tsrs/ast";
+import type { Node } from "tsrs/ast";
 import {
   isCallExpression,
   isExportDeclaration,
@@ -15,8 +15,8 @@ import {
   isNamedImports,
   isQualifiedName,
   isStringLiteralLikeNode,
-} from "typescript/ast/is";
-import type { Project } from "typescript/async";
+} from "tsrs/ast/is";
+import type { Project } from "tsrs/async";
 
 import { semanticFiles } from "./arbitraries/project-sources.ts";
 import { unalias } from "./resolved-types.ts";
@@ -44,12 +44,10 @@ const moduleUse = (node: Node) => {
     return { target: node.argument.literal, kind: "type" } as const;
   }
 
-  if (
-    isCallExpression(node) &&
+  return isCallExpression(node) &&
     node.expression.kind === SyntaxKind.ImportKeyword
-  ) {
-    return { target: node.arguments[0], kind: "lazy" } as const;
-  }
+    ? ({ target: node.arguments[0], kind: "lazy" } as const)
+    : undefined;
 };
 
 interface Edge {
@@ -65,16 +63,16 @@ export const resolvedEdges = async (project: Project, sourceRoot: string) => {
 
   const edges = await Promise.all(
     files.flatMap(({ nodes, source }) =>
-      nodes.flatMap((node) => {
+      nodes.map(async (node): Promise<Edge | undefined> => {
         const use = moduleUse(node);
 
         if (!use?.target || !isStringLiteralLikeNode(use.target)) {
-          return [];
+          return undefined;
         }
 
         const specifier = use.target.text;
 
-        return program
+        return await program
           .getResolvedModuleFromModuleSpecifier(use.target, source.fileName)
           .then((resolution): Edge | undefined => {
             if (resolution === undefined) {
@@ -83,7 +81,7 @@ export const resolvedEdges = async (project: Project, sourceRoot: string) => {
                 `Cannot resolve ${specifier} in ${source.fileName}`
               );
 
-              return;
+              return undefined;
             }
 
             const to = path.relative(sourceRoot, resolution.resolvedFileName);
@@ -111,15 +109,17 @@ const importedNames = (node: Node): readonly string[] | undefined => {
     const bindings = clause?.namedBindings;
 
     if (bindings && !isNamedImports(bindings)) {
-      return;
+      return undefined;
     }
 
-    return [
-      ...(clause?.name ? ["default"] : []),
-      ...(bindings?.elements.map(
+    const clauseItems = clause?.name ? ["default"] : [];
+
+    const bindingsItems =
+      bindings?.elements.map(
         (element) => (element.propertyName ?? element.name).text
-      ) ?? []),
-    ];
+      ) ?? [];
+
+    return [...clauseItems, ...bindingsItems];
   }
 
   if (
@@ -141,6 +141,8 @@ const importedNames = (node: Node): readonly string[] | undefined => {
 
     return [name.text];
   }
+
+  return undefined;
 };
 
 const exportTargets = (entry: Schema.Json): string[] => {
@@ -340,7 +342,7 @@ export const boundaryViolations = (edges: readonly Edge[]) =>
 
       if (
         to.startsWith("platform/") &&
-        !owner &&
+        !(owner !== undefined && owner !== "") &&
         !sharedLeaves.has(to) &&
         to !== platformEntry
       ) {
@@ -405,7 +407,7 @@ const stronglyConnected = (graph: Graph) => {
 
       while (stack.length > 0) {
         const member = stack.pop();
-        assert.ok(member);
+        assert.ok(member !== undefined && member !== "");
         component.push(member);
         active.delete(member);
 
@@ -438,9 +440,11 @@ const shortestCycle = (graph: Graph, component: readonly string[]) => {
 
     for (const route of queue) {
       const last = route.at(-1);
-      assert.ok(last);
+      assert.ok(last !== undefined && last !== "");
 
-      for (const next of [...(graph.get(last) ?? [])].toSorted()) {
+      const edges = graph.get(last) ?? [];
+
+      for (const next of [...edges].toSorted()) {
         if (next === start) {
           return [...route, start];
         }

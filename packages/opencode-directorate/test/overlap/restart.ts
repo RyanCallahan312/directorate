@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import { Schema } from "effect";
+
 import { archiveEntries } from "../wire/archive.ts";
 import { fixture } from "../wire/cases.ts";
 import { report } from "../wire/pair.ts";
@@ -9,10 +11,10 @@ import type { PairChange } from "../wire/protocol.ts";
 import { withRestartedWireRevisions } from "../wire/revisions.ts";
 import { withWorkerRoot } from "./worker.ts";
 
-const { join } = nodePath;
+const join = nodePath.join.bind(nodePath);
 
-export const verifyUpgradeRestart = () =>
-  withWorkerRoot((root) => {
+export const verifyUpgradeRestart = async () => {
+  await withWorkerRoot(async (root) => {
     // A filed review with no external session artifacts can export completely
     // from its stored review directory alone.
     const {
@@ -22,7 +24,21 @@ export const verifyUpgradeRestart = () =>
       recovery: _recovery,
       regions: _regions,
       ...filed
-    } = JSON.parse(fixture("seal.json"));
+    } = Schema.decodeSync(
+      Schema.fromJsonString(
+        Schema.StructWithRest(
+          Schema.Struct({
+            id: Schema.String,
+            children: Schema.Unknown,
+            ownerSession: Schema.Unknown,
+            previousOwnerSessions: Schema.Unknown,
+            recovery: Schema.Unknown,
+            regions: Schema.Unknown,
+          }),
+          [Schema.Record(Schema.String, Schema.Json)]
+        )
+      )
+    )(fixture("seal.json"));
 
     const seal = JSON.stringify({ ...filed, children: [], regions: [] });
     const ledger = fixture("ledger.json");
@@ -36,11 +52,18 @@ export const verifyUpgradeRestart = () =>
       stop: "none",
     };
 
-    return withRestartedWireRevisions(
+    await withRestartedWireRevisions(
       AbortSignal.timeout(55_000),
       async (released) => {
         const [write] = await released({ op: "pair-write", pairs: [pair] });
-        assert.ok(write?.seal && write.ledger);
+        assert.ok(
+          write?.seal !== undefined &&
+            write.seal !== null &&
+            write.seal !== "" &&
+            write.ledger !== undefined &&
+            write.ledger !== null &&
+            write.ledger !== ""
+        );
         assert.equal(write.rejected, false);
         assert.equal(write.journal, null);
 
@@ -96,14 +119,23 @@ export const verifyUpgradeRestart = () =>
         assert.equal(entries.get("seal/snapshot.g2/"), "");
 
         const manifestText = entries.get("manifest.json");
-        assert.ok(manifestText);
+        assert.ok(manifestText !== undefined && manifestText !== "");
 
         const {
           missingArtifacts,
           reported,
           runsWithoutSession,
           seal: id,
-        } = JSON.parse(manifestText);
+        } = Schema.decodeSync(
+          Schema.fromJsonString(
+            Schema.Struct({
+              missingArtifacts: Schema.Json,
+              reported: Schema.Json,
+              runsWithoutSession: Schema.Json,
+              seal: Schema.String,
+            })
+          )
+        )(manifestText);
 
         assert.deepEqual(
           { id, missingArtifacts, reported, runsWithoutSession },
@@ -117,3 +149,4 @@ export const verifyUpgradeRestart = () =>
       }
     );
   });
+};

@@ -2,6 +2,11 @@ import { spawnSync } from "node:child_process";
 
 for (const [script, ...args] of [
   ["check-links"],
+  [
+    "check-links",
+    ".agents/skills/testing/SKILL.md",
+    ".agents/skills/testing/references/effect-native-and-concurrency.md",
+  ],
   ["verify-apis"],
   ["typecheck-examples", "--test"],
 ]) {
@@ -24,7 +29,7 @@ for (const [script, ...args] of [
 
   if (result.status !== 0 || result.stderr) {
     console.error(`Effect skill: ${script} failed or emitted a diagnostic.`);
-    process.exitCode = result.status || 1;
+    process.exitCode = result.status ?? 1;
     break;
   }
 }

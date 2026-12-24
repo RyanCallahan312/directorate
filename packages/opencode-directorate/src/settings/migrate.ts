@@ -5,6 +5,10 @@ import { isLegacyMode, migratedMode } from "#review/request.ts";
 
 type JsonRecord = typeof JsonObjectSchema.Type;
 
+const encodeMigratedSettings = Schema.encodeSync(
+  Schema.fromJsonString(JsonObjectSchema)
+);
+
 const asRecord = Schema.decodeUnknownOption(JsonObjectSchema);
 
 const migratedBudgets = (budgets: JsonRecord): JsonRecord => {
@@ -18,10 +22,15 @@ const migratedBudgets = (budgets: JsonRecord): JsonRecord => {
   const standard = current["standard"] ?? legacyStandard ?? codeQuality;
   const deepAudit = current["deep-audit"] ?? full;
 
+  const standardFields = standard === undefined ? {} : { standard };
+
+  const deepAuditFields =
+    deepAudit === undefined ? {} : { "deep-audit": deepAudit };
+
   return {
     ...current,
-    ...(standard !== undefined && { standard }),
-    ...(deepAudit !== undefined && { "deep-audit": deepAudit }),
+    ...standardFields,
+    ...deepAuditFields,
   };
 };
 
@@ -57,5 +66,5 @@ export const migrateSettingsJson = (
 export const migrateSettingsText = (text: string) =>
   parseJsonObject(text).pipe(
     Option.flatMap(migrateSettingsJson),
-    Option.map((value) => JSON.stringify(value))
+    Option.map(encodeMigratedSettings)
   );

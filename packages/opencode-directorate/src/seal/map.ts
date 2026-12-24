@@ -1,4 +1,5 @@
 import {
+  Struct,
   Cache,
   Config,
   Context,
@@ -66,8 +67,10 @@ export class MapCluster extends Schema.Class<
     return isDistilledSource(this.source);
   }
 
-  distilled(summary: string) {
-    return new MapCluster({ ...this, source: "distilled", summary });
+  distilled(this: MapCluster, summary: string) {
+    return new MapCluster(
+      Struct.assign(this, { source: "distilled", summary } as const)
+    );
   }
 }
 
@@ -127,8 +130,8 @@ export class ChangeMap extends Schema.Class<
     return this.clusters.find((c) => c.id.toLowerCase() === id.toLowerCase());
   }
 
-  withClusters(clusters: readonly MapCluster[]) {
-    return ChangeMap.make({ ...this, clusters });
+  withClusters(this: ChangeMap, clusters: readonly MapCluster[]) {
+    return ChangeMap.make(Struct.assign(this, { clusters }));
   }
 }
 
@@ -377,7 +380,7 @@ const OVERVIEW_EDGES = 20;
 const OVERVIEW_FILES = 30;
 
 const fileLine = (f: MapFile) =>
-  `- ${f.path} · ${f.status} +${f.added} −${f.removed} · ${f.regions} region${f.regions === 1 ? "" : "s"} · risk ${f.risk}${f.surfaces.length ? ` · ${f.surfaces.join(", ")}` : ""}${f.publicApi ? " · public API" : ""}${f.callers.length ? ` · called from ${listed(f.callers)}` : ""}${f.excluded ? ` · withheld: ${f.excluded}` : ""}`;
+  `- ${f.path} · ${f.status} +${f.added} −${f.removed} · ${f.regions} region${f.regions === 1 ? "" : "s"} · risk ${f.risk}${f.surfaces.length ? ` · ${f.surfaces.join(", ")}` : ""}${f.publicApi ? " · public API" : ""}${f.callers.length ? ` · called from ${listed(f.callers)}` : ""}${f.excluded !== undefined && f.excluded !== "" ? ` · withheld: ${f.excluded}` : ""}`;
 
 const clusterLine = (c: MapCluster) =>
   `- ${c.id} ${c.name} · ${c.files.length} file${c.files.length === 1 ? "" : "s"}, ${c.lines} lines · risk ${c.risk}${c.isDistilled ? "" : " · mechanical"}\n  ${c.summary.replaceAll("\n", "\n  ")}`;
@@ -483,7 +486,9 @@ class MapKey implements Equal.Equal {
   }
 
   [Equal.symbol](that: Equal.Equal): boolean {
-    return that instanceof MapKey && that.node === this.node;
+    return (
+      Schema.is(Schema.instanceOf(MapKey))(that) && that.node === this.node
+    );
   }
 
   [Hash.symbol](): number {
@@ -539,5 +544,6 @@ export class ChangeMaps extends Context.Service<
   ChangeMaps,
   Effect.Success<typeof makeChangeMaps>
 >()("directorate/ChangeMaps") {
-  static readonly layer = Layer.effect(ChangeMaps, makeChangeMaps);
+  static readonly make = makeChangeMaps;
+  static readonly layer = Layer.effect(this, this.make);
 }

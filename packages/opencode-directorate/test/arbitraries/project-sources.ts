@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import type { Node, SourceFile } from "typescript/ast";
-import type { Project } from "typescript/async";
+import type { Node, SourceFile } from "tsrs/ast";
+import type { Project } from "tsrs/async";
 
 const walk = function* walk(node: Node): Generator<Node> {
   yield node;
@@ -44,7 +44,7 @@ export const semanticFiles = async (
     return !file.startsWith("../") && /\.(?:[cm]?ts|tsx)$/u.test(file);
   });
 
-  return Promise.all(
+  return await Promise.all(
     names.map(async (name) => {
       const source = await project.program.getSourceFile(name);
       assert.ok(source, `No TypeScript source for ${name}`);

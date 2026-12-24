@@ -10,7 +10,6 @@ import {
   Scope,
   Stream,
 } from "effect";
-import type { Context } from "effect";
 import type { AnyActorLogic } from "xstate";
 
 import { ClaimResultSchema } from "#platform/claims.ts";
@@ -94,9 +93,9 @@ const watchPublishedWriter = Effect.fnUntraced(function* watchPublishedWriter<
 const pumpBindings = <TLogic extends AnyActorLogic, K, HE, HR>(
   handle: PumpHandle<TLogic, K, HE>,
   runtime: ActivationRuntime,
-  services: Context.Context<Exclude<HR, Scope.Scope>>,
+  provide: ReturnType<typeof Effect.provideContext<Exclude<HR, Scope.Scope>>>,
   spec: FamilySpec<TLogic, K, HE, HR>
-) => ({ handle, idle: spec.idle, liveActor, runtime, services, spec }) as const;
+) => ({ handle, idle: spec.idle, liveActor, runtime, provide, spec }) as const;
 
 export type PumpBindings<TLogic extends AnyActorLogic, K, HE, HR> = ReturnType<
   typeof pumpBindings<TLogic, K, HE, HR>
@@ -151,17 +150,14 @@ const takeClaim = <TLogic extends AnyActorLogic, K, HE, HR>(
 const hydrateWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
   bindings: PumpBindings<TLogic, K, HE, HR>
 ) => {
-  const { handle, runtime, services, spec } = bindings;
+  const { handle, runtime, provide, spec } = bindings;
   const { claim } = handle;
   const { claims, deadLetterCount, epoch, refusing } = runtime;
 
   return Effect.gen(function* hydrate() {
     const actor = yield* spec
       .hydrate(handle.key)
-      .pipe(
-        Effect.provideService(Scope.Scope, handle.resource),
-        Effect.provideContext(services)
-      );
+      .pipe(Effect.provideService(Scope.Scope, handle.resource), provide);
 
     const kept = yield* claims.holderOf(claim);
 
@@ -233,10 +229,10 @@ const stopWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
 export const bindPumpDesk = <TLogic extends AnyActorLogic, K, HE, HR>(
   handle: PumpHandle<TLogic, K, HE>,
   runtime: ActivationRuntime,
-  services: Context.Context<Exclude<HR, Scope.Scope>>,
+  provide: ReturnType<typeof Effect.provideContext<Exclude<HR, Scope.Scope>>>,
   spec: FamilySpec<TLogic, K, HE, HR>
 ) => {
-  const bindings = pumpBindings(handle, runtime, services, spec);
+  const bindings = pumpBindings(handle, runtime, provide, spec);
 
   return {
     answer: (id: RequestId) => awaitAnswer(bindings, id),

@@ -7,7 +7,10 @@ import assert from "node:assert/strict";
 import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
 import type { SessionContext } from "@opencode/plugin/effect/session";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
+  Predicate,
+  Struct,
   ConfigProvider,
   DateTime,
   Deferred,
@@ -66,7 +69,7 @@ type Hook = (event: SessionContext) => Effect.Effect<void>;
  * The prefix hook over a live bureau whose settings reads take turns from `reads`: each read takes the next one, after
  * `gate` (if given) lets it go. Every layer gets this file's own isolated environment.
  */
-const prefixed = <A, E>(
+const prefixed = async <A, E>(
   reads: Queue.Queue<Effect.Effect<Read>>,
   body: (env: {
     readonly push: () => Effect.Effect<string[]>;
@@ -81,7 +84,7 @@ const prefixed = <A, E>(
   const hooks = new Map<string, Hook>();
 
   // SAFETY: the prefix reaches only the session records, instruction entries, and hook registration below.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     location: { directory: root },
     session: {
       get: ({ sessionID }: { sessionID: string }) =>
@@ -108,16 +111,16 @@ const prefixed = <A, E>(
 
   const store = SettingsStore.of({
     // SAFETY: the prefix only loads settings.
-    ...(Object.create(null) as SettingsStore["Service"]),
+    ...fromPartial<SettingsStore["Service"]>({}),
     load: () =>
       Queue.take(reads).pipe(
         Effect.flatten,
         Effect.filterOrFail(
-          (read): read is Settings => !(read instanceof Error),
+          (read): read is Settings => !Predicate.isError(read),
           (read) =>
             settingsUnavailable(
               "Cannot read",
-              read instanceof Error ? read : new Error("unreadable")
+              Predicate.isError(read) ? read : new Error("unreadable")
             )
         ),
         Effect.map((settings) => ({
@@ -142,7 +145,7 @@ const prefixed = <A, E>(
     )
   );
 
-  return runPromise(
+  return await runPromise(
     Effect.gen(function* prefix() {
       yield* sessionPrefix();
       const records = yield* recordFixture;
@@ -177,10 +180,10 @@ const prefixed = <A, E>(
 
       /** One model request's prefix: what the hook pushes onto its system prompt. */
       const push = Effect.fnUntraced(function* pushed() {
-        const system: { text: string; type: string }[] = [];
+        const system: { text: string; type: "text" }[] = [];
 
         // SAFETY: the hook reads only the agent, the session, the system prompt it appends to, and the tools.
-        const event = Object.assign(Object.create(null) as SessionContext, {
+        const event = fromPartial<SessionContext>({
           agent: Liaison.id,
           sessionID: LEAD,
           system,
@@ -322,7 +325,7 @@ test("a busy Review serves its frozen settings directly, then filing restores th
             Effect.as({
               out: undefined,
               report: "# Directive",
-              seal: Seal.make({ ...review.seal, reportedAt: T0 }),
+              seal: Seal.make(Struct.assign(review.seal, { reportedAt: T0 })),
             })
           )
         )
@@ -330,11 +333,10 @@ test("a busy Review serves its frozen settings directly, then filing restores th
 
       yield* Deferred.await(entered);
 
-      const [first, second, remaining] = yield* Effect.all([
-        push(),
-        push(),
-        Queue.size(reads),
-      ]).pipe(Effect.ensuring(Deferred.succeed(release, true)));
+      const [first, second, remaining] = yield* Effect.all(
+        [push(), push(), Queue.size(reads)],
+        { concurrency: 1 }
+      ).pipe(Effect.ensuring(Deferred.succeed(release, true)));
 
       yield* Fiber.join(command);
       assert.deepEqual(first, ["[directorate settings] mode deep-audit"]);
@@ -379,7 +381,7 @@ test("filing cancels a load in flight and discards the frozen line: nothing is f
         Effect.succeed({
           out: undefined,
           report: "# Directive",
-          seal: Seal.make({ ...review.seal, reportedAt: T0 }),
+          seal: Seal.make(Struct.assign(review.seal, { reportedAt: T0 })),
         })
       );
 

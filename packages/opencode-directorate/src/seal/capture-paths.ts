@@ -57,7 +57,7 @@ const captureFile = Effect.fnUntraced(function* captureFile(
   const status = changed.has(path) ? "modified" : "unchanged";
   const excluded = exclusionReason(path);
 
-  if (excluded) {
+  if (excluded !== undefined && excluded !== "") {
     return (yield* wt.present(repo, path))
       ? withoutRegions(path, status, excluded)
       : withoutRegions(path, "deleted");
@@ -103,9 +103,11 @@ const captureWorktree = Effect.fnUntraced(function* captureWorktree(
   const git = yield* GitCommands;
   const wt = yield* Worktree;
 
+  const scopeItems = scope ?? [];
+
   const [tracked, extra] = yield* Effect.all(
     [
-      git.run(repo, ["ls-files", "-z", "--", ...(scope ?? [])]),
+      git.run(repo, ["ls-files", "-z", "--", ...scopeItems]),
       target.untracked
         ? (yield* GitListing).untracked(repo, scope)
         : Effect.succeed([]),
@@ -129,13 +131,15 @@ const captureRevision = Effect.fnUntraced(function* captureRevision(
 ) {
   const git = yield* GitCommands;
 
+  const sealItems = seal.target.scope ?? [];
+
   const listing = yield* git.run(seal.repo, [
     "ls-tree",
     "-r",
     "-z",
     seal.headSha,
     "--",
-    ...(seal.target.scope ?? []),
+    ...sealItems,
   ]);
 
   const { files } = seal.target;
@@ -158,7 +162,7 @@ const captureRevision = Effect.fnUntraced(function* captureRevision(
     Effect.fnUntraced(function* revisionFile({ path, submodule }) {
       const excluded = exclusionReason(path);
 
-      if (excluded || submodule) {
+      if ((excluded !== undefined && excluded !== "") || submodule) {
         return withoutRegions(path, "unchanged", excluded ?? "submodule");
       }
 

@@ -120,7 +120,13 @@ const withheldOrigins = Effect.fnUntraced(function* withheldOrigins(
     const from = fields[i + 1];
     const to = fields[i + 2];
 
-    if (from && to && exclusionReason(from)) {
+    if (
+      from !== undefined &&
+      from !== "" &&
+      to !== undefined &&
+      to !== "" &&
+      Boolean(exclusionReason(from))
+    ) {
       origins.set(to, from);
     }
   }
@@ -135,27 +141,24 @@ const readTrackedPatch = Effect.fnUntraced(function* readTrackedPatch(
   const { target } = seal;
   const { files } = target;
 
-  const args = [
-    ...RAW_DIFF,
-    ...(target.fromSeal ? ["--no-renames"] : []),
-    ...patchEnds(seal),
-    "--",
-  ];
+  const targetItems = target.fromSeal ? ["--no-renames"] : [];
+  const args = [...RAW_DIFF, ...targetItems, ...patchEnds(seal), "--"];
 
   const paths = files.paths ?? [];
 
   // Why: exclude before Git generates the patch, retaining rename detection inside the selection.
-  const raw = files.exclude?.length
-    ? yield* git.runWithEnv(
-        seal.repo,
-        [
-          ...args,
-          ...paths.map((p) => `:(literal)${p}`),
-          ...files.exclude.map((p) => `:(exclude,literal)${p}`),
-        ],
-        { GIT_LITERAL_PATHSPECS: "0" }
-      )
-    : yield* git.run(seal.repo, [...args, ...paths]);
+  const raw =
+    files.exclude !== undefined && files.exclude.length > 0
+      ? yield* git.runWithEnv(
+          seal.repo,
+          [
+            ...args,
+            ...paths.map((p) => `:(literal)${p}`),
+            ...files.exclude.map((p) => `:(exclude,literal)${p}`),
+          ],
+          { GIT_LITERAL_PATHSPECS: "0" }
+        )
+      : yield* git.run(seal.repo, [...args, ...paths]);
 
   return yield* decodeRawDiff(raw).pipe(
     Effect.map((pieces) => pieces.filter((p) => files.includes(p.path))),
@@ -244,7 +247,7 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
     Effect.fnUntraced(function* rediff({ path, removed }) {
       const indexed = target.fromIndex ? baseSigs?.[path] : undefined;
 
-      return indexed
+      return indexed !== undefined && indexed !== ""
         ? yield* baselinePiece(seal, path, indexed, sigs?.[path])
         : yield* unwatchedPiece(seal.repo, path, seal.baseSha, removed);
     }),
@@ -269,7 +272,7 @@ const captureDiff = Effect.fn("Directorate.captureDiff")(function* captureDiff(
         withheldOrigin(baseSigs?.[piece.path]) ??
         withheldOrigin(sigs?.[piece.path]);
 
-      if (oldPath) {
+      if (oldPath !== undefined && oldPath !== "") {
         return { ...piece, oldPath };
       }
 
@@ -301,7 +304,7 @@ const signAndSnapshot = (
     Effect.fnUntraced(function* signed(path) {
       const { entry, sig } = yield* wt.signature(seal.repo, path, gone);
 
-      if (entry?.buf !== undefined && !exclusionReason(path)) {
+      if (entry?.buf !== undefined && exclusionReason(path) === undefined) {
         yield* store.writeSnapshot(seal, path, entry.buf);
       }
 
@@ -355,7 +358,9 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
   yield* Effect.forEach(
     files.filter(
       (f) =>
-        (f.oldPath && exclusionReason(f.oldPath)) ||
+        (f.oldPath !== undefined &&
+          f.oldPath !== "" &&
+          (exclusionReason(f.oldPath) ?? "") !== "") ||
         isWithheldSignature(baseSigs?.[f.path])
     ),
     (f) => store.dropSnapshot(seal, f.path),
@@ -363,14 +368,16 @@ export const capture = Effect.fn("Directorate.capture")(function* capture(
   );
   yield* store.writeDiff(seal, text);
 
+  const sealItems = seal.target.wholeFiles
+    ? files.filter((f) => f.isDeleted).map((f) => f.path)
+    : [];
+
   const deleted = [
     ...new Set([
       ...Object.entries(sigs ?? {})
         .filter(([, sig]) => isDeletedSignature(sig))
         .map(([f]) => f),
-      ...(seal.target.wholeFiles
-        ? files.filter((f) => f.isDeleted).map((f) => f.path)
-        : []),
+      ...sealItems,
     ]),
   ].toSorted();
 
@@ -432,7 +439,7 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
     seal: Seal,
     cur: Pick<Current, "baseSha" | "headSha" | "unfetched">
   ) {
-    if (cur.unfetched) {
+    if (cur.unfetched !== undefined && cur.unfetched !== "") {
       return Changes.make({
         baseMoved: false,
         files: [],

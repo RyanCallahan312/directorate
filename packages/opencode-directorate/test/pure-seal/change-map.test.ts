@@ -3,6 +3,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import type { Plugin } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
   ConfigProvider,
   Context,
@@ -467,7 +468,7 @@ const generatingHost = Effect.fnUntraced(function* generatingHost(
   });
 
   // SAFETY: the generation port reads only experimental.generate.text from its host.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     experimental: { generate: { text } },
   });
 
@@ -539,7 +540,7 @@ test(
   "a generation that fails yields nothing, and a blank one keeps the cluster's mechanical summary",
   scopedTest(function* failsOrBlank() {
     // SAFETY: the generation port reads only experimental.generate.text from its host.
-    const failing = Object.assign(Object.create(null) as Plugin.Context, {
+    const failing = fromPartial<Plugin.Context>({
       experimental: {
         generate: { text: () => Effect.fail("down") },
       },
@@ -577,7 +578,7 @@ const answeringHost = Effect.fnUntraced(function* answeringHost() {
     );
 
   // SAFETY: the generation port reads only experimental.generate.text from its host.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     experimental: { generate: { text } },
   });
 
@@ -751,7 +752,7 @@ test(
     );
 
     // SAFETY: a host without the experimental surface, as older hosts and the test doubles are.
-    const bare = yield* changeMaps(Object.create(null) as Plugin.Context);
+    const bare = yield* changeMaps(fromPartial<Plugin.Context>({}));
     const unsupported = yield* bare.maps.of(largeSeal());
 
     assert.equal(unsupported.distilledClusters, 0);
@@ -770,7 +771,10 @@ test(
 
     const isKept = (s: Seal) => maps.cached(s).pipe(Effect.map(Option.isSome));
 
-    yield* Effect.forEach(seals, (s) => maps.of(s), { discard: true });
+    yield* Effect.forEach(seals, (s) => maps.of(s), {
+      concurrency: 1,
+      discard: true,
+    });
 
     const kept = yield* Effect.forEach(seals, isKept, { concurrency: 1 });
 

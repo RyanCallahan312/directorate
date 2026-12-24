@@ -52,7 +52,7 @@ test("[case:prep-fork-plugin] a seeding host runs each fresh Auditor in a seeded
     await present(h.hooks["tool.execute.before"])(event);
 
     const input = present(event.input);
-    const session = input["sessionID"];
+    const session = input.sessionID;
 
     const history = h.synthetics
       .filter((s) => s.sessionID === session)
@@ -60,7 +60,7 @@ test("[case:prep-fork-plugin] a seeding host runs each fresh Auditor in a seeded
 
     return {
       history,
-      seen: [...history, String(input["prompt"])].join("\n"),
+      seen: [...history, String(input.prompt)].join("\n"),
       session,
     };
   };
@@ -106,8 +106,8 @@ test("[case:prep-fork-plugin] a seeding host runs each fresh Auditor in a seeded
     "[assert:brief-once] every worker sees the brief exactly once across its history and assignment, and no peer entry"
   );
 
-  const report = () =>
-    h
+  const report = async () =>
+    await h
       .call("directorate_report", { seal })
       .then((reply) => reply.content)
       .catch(String);

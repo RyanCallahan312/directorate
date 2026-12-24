@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import type {
-  CallExpression,
-  Expression,
-  Node,
-  SourceFile,
-} from "typescript/ast";
+import type { CallExpression, Expression, Node, SourceFile } from "tsrs/ast";
 import {
   isArrowFunction,
   isBlock,
@@ -25,13 +20,9 @@ import {
   isTemplateExpression,
   isVariableDeclaration,
   isVariableDeclarationList,
-} from "typescript/ast/is";
-import { SignatureKind, SymbolFlags } from "typescript/async";
-import type {
-  Project,
-  Signature,
-  Symbol as CompilerSymbol,
-} from "typescript/async";
+} from "tsrs/ast/is";
+import { SignatureKind, SymbolFlags } from "tsrs/async";
+import type { Project, Signature, Symbol as CompilerSymbol } from "tsrs/async";
 
 import { withTypeScriptProject } from "../typescript-project.ts";
 import { locationOf } from "./project-sources.ts";
@@ -143,15 +134,15 @@ const resolveBoundarySymbols = async (
 
   const [codec, context] = await Promise.all([
     importedModule(schemaImport, "effect/Schema")
-      .then((module) =>
+      .then(async (module) =>
         schemaImport === findImport("effect")
-          ? exported(module, "Schema")
+          ? await exported(module, "Schema")
           : module
       )
-      .then((schema) => exported(schema, "fromJsonString")),
+      .then(async (schema) => await exported(schema, "fromJsonString")),
     importedModule(hostImport, "@opencode/plugin/effect")
-      .then((module) => exported(module, "Plugin"))
-      .then((plugin) => exported(plugin, "Context")),
+      .then(async (module) => await exported(module, "Plugin"))
+      .then(async (plugin) => await exported(plugin, "Context")),
   ]);
 
   const storage = await checker.getPropertyOfType(
@@ -186,7 +177,7 @@ const boundarySymbols = async (
   const cached = probesByProject.get(project);
 
   if (cached !== undefined) {
-    return cached;
+    return await cached;
   }
 
   const pending = resolveBoundarySymbols(project, files);
@@ -228,7 +219,7 @@ const storageKey = async ({ checker }: Project, key: Expression) => {
     const spans = key.templateSpans.map(({ literal }, index) => {
       const part = parts[index];
 
-      return `${part?.isStringLiteralType() ? part.value : "*"}${literal.text}`;
+      return `${part?.isStringLiteralType() === true ? part.value : "*"}${literal.text}`;
     });
 
     return key.head.text + spans.join("");
@@ -240,11 +231,14 @@ const storageKey = async ({ checker }: Project, key: Expression) => {
 };
 
 /** Storage keys can be literals/templates, inline or returned by a single-expression key helper. */
-const storageFamily = async (project: Project, call: CallExpression) => {
+const storageFamily = async (
+  project: Project,
+  call: CallExpression
+): Promise<string | undefined> => {
   const [key] = call.arguments;
 
   if (key === undefined) {
-    return;
+    return undefined;
   }
 
   const resolvedSig = isCallExpression(key)
@@ -255,7 +249,7 @@ const storageFamily = async (project: Project, call: CallExpression) => {
     ? await resolvedSig.declaration.resolve(project)
     : undefined;
 
-  return storageKey(
+  return await storageKey(
     project,
     factory && isArrowFunction(factory) && !isBlock(factory.body)
       ? factory.body
@@ -270,7 +264,14 @@ const classified = [
   "json:decodePr",
   "json:encodeExportPage",
   "json:encodeReturnedContent",
-  "json:encodeSettingsSummary",
+  "json:SettingsSummaryJson",
+  "json:encodeFilterPaths",
+  "json:encodeDocumentValue",
+  "json:encodeMigratedSettings",
+  "json:encodeLegacyMode",
+  "json:quotePath",
+  "json:encodeHostLocation",
+  "json:encodeMigratedSeal",
   "json:ExportManifest",
   "json:transcriptId",
   "json:StoredLease",
@@ -314,7 +315,9 @@ const visitCalls = (
     }
   }
 
-  node.forEachChild((child) => visitCalls(child, calls, otherUses));
+  node.forEachChild((child) => {
+    visitCalls(child, calls, otherUses);
+  });
 };
 
 const hasOwnSignature = async (
@@ -399,11 +402,11 @@ const candidateCalls = async (
   const ownSignatures = new Map<number, ReturnType<typeof hasOwnSignature>>();
 
   const ownCalls = await Promise.all(
-    bareCalls.map(async (call, index) => {
+    bareCalls.map(async (call, index): Promise<CallExpression | undefined> => {
       const symbol = symbols[index];
 
       if (symbol === undefined) {
-        return;
+        return undefined;
       }
 
       let ownSignature = ownSignatures.get(symbol.id);
@@ -471,11 +474,13 @@ export const codecBoundaries = async (
 
   const declarationKinds = new Map<string, ReturnType<typeof resolveKind>>();
 
-  const boundaryKind = (signature: Signature | undefined) => {
+  const boundaryKind = (
+    signature: Signature | undefined
+  ): Promise<"json" | "storage" | undefined> | undefined => {
     const declaration = signature?.declaration;
 
     if (declaration === undefined || !declarationFiles.has(declaration.path)) {
-      return;
+      return undefined;
     }
 
     const key = `${declaration.path}:${declaration.index}`;
@@ -508,7 +513,9 @@ export const codecBoundaries = async (
     [...distinctTypes.entries()].map(async ([id, type]) => {
       const sigs = await checker.getSignaturesOfType(type, SignatureKind.Call);
 
-      const kinds = await Promise.all(sigs.map(boundaryKind));
+      const kinds = await Promise.all(
+        sigs.map(async (sig) => await boundaryKind(sig))
+      );
 
       return [id, kinds.some((kind) => kind !== undefined)] as const;
     })
@@ -536,7 +543,7 @@ export const codecBoundaries = async (
         kind === "json" ? bindingOf(call) : await storageFamily(project, call);
 
       assert.ok(
-        identity,
+        identity !== undefined && identity !== "",
         `Unclassified ${kind} boundary at ${file}:${line}:${column}; give it an explicit identity`
       );
 
@@ -555,8 +562,8 @@ export const assertRegisteredCodecs = (boundaries: readonly string[]) => {
   );
 };
 
-export const assertJsonCodecInventory = () =>
-  withTypeScriptProject(packageRoot, async (project) => {
+export const assertJsonCodecInventory = async () =>
+  await withTypeScriptProject(packageRoot, async (project) => {
     const boundaries = await codecBoundaries(project);
     assertRegisteredCodecs(boundaries);
 

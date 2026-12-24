@@ -3,7 +3,10 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import type { Plugin } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
+  Schema,
+  Struct,
   Data,
   DateTime,
   Deferred,
@@ -76,7 +79,7 @@ const makeHost = () => {
 
   // SAFETY: The Review ports touch only the session domain below, and a live review's watch where this host runs: its
   // sessions run elsewhere, so it wakes none of them.
-  return Object.assign(Object.create(null) as Plugin.Context, {
+  return fromPartial<Plugin.Context>({
     location: { directory: "/port-host" },
     session: {
       get: ({ sessionID }: { sessionID: string }) =>
@@ -89,12 +92,14 @@ const makeHost = () => {
       instructions: {
         entry: {
           list: ({ sessionID }: { sessionID: string }) =>
-            Effect.sync(() =>
-              [...(entries.get(sessionID) ?? [])].map(([key, value]) => ({
+            Effect.sync(() => {
+              const entriesItems = entries.get(sessionID) ?? [];
+
+              return [...entriesItems].map(([key, value]) => ({
                 key,
                 value,
-              }))
-            ),
+              }));
+            }),
           put: (e: { key: string; sessionID: string; value: string }) =>
             Effect.sync(() => {
               const map = entries.get(e.sessionID) ?? new Map<string, string>();
@@ -144,13 +149,13 @@ export const sessionsPortSuite = <LE>(
 ) => {
   const stateDir = Scratch.makeSuiteDir("directorate-port-");
 
-  const run = <A, E>(body: Effect.Effect<A, E, PortServices>) =>
-    runPromise(
+  const run = async <A, E>(body: Effect.Effect<A, E, PortServices>) =>
+    await runPromise(
       body.pipe(Effect.provide(makeLayer(makeHost(), stateDir)), Effect.scoped)
     );
 
-  test(`${name}: observe shows the committed seal first, again after each committed change, and ends on the reported seal`, () =>
-    run(
+  test(`${name}: observe shows the committed seal first, again after each committed change, and ends on the reported seal`, async () => {
+    await run(
       Effect.gen(function* observed() {
         yield* TestClock.setTime(DateTime.toEpochMillis(T0));
         const door = yield* ReviewDoor;
@@ -174,7 +179,9 @@ export const sessionsPortSuite = <LE>(
         yield* door.mutate(seal.id, BackgroundWrite.make({}), (review) =>
           Effect.succeed({
             out: undefined,
-            seal: Seal.make({ ...review.seal, description: "changed" }),
+            seal: Seal.make(
+              Struct.assign(review.seal, { description: "changed" } as const)
+            ),
           })
         );
 
@@ -186,7 +193,7 @@ export const sessionsPortSuite = <LE>(
           Effect.succeed({
             out: undefined,
             report: "# Directive",
-            seal: Seal.make({ ...review.seal, reportedAt: T0 }),
+            seal: Seal.make(Struct.assign(review.seal, { reportedAt: T0 })),
           })
         );
 
@@ -196,10 +203,11 @@ export const sessionsPortSuite = <LE>(
         yield* Fiber.join(watching);
         assert.equal(yield* Queue.size(seen), 0, "nothing after it");
       }).pipe(Effect.provide(TestClock.layer()))
-    ));
+    );
+  });
 
-  test(`${name}: observe shows the same seal again when its budget phase moves on`, () =>
-    run(
+  test(`${name}: observe shows the same seal again when its budget phase moves on`, async () => {
+    await run(
       Effect.gen(function* phases() {
         yield* TestClock.setTime(DateTime.toEpochMillis(T0));
         const observation = yield* ReviewObservation;
@@ -224,10 +232,11 @@ export const sessionsPortSuite = <LE>(
           "an unchanged phase is not shown again"
         );
       }).pipe(Effect.provide(TestClock.layer()))
-    ));
+    );
+  });
 
-  test(`${name}: a launch origin is recorded per call, listed by its parent, and taken once; its seal lingers until then`, () =>
-    run(
+  test(`${name}: a launch origin is recorded per call, listed by its parent, and taken once; its seal lingers until then`, async () => {
+    await run(
       Effect.gen(function* launches() {
         const door = yield* ReviewDoor;
         const origins = yield* LaunchOrigins;
@@ -263,10 +272,11 @@ export const sessionsPortSuite = <LE>(
         assert.equal(yield* origins.lingering(seal), false);
         assert.deepEqual([...(yield* origins.launchesBy(parent))], [other]);
       })
-    ));
+    );
+  });
 
-  test(`${name}: quiesced holds the review still: a write waits for the body, and the body's failure is its own`, () =>
-    run(
+  test(`${name}: quiesced holds the review still: a write waits for the body, and the body's failure is its own`, async () => {
+    await run(
       Effect.gen(function* quiesced() {
         const door = yield* ReviewDoor;
         const records = yield* ActiveSeal;
@@ -292,7 +302,9 @@ export const sessionsPortSuite = <LE>(
             Ref.set(wrote, true).pipe(
               Effect.as({
                 out: undefined,
-                seal: Seal.make({ ...review.seal, description: "after" }),
+                seal: Seal.make(
+                  Struct.assign(review.seal, { description: "after" } as const)
+                ),
               })
             )
           )
@@ -318,12 +330,13 @@ export const sessionsPortSuite = <LE>(
           .quiesced(seal.id, Effect.fail(new LoadFailed({ attempt: 9 })))
           .pipe(Effect.flip);
 
-        assert.ok(failure instanceof LoadFailed);
+        assert.ok(Schema.is(Schema.instanceOf(LoadFailed))(failure));
       })
-    ));
+    );
+  });
 
-  test(`${name}: a posted write's completion waits for its callback to exit`, () =>
-    run(
+  test(`${name}: a posted write's completion waits for its callback to exit`, async () => {
+    await run(
       Effect.gen(function* posted() {
         const door = yield* ReviewDoor;
         const seal = yield* storeSeal(T0, 60);
@@ -355,10 +368,11 @@ export const sessionsPortSuite = <LE>(
           yield* release.open;
         }
       })
-    ));
+    );
+  });
 
-  test(`${name}: a review is claimed while its writer runs or a session is bound to it, and not otherwise`, () =>
-    run(
+  test(`${name}: a review is claimed while its writer runs or a session is bound to it, and not otherwise`, async () => {
+    await run(
       Effect.gen(function* claimed() {
         const door = yield* ReviewDoor;
         const routing = yield* SessionRouting;
@@ -393,5 +407,6 @@ export const sessionsPortSuite = <LE>(
         yield* routing.hintSession(LEAD, bound.id);
         assert.equal(yield* records.claimed(bound.id), true);
       })
-    ));
+    );
+  });
 };

@@ -11,7 +11,8 @@ export const StreamedLeads = Schema.Struct({
   leads: Schema.optional(Schema.Array(EntryIdSchema)),
 });
 
-export const streamedLead = (
-  leads: typeof StreamedLeads.Type,
-  id: EntryId
-) => ({ leads: [...(leads.leads ?? []), id] });
+export const streamedLead = (leads: typeof StreamedLeads.Type, id: EntryId) => {
+  const leadsItems = leads.leads ?? [];
+
+  return { leads: [...leadsItems, id] };
+};

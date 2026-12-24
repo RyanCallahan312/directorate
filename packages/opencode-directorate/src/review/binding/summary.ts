@@ -23,7 +23,9 @@ const briefLines = (seal: Seal) =>
           "The Directorate delivers this brief to every Auditor, Seat, and Compliance worker itself; do not restate it.",
         ].join("\n")
       : undefined,
-    seal.intentGate?.awaiting ? `\n${gateNotice(seal.intentGate)}` : undefined,
+    seal.intentGate?.awaiting === true
+      ? `\n${gateNotice(seal.intentGate)}`
+      : undefined,
   ]
     .filter((line) => line !== undefined)
     .join("\n") || undefined;
@@ -61,11 +63,11 @@ export const sealSummary = (seal: Seal, distillLines: number) => {
 
   const rows = changedFiles.slice(0, 300).map(
     (f) =>
-      `| ${f.path}${f.oldPath ? ` (from ${f.oldPath})` : ""} | ${f.status} | +${f.added} −${f.removed} | ${
+      `| ${f.path}${f.oldPath !== undefined && f.oldPath !== "" ? ` (from ${f.oldPath})` : ""} | ${f.status} | +${f.added} −${f.removed} | ${
         regionIds
           .get(f.path)
           ?.map((r) => r.id)
-          .join(" ") || "—"
+          .join(" ") ?? "—"
       } | ${f.excluded ?? ""} |`
   );
 

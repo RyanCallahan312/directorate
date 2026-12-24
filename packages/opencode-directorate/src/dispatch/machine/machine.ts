@@ -1,4 +1,5 @@
 import { setupEffect } from "@xstate/effect";
+import { Struct } from "effect";
 import type { DateTime } from "effect";
 
 import { dispatchableNamed } from "#agents/agent.ts";
@@ -23,18 +24,18 @@ import type { TerminalStatus } from "#dispatch/run.ts";
 import type { MessageId } from "#platform/host-id.ts";
 
 const queuedAs = (run: Dispatch, inbox: MessageId) =>
-  run.followUp?.inbox === inbox && !run.followUp.delivered;
+  run.followUp?.inbox === inbox && !(run.followUp.delivered === true);
 
 const endedRun = (
   run: Dispatch,
   status: TerminalStatus,
   endedAt: DateTime.Utc
-) => new Dispatch({ ...run, endedAt, status });
+) => new Dispatch(Struct.assign(run, { endedAt, status }));
 
 const returnedRun = (
   run: Dispatch,
   event: typeof SettlementEventSchemas.return.Type
-) => {
+): Dispatch | undefined => {
   const linked = event.session ?? run.session;
   const sameSession = linked === run.session;
   const settled = sameSession && isTerminal(run);
@@ -43,17 +44,18 @@ const returnedRun = (
     isFailedStatus(event.outcome) || !settled ? event.outcome : run.status;
 
   if (sameSession && run.status === status) {
-    return;
+    return noTransition;
   }
 
-  return new Dispatch({
-    ...run,
-    endedAt: isRunningStatus(status)
-      ? undefined
-      : ((sameSession ? run.endedAt : undefined) ?? event.endedAt),
-    session: linked,
-    status,
-  });
+  return new Dispatch(
+    Struct.assign(run, {
+      endedAt: isRunningStatus(status)
+        ? undefined
+        : ((sameSession ? run.endedAt : undefined) ?? event.endedAt),
+      session: linked,
+      status,
+    })
+  );
 };
 
 const setup = setupEffect({
@@ -77,13 +79,15 @@ export const settlement = setup.createMachine({
       followUpPrompt(run) === event.text
         ? {
             context: {
-              run: new Dispatch({ ...run, followUp: { inbox: event.inbox } }),
+              run: new Dispatch(
+                Struct.assign(run, { followUp: { inbox: event.inbox } })
+              ),
             },
           }
         : undefined,
     return: ({ context: { run }, event }) => {
       if (run.call !== event.call) {
-        return;
+        return noTransition;
       }
 
       if (isLaunching(run) && event.errored) {
@@ -93,7 +97,7 @@ export const settlement = setup.createMachine({
       const next = returnedRun(run, event);
 
       if (!next) {
-        return;
+        return noTransition;
       }
 
       const context = { run: next };
@@ -128,11 +132,12 @@ export const settlement = setup.createMachine({
           run.session === event.session && event.latest
             ? {
                 context: {
-                  run: new Dispatch({
-                    ...run,
-                    endedAt: undefined,
-                    status: "running",
-                  }),
+                  run: new Dispatch(
+                    Struct.assign(run, {
+                      endedAt: undefined,
+                      status: "running",
+                    } as const)
+                  ),
                 },
                 target: "#dispatch-running",
               }
@@ -154,11 +159,12 @@ export const settlement = setup.createMachine({
           run.session === event.session && queuedAs(run, event.inbox)
             ? {
                 context: {
-                  run: new Dispatch({
-                    ...run,
-                    followUp: { delivered: true, inbox: event.inbox },
-                    status: "running",
-                  }),
+                  run: new Dispatch(
+                    Struct.assign(run, {
+                      followUp: { delivered: true, inbox: event.inbox },
+                      status: "running",
+                    } as const)
+                  ),
                 },
                 target: "#dispatch-running",
               }
@@ -181,15 +187,16 @@ export const settlement = setup.createMachine({
           on: {
             claim: ({ context: { run }, event }) =>
               !run.session &&
-              dispatchableNamed(event.agent)?.is(run.agent) &&
+              dispatchableNamed(event.agent)?.is(run.agent) === true &&
               launchTitle(run) === event.title
                 ? {
                     context: {
-                      run: new Dispatch({
-                        ...run,
-                        session: event.session,
-                        status: "running",
-                      }),
+                      run: new Dispatch(
+                        Struct.assign(run, {
+                          session: event.session,
+                          status: "running",
+                        } as const)
+                      ),
                     },
                     target: "#dispatch-running",
                   }
@@ -218,3 +225,5 @@ export const settlement = setup.createMachine({
     withdrawn: { id: "dispatch-withdrawn", type: "final" },
   },
 });
+
+const noTransition = undefined;

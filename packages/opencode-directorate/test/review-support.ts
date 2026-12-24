@@ -14,7 +14,9 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import type { Plugin } from "@opencode/plugin/effect";
-import { ConfigProvider, DateTime, Effect, Layer } from "effect";
+import { fromPartial } from "@total-typescript/shoehorn";
+import { Struct, ConfigProvider, DateTime, Effect, Layer } from "effect";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { Actor } from "../src/agents/agent.ts";
 import { platformLayer } from "../src/composition.ts";
@@ -60,7 +62,7 @@ export const present = <T>(value: T | null | undefined): T => {
   return value;
 };
 
-export const { join } = nodePath;
+export const join = nodePath.join.bind(nodePath);
 
 export const windows = process.platform === "win32";
 
@@ -68,9 +70,7 @@ export const state = mkdtempSync(join(tmpdir(), "directorate-state-"));
 
 const platformWithEnv = (
   env: Record<string, string>,
-  spawner: Layer.Layer<
-    import("effect/process/ChildProcessSpawner").ChildProcessSpawner
-  > = cachedGitSpawnerLayer
+  spawner: Layer.Layer<ChildProcessSpawner> = cachedGitSpawnerLayer
 ) =>
   platformLayer.pipe(
     Layer.provide(
@@ -86,8 +86,8 @@ export const testPlatform = platformWithEnv({ DIRECTORATE_STATE_DIR: state });
 
 export const scopedReviewTest = Test.scopedTestWith(testPlatform);
 
-export const run = <A, E>(effect: Effect.Effect<A, E, Platform>) =>
-  runPromise(effect.pipe(Effect.provide(testPlatform)));
+export const run = async <A, E>(effect: Effect.Effect<A, E, Platform>) =>
+  await runPromise(effect.pipe(Effect.provide(testPlatform)));
 
 export const withGh = (stdout: () => string) => {
   const layer = platformWithEnv(
@@ -95,8 +95,8 @@ export const withGh = (stdout: () => string) => {
     fakeCommandLayer("gh", () => ({ stdout: stdout() }))
   );
 
-  return <A, E>(effect: Effect.Effect<A, E, Platform>) =>
-    runPromise(effect.pipe(Effect.provide(layer)));
+  return async <A, E>(effect: Effect.Effect<A, E, Platform>) =>
+    await runPromise(effect.pipe(Effect.provide(layer)));
 };
 
 // The seal store, as the tests reach it.
@@ -123,20 +123,23 @@ export const regions = (
   s: Seal,
   f: (r: Seal["regions"][number], i: number) => Partial<Seal["regions"][number]>
 ): Seal =>
-  Seal.make({
-    ...s,
-    regions: s.regions.map((r, i) => Region.make({ ...r, ...f(r, i) })),
-  });
+  Seal.make(
+    Struct.assign(s, {
+      regions: s.regions.map((r, i) =>
+        Region.make({ ...Struct.assign({}, r), ...f(r, i) })
+      ),
+    })
+  );
 
-export const settingsFile = (env: Record<string, string>) =>
-  runPromise(
+export const settingsFile = async (env: Record<string, string>) =>
+  await runPromise(
     SettingsStore.use((s) => s.file("global", "/x/repo")).pipe(
       Effect.provide(platformWithEnv(env))
     )
   );
 
-export const stateRoot = (env: Record<string, string>) =>
-  runPromise(
+export const stateRoot = async (env: Record<string, string>) =>
+  await runPromise(
     Effect.service(StateRoot).pipe(Effect.provide(platformWithEnv(env)))
   );
 
@@ -249,8 +252,9 @@ export const repo = (
   return template();
 };
 
-export const directoryLink = (target: string, link: string) =>
+export const directoryLink = (target: string, link: string) => {
   symlinkSync(target, link, windows ? "junction" : "dir");
+};
 
 export const stageLink = (dir: string, file: string, target: string) => {
   if (windows) {
@@ -291,8 +295,8 @@ export const refuter = Actor.make({
 export const captureLocal = (dir: string, mode: Mode = "standard") =>
   createSeal({ mode, owner: lead, repo: dir, target: { kind: "local" } });
 
-export const local = (dir: string, mode: Mode = "standard") =>
-  run(captureLocal(dir, mode));
+export const local = async (dir: string, mode: Mode = "standard") =>
+  await run(captureLocal(dir, mode));
 
 /** Fixture timestamp. */
 export const T0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -331,7 +335,7 @@ export const withBureau = <A, E>(
   effect.pipe(
     Effect.provide(Layer.fresh(coldReviewLayer)),
     // SAFETY: a background write's door reaches the store and the clock, never the host.
-    Effect.provideService(Host, Object.create(null) as Plugin.Context)
+    Effect.provideService(Host, fromPartial<Plugin.Context>({}))
   );
 
 /** A background write through the door that runs `body` before it saves nothing. */

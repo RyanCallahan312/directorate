@@ -1,4 +1,5 @@
 import type { Plugin } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
 import { platformLayer } from "../../src/composition.ts";
@@ -13,7 +14,7 @@ export const fixture = () => {
   const root = scratch.makeTestDir("directorate-review-");
 
   // SAFETY: these tests use only record and Review actor operations.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     location: { directory: root },
     session: { instructions: { entry: { list: () => Effect.succeed([]) } } },
   });

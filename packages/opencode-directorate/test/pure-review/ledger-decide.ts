@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime, Option, Result } from "effect";
+import { Struct, DateTime, Option, Result } from "effect";
 
 import { Actor } from "../../src/agents/agent.ts";
 import {
@@ -136,7 +136,7 @@ test("resolving a root reopens all latest-edge descendants as one verification g
 
   assert.deepEqual(reopened, ["F2", "F3"]);
   const reopenedIndirect = next.entryById(indirect.id);
-  assert.ok(reopenedIndirect?.isOpen);
+  assert.ok(reopenedIndirect?.isOpen === true);
   assert.deepEqual(reopenedIndirect.verdicts, []);
   assert.deepEqual(reopenedIndirect.history, twiceDecided.verdicts);
   assert.equal(reopenedIndirect.severity, "blocking");
@@ -144,7 +144,10 @@ test("resolving a root reopens all latest-edge descendants as one verification g
 });
 
 test("resolution of a new self-raised entry refuses missing carry before session independence or missing evidence", () => {
-  const raised = new Entry({ ...entry("F1"), raisedBy: compliance });
+  const raised = new Entry(
+    Struct.assign(entry("F1"), { raisedBy: compliance })
+  );
+
   const ledger = Ledger.make({ entries: [raised], notes: [] });
 
   const decision = adjudicateVerdict(
@@ -173,12 +176,13 @@ test("recording a verdict clears stale text while a supplied verified anchor and
     verdict: "confirmed",
   });
 
-  const stale = new Entry({
-    ...prior,
-    history: [confirmed],
-    staleReason: "source moved",
-    status: "open",
-  });
+  const stale = new Entry(
+    Struct.assign(prior, {
+      history: [confirmed],
+      staleReason: "source moved",
+      status: "open",
+    } as const)
+  );
 
   const pin = {
     anchor: Anchor.make({ endLine: 2, line: 2, path: "src/b.ts", side: "new" }),
@@ -193,7 +197,12 @@ test("recording a verdict clears stale text while a supplied verified anchor and
   assert.deepEqual(next.verdicts, [confirmed]);
 
   const refuted = stale.decided(
-    Verdict.make({ ...confirmed, evidence: ["src/a.ts:1"], verdict: "refuted" })
+    Verdict.make(
+      Struct.assign(confirmed, {
+        evidence: ["src/a.ts:1"],
+        verdict: "refuted",
+      } as const)
+    )
   );
 
   assert.equal(refuted.staleReason, undefined);
@@ -241,7 +250,9 @@ test("filing entries and noting questions append only to their own ordered lists
     text: "What is missing?",
   });
 
-  const limit = Note.make({ ...question, kind: "limit", text: "Only src/" });
+  const limit = Note.make(
+    Struct.assign(question, { kind: "limit", text: "Only src/" } as const)
+  );
 
   const ledger = Ledger.make({ entries: [first], notes: [question] });
   assert.equal(ledger.nextEntryId, second.id);
@@ -466,7 +477,7 @@ test("lead cannot launder severity through duplicates; refuting a target reopens
 
   const r = decide(
     Ledger.make({ entries: [F3, F4], notes: [] }),
-    Entry.make({ ...F3, status: "refuted" })
+    Entry.make(Struct.assign(F3, { status: "refuted" } as const))
   );
 
   assert.deepEqual(r.reopened, ["F4"]);
@@ -477,7 +488,7 @@ test("lead cannot launder severity through duplicates; refuting a target reopens
   assert.deepEqual(
     decide(
       Ledger.make({ entries: [F3, F4], notes: [] }),
-      Entry.make({ ...F3, status: "confirmed" })
+      Entry.make(Struct.assign(F3, { status: "confirmed" } as const))
     ).reopened,
     [],
     "only a refutation reopens them"
@@ -499,7 +510,7 @@ test("refuting the end of a duplicate chain reopens every duplicate merged into 
 
   const r = decide(
     Ledger.make({ entries: [F1, F2, F3], notes: [] }),
-    Entry.make({ ...F1, status: "refuted" })
+    Entry.make(Struct.assign(F1, { status: "refuted" } as const))
   );
 
   assert.deepEqual(r.reopened, ["F2", "F3"]);
@@ -598,7 +609,7 @@ test("resolving an entry reopens its duplicates", () => {
 
   const { ledger, reopened } = decide(
     Ledger.make({ entries: [F1, F2], notes: [] }),
-    Entry.make({ ...F1, status: "resolved" })
+    Entry.make(Struct.assign(F1, { status: "resolved" } as const))
   );
 
   assert.deepEqual(reopened, ["F2"]);

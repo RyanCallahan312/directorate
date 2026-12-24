@@ -26,15 +26,18 @@ const RECHECK_DISALLOWED_OPTIONS = [
   "repo",
 ] as const;
 
-const invalidSealRequest = (input: typeof SealInputSchema.Type) => {
-  if (input.scope && input.target) {
+const invalidSealRequest = (
+  input: typeof SealInputSchema.Type
+): InvalidRequest | undefined => {
+  if (input.scope !== undefined && input.scope !== "" && input.target) {
     return new InvalidRequest({
       message: "Pass either scope or target, not both.",
     });
   }
 
   if (
-    input.recheck &&
+    input.recheck !== undefined &&
+    input.recheck !== "" &&
     RECHECK_DISALLOWED_OPTIONS.some((key) => input[key] !== undefined)
   ) {
     return new InvalidRequest({
@@ -42,6 +45,8 @@ const invalidSealRequest = (input: typeof SealInputSchema.Type) => {
         "A re-check reuses the earlier review's mode, without a panel, and its target unless you pass target to advance it. Pass recheck with only target, budget_minutes, question, intent, or abandon.",
     });
   }
+
+  return undefined;
 };
 
 class IntentFrozen extends Schema.TaggedError<
@@ -79,7 +84,7 @@ const intentTool = (tool: DefineTool<ReviewDoor>) => {
           Effect.gen(function* confirm() {
             const gate = seal.intentGate;
 
-            if (!gate?.awaiting) {
+            if (!(gate?.awaiting === true)) {
               return yield* new IntentFrozen({
                 message: `The intent brief of ${seal.id} is frozen: the intent check is not waiting for confirmation.`,
               });

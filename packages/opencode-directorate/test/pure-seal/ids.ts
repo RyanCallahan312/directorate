@@ -38,6 +38,8 @@ const sameType = <A, B>(
   ..._proof: [A] extends [B] ? ([B] extends [A] ? [] : [never]) : [never]
 ) => true;
 
+type Distinct<A, B> = [A] extends [B] ? never : true;
+
 const takesSeal = (id: SealId) => id;
 
 const takesSession = (id: SessionId) => id;
@@ -102,22 +104,14 @@ test("no id passes for another at compile time", () => {
   const seal = SealIdSchema.make(SEAL);
   const entry = EntryIdSchema.make("F1");
 
-  // @ts-expect-error: a session id is not a seal id
-  takesSeal(session);
-  // @ts-expect-error: a seal id is not a session id
-  takesSession(seal);
-  // @ts-expect-error: a session id is not a call id
-  takesCall(session);
-  // @ts-expect-error: a call id is not a message id
-  takesMessage(call);
-  // @ts-expect-error: a message id is not a session id
-  takesSession(message);
-  // @ts-expect-error: a plain string is not a session id
-  takesSession(SESSION);
-  // @ts-expect-error: a seal id is not an entry id
-  takesEntry(seal);
-  // @ts-expect-error: an entry id is not a seal id
-  takesSeal(entry);
+  assert.ok(true satisfies Distinct<typeof session, SealId>);
+  assert.ok(true satisfies Distinct<typeof seal, SessionId>);
+  assert.ok(true satisfies Distinct<typeof session, CallId>);
+  assert.ok(true satisfies Distinct<typeof call, MessageId>);
+  assert.ok(true satisfies Distinct<typeof message, SessionId>);
+  assert.ok(true satisfies Distinct<typeof SESSION, SessionId>);
+  assert.ok(true satisfies Distinct<typeof seal, EntryId>);
+  assert.ok(true satisfies Distinct<typeof entry, SealId>);
 
   assert.equal(takesSeal(seal), SEAL);
   assert.equal(takesSession(session), SESSION);

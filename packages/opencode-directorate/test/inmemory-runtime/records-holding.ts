@@ -33,19 +33,27 @@ const leaseInput = {
 };
 
 const unusedBeat = createEffectLogic({
-  effect: () => Effect.die("this placement must not arm a heartbeat"),
+  effect: () =>
+    Effect.sync(() => {
+      throw new Error("this placement must not arm a heartbeat");
+    }),
   schemas: { input: LeaseInputSchema, output: BeatOutputSchema },
 });
 
-test("release during a running heartbeat interrupts the beat and vacates the same holding once", () =>
-  runPromise(
+test("release during a running heartbeat interrupts the beat and vacates the same holding once", async () => {
+  await runPromise(
     Effect.gen(function* releaseDuringBeat() {
       const entered = yield* Deferred.make<true>();
       const stopped = yield* Deferred.make<true>();
       const vacates: (typeof leaseInput)[] = [];
 
       const machine = holdingMachine.provide({
-        actions: { lose: () => Effect.die("ordinary release is not loss") },
+        actions: {
+          lose: () =>
+            Effect.sync(() => {
+              throw new Error("ordinary release is not loss");
+            }),
+        },
         actors: {
           beat: createEffectLogic({
             effect: () =>
@@ -86,10 +94,11 @@ test("release during a running heartbeat interrupts the beat and vacates the sam
       Effect.provide(TestClock.layer()),
       Effect.timeout("5 seconds")
     )
-  ));
+  );
+});
 
-test("a release queued during placement does not preempt it and vacates once", () =>
-  runPromise(
+test("a release queued during placement does not preempt it and vacates once", async () => {
+  await runPromise(
     Effect.gen(function* queuedRelease() {
       const started = yield* Deferred.make<true>();
       const placed = yield* Deferred.make<Placed>();
@@ -98,7 +107,12 @@ test("a release queued during placement does not preempt it and vacates once", (
       const tokens: string[] = [];
 
       const machine = holdingMachine.provide({
-        actions: { lose: () => Effect.die("ordinary release is not loss") },
+        actions: {
+          lose: () =>
+            Effect.sync(() => {
+              throw new Error("ordinary release is not loss");
+            }),
+        },
         actors: {
           beat: unusedBeat,
           place: createEffectLogic({
@@ -139,10 +153,11 @@ test("a release queued during placement does not preempt it and vacates once", (
       yield* waitFor(actor, (snapshot) => snapshot.matches("released"));
       assert.deepEqual(tokens, [leaseInput.token, leaseInput.token]);
     }).pipe(Effect.scoped, Effect.timeout("2 seconds"))
-  ));
+  );
+});
 
-test("placement failure and placement invoke error end failed with distinct evidence", () =>
-  runPromise(
+test("placement failure and placement invoke error end failed with distinct evidence", async () => {
+  await runPromise(
     Effect.gen(function* failedPlacement() {
       for (const failure of [
         {
@@ -152,13 +167,18 @@ test("placement failure and placement invoke error end failed with distinct evid
           expected: "root unwritable",
         },
         {
-          effect: Effect.die("unexpected place fault"),
+          effect: Effect.sync(() => {
+            throw new Error("unexpected place fault");
+          }),
           expected: "placing the lease died",
         },
       ]) {
         const machine = holdingMachine.provide({
           actions: {
-            lose: () => Effect.die("failed placement never held the lease"),
+            lose: () =>
+              Effect.sync(() => {
+                throw new Error("failed placement never held the lease");
+              }),
           },
           actors: {
             beat: unusedBeat,
@@ -168,7 +188,9 @@ test("placement failure and placement invoke error end failed with distinct evid
             }),
             vacate: createEffectLogic({
               effect: () =>
-                Effect.die("failed placement has nothing to vacate"),
+                Effect.sync(() => {
+                  throw new Error("failed placement has nothing to vacate");
+                }),
               schemas: { input: LeaseInputSchema, output: VacateOutputSchema },
             }),
           },
@@ -186,4 +208,5 @@ test("placement failure and placement invoke error end failed with distinct evid
         );
       }
     }).pipe(Effect.scoped, Effect.timeout("2 seconds"))
-  ));
+  );
+});

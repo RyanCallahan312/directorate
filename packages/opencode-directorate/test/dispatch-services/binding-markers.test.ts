@@ -12,8 +12,8 @@ import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
 
-test("closing releases the seal's hints and clears only its own marker, including after Binding registers", () =>
-  runPromise(
+test("closing releases the seal's hints and clears only its own marker, including after Binding registers", async () => {
+  await runPromise(
     Effect.gen(function* closeMarker() {
       const owner = SessionIdSchema.make("ses_replacement");
       const first = bareSeal({ ownerSession: owner });
@@ -31,7 +31,10 @@ test("closing releases the seal's hints and clears only its own marker, includin
         });
 
       const markers = yield* reviewSessionMarkers({
-        putMarker: () => Effect.die("unused"),
+        putMarker: () =>
+          Effect.sync(() => {
+            throw new Error("unused");
+          }),
         recordedMarker: () => Effect.sync(() => marker),
         release: (seal) =>
           Effect.sync(() => {
@@ -55,4 +58,5 @@ test("closing releases the seal's hints and clears only its own marker, includin
       assert.deepEqual(compared, [first.id]);
       assert.deepEqual(released, [first.id, first.id]);
     })
-  ));
+  );
+});

@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import { createEffectActor, createEffectLogic, waitFor } from "@xstate/effect";
-import { DateTime, Deferred, Effect, Queue } from "effect";
+import { Struct, DateTime, Deferred, Effect, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import type { InputFrom } from "xstate";
 
@@ -43,7 +43,9 @@ const start = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
 const at = EpochMillis.make(DateTime.toEpochMillis(start));
 const version = StoreVersion.make({ commit: null, ledger: null, seal: null });
 const parent = SessionIdSchema.make("ses_routing_liaison");
-const request = RequestIdSchema.make;
+
+const request = (value: Parameters<typeof RequestIdSchema.make>[0]) =>
+  RequestIdSchema.make(value);
 
 const openSeal = bareSeal({
   createdAt: start,
@@ -51,8 +53,8 @@ const openSeal = bareSeal({
   ownerSession: parent,
 });
 
-test("routing: Review keeps a write in flight while serving settings and launch origins", () =>
-  runPromise(
+test("routing: Review keeps a write in flight while serving settings and launch origins", async () => {
+  await runPromise(
     Effect.gen(function* reviewRouting() {
       const witness = coverage(reviewMachine);
       const captured = request("capture");
@@ -64,8 +66,12 @@ test("routing: Review keeps a write in flight while serving settings and launch 
       const lines = yield* Queue.unbounded<typeof LineAnswerSchema.Type>();
       const filings = yield* Queue.unbounded<string>();
       const restored = yield* Queue.unbounded<typeof openSeal.id>();
-      const changed = Seal.make({ ...openSeal, fingerprint: "committed" });
-      const reported = Seal.make({ ...changed, reportedAt: start });
+
+      const changed = Seal.make(
+        Struct.assign(openSeal, { fingerprint: "committed" } as const)
+      );
+
+      const reported = Seal.make(Struct.assign(changed, { reportedAt: start }));
 
       const unchanged = TransactedSchema.make({
         at,
@@ -258,4 +264,5 @@ test("routing: Review keeps a write in flight while serving settings and launch 
       capture.trace.assertNoRejections();
       witness.assertComplete();
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
-  ));
+  );
+});

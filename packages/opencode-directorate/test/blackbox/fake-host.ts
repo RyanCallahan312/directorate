@@ -28,7 +28,7 @@ import {
   sessionWait,
   storageDouble,
 } from "./doubles.ts";
-import type { HeldOperation, Hold } from "./doubles.ts";
+import type { Hold } from "./doubles.ts";
 import { hostEventBus } from "./event-bus.ts";
 import type { HoldOutcome } from "./event-bus.ts";
 import { hostInbox } from "./inbox.ts";
@@ -106,7 +106,9 @@ export const heldEventBus = ({
     /** The host drops the plugin's subscription; events emitted from now on wait for the next one. */
     drop: bus.drop,
     /** Resolves once the plugin has handled the event. */
-    emit: (event: BusEvent) => run(bus.emit({ created: now(), ...event })),
+    emit: async (event: BusEvent) => {
+      await run(bus.emit({ created: now(), ...event }));
+    },
     holdNext: () => {
       const entered = Deferred.makeUnsafe<true>();
       const letGo = Deferred.makeUnsafe<true>();
@@ -362,10 +364,15 @@ export const fakeHost = <Id extends string, RpcHandler>({
         );
     };
 
-  const lastHandler = <Event extends HookEvent>(key: string) => {
+  const lastHandler = (key: string) => {
     const handler = registry.hookHandlers(key).at(-1);
 
-    return handler && ((event: Event) => run(handler(event)));
+    return (
+      handler &&
+      (async (event: HookEvent) => {
+        await run(handler(event));
+      })
+    );
   };
 
   /** Hooks mutate the same event, in registration order. */
@@ -375,7 +382,9 @@ export const fakeHost = <Id extends string, RpcHandler>({
     return handlers.length === 0
       ? undefined
       : async (event: Event) => {
-          await inTurn(handlers, (handler) => run(handler(event)));
+          await inTurn(handlers, async (handler) => {
+            await run(handler(event));
+          });
 
           return event;
         };
@@ -389,14 +398,18 @@ export const fakeHost = <Id extends string, RpcHandler>({
 
     return handlers.length === 0
       ? undefined
-      : (event: SessionHookEvent) =>
-          inTurn("system" in event ? handlers : handlers.slice(-1), (handler) =>
-            run(handler(withMessages(event)))
+      : async (event: SessionHookEvent) => {
+          await inTurn(
+            "system" in event ? handlers : handlers.slice(-1),
+            async (handler) => {
+              await run(handler(withMessages(event)));
+            }
           );
+        };
   };
 
-  const triggerContext = (event: SessionHookEvent) =>
-    present(trigger<SessionHookEvent>("session.context"))(event);
+  const triggerContext = async (event: SessionHookEvent) =>
+    await present(trigger<SessionHookEvent>("session.context"))(event);
 
   const hooks: Hooks = {
     get "permission.evaluate"() {
@@ -416,16 +429,16 @@ export const fakeHost = <Id extends string, RpcHandler>({
       );
     },
     get "session.experimental.idle"() {
-      return lastHandler<IdleEvent>("session.experimental.idle");
+      return lastHandler("session.experimental.idle");
     },
     get "session.generate"() {
       return chained("session.generate");
     },
     get "tool.execute.after"() {
-      return lastHandler<ToolAfterEvent>("tool.execute.after");
+      return lastHandler("tool.execute.after");
     },
     get "tool.execute.before"() {
-      return lastHandler<ToolBeforeEvent>("tool.execute.before");
+      return lastHandler("tool.execute.before");
     },
   };
 
@@ -464,8 +477,8 @@ export const fakeHost = <Id extends string, RpcHandler>({
     | undefined;
 
   const admitting = (input: SubmittedPrompt | SyntheticPrompt) =>
-    Effect.promise(() =>
-      release(duringAdmission?.(input) ?? Promise.resolve())
+    Effect.promise(
+      async () => await release(duringAdmission?.(input) ?? Promise.resolve())
     );
 
   /** Runs before each read of a session's record, and holds the read until it resolves. */
@@ -483,36 +496,37 @@ export const fakeHost = <Id extends string, RpcHandler>({
     | undefined;
 
   /** What the test holds `operation` on, if it asked to: neither a history read nor a storage removal is ever held. */
-  const heldOn = (operation: HeldOperation) => {
-    switch (operation.kind) {
-      case "sessionGet": {
-        return beforeGet?.(operation.sessionID);
-      }
+  const waitForHold = (pending: Promise<void> | undefined) =>
+    pending ? Effect.promise(async () => await release(pending)) : Effect.void;
 
-      case "instructionRead": {
-        return beforeEntries?.(operation.sessionID);
-      }
-
-      case "storageRead": {
-        return beforeStorageGet?.(operation.key);
-      }
-
-      case "storageWrite": {
-        return beforeSet?.(operation.key, operation.value);
-      }
-
-      default: {
-        return null;
-      }
-    }
-  };
-
-  /** Holds an operation until the test's hook resolves, or the test ends. */
   const hold: Hold = (operation) =>
     Effect.suspend(() => {
-      const held = heldOn(operation);
+      switch (operation.kind) {
+        case "sessionGet": {
+          return waitForHold(beforeGet?.(operation.sessionID));
+        }
 
-      return held ? Effect.promise(() => release(held)) : Effect.void;
+        case "instructionRead": {
+          return waitForHold(beforeEntries?.(operation.sessionID));
+        }
+
+        case "storageRead": {
+          return waitForHold(beforeStorageGet?.(operation.key));
+        }
+
+        case "storageWrite": {
+          return waitForHold(beforeSet?.(operation.key, operation.value));
+        }
+
+        case "sessionHistory":
+        case "storageRemove": {
+          return Effect.void;
+        }
+
+        default: {
+          return Effect.sync(() => assert.fail("unknown hold operation"));
+        }
+      }
     });
 
   const enqueue = (input: InboxItem) => {
@@ -527,6 +541,20 @@ export const fakeHost = <Id extends string, RpcHandler>({
 
     return item;
   };
+
+  const worldFields = world.seeding.enabled
+    ? seedingSessions(world.seeding, "ses_seeded", (created) =>
+        Effect.sync(() => {
+          if (created.parentID !== undefined) {
+            world.parents.set(created.id, created.parentID);
+          }
+
+          if (created.agent !== undefined) {
+            world.sessionAgents.set(created.id, created.agent);
+          }
+        })
+      )
+    : {};
 
   const ctx = {
     agent: registry.agent,
@@ -586,18 +614,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
     },
     rpc: registry.rpc,
     session: {
-      ...(world.seeding.enabled &&
-        seedingSessions(world.seeding, "ses_seeded", (created) =>
-          Effect.sync(() => {
-            if (created.parentID !== undefined) {
-              world.parents.set(created.id, created.parentID);
-            }
-
-            if (created.agent !== undefined) {
-              world.sessionAgents.set(created.id, created.agent);
-            }
-          })
-        )),
+      ...worldFields,
       context: sessionContext(hold, (sessionID) => {
         const messages = world.inbox.messages(sessionID);
         const checkpoint = checkpoints.get(sessionID);
@@ -720,7 +737,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
     tool: { hook: registerHook("tool"), transform: registry.tool.transform },
   };
 
-  const call = (
+  const call = async (
     name: string,
     input: ToolInput,
     agent = "directorate_liaison",
@@ -729,7 +746,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
   ) => {
     const tool = present(tools.get(name));
 
-    return runTool(
+    return await runTool(
       decodedCall(tool, input, {
         agent,
         id: "c",
@@ -781,8 +798,8 @@ export const fakeHost = <Id extends string, RpcHandler>({
     await present(hooks["tool.execute.before"])(event);
     await createSession(child, agent, "lead", event.input?.description);
 
-    return () =>
-      present(hooks["tool.execute.after"])({
+    return async () => {
+      await present(hooks["tool.execute.after"])({
         id: callId,
         result: {
           content: `<subagent sessionID="${S(child)}" state="${st}">`,
@@ -792,6 +809,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
         status: "completed",
         tool: "subagent",
       });
+    };
   };
 
   const followUp = async (
@@ -814,38 +832,47 @@ export const fakeHost = <Id extends string, RpcHandler>({
     const data = { inboxID: SessionMessage.ID.create(), sessionID };
 
     return {
-      deliver: () => bus.emit({ data, type: "session.inbox.delivered" }),
-      enqueue: () =>
-        bus.emit({
+      deliver: async () => {
+        await bus.emit({ data, type: "session.inbox.delivered" });
+      },
+      enqueue: async () => {
+        await bus.emit({
           data: {
             ...data,
             item: { payload: { text: event.input?.prompt }, type: "user" },
           },
           type: "session.inbox.enqueued",
-        }),
-      projectDelivery: () =>
+        });
+      },
+      projectDelivery: () => {
         world.inbox.project({
           ...inboxEntry(Session.ID.make(sessionID), data.inboxID),
           delivery: "queue",
           payload: { text: present(event.input?.prompt) },
           type: "user",
-        }),
-      returned: () =>
-        present(hooks["tool.execute.after"])({
+        });
+      },
+      returned: async () => {
+        await present(hooks["tool.execute.after"])({
           id,
           result: { metadata: { sessionID, status: "running" } },
           sessionID: S("lead"),
           status: "completed",
           tool: "subagent",
-        }),
+        });
+      },
     };
   };
 
-  const idle = (session = "lead", background: IdleEvent["background"] = []) =>
-    present(hooks["session.experimental.idle"])({
+  const idle = async (
+    session = "lead",
+    background: IdleEvent["background"] = []
+  ) => {
+    await present(hooks["session.experimental.idle"])({
       background,
       sessionID: Session.ID.make(S(session)),
     });
+  };
 
   /**
    * What the host records when an execution starts or settles, without telling the plugin. As OpenCode projects it, a
@@ -895,12 +922,16 @@ export const fakeHost = <Id extends string, RpcHandler>({
     return DateTime.toEpochMillis(at);
   };
 
-  const execution = (outcome: "started" | "succeeded", session = "lead") =>
-    bus.emit({
+  const execution = async (
+    outcome: "started" | "succeeded",
+    session = "lead"
+  ) => {
+    await bus.emit({
       created: projectOutcome(outcome, session),
       data: { sessionID: S(session) },
       type: `session.execution.${outcome}`,
     });
+  };
 
   const modelContext = async (
     sessionID: string,
@@ -946,15 +977,15 @@ export const fakeHost = <Id extends string, RpcHandler>({
   };
 
   /** Promotes an input into the session's history; unless `told` is false, the plugin hears of the delivery. */
-  const promote = (item: InboxItem, told = true) => {
+  const promote = async (item: InboxItem, told = true) => {
     world.inbox.project(item);
 
-    return told
-      ? bus.emit({
-          data: { inboxID: item.id, sessionID: item.sessionID },
-          type: "session.inbox.delivered",
-        })
-      : Promise.resolve();
+    if (told) {
+      await bus.emit({
+        data: { inboxID: item.id, sessionID: item.sessionID },
+        type: "session.inbox.delivered",
+      });
+    }
   };
 
   const projectLatest = (session = "lead", told = true) => {
@@ -979,9 +1010,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
   const promoteNext = (sessionID: string, told = true) => {
     const item = world.inbox.dequeue(sessionID);
 
-    if (item) {
-      return { delivery: promote(item, told), id: item.id };
-    }
+    return item ? { delivery: promote(item, told), id: item.id } : undefined;
   };
 
   /** A background subagent's completion notice, queued for its parent. */
@@ -1046,16 +1075,18 @@ export const fakeHost = <Id extends string, RpcHandler>({
       );
     },
     completeOnWait: (session: string) => {
-      finishOnWait.set(S(session), () => projectOutcome("succeeded", session));
+      finishOnWait.set(S(session), () => {
+        projectOutcome("succeeded", session);
+      });
     },
     /** The host as the plugin is given it. */
     context: ctx,
     createSession,
-    deleteSession: (session: string) => {
+    deleteSession: async (session: string) => {
       const sessionID = S(session);
       deleted.add(sessionID);
 
-      return bus.emit({ data: { sessionID }, type: "session.deleted" });
+      await bus.emit({ data: { sessionID }, type: "session.deleted" });
     },
     deliver: async (session = "lead") => {
       const sessionID = S(session);
@@ -1089,11 +1120,11 @@ export const fakeHost = <Id extends string, RpcHandler>({
     interrupted,
     launch,
     modelContext,
-    move: (destination: string) => {
+    move: async (destination: string) => {
       const sessionID = S("lead");
       world.movedSessions.set(sessionID, destination);
 
-      return bus.emit({
+      await bus.emit({
         data: { location: { directory: destination }, sessionID },
         type: "session.moved",
       });
@@ -1102,7 +1133,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
     notices,
     notified,
     projectLatest,
-    projectOrdinary: (text: string, told = true) => {
+    projectOrdinary: async (text: string, told = true) => {
       const sessionID = Session.ID.make(S("lead"));
 
       const item: SessionInbox.User = {
@@ -1121,7 +1152,7 @@ export const fakeHost = <Id extends string, RpcHandler>({
         });
       }
 
-      return promote(item, told);
+      await promote(item, told);
     },
     projectOutcome,
     promote,
@@ -1131,19 +1162,20 @@ export const fakeHost = <Id extends string, RpcHandler>({
     },
     requests,
     rpcs,
-    ship: (
+    ship: async (
       text: string,
       session = "lead",
       delivery: CommandInvocation["delivery"] = "queue",
       files?: CommandInvocation["prompt"]["files"]
-    ) =>
-      run(
+    ) => {
+      await run(
         runCommand(commands, "directorate-ship", {
           delivery,
           prompt: { files, text },
           sessionID: Session.ID.make(S(session)),
         })
-      ),
+      );
+    },
     /** `/directorate-ship` as an effect not yet run, so a test can interrupt its caller, as the host cancels a command. */
     shipCommand: (text: string, session = "lead") =>
       runCommand(commands, "directorate-ship", {

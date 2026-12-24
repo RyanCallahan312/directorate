@@ -183,8 +183,8 @@ test.concurrent(
           repoRoot,
           signal,
         },
-        ({ entry }) =>
-          withWorkerRoot(async (root) => {
+        async ({ entry }) => {
+          await withWorkerRoot(async (root) => {
             workerRoot = root;
             source = await Effect.runPromise(
               paths.fromFileUrl(new URL(".", entry))
@@ -202,7 +202,10 @@ test.concurrent(
               const [workerPid, childPid] = record.split(" ").map(Number);
 
               assert.ok(
-                workerPid && childPid,
+                workerPid !== undefined &&
+                  workerPid > 0 &&
+                  childPid !== undefined &&
+                  childPid > 0,
                 `invalid worker readiness: ${record}`
               );
               assert.equal(process.kill(workerPid, 0), true);
@@ -214,7 +217,9 @@ test.concurrent(
               const completion = await Effect.runPromise(
                 Effect.tryPromise({
                   catch: (cause) => new OverlapError({ cause }),
-                  try: () => interrupted,
+                  try: async () => {
+                    await interrupted;
+                  },
                 }).pipe(Effect.timeoutOption(3000))
               );
 
@@ -240,12 +245,18 @@ test.concurrent(
               controller.abort();
               await stopped;
             }
-          })
+          });
+        }
       ),
       (error) => error === cancellation
     );
 
-    assert.ok(workerRoot && source);
+    assert.ok(
+      workerRoot !== undefined &&
+        workerRoot !== "" &&
+        source !== undefined &&
+        source !== ""
+    );
 
     const rootFailure = await Effect.runPromise(
       stat(workerRoot).pipe(Effect.flip)

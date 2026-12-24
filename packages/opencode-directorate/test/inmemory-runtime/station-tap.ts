@@ -3,6 +3,7 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import { Location } from "@opencode/schema/location";
+import { fromPartial } from "@total-typescript/shoehorn";
 import { createEffectActor, setupEffect } from "@xstate/effect";
 import {
   Context,
@@ -62,25 +63,26 @@ class StationFixtureFailure extends Data.TaggedError("StationFixtureFailure")<{
 let unique = 0;
 
 /** A host event: the fields the Station reads, and whatever the shares read. */
-const hostEvent = (type: string, data: Readonly<Record<string, string>> = {}) =>
+const hostEvent = (
+  type: HostEvent["type"],
+  data: Readonly<Record<string, string>> = {}
+) =>
   // SAFETY: the Station reads only `type`, `id`, and the session ids in `data` of a host event; the fake duties read
   // nothing else.
-  Object.assign(Object.create(null) as HostEvent, {
-    data,
-    id: `evt-${(unique += 1)}`,
-    type,
-  });
+  Object.assign(
+    fromPartial<HostEvent>({
+      id: `evt-${(unique += 1)}`,
+    }),
+    { data, type }
+  );
 
 /** A routable host event with no `id` property. */
 const idlessHostEvent = (
-  type: string,
+  type: HostEvent["type"],
   data: Readonly<Record<string, string>> = {}
 ) =>
   // SAFETY: the Station reads only `type`, `id`, and the session ids in `data` of a host event; ID-less events omit `id`.
-  Object.assign(Object.create(null) as HostEvent, {
-    data,
-    type,
-  });
+  Object.assign(fromPartial<HostEvent>({}), { data, type });
 
 /** Lets every fiber the last step woke run as far as it can. */
 const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 100 }));
@@ -146,7 +148,7 @@ const activate = Effect.fnUntraced(function* activation(
 
   const services = yield* Layer.buildWithScope(
     Station.layerAt(location).pipe(
-      Layer.provideMerge(Mailroom.layer),
+      Layer.provideMerge(Mailroom.services),
       Layer.provideMerge(writerCapabilities),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
@@ -166,10 +168,10 @@ const activate = Effect.fnUntraced(function* activation(
   };
 });
 
-const scenario = <A, E>(
+const scenario = async <A, E>(
   body: (world: World) => Effect.Effect<A, E, Scope.Scope>
 ) =>
-  runPromise(
+  await runPromise(
     makeWorld.pipe(
       Effect.flatMap(body),
       Effect.scoped,
@@ -185,8 +187,8 @@ const subscriptionsReach = (world: World, n: number) =>
   );
 
 for (const first of ["host", "Mailroom"] as const) {
-  test(`Station unregisters its tap in order when ${first} closes first`, () =>
-    scenario((world) =>
+  test(`Station unregisters its tap in order when ${first} closes first`, async () => {
+    await scenario((world) =>
       Effect.gen(function* closeInOrder() {
         const root = yield* Effect.scope;
         const mailbox = yield* Scope.fork(root, "sequential");
@@ -194,7 +196,7 @@ for (const first of ["host", "Mailroom"] as const) {
         const host = yield* Scope.fork(root, "sequential");
 
         const services = yield* Layer.buildWithScope(
-          Mailroom.layer.pipe(
+          Mailroom.services.pipe(
             Layer.provideMerge(writerCapabilities),
             Layer.provide(SecureRandom.layerWebCrypto)
           ),
@@ -302,11 +304,12 @@ for (const first of ["host", "Mailroom"] as const) {
               ]
         );
       })
-    ));
+    );
+  });
 }
 
-test("the live heard ring records only ID-bearing events that reach deduplication", () =>
-  scenario((world) =>
+test("the live heard ring records only ID-bearing events that reach deduplication", async () => {
+  await scenario((world) =>
     Effect.gen(function* lazyHearing() {
       const a = yield* activate("lazy-live-ring", duties(world));
       yield* subscriptionsReach(world, 1);
@@ -331,10 +334,11 @@ test("the live heard ring records only ID-bearing events that reach deduplicatio
       yield* a.close;
       assert.equal(heardTable().has(event.id), true);
     })
-  ));
+  );
+});
 
-test("the live heard ring keeps 512 distinct event IDs and does not refresh a duplicate", () =>
-  scenario((world) =>
+test("the live heard ring keeps 512 distinct event IDs and does not refresh a duplicate", async () => {
+  await scenario((world) =>
     Effect.gen(function* heardFifo() {
       const first = hostEvent("session.idle");
       const duplicate = { ...first };
@@ -387,10 +391,11 @@ test("the live heard ring keeps 512 distinct event IDs and does not refresh a du
       );
       yield* a.close;
     })
-  ));
+  );
+});
 
-test("native taps keep first-registration order on a same-Location reopen and remove only the stopped activation", () =>
-  scenario((world) =>
+test("native taps keep first-registration order on a same-Location reopen and remove only the stopped activation", async () => {
+  await scenario((world) =>
     Effect.gen(function* tapOrder() {
       const location = HostLocationKeySchema.make("native-tap-order");
       const end = yield* Deferred.make<true>();
@@ -430,10 +435,11 @@ test("native taps keep first-registration order on a same-Location reopen and re
       yield* second.close;
       assert.equal(locations.has(location), false);
     })
-  ));
+  );
+});
 
-test("standby distinguishes the peer server from local lease failure and serves no hooks", () =>
-  scenario((world) =>
+test("standby distinguishes the peer server from local lease failure and serves no hooks", async () => {
+  await scenario((world) =>
     Effect.gen(function* standbyRefusals() {
       const peer = yield* activate("addressed-peer", {
         ...duties(world),
@@ -467,10 +473,11 @@ test("standby distinguishes the peer server from local lease failure and serves 
       yield* peer.close;
       yield* unavailable.close;
     })
-  ));
+  );
+});
 
-test("the Station layer binds hook and tool gates to one live actor, then both stop serving on close", () =>
-  scenario((world) =>
+test("the Station layer binds hook and tool gates to one live actor, then both stop serving on close", async () => {
+  await scenario((world) =>
     Effect.gen(function* gatedLifetime() {
       const boot = yield* Deferred.make<true>();
       const booting = yield* Deferred.make<true>();
@@ -508,10 +515,11 @@ test("the Station layer binds hook and tool gates to one live actor, then both s
       const closed = yield* Effect.flip(a.gate.admit());
       assert.match(closed.message, /takes no commands/u);
     })
-  ));
+  );
+});
 
-test("the process fence refuses Mailroom admission and a new claim before Station closes", () =>
-  scenario((world) =>
+test("the process fence refuses Mailroom admission and a new claim before Station closes", async () => {
+  await scenario((world) =>
     Effect.gen(function* fenceBeforeClose() {
       const a = yield* activate("native-fence-admission", duties(world));
       yield* a.gate.admit();
@@ -544,12 +552,13 @@ test("the process fence refuses Mailroom admission and a new claim before Statio
 
       yield* a.close;
     })
-  ));
+  );
+});
 
-test("losing a lease with no successor produces the lost-lease standby reason", () => {
+test("losing a lease with no successor produces the lost-lease standby reason", async () => {
   expectWarnings(/this server lost its lease: every writer stops/u);
 
-  return scenario((world) =>
+  await scenario((world) =>
     Effect.gen(function* lostWithoutSuccessor() {
       const loss = yield* Deferred.make<true>();
       const watchStarted = yield* Deferred.make<string>();
@@ -586,8 +595,8 @@ test("losing a lease with no successor produces the lost-lease standby reason", 
   );
 });
 
-test("a named shutdown addresses the whole Location and neither foreign nor local shutdown reaches the event handler", () =>
-  scenario((world) =>
+test("a named shutdown addresses the whole Location and neither foreign nor local shutdown reaches the event handler", async () => {
+  await scenario((world) =>
     Effect.gen(function* addressedShutdown() {
       const location = Schema.decodeUnknownEffect(Location.Ref);
       const here = yield* location({ directory: "/w1b/shutdown" });
@@ -618,12 +627,13 @@ test("a named shutdown addresses the whole Location and neither foreign nor loca
       assert.deepEqual(yield* Ref.get(world.applied), [idOf(live)]);
       yield* a.close;
     })
-  ));
+  );
+});
 
-test("a handler that exceeds the event deadline is interrupted and the next event is delivered", () => {
+test("a handler that exceeds the event deadline is interrupted and the next event is delivered", async () => {
   expectWarnings(/could not handle session\.idle event[\s\S]*TimeoutError/u);
 
-  return scenario((world) =>
+  await scenario((world) =>
     Effect.gen(function* eventDeadline() {
       const stuck = hostEvent("session.idle");
       const next = hostEvent("session.idle");
@@ -660,8 +670,8 @@ test("a handler that exceeds the event deadline is interrupted and the next even
   );
 });
 
-test("an activation a newer one superseded on its Location handles none of its events; an event two activations hear is handled once", () =>
-  scenario((world) =>
+test("an activation a newer one superseded on its Location handles none of its events; an event two activations hear is handled once", async () => {
+  await scenario((world) =>
     Effect.gen(function* overlap() {
       const sync = yield* checkpoints;
 
@@ -724,10 +734,11 @@ test("an activation a newer one superseded on its Location handles none of its e
         );
       }
     })
-  ));
+  );
+});
 
-test("an event two Locations both hear is applied only once", () =>
-  scenario((world) =>
+test("an event two Locations both hear is applied only once", async () => {
+  await scenario((world) =>
     Effect.gen(function* twoLocations() {
       const a = yield* activate(`loc-a-${(unique += 1)}`, duties(world));
       const b = yield* activate(`loc-b-${(unique += 1)}`, duties(world));
@@ -745,10 +756,11 @@ test("an event two Locations both hear is applied only once", () =>
       yield* a.close;
       yield* b.close;
     })
-  ));
+  );
+});
 
-test("routable events without IDs both reach applyEvent without sharing a dedup slot, while a valid-ID replay is deduplicated", () =>
-  scenario((world) =>
+test("routable events without IDs both reach applyEvent without sharing a dedup slot, while a valid-ID replay is deduplicated", async () => {
+  await scenario((world) =>
     Effect.gen(function* idlessEvents() {
       const sync = yield* checkpoints;
       const done = yield* sync.checkpoint("sentinel-applied");
@@ -848,10 +860,11 @@ test("routable events without IDs both reach applyEvent without sharing a dedup 
 
       yield* a.close;
     })
-  ));
+  );
+});
 
-test("the Gate waits with deadlines: a tool is refused as still starting after 120 seconds, a hook is inert after 10", () =>
-  scenario((world) =>
+test("the Gate waits with deadlines: a tool is refused as still starting after 120 seconds, a hook is inert after 10", async () => {
+  await scenario((world) =>
     Effect.gen(function* deadlines() {
       const a = yield* activate(
         `loc-wedged-${(unique += 1)}`,
@@ -889,12 +902,13 @@ test("the Gate waits with deadlines: a tool is refused as still starting after 1
       assert.match(refused.message, /still starting/u);
       yield* a.close;
     })
-  ));
+  );
+});
 
-test("a boot scan that fails is not ready: tools are refused, naming it, and the scan runs again 15 seconds later", () => {
+test("a boot scan that fails is not ready: tools are refused, naming it, and the scan runs again 15 seconds later", async () => {
   expectWarnings(/the boot scan failed; it runs again in 15 seconds/u);
 
-  return scenario((world) =>
+  await scenario((world) =>
     Effect.gen(function* bootRetry() {
       const runs = yield* Ref.make(0);
 
@@ -937,8 +951,8 @@ test("a boot scan that fails is not ready: tools are refused, naming it, and the
   );
 });
 
-test("a deleted session's parent hint is removed", () =>
-  scenario((world) =>
+test("a deleted session's parent hint is removed", async () => {
+  await scenario((world) =>
     Effect.gen(function* parentHint() {
       const child = SessionIdSchema.make(`ses_child-${(unique += 1)}`);
       const parent = SessionIdSchema.make(`ses_parent-${(unique += 1)}`);
@@ -964,7 +978,8 @@ test("a deleted session's parent hint is removed", () =>
       assert.equal(yield* hint, undefined);
       yield* a.close;
     })
-  ));
+  );
+});
 
 /** A writer that does nothing, which a test's Office keeps live; it takes no command. */
 const still = setupEffect({
@@ -1007,13 +1022,13 @@ const officeOf = (
       }))
     );
 
-test("a lease taken again while the last stand-down still drains boots only once the activation takes commands again, and a boot it refused is retried", () => {
+test("a lease taken again while the last stand-down still drains boots only once the activation takes commands again, and a boot it refused is retried", async () => {
   expectWarnings(
     /this server lost its lease/u,
     /standing down took longer than 30 seconds/u
   );
 
-  return scenario((world) =>
+  await scenario((world) =>
     Effect.gen(function* releaseWhileDraining() {
       const lose = yield* Deferred.make<true>();
       const landed = yield* Deferred.make<true>();
@@ -1078,14 +1093,14 @@ test("a lease taken again while the last stand-down still drains boots only once
   );
 });
 
-test("a boot waiting for a stand-down that never finishes gives up after 30 seconds: tools are refused as not ready, and the scan runs again 15 seconds later, once the activation takes commands", () => {
+test("a boot waiting for a stand-down that never finishes gives up after 30 seconds: tools are refused as not ready, and the scan runs again 15 seconds later, once the activation takes commands", async () => {
   expectWarnings(
     /this server lost its lease/u,
     /standing down took longer than 30 seconds/u,
     /the boot scan failed; it runs again in 15 seconds[\s\S]*still draining after 30s/u
   );
 
-  return scenario((world) =>
+  await scenario((world) =>
     Effect.gen(function* boundedBoot() {
       const lose = yield* Deferred.make<true>();
       const landed = yield* Deferred.make<true>();

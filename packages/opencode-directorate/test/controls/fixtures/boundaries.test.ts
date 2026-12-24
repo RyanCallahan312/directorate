@@ -1,6 +1,7 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
+import { fromPartial } from "@total-typescript/shoehorn";
 import { createEffectActor, join } from "@xstate/effect";
 import { Context, Effect, Exit, Layer, Option, Stream } from "effect";
 
@@ -34,8 +35,8 @@ import { fixture } from "../../review-services/review-fixture.ts";
 
 afterEach(verifyLogs);
 
-test("the superseded Station tap never applies a same-Location event", () =>
-  runPromise(
+test("the superseded Station tap never applies a same-Location event", async () => {
+  await runPromise(
     Effect.gen(function* tapPrecedence() {
       const location = HostLocationKeySchema.make("controls-tap-precedence");
       const old = ActivationIdSchema.make("controls-tap-old");
@@ -48,7 +49,7 @@ test("the superseded Station tap never applies a same-Location event", () =>
       }
 
       // SAFETY: routing and this tap use only the event's name and id.
-      const event = Object.assign(Object.create(null) as HostEvent, {
+      const event = fromPartial<HostEvent>({
         id: "controls-tap-event",
         type: "session.idle",
       });
@@ -83,10 +84,11 @@ test("the superseded Station tap never applies a same-Location event", () =>
       Effect.provide(Layer.merge(StreamItems.layer, SessionHints.layer)),
       Effect.scoped
     )
-  ));
+  );
+});
 
-test("Binding cancellation prevents a guarded precommit step", () =>
-  runPromise(
+test("Binding cancellation prevents a guarded precommit step", async () => {
+  await runPromise(
     Effect.gen(function* cancelledBeforeCommit() {
       const request = RequestIdSchema.make("controls-binding-cancellation");
       const latches = yield* activationLatches;
@@ -100,12 +102,13 @@ test("Binding cancellation prevents a guarded precommit step", () =>
         "the cancelled start cannot reach its precommit step"
       );
     })
-  ));
+  );
+});
 
-test("retention sees a Review held by another activation", () => {
+test("retention sees a Review held by another activation", async () => {
   const { id, layer, open } = fixture();
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* remoteClaim() {
       const first = yield* Layer.build(layer());
       const second = yield* Layer.build(layer());
@@ -125,10 +128,10 @@ test("retention sees a Review held by another activation", () => {
   );
 });
 
-test("taking an unheld launch origin does not start a Review writer", () => {
+test("taking an unheld launch origin does not start a Review writer", async () => {
   const { id, layer, open } = fixture();
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* unheldOrigin() {
       yield* open;
       const origins = yield* LaunchOrigins;
@@ -147,15 +150,15 @@ test("taking an unheld launch origin does not start a Review writer", () => {
   );
 });
 
-test("a hook leaves an unhinted dispatch unresolved without scanning Records", () =>
-  runPromise(
+test("a hook leaves an unhinted dispatch unresolved without scanning Records", async () => {
+  await runPromise(
     Effect.gen(function* noStoreScan() {
       const hints = yield* SessionHints;
       const child = SessionIdSchema.make("ses_controls_unhinted_child");
       const parentID = SessionIdSchema.make("ses_controls_unhinted_parent");
 
       // SAFETY: this lookup asks only for the child's parent and agent.
-      const host = Object.assign(Object.create(null) as Host["Service"], {
+      const host = fromPartial<Host["Service"]>({
         session: { get: () => Effect.succeed({ agent: Auditor.id, parentID }) },
       });
 
@@ -183,4 +186,5 @@ test("a hook leaves an unhinted dispatch unresolved without scanning Records", (
         "a hook does not scan past missing hints and markers"
       );
     }).pipe(Effect.provide(SessionHints.layer))
-  ));
+  );
+});

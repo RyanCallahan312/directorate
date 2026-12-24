@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 
-import { SymbolFlags } from "typescript/async";
-import type { Project, Symbol as CompilerSymbol, Type } from "typescript/async";
+import { SymbolFlags } from "tsrs/async";
+import type { Project, Symbol as CompilerSymbol, Type } from "tsrs/async";
+
+export const standardLibrary = (file: string) =>
+  /\/(?:lib|@tsrs\/[^/]+)\/lib\.[\w.-]+\.d\.ts$/u.test(file);
 
 type Checker = Project["checker"];
 
-export const unalias = (checker: Checker, symbol: CompilerSymbol) =>
+export const unalias = async (checker: Checker, symbol: CompilerSymbol) =>
   symbol.flags === SymbolFlags.Alias
-    ? checker.getAliasedSymbol(symbol)
+    ? await checker.getAliasedSymbol(symbol)
     : symbol;
 
 export const exportedSymbol = async (
@@ -20,7 +23,7 @@ export const exportedSymbol = async (
   const symbol = await project.checker.getMemberInModuleExports(module, name);
   assert.ok(symbol, `Missing export ${name} in ${file}`);
 
-  return unalias(project.checker, symbol);
+  return await unalias(project.checker, symbol);
 };
 
 export const memberType = async (
@@ -31,11 +34,13 @@ export const memberType = async (
   const member = await type.getProperty(name);
   assert.ok(member, `Missing boundary member ${name}`);
 
-  return checker.getTypeOfSymbol(member);
+  return await checker.getTypeOfSymbol(member);
 };
 
-export const typeArguments = (checker: Checker, type: Type) =>
-  type.isTypeReference() ? checker.getTypeArguments(type) : Promise.resolve([]);
+export const typeArguments = async (checker: Checker, type: Type) =>
+  type.isTypeReference()
+    ? await checker.getTypeArguments(type)
+    : await Promise.resolve([]);
 
 interface ResolvedType {
   readonly aliasOrigin: string | undefined;
@@ -54,17 +59,17 @@ interface WalkPolicy {
   readonly inspectIndex?: (node: ResolvedType, readonly: boolean) => void;
 }
 
-const relatedTypes = (type: Type) => {
+const relatedTypes = async (type: Type) => {
   if (type.isUnionType() || type.isIntersectionType()) {
-    return type.getTypes();
+    return await type.getTypes();
   }
 
   if (type.isConditionalType()) {
-    return Promise.all([type.getTrueType(), type.getFalseType()]);
+    return await Promise.all([type.getTrueType(), type.getFalseType()]);
   }
 
   if (type.isIndexedAccessType()) {
-    return Promise.all([type.getObjectType(), type.getIndexType()]);
+    return await Promise.all([type.getObjectType(), type.getIndexType()]);
   }
 
   return [];
@@ -106,10 +111,12 @@ export const walkResolvedTypes = async (
     ]);
 
     await Promise.all([
-      ...parts.map((part) => visit(part, trail)),
-      ...[...args, ...aliasArgs].map((arg, index) =>
-        visit(arg, `${trail}<${index + 1}>`)
-      ),
+      ...parts.map(async (part) => {
+        await visit(part, trail);
+      }),
+      ...[...args, ...aliasArgs].map(async (arg, index) => {
+        await visit(arg, `${trail}<${index + 1}>`);
+      }),
       constraint === undefined
         ? undefined
         : visit(constraint, `${trail} constraint`),
@@ -145,21 +152,27 @@ export const walkResolvedTypes = async (
           signature.getThisParameter(),
         ]);
 
+        const visitReceiver = async () => {
+          if (receiver) {
+            await visit(
+              await checker.getTypeOfSymbol(receiver),
+              `${trail} this`
+            );
+          }
+        };
+
         await Promise.all([
           visit(result, `${trail} return`),
-          ...params.map(async (param) =>
-            visit(
+          ...params.map(async (param) => {
+            await visit(
               await checker.getTypeOfSymbol(param),
               `${trail} parameter ${param.name}`
-            )
-          ),
-          ...generics.map((generic) =>
-            visit(generic, `${trail} type parameter`)
-          ),
-          receiver &&
-            checker
-              .getTypeOfSymbol(receiver)
-              .then((value) => visit(value, `${trail} this`)),
+            );
+          }),
+          ...generics.map(async (generic) => {
+            await visit(generic, `${trail} type parameter`);
+          }),
+          visitReceiver(),
         ]);
       }),
       ...indexes.flatMap(({ keyType, valueType, isReadonly }) => {
@@ -170,7 +183,9 @@ export const walkResolvedTypes = async (
           visit(valueType, `${trail} index value`),
         ];
       }),
-      ...(bases ?? []).map((base) => visit(base, `${trail} base`)),
+      ...(bases ?? []).map(async (base) => {
+        await visit(base, `${trail} base`);
+      }),
     ]);
   };
 

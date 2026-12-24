@@ -17,7 +17,9 @@ For lifecycle, ownership, or authority edits only (skip for routine changes), re
 
 Use the [`effect-ts` skill](.agents/skills/effect-ts/SKILL.md) when writing or reviewing Effect code. Prefer the installed Effect source and documentation over upstream examples when APIs differ.
 
-Run `bun install --frozen-lockfile` to install dependencies.
+Run `bun install --frozen-lockfile` with Bun 1.5.0. The prepare hook patches `tsrs` with Effect diagnostics. Type-aware Oxlint uses `tsrs-lint`. Keep Node available for RuleTester and the MCP launchers.
+
+Use the [testing skill](.agents/skills/testing/SKILL.md) for harnesses, tests and verification.
 
 From the repository root, use `bun run` for project scripts and installed tools. Do not use `bun x` or hardcode `node_modules/.bin` paths for tools already installed by the project.
 
@@ -48,4 +50,4 @@ For test architecture, fake-host conventions, replay commands, and compatibility
 
 ## Every diagnostic is a failure
 
-Lint, formatting, type checking, builds, and tests must exit `0` and print no errors, warnings, hints, notices, or informational diagnostics. That includes Effect language-service diagnostics at every severity: `ignoreEffectSuggestionsInTscExitCode: false` makes suggestions fail `tsc`, too. A passing test run prints nothing but the runner's results. A test that deliberately triggers a logged failure captures it and asserts it (`expectWarnings` in `packages/opencode-directorate/test/logs.ts`). Never silence a diagnostic with a disable comment, an ignore entry, or a relaxed config: fix its cause. "Left as informational" is not an acceptable outcome.
+Lint, formatting, type checking, builds, and tests must exit `0` and print no errors, warnings, hints, notices, or informational diagnostics. That includes Effect language-service diagnostics at every severity: `ignoreEffectSuggestionsInTscExitCode: false` makes suggestions fail `tsrs`, too. A passing test run prints nothing but the runner's results. A test that deliberately triggers a logged failure captures it and asserts it (`expectWarnings` in `packages/opencode-directorate/test/logs.ts`). Never silence a diagnostic with a disable comment, an ignore entry, or a relaxed config: fix its cause. "Left as informational" is not an acceptable outcome.

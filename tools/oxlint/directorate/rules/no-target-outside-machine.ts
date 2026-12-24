@@ -23,20 +23,20 @@ const transitionFields = new Set([
 const isConst = (node: ESTree.VariableDeclarator) =>
   node.parent.type === "VariableDeclaration" && node.parent.kind === "const";
 
-const importedXstatePath = (specifier: ESTree.Node) => {
+const importedXstatePath = (specifier: ESTree.Node): string | undefined => {
   if (
     (specifier.type !== "ImportSpecifier" &&
       specifier.type !== "ImportNamespaceSpecifier") ||
     specifier.parent.type !== "ImportDeclaration" ||
     specifier.parent.importKind === "type"
   ) {
-    return;
+    return undefined;
   }
 
   const module = specifier.parent.source.value;
 
   if (module !== "xstate" && module !== "@xstate/effect") {
-    return;
+    return undefined;
   }
 
   if (specifier.type === "ImportNamespaceSpecifier") {
@@ -46,6 +46,8 @@ const importedXstatePath = (specifier: ESTree.Node) => {
   if (specifier.importKind !== "type") {
     return `${module}/${nameOf(specifier.imported)}`;
   }
+
+  return undefined;
 };
 
 const xstatePath = (
@@ -56,7 +58,7 @@ const xstatePath = (
   const node = unwrap(expression);
 
   if (seen.has(node)) {
-    return;
+    return undefined;
   }
 
   seen.add(node);
@@ -65,7 +67,12 @@ const xstatePath = (
     const base = xstatePath(source, node.object, seen);
     const member = memberName(node);
 
-    return base && member ? `${base}/${member}` : undefined;
+    return base !== undefined &&
+      base !== "" &&
+      member !== undefined &&
+      member !== ""
+      ? `${base}/${member}`
+      : undefined;
   }
 
   if (node.type === "CallExpression") {
@@ -85,11 +92,13 @@ const xstatePath = (
 
       const path = importedXstatePath(def);
 
-      if (path) {
+      if (path !== undefined && path !== "") {
         return path;
       }
     }
   }
+
+  return undefined;
 };
 
 type ConfigArgument = (call: ESTree.CallExpression) => ESTree.Node | undefined;
@@ -98,7 +107,7 @@ const configArgument = (
   source: SourceCode,
   stateConfig: (member: ESTree.MemberExpression) => boolean,
   call: ESTree.CallExpression
-) => {
+): ESTree.Argument | undefined => {
   const factory = xstatePath(source, call.callee);
   const [first, region] = call.arguments;
 
@@ -115,6 +124,8 @@ const configArgument = (
   ) {
     return region ?? first;
   }
+
+  return undefined;
 };
 
 const inMachineLiteral = (configAt: ConfigArgument, node: ESTree.Node) => {
@@ -276,7 +287,10 @@ const containingSlots = (slot: Slot, field: string | undefined): Slot[] => {
   }
 };
 
-const declaredValue = (node: ESTree.Node, parent: ESTree.Node) => {
+const declaredValue = (
+  node: ESTree.Node,
+  parent: ESTree.Node
+): ESTree.Function | ESTree.VariableDeclarator | undefined => {
   if (node.type === "FunctionDeclaration") {
     return node;
   }
@@ -289,6 +303,8 @@ const declaredValue = (node: ESTree.Node, parent: ESTree.Node) => {
   ) {
     return parent;
   }
+
+  return undefined;
 };
 
 const returnedValue = (node: ESTree.Node, parent: ESTree.Node) =>
@@ -375,14 +391,12 @@ export const noTargetOutsideMachineRule = defineRule({
       configArgument(
         context.sourceCode,
         (member) => {
-          if (!sites) {
-            sites = new Set(
-              standaloneStateConfigSites(
-                context.filename,
-                context.sourceCode.text
-              )
-            );
-          }
+          sites ??= new Set(
+            standaloneStateConfigSites(
+              context.filename,
+              context.sourceCode.text
+            )
+          );
 
           return sites.has(member.property.range[0]);
         },

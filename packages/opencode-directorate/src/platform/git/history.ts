@@ -82,7 +82,7 @@ const make = Effect.gen(function* make() {
       commit,
     ])).split("\n", 2);
 
-    if (!firstHeader?.startsWith("parent ")) {
+    if (!(firstHeader?.startsWith("parent ") === true)) {
       return yield* emptyTree(repo);
     }
 
@@ -171,5 +171,6 @@ export class GitHistory extends Context.Service<
   GitHistory,
   Effect.Success<typeof make>
 >()("directorate/GitHistory") {
-  static readonly layer = Layer.effect(GitHistory, make);
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }

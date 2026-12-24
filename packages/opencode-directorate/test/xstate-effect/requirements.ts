@@ -12,7 +12,7 @@ import {
   waitFor,
 } from "@xstate/effect";
 import { Context, Effect, Layer, Schema } from "effect";
-import type { Scope } from "effect";
+import type { Scope, Types } from "effect";
 
 import { runPromise, verifyLogs } from "../logs.ts";
 
@@ -340,10 +340,7 @@ const big = setupEffect({
 });
 
 /** `true` only when `A` and `B` are the same type, so a missing or extra service fails to compile. */
-type Equals<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-    ? true
-    : false;
+type Equals<A, B> = Types.Equals<A, B>;
 
 type Every =
   | Capture
@@ -386,8 +383,8 @@ const remaining: Equals<
   Deep | Scope.Scope
 > = true;
 
-test("createEffectActor infers every service of a four-region machine with ten actors and an inline invocation eleven states deep", () =>
-  runPromise(
+test("createEffectActor infers every service of a four-region machine with ten actors and an inline invocation eleven states deep", async () => {
+  await runPromise(
     Effect.gen(function* large() {
       assert.ok(inferred);
       assert.ok(remaining);
@@ -404,4 +401,5 @@ test("createEffectActor infers every service of a four-region machine with ten a
       Effect.scoped,
       Effect.provideService(Deep, Deep.of({ run: () => Effect.succeed(1) }))
     )
-  ));
+  );
+});

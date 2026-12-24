@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import {
+  Struct,
   Clock,
   Context,
   DateTime,
@@ -80,7 +81,13 @@ const wedgeDisk = () => {
 
 /** Runs a test's body, the disk let go however it ends: a test whose assertion failed leaves no read held. */
 const unwedged = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-  body.pipe(Effect.ensuring(Effect.sync(() => letDiskGo())));
+  body.pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        letDiskGo();
+      })
+    )
+  );
 
 const DiskEntry = Context.Reference<() => void>("test/hook-bounds/DiskEntry", {
   defaultValue: () => () => {},
@@ -126,7 +133,7 @@ const wedgeableFileSystem = Effect.map(
  * with.
  */
 const watchedRunner = Effect.gen(function* watchedRunner() {
-  const context = yield* Effect.context<never>();
+  const context = yield* Effect.context();
   const tracer = yield* Effect.tracer;
   const fs = yield* wedgeableFileSystem;
 
@@ -141,10 +148,10 @@ const watchedRunner = Effect.gen(function* watchedRunner() {
     },
   });
 
-  return <A, E>(effect: Effect.Effect<A, E>) => {
+  return async <A, E>(effect: Effect.Effect<A, E>) => {
     const onDiskEntry = diskEntryForHook.getStore();
 
-    return Effect.runPromiseWith(context)(
+    return await Effect.runPromiseWith(context)(
       effect.pipe(
         Effect.provideService(Tracer.Tracer, watched),
         Effect.provideService(FileSystem.FileSystem, fs),
@@ -171,12 +178,12 @@ const wedge = () => {
   let waiting = Option.none<Latch.Latch>();
 
   return {
-    hold: () => {
+    hold: async () => {
       if (Option.isSome(waiting)) {
         waiting.value.openUnsafe();
       }
 
-      return runPromise(held.await);
+      await runPromise(held.await);
     },
     next: () => {
       const read = Latch.makeUnsafe();
@@ -204,7 +211,10 @@ const virtualMillis = Effect.fnUntraced(function* timed(
 
   const invoke =
     blocked === "disk"
-      ? () => diskEntryForHook.run(() => diskRead.openUnsafe(), hook)
+      ? async () =>
+          await diskEntryForHook.run(() => {
+            diskRead.openUnsafe();
+          }, hook)
       : hook;
 
   const running = yield* Effect.promise(async () => {
@@ -261,8 +271,8 @@ const returnsInTime = Effect.fnUntraced(function* timed(
 });
 
 /** Forgets the process's hint that `session` works on `seal`, as a restart of the server would. */
-const forgetHints = (session: string, seal: string) =>
-  runPromise(
+const forgetHints = async (session: string, seal: string) => {
+  await runPromise(
     useProcessClaims((claims) =>
       Effect.all(
         [
@@ -272,10 +282,11 @@ const forgetHints = (session: string, seal: string) =>
           ),
           claims.dropParentHint(SessionIdSchema.make(session)),
         ],
-        { discard: true }
+        { concurrency: 1, discard: true }
       )
     ).pipe(Effect.provide(writerCapabilities))
   );
+};
 
 /** The seal `session` is hinted to now, if any. */
 const hintOf = (session: string) =>
@@ -292,10 +303,14 @@ const sealedOnTestClock = Effect.fnUntraced(function* sealed(
 ) {
   yield* TestClock.setTime(START);
   const run = yield* watchedRunner;
-  const h = yield* Effect.promise(() => harness(repo(), undefined, run));
 
-  const { content } = yield* Effect.promise(() =>
-    h.call("directorate_seal", { target: { kind: "local" }, ...input })
+  const h = yield* Effect.promise(
+    async () => await harness(repo(), undefined, run)
+  );
+
+  const { content } = yield* Effect.promise(
+    async () =>
+      await h.call("directorate_seal", { target: { kind: "local" }, ...input })
   );
 
   return { h, seal: sealOf(content) };
@@ -328,8 +343,8 @@ const lockReview = TestClock.adjust("2 minutes").pipe(
   Effect.andThen(TestClock.adjust("1 second"))
 );
 
-test("permission.evaluate returns within 10 seconds when the host never answers, refusing a caller it could not name", () =>
-  runScoped(
+test("permission.evaluate returns within 10 seconds when the host never answers, refusing a caller it could not name", async () => {
+  await runScoped(
     Effect.gen(function* evaluate() {
       const { h, seal } = yield* sealedOnTestClock();
       const record = wedge();
@@ -345,7 +360,7 @@ test("permission.evaluate returns within 10 seconds when the host never answers,
 
       yield* returnsInTime(
         "permission.evaluate",
-        () => hook(unnamed),
+        async () => await hook(unnamed),
         record.next()
       );
       assert.equal(
@@ -357,13 +372,14 @@ test("permission.evaluate returns within 10 seconds when the host never answers,
       record.release();
       h.beforeGet();
     }).pipe(unwedged, Effect.provide(TestClock.layer()))
-  ));
+  );
+});
 
 for (const locked of [false, true]) {
   const which = locked ? "a locked" : "an unlocked";
 
-  test(`a Directorate dispatch for ${which} review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably`, () =>
-    runScoped(
+  test(`a Directorate dispatch for ${which} review is decided at once from its live actor, even with the host and the disk wedged; one whose review cannot be confirmed within 10 seconds is refused, retryably`, async () => {
+    await runScoped(
       Effect.gen(function* dispatch() {
         const { h, seal } = yield* sealedOnTestClock({ budget_minutes: 2 });
         const lead = h.S("lead");
@@ -385,8 +401,9 @@ for (const locked of [false, true]) {
 
         const live = auditorLaunch(lead);
 
-        const took = yield* returnsInTime("permission.evaluate", () =>
-          hook(live)
+        const took = yield* returnsInTime(
+          "permission.evaluate",
+          async () => await hook(live)
         );
 
         assert.equal(took, 0, "decided at once: nothing waited");
@@ -402,13 +419,15 @@ for (const locked of [false, true]) {
         // does not.
         h.beforeEntries();
         h.beforeGet();
-        yield* Effect.promise(() => forgetHints(lead, seal));
+        yield* Effect.promise(async () => {
+          await forgetHints(lead, seal);
+        });
 
         const unconfirmed = auditorLaunch(lead);
 
         yield* returnsInTime(
           "permission.evaluate",
-          () => hook(unconfirmed),
+          async () => await hook(unconfirmed),
           "disk"
         );
         assert.equal(
@@ -425,10 +444,11 @@ for (const locked of [false, true]) {
         release();
         marker.release();
       }).pipe(unwedged, Effect.provide(TestClock.layer()))
-    ));
+    );
+  });
 
-  test(`a Directorate agent's request for ${which} review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown`, () =>
-    runScoped(
+  test(`a Directorate agent's request for ${which} review is built at once from its live actor, even with the host and the disk wedged; one whose review cannot be resolved within 10 seconds is built as at lockdown`, async () => {
+    await runScoped(
       Effect.gen(function* prefix() {
         const { h, seal } = yield* sealedOnTestClock({ budget_minutes: 2 });
         const lead = h.S("lead");
@@ -443,11 +463,11 @@ for (const locked of [false, true]) {
         }
 
         // The Liaison's earlier request froze its review's settings line, as its first request does.
-        yield* Effect.promise(() =>
-          present(h.hooks["session.context"])(
+        yield* Effect.promise(async () => {
+          await present(h.hooks["session.context"])(
             requestOf(lead, "directorate_liaison")
-          )
-        );
+          );
+        });
 
         h.beforeEntries(marker.hold);
         h.beforeGet(marker.hold);
@@ -461,9 +481,9 @@ for (const locked of [false, true]) {
             directorate_report: {},
           });
 
-          const took = yield* returnsInTime(`session.${kind}`, () =>
-            hook(request)
-          );
+          const took = yield* returnsInTime(`session.${kind}`, async () => {
+            await hook(request);
+          });
 
           assert.equal(took, 0, `${kind}: built at once`);
           assert.deepEqual(
@@ -483,7 +503,9 @@ for (const locked of [false, true]) {
         // The hint is lost; the marker is read from the host, which answers, then the seal from the disk, which does not.
         h.beforeEntries();
         h.beforeGet();
-        yield* Effect.promise(() => forgetHints(lead, seal));
+        yield* Effect.promise(async () => {
+          await forgetHints(lead, seal);
+        });
 
         for (const kind of ["context", "compaction", "generate"] as const) {
           const hook = present(h.hooks[`session.${kind}`]);
@@ -493,7 +515,13 @@ for (const locked of [false, true]) {
             directorate_report: {},
           });
 
-          yield* returnsInTime(`session.${kind}`, () => hook(request), "disk");
+          yield* returnsInTime(
+            `session.${kind}`,
+            async () => {
+              await hook(request);
+            },
+            "disk"
+          );
 
           assert.deepEqual(
             Object.keys(request.tools),
@@ -510,14 +538,15 @@ for (const locked of [false, true]) {
         release();
         marker.release();
       }).pipe(unwedged, Effect.provide(TestClock.layer()))
-    ));
+    );
+  });
 }
 
-test("a dispatch whose request names no agent is judged by the session's agent: a Directorate agent's launch of any subagent is refused when its review cannot be confirmed within 10 seconds; another agent's is never refused because a lookup timed out", () => {
+test("a dispatch whose request names no agent is judged by the session's agent: a Directorate agent's launch of any subagent is refused when its review cannot be confirmed within 10 seconds; another agent's is never refused because a lookup timed out", async () => {
   /** The session this test names an agent for, in the host's record shared across tests: its entry goes at the end. */
   let named = Option.none<string>();
 
-  return runScoped(
+  await runScoped(
     Effect.gen(function* unnamed() {
       const { h, seal } = yield* sealedOnTestClock();
       const other = h.S("other");
@@ -534,7 +563,9 @@ test("a dispatch whose request names no agent is judged by the session's agent: 
       testWorld().sessionAgents.set(lead, "directorate_liaison");
       named = Option.some(lead);
       const release = wedgeDisk();
-      yield* Effect.promise(() => forgetHints(lead, seal));
+      yield* Effect.promise(async () => {
+        await forgetHints(lead, seal);
+      });
 
       const directorate = {
         action: "subagent",
@@ -547,7 +578,7 @@ test("a dispatch whose request names no agent is judged by the session's agent: 
 
       yield* returnsInTime(
         "permission.evaluate",
-        () => hook(directorate),
+        async () => await hook(directorate),
         "disk"
       );
       assert.equal(
@@ -573,7 +604,7 @@ test("a dispatch whose request names no agent is judged by the session's agent: 
 
       yield* returnsInTime(
         "permission.evaluate",
-        () => hook(outside),
+        async () => await hook(outside),
         record.next()
       );
       assert.equal(
@@ -599,8 +630,8 @@ test("a dispatch whose request names no agent is judged by the session's agent: 
   );
 });
 
-test("a session outside The Directorate keeps the host's rules when the host and the disk never answer: its request is untouched, and a launch past the deadline is the host's to decide", () =>
-  runScoped(
+test("a session outside The Directorate keeps the host's rules when the host and the disk never answer: its request is untouched, and a launch past the deadline is the host's to decide", async () => {
+  await runScoped(
     Effect.gen(function* outside() {
       const { h } = yield* sealedOnTestClock();
       const marker = wedge();
@@ -619,7 +650,9 @@ test("a session outside The Directorate keeps the host's rules when the host and
 
       yield* returnsInTime(
         "session.generate",
-        () => hook(request),
+        async () => {
+          await hook(request);
+        },
         marker.next()
       );
       assert.deepEqual(Object.keys(request.tools), ["bash"]);
@@ -637,7 +670,7 @@ test("a session outside The Directorate keeps the host's rules when the host and
 
       yield* returnsInTime(
         "permission.evaluate",
-        () => present(h.hooks["permission.evaluate"])(launch),
+        async () => await present(h.hooks["permission.evaluate"])(launch),
         marker.next()
       );
       assert.equal(launch.effect, "allow");
@@ -645,10 +678,11 @@ test("a session outside The Directorate keeps the host's rules when the host and
       release();
       marker.release();
     }).pipe(unwedged, Effect.provide(TestClock.layer()))
-  ));
+  );
+});
 
-test("the Liaison's settings line read from a disk that never answers returns within 10 seconds, without the line", () =>
-  runScoped(
+test("the Liaison's settings line read from a disk that never answers returns within 10 seconds, without the line", async () => {
+  await runScoped(
     Effect.gen(function* settingsLine() {
       const { h } = yield* sealedOnTestClock();
 
@@ -662,7 +696,9 @@ test("the Liaison's settings line read from a disk that never answers returns wi
 
       yield* returnsInTime(
         "session.context",
-        () => present(h.hooks["session.context"])(request),
+        async () => {
+          await present(h.hooks["session.context"])(request);
+        },
         "disk"
       );
       assert.equal(
@@ -675,10 +711,11 @@ test("the Liaison's settings line read from a disk that never answers returns wi
 
       release();
     }).pipe(unwedged, Effect.provide(TestClock.layer()))
-  ));
+  );
+});
 
-test("the subagent hooks return within 10 seconds when the host never answers", () =>
-  runScoped(
+test("the subagent hooks return within 10 seconds when the host never answers", async () => {
+  await runScoped(
     Effect.gen(function* subagent() {
       const { h, seal } = yield* sealedOnTestClock();
       const lead = h.S("lead");
@@ -691,17 +728,20 @@ test("the subagent hooks return within 10 seconds when the host never answers", 
       );
 
       // A launch made while the host answered, so the call's origin is the review's.
-      const returned = yield* Effect.promise(() =>
-        h.launch(
-          "c1",
-          "directorate_auditor",
-          "lens: correctness\nquestion: q1",
-          "a",
-          "completed"
-        )
+      const returned = yield* Effect.promise(
+        async () =>
+          await h.launch(
+            "c1",
+            "directorate_auditor",
+            "lens: correctness\nquestion: q1",
+            "a",
+            "completed"
+          )
       );
 
-      yield* Effect.promise(() => forgetHints(lead, seal));
+      yield* Effect.promise(async () => {
+        await forgetHints(lead, seal);
+      });
       h.beforeEntries(marker.hold);
 
       const launch = {
@@ -720,7 +760,9 @@ test("the subagent hooks return within 10 seconds when the host never answers", 
 
       yield* returnsInTime(
         "tool.execute.before",
-        () => before(launch),
+        async () => {
+          await before(launch);
+        },
         marker.next()
       );
       assert.equal(
@@ -734,10 +776,11 @@ test("the subagent hooks return within 10 seconds when the host never answers", 
       marker.release();
       h.beforeEntries();
     }).pipe(unwedged, Effect.provide(TestClock.layer()))
-  ));
+  );
+});
 
-test("the subagent hooks return within 10 seconds when the disk never answers: a resumed child's tool call, and a result for a reported review's launch", () =>
-  runScoped(
+test("the subagent hooks return within 10 seconds when the disk never answers: a resumed child's tool call, and a result for a reported review's launch", async () => {
+  await runScoped(
     Effect.gen(function* subagentDisk() {
       const { h } = yield* sealedOnTestClock();
 
@@ -746,14 +789,15 @@ test("the subagent hooks return within 10 seconds when the disk never answers: a
       );
 
       // An Auditor whose run completed calls a tool again: its seal is read from the disk, which never answers.
-      const returned = yield* Effect.promise(() =>
-        h.launch(
-          "c1",
-          "directorate_auditor",
-          "lens: correctness\nquestion: q1",
-          "a",
-          "completed"
-        )
+      const returned = yield* Effect.promise(
+        async () =>
+          await h.launch(
+            "c1",
+            "directorate_auditor",
+            "lens: correctness\nquestion: q1",
+            "a",
+            "completed"
+          )
       );
 
       yield* Effect.promise(returned);
@@ -763,20 +807,22 @@ test("the subagent hooks return within 10 seconds when the disk never answers: a
 
       yield* returnsInTime(
         "tool.execute.before",
-        () =>
-          before({
+        async () => {
+          await before({
             agent: "directorate_auditor",
             id: "c-read",
             input: null,
             sessionID: h.S("a"),
             tool: "read",
-          }),
+          });
+        },
         "disk"
       );
 
       release();
     }).pipe(unwedged, Effect.provide(TestClock.layer()))
-  ));
+  );
+});
 
 /** Rewrites a stored seal through its codec and class. */
 const reviseSeal = Effect.fnUntraced(function* reviseSeal(
@@ -801,37 +847,43 @@ test(
     const dir = repo();
 
     const run = yield* watchedRunner;
-    const first = yield* Effect.promise(() => harness(dir, "hook-marker", run));
 
-    const { content } = yield* Effect.promise(() =>
-      first.call("directorate_seal", { target: { kind: "local" } })
+    const first = yield* Effect.promise(
+      async () => await harness(dir, "hook-marker", run)
+    );
+
+    const { content } = yield* Effect.promise(
+      async () =>
+        await first.call("directorate_seal", { target: { kind: "local" } })
     );
 
     const seal = sealOf(content);
     const child = first.S("a");
 
-    const returned = yield* Effect.promise(() =>
-      first.launch(
-        "c1",
-        "directorate_auditor",
-        "lens: correctness\nquestion: q1",
-        "a",
-        "running"
-      )
+    const returned = yield* Effect.promise(
+      async () =>
+        await first.launch(
+          "c1",
+          "directorate_auditor",
+          "lens: correctness\nquestion: q1",
+          "a",
+          "running"
+        )
     );
 
     yield* Effect.promise(returned);
 
-    const reloaded = yield* Effect.promise(() => reload(first));
+    const reloaded = yield* Effect.promise(async () => await reload(first));
 
     // Expiry does not file the review or clear the Liaison's marker.
     const now = yield* Clock.currentTimeMillis;
     yield* reviseSeal(seal, (s) =>
-      Seal.make({
-        ...s,
-        createdAt: DateTime.makeUnsafe(now - 60 * 60_000),
-        deadline: DateTime.makeUnsafe(now - 30_000),
-      })
+      Seal.make(
+        Struct.assign(s, {
+          createdAt: DateTime.makeUnsafe(now - 60 * 60_000),
+          deadline: DateTime.makeUnsafe(now - 30_000),
+        })
+      )
     );
 
     /** The child's next request, and how many times the store was scanned while its prefix was built. */
@@ -840,17 +892,21 @@ test(
         directorate_read: {},
       });
 
-      const scanned = await scansDuring(() =>
-        present(h.hooks["session.context"])(request)
-      );
+      const scanned = await scansDuring(async () => {
+        await present(h.hooks["session.context"])(request);
+      });
 
       return { request, scanned };
     };
 
-    yield* Effect.promise(() => forgetHints(child, seal));
+    yield* Effect.promise(async () => {
+      await forgetHints(child, seal);
+    });
     assert.equal(yield* hintOf(child), undefined);
 
-    const after = yield* Effect.promise(() => childRequest(reloaded));
+    const after = yield* Effect.promise(
+      async () => await childRequest(reloaded)
+    );
 
     assert.equal(after.scanned, 0, "no scan of the store after the restart");
     assert.match(
@@ -860,14 +916,22 @@ test(
     );
 
     // The child still has a parent and a stored dispatch, but neither session now has a usable hint or marker.
-    yield* Effect.promise(() => forgetHints(child, seal));
-    yield* Effect.promise(() => forgetHints(reloaded.S("lead"), seal));
+    yield* Effect.promise(async () => {
+      await forgetHints(child, seal);
+    });
+    yield* Effect.promise(async () => {
+      await forgetHints(reloaded.S("lead"), seal);
+    });
     assert.equal(
       testWorld().entries.get(reloaded.S("lead"))?.delete("directorate-seal"),
       true,
       "the parent's saved marker was removed"
     );
-    const lost = yield* Effect.promise(() => childRequest(reloaded));
+
+    const lost = yield* Effect.promise(
+      async () => await childRequest(reloaded)
+    );
+
     assert.equal(
       lost.scanned,
       0,

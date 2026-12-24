@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime, Schema } from "effect";
+import { Struct, DateTime, Schema } from "effect";
 
 import { Dispatch, launchTitle } from "../../src/dispatch/run.ts";
 import { claimed } from "../../src/dispatch/settlement.ts";
@@ -19,13 +19,13 @@ test("a child claims the first exact duplicate only when no run already owns its
     status: "launching",
   });
 
-  const duplicate = Dispatch.make({ ...first, prompt: "second launch" });
+  const duplicate = Dispatch.make(
+    Struct.assign(first, { prompt: "second launch" } as const)
+  );
 
-  const owner = Dispatch.make({
-    ...first,
-    session: child,
-    status: "completed",
-  });
+  const owner = Dispatch.make(
+    Struct.assign(first, { session: child, status: "completed" } as const)
+  );
 
   const claim = (children: readonly Dispatch[]) =>
     claimed(bareSeal({ children }), child, first.agent, launchTitle(first));
@@ -34,7 +34,12 @@ test("a child claims the first exact duplicate only when no run already owns its
 
   assert.deepEqual(
     linked?.children,
-    [Dispatch.make({ ...first, session: child, status: "running" }), duplicate],
+    [
+      Dispatch.make(
+        Struct.assign(first, { session: child, status: "running" } as const)
+      ),
+      duplicate,
+    ],
     "the second exact match remains unlinked"
   );
   assert.equal(linked?.children[1], duplicate);
@@ -53,21 +58,19 @@ test("a child claims the first exact duplicate only when no run already owns its
   });
 
   const uncheckedOwner = Dispatch.make(
-    { ...owner, session: uncheckedSession },
+    Struct.assign(owner, { session: uncheckedSession }),
     { disableChecks: true }
   );
 
   const held = bareSeal({ children: [first, uncheckedOwner] });
   const unlinked = bareSeal({ children: [first, duplicate] });
 
-  assert.doesNotThrow(
-    () =>
-      assert.equal(
-        claimed(held, uncheckedSession, first.agent, launchTitle(first)),
-        undefined
-      ),
-    "the held session shields an unchecked earlier candidate from transition validation"
-  );
+  assert.doesNotThrow(() => {
+    assert.equal(
+      claimed(held, uncheckedSession, first.agent, launchTitle(first)),
+      undefined
+    );
+  }, "the held session shields an unchecked earlier candidate from transition validation");
   assert.throws(
     () => claimed(unlinked, uncheckedSession, first.agent, launchTitle(first)),
     /Schema validation failed/u,

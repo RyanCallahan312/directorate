@@ -77,8 +77,8 @@ const budget = setupEffect({
   },
 });
 
-test("an `after` delay function reads context, and re-entering on WINDOW_CHANGED cancels the pending timer and re-arms it with the new delay", () =>
-  runPromise(
+test("an `after` delay function reads context, and re-entering on WINDOW_CHANGED cancels the pending timer and re-arms it with the new delay", async () => {
+  await runPromise(
     Effect.gen(function* rearmed() {
       const actor = yield* createEffectActor(budget, {
         input: { drainIn: Duration.seconds(1), lockIn: Duration.millis(500) },
@@ -127,7 +127,8 @@ test("an `after` delay function reads context, and re-entering on WINDOW_CHANGED
       assert.deepEqual((yield* at("100 millis")).open.window, "locked");
       assert.equal(actor.getSnapshot().context.entries, 3);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
-  ));
+  );
+});
 
 class Source extends Context.Service<
   Source,
@@ -189,8 +190,8 @@ const provideSource = Effect.gen(function* source() {
   });
 });
 
-test("`always` re-evaluates after a targetless invoke.onDone updates context", () =>
-  runPromise(
+test("`always` re-evaluates after a targetless invoke.onDone updates context", async () => {
+  await runPromise(
     Effect.gen(function* reevaluated() {
       const source = yield* provideSource;
 
@@ -209,7 +210,8 @@ test("`always` re-evaluates after a targetless invoke.onDone updates context", (
         assert.equal(done.context.value, 7);
       }).pipe(Effect.scoped, Effect.provideService(Source, source));
     })
-  ));
+  );
+});
 
 // Two regions: `work` waits on a slow invocation while `clock` re-enters itself every 100 ms.
 const regions = setupEffect({
@@ -245,8 +247,8 @@ const regions = setupEffect({
   type: "parallel",
 });
 
-test("a timer re-entering one parallel region does not interrupt or restart a sibling region's invocation", () =>
-  runPromise(
+test("a timer re-entering one parallel region does not interrupt or restart a sibling region's invocation", async () => {
+  await runPromise(
     Effect.gen(function* siblings() {
       const source = yield* provideSource;
 
@@ -273,4 +275,5 @@ test("a timer re-entering one parallel region does not interrupt or restart a si
         Effect.provide(TestClock.layer())
       );
     })
-  ));
+  );
+});

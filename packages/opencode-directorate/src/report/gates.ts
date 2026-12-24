@@ -23,11 +23,11 @@ export class Hold extends Schema.Class<Hold, { readonly brand: unique symbol }>(
 const hold = (key: GapGate, ids: readonly string[], message: string) =>
   Hold.make({ ids, key, message });
 
-export const coverageGate = (seal: Seal) => {
+export const coverageGate = (seal: Seal): Hold | undefined => {
   const cov = coverageSummary(seal);
 
   if (!cov.unread.length) {
-    return;
+    return undefined;
   }
 
   return hold(
@@ -42,11 +42,11 @@ export const coverageGate = (seal: Seal) => {
   );
 };
 
-export const seatsGate = (seal: Seal, phase: Phase) => {
+export const seatsGate = (seal: Seal, phase: Phase): Hold | undefined => {
   const missing = missingSeats(seal);
 
   if (!missing.length) {
-    return;
+    return undefined;
   }
 
   return hold(
@@ -56,11 +56,11 @@ export const seatsGate = (seal: Seal, phase: Phase) => {
   );
 };
 
-export const personnelGate = (seal: Seal) => {
+export const personnelGate = (seal: Seal): Hold | undefined => {
   const running = outstandingDispatches(seal);
 
   if (!running.length) {
-    return;
+    return undefined;
   }
 
   return hold(
@@ -70,11 +70,11 @@ export const personnelGate = (seal: Seal) => {
   );
 };
 
-export const dossierGate = (ledger: Ledger) => {
+export const dossierGate = (ledger: Ledger): Hold | undefined => {
   const open = ledger.unresolvedEntries();
 
   if (!open.length) {
-    return;
+    return undefined;
   }
 
   return hold(
@@ -129,7 +129,7 @@ export const heldDrift = (
 ) => {
   const drift = driftGate(seal, current.fingerprint, current.changed);
 
-  return drift
+  return drift !== undefined && drift !== ""
     ? pushBack({ freshness: current.fingerprint }, drift)
     : undefined;
 };

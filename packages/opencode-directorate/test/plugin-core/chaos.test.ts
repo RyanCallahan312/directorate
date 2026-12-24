@@ -8,6 +8,7 @@ import path from "node:path";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
+  Struct,
   Clock,
   Context,
   Deferred,
@@ -86,18 +87,22 @@ const holdingCommits = () => {
     arm: () => {
       armed = true;
     },
-    entered: () => runPromise(Deferred.await(entered)),
+    entered: async () => await runPromise(Deferred.await(entered)),
     layer,
-    release: () => runPromise(Deferred.succeed(release, true)),
+    release: async () => await runPromise(Deferred.succeed(release, true)),
   };
 };
 
-const reviewDiff = (h: Awaited<ReturnType<typeof harness>>, seal: string) =>
-  h.call("directorate_diff", { seal });
+const reviewDiff = async (
+  h: Awaited<ReturnType<typeof harness>>,
+  seal: string
+) => await h.call("directorate_diff", { seal });
 
 const assertCloseWaitsForCommit = async (closing: Promise<void>) => {
   const status = await runPromise(
-    Effect.promise(() => closing).pipe(
+    Effect.promise(async () => {
+      await closing;
+    }).pipe(
       Effect.as("closed"),
       Effect.timeoutOrElse({
         duration: "15 millis",
@@ -142,7 +147,7 @@ test("closing an activation mid receipt commit waits for it, and the next activa
   const diff = await diffing;
   assert.match(diff.content, /export const b = 2/u);
   const stored = await runScoped(readSealJson(seal));
-  assert.ok(stored.regions.every((region) => region.ownerRead));
+  assert.ok(stored.regions.every((region) => region.ownerRead !== undefined));
   assert.equal(
     await Bun.file(path.join(state, seal, "commit.json")).exists(),
     false,
@@ -177,8 +182,8 @@ const otherServer = ServerLease.layer.pipe(
 );
 
 /** What the other server's attempt to take the lease gets; a grant is given back at once. */
-const otherServerTakes = () =>
-  runPromise(
+const otherServerTakes = async () =>
+  await runPromise(
     Effect.scoped(
       Effect.flatMap(Effect.service(ServerLease), (lease) => lease.acquire)
     ).pipe(Effect.provide(otherServer))
@@ -237,45 +242,52 @@ test("closing the last activation mid commit keeps the server lease until the co
 /** Signal only once the 30-second cap is registered on the virtual clock. */
 const watchCloseCap = Effect.gen(function* watchCloseCap() {
   const clock = yield* Clock.Clock;
-  const context = yield* Effect.context<never>();
+  const context = yield* Effect.context();
   const cap = yield* Latch.make();
   let watching = false;
 
   const run = Effect.runPromiseWith(
-    Context.add(context, Clock.Clock, {
-      ...clock,
-      sleep: Effect.fnUntraced(function* sleepAtCap(
-        duration: Duration.Duration
-      ) {
-        if (!watching || Duration.toMillis(duration) !== 30_000) {
-          return yield* clock.sleep(duration);
-        }
+    Context.add(
+      context,
+      Clock.Clock,
+      Struct.assign(clock, {
+        sleep: Effect.fnUntraced(function* sleepAtCap(
+          duration: Duration.Duration
+        ) {
+          if (!watching || Duration.toMillis(duration) !== 30_000) {
+            return yield* clock.sleep(duration);
+          }
 
-        watching = false;
+          watching = false;
 
-        const sleeping = yield* Effect.forkChild(clock.sleep(duration), {
-          startImmediately: true,
-        });
+          const sleeping = yield* Effect.forkChild(clock.sleep(duration), {
+            startImmediately: true,
+          });
 
-        yield* cap.open;
-        yield* Fiber.join(sleeping);
-      }),
-    })
+          yield* cap.open;
+          yield* Fiber.join(sleeping);
+
+          return yield* Effect.undefined;
+        }),
+      })
+    )
   );
 
   return {
     arm: () => {
       watching = true;
     },
-    registered: () => run(cap.await),
+    registered: async () => {
+      await run(cap.await);
+    },
     run,
   };
 });
 
-test("past the close's 30-second cap a replacement activation cannot become the review's writer until the old commit lands, and does right after", () => {
+test("past the close's 30-second cap a replacement activation cannot become the review's writer until the old commit lands, and does right after", async () => {
   expectWarnings(/closing the mailroom took longer than 30 seconds/u);
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* overCap() {
       yield* TestClock.setTime(
         yield* TestClock.withLive(Clock.currentTimeMillis)
@@ -283,8 +295,9 @@ test("past the close's 30-second cap a replacement activation cannot become the 
       const cap = yield* watchCloseCap;
       const { run } = cap;
 
-      const adjust = (duration: Duration.Input) =>
-        run(TestClock.adjust(duration));
+      const adjust = async (duration: Duration.Input) => {
+        await run(TestClock.adjust(duration));
+      };
 
       yield* Effect.promise(async () => {
         const fs = holdingCommits();
@@ -357,13 +370,13 @@ test("past the close's 30-second cap a replacement activation cannot become the 
   );
 });
 
-test("a server that loses its lease mid commit stands by within 30 seconds, while the review keeps its writer until the commit lands", () => {
+test("a server that loses its lease mid commit stands by within 30 seconds, while the review keeps its writer until the commit lands", async () => {
   expectWarnings(
     /this server lost its lease/u,
     /standing down took longer than 30 seconds/u
   );
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* deposed() {
       yield* TestClock.setTime(
         yield* TestClock.withLive(Clock.currentTimeMillis)
@@ -373,8 +386,9 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
       const files = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;
 
-      const adjust = (duration: Duration.Input) =>
-        run(TestClock.adjust(duration));
+      const adjust = async (duration: Duration.Input) => {
+        await run(TestClock.adjust(duration));
+      };
 
       yield* Effect.promise(async () => {
         const fs = holdingCommits();
@@ -418,7 +432,7 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
           Effect.forEach(
             leaseRoots,
             (root) => files.remove(leaseFileAt(root), { force: true }),
-            { discard: true }
+            { concurrency: 1, discard: true }
           )
         );
 
@@ -445,8 +459,8 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
             Effect.gen(function* awaitRelease() {
               const heard = yield* claims.subscribe(key);
 
-              yield* Effect.promise(() => fs.release());
-              const diff = yield* Effect.promise(() => diffing);
+              yield* Effect.promise(async () => await fs.release());
+              const diff = yield* Effect.promise(async () => await diffing);
               assert.match(diff.content, /export const b = 2/u);
 
               // The command's answer is not the Pump's claim release.

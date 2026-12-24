@@ -2,6 +2,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { Predicate } from "effect";
+
 import { inheritSync, probeSync, runSync } from "./process.ts";
 
 export const packageRoot = path.resolve(import.meta.dirname, "..");
@@ -105,7 +107,7 @@ const fileCandidates = (target: string) => {
     throwIfNoEntry: false,
   });
 
-  if (stat?.isFile()) {
+  if (stat?.isFile() === true) {
     return [target];
   }
 
@@ -120,9 +122,10 @@ const fileCandidates = (target: string) => {
     ".cjs",
   ];
 
-  const stems = stat?.isDirectory()
-    ? [target, path.join(target, "index")]
-    : [target];
+  const stems =
+    stat?.isDirectory() === true
+      ? [target, path.join(target, "index")]
+      : [target];
 
   return stems
     .flatMap((stem) => extensions.map((extension) => `${stem}${extension}`))
@@ -214,7 +217,7 @@ const tokenize = (source: string) => {
       if (text === "`") {
         const template = readTemplate();
         tokens.push({ ...template, lineBreakBefore });
-      } else if (match.groups?.["quoted"]) {
+      } else if (Predicate.isString(match.groups?.["quoted"])) {
         tokens.push({
           kind: "string",
           text: text.slice(1, -1),
@@ -330,11 +333,14 @@ const literalAt = (
 const callArgumentEndsAt = (tokens: readonly Token[], index: number) =>
   codeAt(tokens, index, ")") || codeAt(tokens, index, ",");
 
-const dynamicImport = (tokens: readonly Token[], index: number) => {
+const dynamicImport = (
+  tokens: readonly Token[],
+  index: number
+): string | undefined => {
   const token = tokens[index];
 
   if (!callArgumentEndsAt(tokens, index + 1)) {
-    return;
+    return undefined;
   }
 
   if (token?.kind === "template-prefix") {
@@ -351,7 +357,7 @@ const declaration = (
   tokens: readonly Token[],
   start: number,
   importing: boolean
-) => {
+): { specifier: string | undefined; registersTests: boolean } | undefined => {
   let index = start + 1;
 
   const typeOnly =
@@ -375,7 +381,7 @@ const declaration = (
     );
 
     if (closing === -1) {
-      return;
+      return undefined;
     }
 
     registersTests =
@@ -397,6 +403,8 @@ const declaration = (
   if (codeAt(tokens, index, "from")) {
     return { specifier: literalAt(tokens, index + 1), registersTests };
   }
+
+  return undefined;
 };
 
 const sideEffectImports = (file: string, tokens: readonly Token[]) => {
@@ -405,7 +413,10 @@ const sideEffectImports = (file: string, tokens: readonly Token[]) => {
   for (let index = 0; index < tokens.length;) {
     const specifier = literalAt(tokens, index + 1);
 
-    if (!codeAt(tokens, index, "import") || !specifier?.startsWith("./")) {
+    if (
+      !codeAt(tokens, index, "import") ||
+      !(specifier?.startsWith("./") === true)
+    ) {
       return [];
     }
 
@@ -456,9 +467,10 @@ const runtimeImportsScanner = new Bun.Transpiler({ loader: "ts" });
 
 /** Membership follows eager value imports, unlike the change dependency graph. */
 export const runtimeTestSource = (file: string) => {
-  const source = statSync(file, { throwIfNoEntry: false })?.isFile()
-    ? readFileSync(file, "utf-8")
-    : "";
+  const source =
+    statSync(file, { throwIfNoEntry: false })?.isFile() === true
+      ? readFileSync(file, "utf-8")
+      : "";
 
   const imports = runtimeImportsScanner
     .scanImports(source)
@@ -489,7 +501,10 @@ export const runtimeTestSource = (file: string) => {
   return { imports, registersTests };
 };
 
-const fileUrlAt = (tokens: readonly Token[], index: number) => {
+const fileUrlAt = (
+  tokens: readonly Token[],
+  index: number
+): string | undefined => {
   if (
     codeAt(tokens, index + 1, "URL", "(") &&
     codeAt(tokens, index + 4, ",", "import", ".", "meta", ".", "url") &&
@@ -497,6 +512,8 @@ const fileUrlAt = (tokens: readonly Token[], index: number) => {
   ) {
     return literalAt(tokens, index + 3, true);
   }
+
+  return undefined;
 };
 
 const sourceOf = memoizeByFile((file) => {
@@ -715,10 +732,11 @@ interface TestEntry {
   readonly reach: ReadonlySet<string>;
 }
 
-const dependencies = memoizeByFile((file) => [
-  ...importsOf(file),
-  ...(runtimeImports.get(file) ?? []),
-]);
+const dependencies = memoizeByFile((file) => {
+  const runtimeImportsItems = runtimeImports.get(file) ?? [];
+
+  return [...importsOf(file), ...runtimeImportsItems];
+});
 
 const testEntry = memoizeByFile((file): TestEntry => ({
   file,
@@ -802,7 +820,7 @@ const dependencyIssue = (roots: readonly TestEntry[]) => {
   return issues.length === 0 ? undefined : issues.join("; ");
 };
 
-const broadChange = (file: string) => {
+const broadChange = (file: string): string | undefined => {
   if (!isFile(file)) {
     return `deleted or missing input: ${file}`;
   }
@@ -818,6 +836,8 @@ const broadChange = (file: string) => {
   ) {
     return `shared input: ${file}`;
   }
+
+  return undefined;
 };
 
 // Markdown beside the code is documentation; the agents and skills directories
@@ -828,7 +848,9 @@ const docsOnly = (file: string) =>
   /^test\/(?:README|PROPERTIES)\.md$/u.test(file);
 
 /** Controls cannot narrow a non-imported runtime input to individual mutation guards. */
-export const controlsFallback = (changed: ReadonlySet<string>) => {
+export const controlsFallback = (
+  changed: ReadonlySet<string>
+): string | undefined => {
   const roots = entries();
 
   for (const file of changed) {
@@ -860,6 +882,8 @@ export const controlsFallback = (changed: ReadonlySet<string>) => {
       return `unknown input: ${file}`;
     }
   }
+
+  return undefined;
 };
 
 export const selectTests = (changed: ReadonlySet<string>, complete = false) => {

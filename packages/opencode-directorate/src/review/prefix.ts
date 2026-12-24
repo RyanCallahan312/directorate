@@ -44,7 +44,7 @@ const liaisonSettings = (
         : Option.some(seal.repo);
 
     if (Option.isNone(directoryWithinDeadline)) {
-      return;
+      return yield* Effect.undefined;
     }
 
     const directory = directoryWithinDeadline.value ?? host.location.directory;
@@ -74,7 +74,7 @@ const liaisonSettings = (
         ? yield* readUnfrozenSettings(event, seal)
         : servedSettings.value;
 
-      if (settingsText) {
+      if (settingsText !== undefined && settingsText !== "") {
         event.system.push({
           text: `[directorate settings] ${settingsText}`,
           type: "text",

@@ -76,11 +76,11 @@ if (mode === "plain") {
         assert.equal(id, "directorate");
 
         return {
-          settings: (input, at) => {
+          settings: async (input, at) => {
             assert.equal(input, undefined);
             assert.deepEqual(at, { location });
 
-            return Promise.resolve({
+            return await Promise.resolve({
               effective: "standard",
               files: { global: "/fixture/directorate.json" },
               global: {},
@@ -88,7 +88,7 @@ if (mode === "plain") {
               project: {},
             });
           },
-          write: (input, at) => {
+          write: async (input, at) => {
             assert.deepEqual(at, { location });
             assert.deepEqual(input, {
               previous: {},
@@ -97,7 +97,7 @@ if (mode === "plain") {
             });
             writes += 1;
 
-            return Promise.resolve({
+            return await Promise.resolve({
               effective: "deep-audit",
               path: "/fixture/directorate.json",
               removed: false,
@@ -111,12 +111,12 @@ if (mode === "plain") {
     ui: {
       dialog: {
         alert: ({ message }) => assert.fail(message),
-        select: ({ options }) => {
+        select: async ({ options }) => {
           const title = choices.shift();
           const chosen = options.find((option) => option.title === title);
           assert.ok(chosen, `expected dialog option ${title}`);
 
-          return Promise.resolve(chosen.value);
+          return await Promise.resolve(chosen.value);
         },
       },
       format: { path: (value) => value },

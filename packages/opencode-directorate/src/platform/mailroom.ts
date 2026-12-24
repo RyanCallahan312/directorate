@@ -220,7 +220,7 @@ export class Mailroom extends Context.Service<
   Mailroom,
   ReturnType<typeof make>
 >()("directorate/Mailroom") {
-  static readonly layer = Layer.effectContext(
+  static readonly services = Layer.effectContext(
     acquireActivation.pipe(
       Effect.map((runtime) => {
         const room = make(runtime);

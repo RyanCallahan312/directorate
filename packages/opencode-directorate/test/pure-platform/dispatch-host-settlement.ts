@@ -34,16 +34,23 @@ const record = (
     busy?: number;
     idle?: number;
   }
-): Pick<Session.Info, "outcome" | "parentID" | "time"> => ({
-  ...(o.outcome && { outcome: o.outcome }),
-  ...(o.parentID && { parentID: o.parentID }),
-  time: {
-    created: T0,
-    updated: T0,
-    ...(o.busy !== undefined && { busy: at(o.busy) }),
-    ...(o.idle !== undefined && { idle: at(o.idle) }),
-  },
-});
+): Pick<Session.Info, "outcome" | "parentID" | "time"> => {
+  const outcomeFields = o.outcome ? { outcome: o.outcome } : {};
+  const parentIDFields = o.parentID ? { parentID: o.parentID } : {};
+  const busyFields = o.busy === undefined ? {} : { busy: at(o.busy) };
+  const idleFields = o.idle === undefined ? {} : { idle: at(o.idle) };
+
+  return {
+    ...outcomeFields,
+    ...parentIDFields,
+    time: {
+      created: T0,
+      updated: T0,
+      ...busyFields,
+      ...idleFields,
+    },
+  };
+};
 
 describe("hostExecutionEnd", () => {
   test("an execution that ended after it started", () => {
@@ -150,7 +157,7 @@ const ended = (
 ) =>
   HostExecutionEnd.make({
     endedAt: at(o.idle ?? 2),
-    outcome: o.failed ? "failed" : "succeeded",
+    outcome: o.failed === true ? "failed" : "succeeded",
     parent: o.parent ?? LEAD,
     startedAt: at(o.busy ?? 1),
   });

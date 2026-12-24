@@ -1,7 +1,16 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Context, DateTime, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import {
+  Struct,
+  Context,
+  DateTime,
+  Effect,
+  Fiber,
+  Layer,
+  Queue,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { ReviewObservation } from "../../src/dispatch/dispatch.ts";
@@ -25,10 +34,10 @@ import { fixture } from "./review-fixture.ts";
 
 afterEach(verifyLogs);
 
-test("a remote observer sees committed updates and the final seal without taking the writer", () => {
+test("a remote observer sees committed updates and the final seal without taking the writer", async () => {
   const { id, layer, open } = fixture();
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* observeCommits() {
       const first = yield* Layer.build(layer());
       const second = yield* Layer.build(layer());
@@ -56,7 +65,9 @@ test("a remote observer sees committed updates and the final seal without taking
       yield* writer.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
         Effect.succeed({
           out: undefined,
-          seal: Seal.make({ ...seal, description: "remote change" }),
+          seal: Seal.make(
+            Struct.assign(seal, { description: "remote change" })
+          ),
         })
       );
       assert.equal((yield* Queue.take(shown)).description, "remote change");
@@ -66,7 +77,7 @@ test("a remote observer sees committed updates and the final seal without taking
         DateTime.now.pipe(
           Effect.map((reportedAt) => ({
             out: undefined,
-            seal: Seal.make({ ...seal, reportedAt }),
+            seal: Seal.make(Struct.assign(seal, { reportedAt })),
           }))
         )
       );
@@ -77,10 +88,10 @@ test("a remote observer sees committed updates and the final seal without taking
   );
 });
 
-test("remote observation suppresses equal decoded seals and still emits phase and content changes", () => {
+test("remote observation suppresses equal decoded seals and still emits phase and content changes", async () => {
   const { id, layer, open } = fixture();
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* observeEquality() {
       yield* TestClock.setTime(Date.UTC(2026, 2, 3, 9));
       const sync = yield* checkpoints;
@@ -152,15 +163,17 @@ test("remote observation suppresses equal decoded seals and still emits phase an
       yield* TestClock.adjust(untilLock);
       yield* lockedProbe.awaitBounded();
 
-      const changedSeal = Seal.make({ ...equal, description: "changed" });
+      const changedSeal = Seal.make(
+        Struct.assign(equal, { description: "changed" })
+      );
+
       yield* revisions.commit(id, { out: undefined, seal: changedSeal });
       yield* bulletin.announce(reviewClaim(id));
       yield* changed.awaitBounded();
 
-      const filed = Seal.make({
-        ...changedSeal,
-        reportedAt: yield* DateTime.now,
-      });
+      const filed = Seal.make(
+        Struct.assign(changedSeal, { reportedAt: yield* DateTime.now })
+      );
 
       yield* revisions.commit(id, { out: undefined, seal: filed });
       yield* bulletin.announce(reviewClaim(id));

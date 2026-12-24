@@ -26,7 +26,7 @@ export const permittedLenses = (
   lensesOff: readonly string[] | undefined
 ) =>
   LensSchema.literals.filter(
-    (lens) => modePermits(mode, lens) && !lensesOff?.includes(lens)
+    (lens) => modePermits(mode, lens) && !(lensesOff?.includes(lens) === true)
   );
 
 type Rule = (

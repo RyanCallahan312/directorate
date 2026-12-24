@@ -36,8 +36,8 @@ test("[case:directive-relay] the Liaison's caller reads the filed Directive verb
   assert.match(directive, /Directorate Directive/u);
   assert.ok(filed.content.includes(marker), "the Liaison is handed the marker");
 
-  const notify = (body: string, childID: string, agent: string) =>
-    runPromise(
+  const notify = async (body: string, childID: string, agent: string) =>
+    await runPromise(
       context.session.synthetic({
         metadata: { agent, childID, source: "subagent", state: "completed" },
         sessionID: S("root"),

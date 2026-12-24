@@ -88,16 +88,16 @@ const showRegion = (
   budget: OutputPageBudget,
   cursor: RegionPageCursor,
   firstBodyOffset: number | undefined
-) => {
+): ReturnType<typeof unavailableRegion> | undefined => {
   const heading = [region.title, ""];
 
   if (!cursor.firstRegion && budget.fittingPrefix(heading) < heading.length) {
-    return;
+    return undefined;
   }
 
   const afterHeading = budget.charge(heading);
 
-  if (region.missing) {
+  if (region.missing === true) {
     return unavailableRegion(region, afterHeading);
   }
 
@@ -111,7 +111,7 @@ const showRegion = (
   );
 
   if (!body.lines.length && !cursor.firstRegion) {
-    return;
+    return undefined;
   }
 
   const complete = body.nextOffset >= region.body.length;
@@ -153,7 +153,7 @@ export const pageRegions = (
     parts.push(item.text);
     shown.push(item.shown);
 
-    if (!item.shown.complete && !item.shown.missing) {
+    if (!item.shown.complete && !(item.shown.missing === true)) {
       break;
     }
 
@@ -193,14 +193,15 @@ const numberedHunkLines = (lines: readonly string[], r: Region) => {
     const old = onOldSide(kind);
     const newSide = onNewSide(kind);
 
-    body.push(
-      ...(old || newSide
+    const oldItems =
+      old || newSide
         ? splitLong(
             `${pad(old ? oldLine : "")} ${pad(newSide ? newLine : "")} `,
             line
           )
-        : [`${pad("")} ${pad("")} ${line}`])
-    );
+        : [`${pad("")} ${pad("")} ${line}`];
+
+    body.push(...oldItems);
 
     oldLine += Number(old);
     newLine += Number(newSide);
@@ -303,6 +304,6 @@ export const renderRegions = Effect.fn("Directorate.renderRegions")(
       { concurrency: IO_CONCURRENCY }
     );
 
-    return pageRegions(loaded, start, Boolean(seal.reportedAt));
+    return pageRegions(loaded, start, seal.reportedAt !== undefined);
   }
 );

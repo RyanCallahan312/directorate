@@ -38,8 +38,8 @@ const baseFixtureFiles = () =>
     [
       "package.json",
       JSON.stringify({
-        catalog: { effect: "4.1.0" },
-        devDependencies: { "@effect/tsgo": "0.74.4" },
+        catalog: { effect: "4.2.2", tsrs: "7.1.0" },
+        devDependencies: { "@effect/tsgo": "0.79.0" },
         scripts: {
           build: "turbo run build",
           check: "turbo run test",
@@ -69,7 +69,7 @@ const baseFixtureFiles = () =>
       }),
     ],
     [
-      "packages/opencode-directorate/tsconfig.json",
+      "tsconfig.base.json",
       JSON.stringify({
         compilerOptions: {
           plugins: [
@@ -132,14 +132,14 @@ const baseFixtureFiles = () =>
     [
       ".agents/skills/effect-ts/SKILL.md",
       [
-        "This skill targets Effect `4.1.x` (catalog pins `effect@4.1.0`).",
+        "This skill targets Effect `4.2.x` (catalog pins `effect@4.2.2`).",
         "Follow `package.json` `imports` for `#` imports.",
-        "Suggestions fail `tsc` when `ignoreEffectSuggestionsInTscExitCode: false` is set.",
+        "Suggestions fail `tsrs` when `ignoreEffectSuggestionsInTscExitCode: false` is set.",
       ].join("\n"),
     ],
     [
       installedVersionDoc,
-      "- Toolchain: TypeScript 7.x and `@effect/tsgo@0.74.4`; run the installed `tsc`.\n",
+      "- Toolchain: `tsrs@7.1.0` with `tsrs-lint` and `@effect/tsgo@0.79.0`; run the installed `tsrs`.\n",
     ],
   ]);
 
@@ -283,7 +283,7 @@ describe("doc-contract gate", () => {
       [
         "This skill targets `effect@4.1.2`.",
         "Do not introduce `#` aliases or incidental barrels.",
-        "Read `tsc --noEmit` output (suggestions exit `0`).",
+        "Read `tsrs --noEmit` output (suggestions exit `0`).",
       ].join("\n")
     );
 
@@ -295,19 +295,31 @@ describe("doc-contract gate", () => {
     );
     assert.match(
       issues.join("\n"),
-      /targets effect@4\.1\.2, contradicting root package\.json catalog effect@4\.1\.0/u
+      /targets effect@4\.1\.2, contradicting root package\.json catalog effect@4\.2\.2/u
     );
+  });
+
+  test("rejects a stale compiler and missing lint provider", () => {
+    const files = baseFixtureFiles();
+    files.set(
+      installedVersionDoc,
+      "- Toolchain: `tsrs@7.0.0` with `@effect/tsgo@0.79.0`."
+    );
+    assert.deepEqual(verifySkillPolicyConsistency(makeRepo(files)), [
+      `${installedVersionDoc} must document the catalog tsrs version on its Toolchain line`,
+      `${installedVersionDoc} must name tsrs-lint on its Toolchain line`,
+    ]);
   });
 
   test("rejects @effect/tsgo version drift in the installed-version Toolchain line", () => {
     const files = baseFixtureFiles();
     files.set(
       installedVersionDoc,
-      "- Toolchain: TypeScript 7.x and `@effect/tsgo@0.74.40`; run the installed `tsc`.\n"
+      "- Toolchain: `tsrs@7.1.0` with `tsrs-lint` and `@effect/tsgo@0.79.00`; run the installed `tsrs`.\n"
     );
 
     assert.deepEqual(verifySkillPolicyConsistency(makeRepo(files)), [
-      `${installedVersionDoc} must document \`@effect/tsgo@0.74.4\` on its Toolchain line to match root package.json`,
+      `${installedVersionDoc} must document \`@effect/tsgo@0.79.0\` on its Toolchain line to match root package.json`,
     ]);
   });
 });

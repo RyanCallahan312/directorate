@@ -31,7 +31,7 @@ export const scopeFallback = (base: Settings) =>
 export const modeFallback = (base: Settings) => base.mode ?? DEFAULT_MODE;
 
 export const panelFallback = (base: Settings) =>
-  base.panel?.enabled ? "on" : "off";
+  base.panel?.enabled === true ? "on" : "off";
 
 export const budgetOf = (s: Settings, m: Mode) => s.budget_minutes?.[m];
 

@@ -1,4 +1,13 @@
-import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
+import {
+  Fiber,
+  Function,
+  Cause,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 
 import { backend, configure, SettingsError } from "#settings/configure-flow.ts";
 import type { Backend, Dialogs } from "#settings/configure-flow.ts";
@@ -38,12 +47,11 @@ export const rpcBackend = <O>(
   },
   options: O
 ) =>
-  backend(
-    fromHost(() => rpc.settings(undefined, options)),
-    (input) => fromHost(() => rpc.write(input, options))
+  backend(fromHost(rpc.settings.bind(rpc, undefined, options)), (input) =>
+    fromHost(rpc.write.bind(rpc, input, options))
   );
 
-export const configureFromHost = async (
+const configuration = (
   dialogs: Dialogs,
   directorate: Backend,
   signal?: AbortSignal
@@ -57,13 +65,24 @@ export const configureFromHost = async (
     )
   );
 
-  const exit = await Effect.runPromiseExit(program, { signal });
+  return Effect.suspend(() =>
+    Fiber.await(Effect.runFork(program, { signal }))
+  ).pipe(Effect.flatMap(finishConfiguration));
+};
 
+const finishConfiguration = (exit: Exit.Exit<void, SettingsError>) => {
   if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) {
-    return;
+    return Effect.void;
   }
 
-  throw new Error(Cause.pretty(exit.cause), {
-    cause: Cause.squash(exit.cause),
+  return Effect.sync(() => {
+    throw new Error(Cause.pretty(exit.cause), {
+      cause: Cause.squash(exit.cause),
+    });
   });
 };
+
+export const configureFromHost = Function.flow(
+  configuration,
+  Effect.runPromise<Effect.Success<ReturnType<typeof configuration>>, never>
+);

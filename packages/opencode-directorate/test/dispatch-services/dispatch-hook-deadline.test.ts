@@ -4,7 +4,15 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { DateTime, Deferred, Effect, Fiber, FileSystem, Layer } from "effect";
+import {
+  Struct,
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { Ledger } from "../../src/ledger/entry.ts";
@@ -39,8 +47,8 @@ const SEAL = SealIdSchema.make("directorate-20261011100000-dead11");
 /** Lets every fiber the last step woke run as far as it can, without moving any clock. */
 const flush = Effect.yieldNow.pipe(Effect.repeat({ times: 200 }));
 
-test("a launch hook returns within 10 seconds while the review is busy, and the launch and its child are still recorded", () =>
-  runPromise(
+test("a launch hook returns within 10 seconds while the review is busy, and the launch and its child are still recorded", async () => {
+  await runPromise(
     Effect.gen(function* deadline() {
       yield* TestClock.setTime(STARTED);
       const fs = yield* FileSystem.FileSystem;
@@ -86,10 +94,11 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
                 Effect.andThen(Deferred.await(release)),
                 Effect.as({
                   out: undefined,
-                  seal: Seal.make({
-                    ...seal,
-                    description: "after the long command",
-                  }),
+                  seal: Seal.make(
+                    Struct.assign(seal, {
+                      description: "after the long command",
+                    })
+                  ),
                 })
               )
             )
@@ -195,4 +204,5 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
       Effect.scoped,
       Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))
     )
-  ));
+  );
+});

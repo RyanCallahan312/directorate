@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, Schema } from "effect";
+import { Struct, Duration, Effect, Option, Schema } from "effect";
 
 import { GitCommands } from "#platform/platform.ts";
 import {
@@ -129,14 +129,17 @@ const subsystemsOf = (seal: Seal) =>
     )
     .toSorted((a, b) => b.lines - a.lines || a.path.localeCompare(b.path));
 
-const statedTexts = (request: Stage0Request) =>
-  [
+const statedTexts = (request: Stage0Request) => {
+  const inScopeClaims = request.stated?.in_scope ?? [];
+
+  return [
     request.stated?.request,
     request.stated?.goal,
     request.stated?.expected_target,
     request.focus,
-    ...(request.stated?.in_scope ?? []),
+    ...inScopeClaims,
   ].filter((t) => t !== undefined);
+};
 
 /** One commit past the limit tells a range of exactly `COMMIT_LIMIT` commits from a longer one. */
 const historyOf = (read: readonly (typeof CommitSchema.Type)[]) =>
@@ -184,8 +187,8 @@ const gatherStage0 = Effect.fnUntraced(function* gatherStage0(seal: Seal) {
   });
 });
 
-const inferredGoal = (ctx: Stage0Context) => {
-  if (ctx.pullRequest) {
+const inferredGoal = (ctx: Stage0Context): IntentClaim | undefined => {
+  if (ctx.pullRequest !== undefined && ctx.pullRequest !== "") {
     return IntentClaim.inferred(ctx.pullRequest);
   }
 
@@ -200,7 +203,7 @@ const inferredGoal = (ctx: Stage0Context) => {
   );
 
   if (!subjects.length) {
-    return;
+    return undefined;
   }
 
   const shown = subjects.slice(0, SHOWN_SUBJECTS).join("; ");
@@ -247,15 +250,19 @@ const recorded = ({ carried, focus, stated }: Stage0Request) => {
 };
 
 /** Formalize the brief: user-stated claims first; inferred ones only fill gaps and never cross a user-stated exclusion. */
-export const formalize = (request: Stage0Request, ctx: Stage0Context) => {
+export const formalize = (
+  request: Stage0Request,
+  ctx: Stage0Context
+): IntentBrief | undefined => {
   const stated = recorded(request);
 
-  const goal = stated?.goal.userStated
-    ? stated.goal
-    : (inferredGoal(ctx) ?? stated?.goal);
+  const goal =
+    stated?.goal.userStated === true
+      ? stated.goal
+      : (inferredGoal(ctx) ?? stated?.goal);
 
   if (!goal) {
-    return;
+    return undefined;
   }
 
   const brief =
@@ -267,21 +274,26 @@ export const formalize = (request: Stage0Request, ctx: Stage0Context) => {
       unverifiableExternal: [],
     });
 
+  const briefReferences = brief.references ?? [];
+
   const references = [
     ...new Set([
-      ...(brief.references ?? []),
+      ...briefReferences,
       ...referencedPaths(statedTexts(request).join("\n")),
     ]),
   ];
 
-  return IntentBrief.make({
-    ...brief,
-    goal,
-    inScope: brief.inScope.length
-      ? brief.inScope
-      : inferredScope(brief.explicitExclusions, ctx),
-    ...(references.length && { references }),
-  });
+  const referencesFields = references.length ? { references } : {};
+
+  return IntentBrief.make(
+    Struct.assign(brief, {
+      goal,
+      inScope: brief.inScope.length
+        ? brief.inScope
+        : inferredScope(brief.explicitExclusions, ctx),
+      ...referencesFields,
+    })
+  );
 };
 
 const shaConflicts = (
@@ -301,10 +313,10 @@ const shaConflicts = (
 
   const named = [
     said,
-    brief?.goal.userStated ? brief.goal.text : undefined,
+    brief?.goal.userStated === true ? brief.goal.text : undefined,
     brief?.expectedTarget?.text,
     ...(brief?.inScope ?? []).flatMap((c) => (c.userStated ? [c.text] : [])),
-  ].flatMap((t) => (t ? shaTokens(t) : []));
+  ].flatMap((t) => (t !== undefined && t !== "" ? shaTokens(t) : []));
 
   return [...new Set(named)].flatMap((sha) =>
     known.some((k) => k.startsWith(sha))
@@ -341,10 +353,10 @@ const unmentionedSubsystems = (
   ctx: Stage0Context,
   said: string | undefined
 ) => {
-  const scope = [
-    ...brief.inScope.filter((c) => c.userStated),
-    ...(brief.expectedTarget?.userStated ? [brief.expectedTarget] : []),
-  ];
+  const statedTarget =
+    brief.expectedTarget?.userStated === true ? [brief.expectedTarget] : [];
+
+  const scope = [...brief.inScope.filter((c) => c.userStated), ...statedTarget];
 
   if (!scope.length) {
     return [];
@@ -380,7 +392,7 @@ const missingBar = (
   explicitBar: boolean
 ) =>
   !explicitBar &&
-  !brief?.riskAppetite?.userStated &&
+  !(brief?.riskAppetite?.userStated === true) &&
   (ctx.changedLines >= LARGE_DIFF_LINES || ctx.changedFiles >= LARGE_DIFF_FILES)
     ? [
         IntentConflict.make({
@@ -405,14 +417,16 @@ export const adaptiveGate = (
     ? withFocus(statedBrief(request.stated), request.focus)
     : brief;
 
+  const checkedItems = checked
+    ? [
+        ...untouchedScope(checked, ctx),
+        ...unmentionedSubsystems(checked, ctx, said),
+      ]
+    : [];
+
   const [first, ...rest] = [
     ...shaConflicts(checked, ctx, said),
-    ...(checked
-      ? [
-          ...untouchedScope(checked, ctx),
-          ...unmentionedSubsystems(checked, ctx, said),
-        ]
-      : []),
+    ...checkedItems,
     ...missingBar(brief, ctx, request.explicitBar),
   ];
 

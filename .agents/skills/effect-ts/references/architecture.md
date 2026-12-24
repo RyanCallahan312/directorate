@@ -147,10 +147,11 @@ copy on concrete `Schema.Class` instances inside one total
 exported predicates beside the schemas they inspect—testable with no `Layer`.
 
 ```ts
-import { Schema } from "effect"
+import { Schema } from "effect";
 
-export const PlanIdSchema = Schema.Literals(["free", "team"])
-export type PlanId = typeof PlanIdSchema.Type
+export const PlanIdSchema = Schema.Literals(["free", "team"]);
+
+export type PlanId = typeof PlanIdSchema.Type;
 
 export class Plan extends Schema.Class<
   Plan,
@@ -158,22 +159,23 @@ export class Plan extends Schema.Class<
 >("app/Plan")({
   id: PlanIdSchema,
   seats: Schema.Int.check(Schema.isGreaterThan(0)),
-  exports: Schema.Boolean
+  exports: Schema.Boolean,
 }) {}
 
-export const Free = Plan.make({ id: "free", seats: 3, exports: false })
-export const Team = Plan.make({ id: "team", seats: 50, exports: true })
+export const Free = Plan.make({ id: "free", seats: 3, exports: false });
+export const Team = Plan.make({ id: "team", seats: 50, exports: true });
 
 const Plans = Schema.Record(PlanIdSchema, Plan).make({
   free: Free,
-  team: Team
-})
+  team: Team,
+});
 
-export const planOf = (id: PlanId) => Plans[id]
+export const planOf = (id: PlanId) => Plans[id];
 
-export const hasSeat = (plan: Plan, members: number) => members < plan.seats
+export const hasSeat = (plan: Plan, members: number) => members < plan.seats;
+
 export const mayExport = (plan: Plan, members: number) =>
-  plan.exports && hasSeat(plan, members)
+  plan.exports && hasSeat(plan, members);
 ```
 
 ## Guarded Records and Owned Field Groups
@@ -193,17 +195,16 @@ In the example below, `// --- path (role) ---` banners mark the intended file
 split inside one self-contained snippet:
 
 ```ts
-import { Context, Effect, Layer, Schema, Semaphore } from "effect"
+import { Context, Effect, Layer, Schema, Semaphore } from "effect";
 
-// --- seating/seats.ts (primitive): seating owns this field group ---
-const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export class Seats extends Schema.Class<
   Seats,
   { readonly brand: unique symbol }
 >("app/Seats")({
   available: Count,
-  reserved: Count
+  reserved: Count,
 }) {}
 
 export const reserveOne = (seats: Seats) =>
@@ -211,30 +212,28 @@ export const reserveOne = (seats: Seats) =>
     ? undefined
     : Seats.make({
         available: seats.available - 1,
-        reserved: seats.reserved + 1
-      })
+        reserved: seats.reserved + 1,
+      });
 
-// --- show/show.ts (primitive): root composes nested owner groups ---
 export class Show extends Schema.Class<
   Show,
   { readonly brand: unique symbol }
 >("app/Show")({
   id: Schema.NonEmptyString,
   closed: Schema.Boolean,
-  seats: Seats
+  seats: Seats,
 }) {
   withSeats(seats: Seats) {
-    return new Show({ ...this, seats })
+    return new Show({ id: this.id, closed: this.closed, seats });
   }
 }
 
-// --- seating/seats.ts: owner transition rebuilds only its own group ---
 export const seatReserved = (show: Show) => {
-  const next = reserveOne(show.seats)
-  return next === undefined ? undefined : show.withSeats(next)
-}
+  const next = reserveOne(show.seats);
 
-// --- show/shows.ts (entry): single guarded write door ---
+  return next === undefined ? undefined : show.withSeats(next);
+};
+
 export class ShowClosed extends Schema.TaggedError<
   ShowClosed,
   { readonly brand: unique symbol }
@@ -243,43 +242,49 @@ export class ShowClosed extends Schema.TaggedError<
 export class ShowStore extends Context.Service<
   ShowStore,
   {
-    readonly load: (id: string) => Effect.Effect<Show>
-    readonly save: (show: Show) => Effect.Effect<void>
+    readonly load: (id: string) => Effect.Effect<Show>;
+    readonly save: (show: Show) => Effect.Effect<void>;
   }
 >()("app/ShowStore") {}
 
-const make = Effect.gen(function* () {
-  const store = yield* ShowStore
-  const lock = yield* Semaphore.make(1)
+const make = Effect.gen(function* makeShows() {
+  const store = yield* ShowStore;
+  const lock = yield* Semaphore.make(1);
 
   return {
-    mutate: Effect.fn("Shows.mutate")(function* (
+    mutate: Effect.fn("Shows.mutate")(function* mutate(
       id: string,
       transition: (show: Show) => Show | undefined
     ) {
       return yield* lock.withPermit(
-        Effect.gen(function* () {
-          const show = yield* store.load(id)
+        Effect.gen(function* commitShow() {
+          const show = yield* store.load(id);
+
           if (show.closed) {
-            return yield* new ShowClosed({ id })
+            return yield* new ShowClosed({ id });
           }
-          const next = transition(show)
+
+          const next = transition(show);
+
           if (next === undefined) {
-            return show
+            return show;
           }
-          yield* store.save(next)
-          return next
+
+          yield* store.save(next);
+
+          return next;
         })
-      )
-    })
-  }
-})
+      );
+    }),
+  };
+});
 
 export class Shows extends Context.Service<
   Shows,
   Effect.Success<typeof make>
 >()("app/Shows") {
-  static readonly layer = Layer.effect(Shows, make)
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }
 ```
 
@@ -302,59 +307,65 @@ callback parameter wired at the root is enough; do not wrap every function call
 in a service port.
 
 ```ts
-import { Context, Effect, Layer, Ref } from "effect"
+import { Context, Effect, Layer, Ref } from "effect";
 
-// --- storage/retention.ts (lower slice): declares the port it needs ---
 export class InUse extends Context.Service<
   InUse,
   { readonly isActive: (id: string) => Effect.Effect<boolean> }
 >()("app/storage/InUse") {}
 
-const makeRetention = Effect.gen(function* () {
-  const inUse = yield* InUse
+const makeRetention = Effect.gen(function* makeRetention() {
+  const inUse = yield* InUse;
+
   return {
-    mayEvict: Effect.fn("Retention.mayEvict")(function* (id: string) {
-      return !(yield* inUse.isActive(id))
-    })
-  }
-})
+    mayEvict: Effect.fn("Retention.mayEvict")(function* mayEvict(id: string) {
+      return !(yield* inUse.isActive(id));
+    }),
+  };
+});
 
 export class Retention extends Context.Service<
   Retention,
   Effect.Success<typeof makeRetention>
 >()("app/storage/Retention") {
-  static readonly layer = Layer.effect(Retention, makeRetention)
+  static readonly make = makeRetention;
+  static readonly layer = Layer.effect(this, this.make);
 }
 
-// --- sessions/sessions.ts (higher slice): owns the fact, supplies the port ---
-const makeSessions = Effect.gen(function* () {
-  const open = yield* Ref.make<ReadonlyArray<string>>([])
+const makeSessions = Effect.gen(function* makeSessions() {
+  const open = yield* Ref.make<readonly string[]>([]);
+
   return {
-    opened: (id: string) => Ref.update(open, (ids) => [...ids, id]),
-    isOpen: (id: string) =>
-      Ref.get(open).pipe(Effect.map((ids) => ids.includes(id)))
-  }
-})
+    opened: Effect.fn("Sessions.opened")(function* opened(id: string) {
+      yield* Ref.update(open, (ids) => [...ids, id]);
+    }),
+    isOpen: Effect.fn("Sessions.isOpen")(function* isOpen(id: string) {
+      return (yield* Ref.get(open)).includes(id);
+    }),
+  };
+});
 
 export class Sessions extends Context.Service<
   Sessions,
   Effect.Success<typeof makeSessions>
 >()("app/Sessions") {
-  static readonly layer = Layer.effect(Sessions, makeSessions)
+  static readonly make = makeSessions;
+  static readonly layer = Layer.effect(this, this.make);
+
   static readonly inUse = Layer.effect(
     InUse,
-    Effect.gen(function* () {
-      const sessions = yield* Sessions
-      return InUse.of({ isActive: sessions.isOpen })
+    Effect.gen(function* makeInUse() {
+      const sessions = yield* Sessions;
+
+      return InUse.of({ isActive: sessions.isOpen });
     })
-  )
+  );
 }
 
-// --- index.ts (composition root): wiring only ---
 export const AppLayer = Retention.layer.pipe(
   Layer.provide(Sessions.inUse),
   Layer.provide(Sessions.layer)
-)
+);
 ```
 
 ## Placement and Anti-Patterns

@@ -35,21 +35,22 @@ const freshSession = () => SessionIdSchema.make(`ses_claims-${(unique += 1)}`);
 
 const freshCall = () => CallIdSchema.make(`call-claims-${(unique += 1)}`);
 
-const activation = ActivationIdSchema.make;
+const activation = (value: Parameters<typeof ActivationIdSchema.make>[0]) =>
+  ActivationIdSchema.make(value);
 
 const claimPorts = Effect.gen(function* claimPorts() {
   return { ...(yield* WriterClaims), ...(yield* SessionHints) };
 });
 
-const withClaims = <A, E>(
+const withClaims = async <A, E>(
   body: (ports: Effect.Success<typeof claimPorts>) => Effect.Effect<A, E>
 ) =>
-  runPromise(
+  await runPromise(
     claimPorts.pipe(Effect.flatMap(body), Effect.provide(writerCapabilities))
   );
 
-test("each hint map evicts its oldest entry at 4096 and updating an entry refreshes its position", () =>
-  withClaims((hints) =>
+test("each hint map evicts its oldest entry at 4096 and updating an entry refreshes its position", async () => {
+  await withClaims((hints) =>
     Effect.gen(function* hintBounds() {
       const refreshed = freshSession();
       const evicted = freshSession();
@@ -96,7 +97,8 @@ test("each hint map evicts its oldest entry at 4096 and updating an entry refres
         "seal updates refresh recency"
       );
     })
-  ));
+  );
+});
 
 test("claim keys use the two exact family prefixes, while family parsing does not require a valid claim", () => {
   const seal = freshSeal();
@@ -119,8 +121,8 @@ test("claim keys use the two exact family prefixes, while family parsing does no
   assert.ok(Option.isNone(familyOf("other:some-id")));
 });
 
-test("retention sees held Review seal IDs, not invalid IDs, session keys or a session hint", () =>
-  withClaims((claims) =>
+test("retention sees held Review seal IDs, not invalid IDs, session keys or a session hint", async () => {
+  await withClaims((claims) =>
     Effect.gen(function* retainedOwners() {
       const live = freshSeal();
       const hintedOnly = freshSeal();
@@ -139,10 +141,11 @@ test("retention sees held Review seal IDs, not invalid IDs, session keys or a se
       yield* claims.releaseAll(epoch);
       yield* claims.dropSealHint(session, hintedOnly);
     })
-  ));
+  );
+});
 
-test("parent and seal hints are repeatable reads; enumerating seals returns a snapshot rather than the native table", () =>
-  withClaims((hints) =>
+test("parent and seal hints are repeatable reads; enumerating seals returns a snapshot rather than the native table", async () => {
+  await withClaims((hints) =>
     Effect.gen(function* independentHints() {
       const session = freshSession();
       const parent = freshSession();
@@ -180,10 +183,11 @@ test("parent and seal hints are repeatable reads; enumerating seals returns a sn
       yield* hints.dropParentHint(session);
       yield* hints.dropSealHint(session, newer);
     })
-  ));
+  );
+});
 
-test("claims are exclusive and only their holder may release them", () =>
-  withClaims((claims) =>
+test("claims are exclusive and only their holder may release them", async () => {
+  await withClaims((claims) =>
     Effect.gen(function* exclusive() {
       const key = reviewClaim(freshSeal());
       const first = activation("epoch-first");
@@ -203,10 +207,11 @@ test("claims are exclusive and only their holder may release them", () =>
       );
       assert.equal(yield* claims.release(key, second), true);
     })
-  ));
+  );
+});
 
-test("fencing refuses new claims and releasing the fence leaves the other epoch's claims alone", () =>
-  withClaims((claims) =>
+test("fencing refuses new claims and releasing the fence leaves the other epoch's claims alone", async () => {
+  await withClaims((claims) =>
     Effect.gen(function* fenced() {
       const mine = reviewClaim(freshSeal());
       const theirs = reviewClaim(freshSeal());
@@ -224,10 +229,11 @@ test("fencing refuses new claims and releasing the fence leaves the other epoch'
       assert.equal((yield* claims.holderOf(theirs))?.holder, next);
       yield* claims.releaseAll(next);
     })
-  ));
+  );
+});
 
-test("session hints are strings: a child's parent, as session.created named it", () =>
-  withClaims((claims) =>
+test("session hints are strings: a child's parent, as session.created named it", async () => {
+  await withClaims((claims) =>
     Effect.gen(function* hints() {
       const session = freshSession();
       const parent = freshSession();
@@ -236,10 +242,11 @@ test("session hints are strings: a child's parent, as session.created named it",
       yield* claims.hintParent(session, parent);
       assert.equal(yield* claims.parentHint(session), parent);
     })
-  ));
+  );
+});
 
-test("a seal hint is dropped only by the binding that names it: a newer review's hint on the session stays", () =>
-  withClaims((claims) =>
+test("a seal hint is dropped only by the binding that names it: a newer review's hint on the session stays", async () => {
+  await withClaims((claims) =>
     Effect.gen(function* sealHints() {
       const session = freshSession();
       const older = freshSeal();
@@ -259,10 +266,11 @@ test("a seal hint is dropped only by the binding that names it: a newer review's
       yield* claims.dropSealHint(session, newer);
       assert.equal(yield* claims.sealHint(session), undefined);
     })
-  ));
+  );
+});
 
-test("session hints stay bounded: the oldest go past a few thousand, and a deleted session's parent goes", () =>
-  withClaims((claims) =>
+test("session hints stay bounded: the oldest go past a few thousand, and a deleted session's parent goes", async () => {
+  await withClaims((claims) =>
     Effect.gen(function* bounded() {
       const parent = freshSession();
       const first = freshSession();
@@ -279,10 +287,11 @@ test("session hints stay bounded: the oldest go past a few thousand, and a delet
       yield* claims.dropParentHint(deleted);
       assert.equal(yield* claims.parentHint(deleted), undefined);
     })
-  ));
+  );
+});
 
-test("launch hints retain the session and seal, consume once, and evict the oldest past 4096", () =>
-  withClaims((hints) =>
+test("launch hints retain the session and seal, consume once, and evict the oldest past 4096", async () => {
+  await withClaims((hints) =>
     Effect.gen(function* boundedLaunches() {
       const session = freshSession();
       const seal = freshSeal();
@@ -303,10 +312,11 @@ test("launch hints retain the session and seal, consume once, and evict the olde
         assert.ok(Option.isNone(yield* hints.takeLaunchHint(id)));
       }
     })
-  ));
+  );
+});
 
-test("a drained activation's fence is forgotten with its claims: the table keeps no entry per closed activation", () =>
-  withClaims((claims) =>
+test("a drained activation's fence is forgotten with its claims: the table keeps no entry per closed activation", async () => {
+  await withClaims((claims) =>
     Effect.gen(function* forgotten() {
       const epoch = activation(`epoch-gone-${(unique += 1)}`);
 
@@ -315,7 +325,8 @@ test("a drained activation's fence is forgotten with its claims: the table keeps
       yield* claims.releaseAll(epoch);
       assert.equal(yield* claims.isFenced(epoch), false);
     })
-  ));
+  );
+});
 
 test("independent activations share authority without disturbing the incumbent", async () => {
   const key = reviewClaim(freshSeal());

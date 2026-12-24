@@ -123,7 +123,7 @@ export const outsideContainment = (
     nr.push(`- ${n.isUnanswered ? "Unanswered question" : "Limit"}: ${n.text}`);
   }
 
-  if (seal.staleFiles?.length) {
+  if (seal.staleFiles !== undefined && seal.staleFiles.length > 0) {
     const files = seal.staleFiles.map((f) => `\`${f}\``).join(", ");
 
     nr.push(
@@ -133,7 +133,10 @@ export const outsideContainment = (
     );
   }
 
-  if (seal.freshnessUnverified) {
+  if (
+    seal.freshnessUnverified !== undefined &&
+    seal.freshnessUnverified !== ""
+  ) {
     nr.push(`- Freshness not verified: ${seal.freshnessUnverified}`);
   }
 

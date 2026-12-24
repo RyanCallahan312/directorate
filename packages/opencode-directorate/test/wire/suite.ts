@@ -23,7 +23,7 @@ import type { PairChange, WireCase, WireResult } from "./protocol.ts";
 import { withWireRevisions } from "./revisions.ts";
 import type { Worker } from "./revisions.ts";
 
-const { join } = nodePath;
+const join = nodePath.join.bind(nodePath);
 
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 
@@ -282,7 +282,7 @@ const leaseDirection = async (
 
   for (const [position, text] of output.entries()) {
     const epoch = epochs[position];
-    assert.ok(epoch);
+    assert.ok(epoch !== undefined && epoch !== "");
     const { host, token } = leaseIdentity(text);
 
     assert.deepEqual(
@@ -519,7 +519,9 @@ export const registerWireSuite = () => {
             Deferred.await(workers),
             Effect.tryPromise({
               catch: (cause) => new WireWorkerError({ cause }),
-              try: () => running,
+              try: async () => {
+                await running;
+              },
             })
           )
         );
@@ -545,7 +547,9 @@ export const registerWireSuite = () => {
       const running = Effect.runPromise(
         Scratch.makeScratchDir("wire-revisions-").pipe(
           Effect.flatMap((root) =>
-            Effect.promise(() => use(old, current, root))
+            Effect.promise(async () => {
+              await use(old, current, root);
+            })
           ),
           Effect.scoped,
           Effect.provide(NodeFileSystem.layer)
@@ -572,10 +576,11 @@ export const registerWireSuite = () => {
       test.serial(
         "upgrade compatibility (released writer → candidate reader)",
         { timeout },
-        () =>
-          withWireRoot((old, current, root) =>
-            verifyDirection(old, current, root, "upgrade")
-          )
+        async () => {
+          await withWireRoot(async (old, current, root) => {
+            await verifyDirection(old, current, root, "upgrade");
+          });
+        }
       );
     }
 
@@ -583,17 +588,18 @@ export const registerWireSuite = () => {
       test.serial(
         "downgrade compatibility (candidate writer → released reader)",
         { timeout },
-        () =>
-          withWireRoot((old, current, root) =>
-            verifyDirection(current, old, root, "downgrade")
-          )
+        async () => {
+          await withWireRoot(async (old, current, root) => {
+            await verifyDirection(current, old, root, "downgrade");
+          });
+        }
       );
     }
 
     if (compatibleExport) {
-      test.serial("export compatibility", { timeout }, () =>
-        withWireRoot(compareExports)
-      );
+      test.serial("export compatibility", { timeout }, async () => {
+        await withWireRoot(compareExports);
+      });
     }
   });
 };

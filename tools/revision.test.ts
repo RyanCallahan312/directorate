@@ -40,7 +40,9 @@ const fixtureRoots: string[] = [];
 
 afterAll(async () => {
   await Promise.all(
-    fixtureRoots.map((root) => rm(root, { force: true, recursive: true }))
+    fixtureRoots.map(async (root) => {
+      await rm(root, { force: true, recursive: true });
+    })
   );
 });
 
@@ -195,11 +197,11 @@ test.concurrent("callback failure and abort both remove the materialized revisio
         repoRoot: root,
         signal: controller.signal,
       },
-      ({ entry }) => {
+      async ({ entry }) => {
         installedEntry = entry;
         controller.abort(reason);
 
-        return Promise.resolve();
+        await Promise.resolve();
       }
     ),
     reason

@@ -48,7 +48,7 @@ const readLedgerOf = ({ file, readRecord }: RecordFiles) =>
     );
 
     if (raw === undefined) {
-      return options?.required
+      return options?.required === true
         ? yield* new RecordDamaged({
             id,
             what: `The ledger for ${id} is missing.`,

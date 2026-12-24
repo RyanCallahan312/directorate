@@ -196,7 +196,7 @@ export const registerAccess = Effect.fnUntraced(function* registerAccess() {
   yield* host.permission.hook(
     "evaluate",
     hook("evaluate", function* onEvaluate(event) {
-      const target = String(event.resources?.[0] ?? "");
+      const target = event.resources?.[0] ?? "";
       const request = yield* permissionRequest(catalog, event.action, target);
 
       const caller =

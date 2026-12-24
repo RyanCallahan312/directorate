@@ -1,7 +1,15 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime, Effect, FileSystem, Option, Path, Schema } from "effect";
+import {
+  Struct,
+  DateTime,
+  Effect,
+  FileSystem,
+  Option,
+  Path,
+  Schema,
+} from "effect";
 
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
@@ -25,13 +33,13 @@ const open = async (h: Awaited<ReturnType<typeof harness>>) => {
 test(
   "ledger listing is repository-local",
   scopedTest(function* repositoryLocalLedger() {
-    const first = yield* Effect.promise(() => harness(repo()));
-    const second = yield* Effect.promise(() => harness(repo()));
-    const own = yield* Effect.promise(() => open(first));
-    const other = yield* Effect.promise(() => open(second));
+    const first = yield* Effect.promise(async () => await harness(repo()));
+    const second = yield* Effect.promise(async () => await harness(repo()));
+    const own = yield* Effect.promise(async () => await open(first));
+    const other = yield* Effect.promise(async () => await open(second));
 
-    const { content } = yield* Effect.promise(() =>
-      first.call("directorate_ledger_list", {})
+    const { content } = yield* Effect.promise(
+      async () => await first.call("directorate_ledger_list", {})
     );
 
     assert.ok(content.includes(own));
@@ -39,10 +47,12 @@ test(
 
     const outsideGit = yield* makeScratchDir("directorate-no-repo-");
 
-    const outside = yield* Effect.promise(() => harness(outsideGit));
+    const outside = yield* Effect.promise(
+      async () => await harness(outsideGit)
+    );
 
-    const empty = yield* Effect.promise(() =>
-      outside.call("directorate_ledger_list", {})
+    const empty = yield* Effect.promise(
+      async () => await outside.call("directorate_ledger_list", {})
     );
 
     assert.equal(
@@ -56,18 +66,16 @@ test(
   "ledger listing identifies the latest reported review even with newer open seals",
   scopedTest(function* latestReportedReview() {
     const path = yield* Path.Path;
-    const h = yield* Effect.promise(() => harness(repo()));
-    const baseId = yield* Effect.promise(() => open(h));
+    const h = yield* Effect.promise(async () => await harness(repo()));
+    const baseId = yield* Effect.promise(async () => await open(h));
     const base = yield* readSealJson(baseId);
 
     const report = (rawId: string, at: string) => {
       const id = SealIdSchema.make(rawId);
 
-      const seal = Seal.make({
-        ...base,
-        id,
-        reportedAt: DateTime.makeUnsafe(at),
-      });
+      const seal = Seal.make(
+        Struct.assign(base, { id, reportedAt: DateTime.makeUnsafe(at) })
+      );
 
       return writeText(
         path.join(state, id, "seal.json"),
@@ -82,8 +90,8 @@ test(
       "2025-03-01T00:00:00.000Z"
     );
 
-    const listed = yield* Effect.promise(() =>
-      h.call("directorate_ledger_list", {})
+    const listed = yield* Effect.promise(
+      async () => await h.call("directorate_ledger_list", {})
     );
 
     assert.ok(
@@ -99,18 +107,22 @@ test(
   scopedTest(function* returningLiaison() {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const h = yield* Effect.promise(() => harness(repo()));
-    const seal = yield* Effect.promise(() => open(h));
+    const h = yield* Effect.promise(async () => await harness(repo()));
+    const seal = yield* Effect.promise(async () => await open(h));
     const args = { regions: ["R1"], seal };
-    const read = yield* Effect.promise(() => h.call("directorate_diff", args));
+
+    const read = yield* Effect.promise(
+      async () => await h.call("directorate_diff", args)
+    );
+
     assert.match(read.content, /coverage 1\/2/u);
     const file = path.join(state, seal, "seal.json");
     const before = yield* fs.readFileString(file);
     const stamp = yield* fs.stat(file);
-    const returning = yield* Effect.promise(() => reload(h));
+    const returning = yield* Effect.promise(async () => await reload(h));
 
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         returning.call(
           "directorate_coverage",
           {
@@ -123,22 +135,23 @@ test(
           "stranger"
         ),
         /Only the session that sealed/u
-      )
-    );
+      );
+    });
 
-    const stranger = yield* Effect.promise(() =>
-      returning.call(
-        "directorate_seal",
-        { resume: seal, target: { kind: "local" } },
-        "directorate_liaison",
-        "stranger"
-      )
+    const stranger = yield* Effect.promise(
+      async () =>
+        await returning.call(
+          "directorate_seal",
+          { resume: seal, target: { kind: "local" } },
+          "directorate_liaison",
+          "stranger"
+        )
     );
 
     assert.notEqual(sealOf(stranger.content), seal);
 
-    const repeated = yield* Effect.promise(() =>
-      returning.call("directorate_diff", args)
+    const repeated = yield* Effect.promise(
+      async () => await returning.call("directorate_diff", args)
     );
 
     assert.match(repeated.content, /coverage 1\/2/u);
@@ -149,14 +162,16 @@ test(
       Option.getOrThrow(after.mtime).getTime(),
       Option.getOrThrow(stamp.mtime).getTime()
     );
-    yield* Effect.promise(() => returning.call("directorate_diff", { seal }));
+    yield* Effect.promise(
+      async () => await returning.call("directorate_diff", { seal })
+    );
     assert.notEqual(yield* fs.readFileString(file), before);
     assert.equal((yield* readSealJson(seal)).ownerSession, returning.S("lead"));
   })
 );
 
-test("an expired review stays discoverable, refuses new work, and can be filed explicitly", () =>
-  onVirtualTime(async ({ adjust, load }) => {
+test("an expired review stays discoverable, refuses new work, and can be filed explicitly", async () => {
+  await onVirtualTime(async ({ adjust, load }) => {
     const h = await load(repo(), "expired");
 
     const opened = await h.call("directorate_seal", {
@@ -182,7 +197,8 @@ test("an expired review stays discoverable, refuses new work, and can be filed e
     assert.match(filed.content, /status: \*\*partial\*\*/u);
     const reported = await runScoped(readSealJson(seal));
     assert.ok(reported.reportedAt);
-  }));
+  });
+});
 
 test(
   "target drift holds filing once; recheck pins a fresh seal and carries valid coverage",
@@ -190,31 +206,33 @@ test(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const dir = repo();
-    const h = yield* Effect.promise(() => harness(dir));
-    const seal = yield* Effect.promise(() => open(h));
-    yield* Effect.promise(() => h.call("directorate_diff", { seal }));
+    const h = yield* Effect.promise(async () => await harness(dir));
+    const seal = yield* Effect.promise(async () => await open(h));
+    yield* Effect.promise(
+      async () => await h.call("directorate_diff", { seal })
+    );
     yield* fs.writeFileString(
       path.join(dir, "src/a.ts"),
       "export const a = 3\n"
     );
 
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         h.call("directorate_report", { seal }),
         /Protocol hold \(Containment Drift\)/u
-      )
-    );
+      );
+    });
 
-    const filed = yield* Effect.promise(() =>
-      h.call("directorate_report", { seal })
+    const filed = yield* Effect.promise(
+      async () => await h.call("directorate_report", { seal })
     );
 
     assert.match(filed.content, /Containment drift/u);
     const prior = yield* readSealJson(seal);
     assert.deepEqual(prior.staleFiles, ["src/a.ts"]);
 
-    const check = yield* Effect.promise(() =>
-      h.call("directorate_seal", { recheck: seal })
+    const check = yield* Effect.promise(
+      async () => await h.call("directorate_seal", { recheck: seal })
     );
 
     const next = sealOf(check.content);
@@ -241,7 +259,7 @@ test(
     );
     assert.ok(
       recheck.regions.some(
-        (region) => region.file === "src/a.ts" && !region.ownerRead
+        (region) => region.file === "src/a.ts" && !(region.ownerRead === true)
       )
     );
   })

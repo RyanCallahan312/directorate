@@ -74,8 +74,8 @@ test("seal marker extraction chooses the first word-bounded ID without relaxing 
 });
 
 /** What a tool that hands `directorate-bogus` to `use` answers. */
-const unknownSeal = (use: Parameters<typeof sealIdOf>[1]) =>
-  runPromise(
+const unknownSeal = async (use: Parameters<typeof sealIdOf>[1]) =>
+  await runPromise(
     sealIdOf("directorate-bogus", use).pipe(
       Effect.flip,
       Effect.map((e) => e.message)

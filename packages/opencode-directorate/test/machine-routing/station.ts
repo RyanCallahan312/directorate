@@ -44,8 +44,8 @@ class TapFailed extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-test("routing: Station gates subscription items, retries, deposes and then drains on host shutdown", () =>
-  runPromise(
+test("routing: Station gates subscription items, retries, deposes and then drains on host shutdown", async () => {
+  await runPromise(
     Effect.gen(function* stationRouting() {
       const witness = coverage(stationMachine);
       const lease = yield* Deferred.make<undefined>();
@@ -173,7 +173,9 @@ test("routing: Station gates subscription items, retries, deposes and then drain
               boots += 1;
 
               return boots === 1
-                ? Effect.die(new Error("boot refused"))
+                ? Effect.sync(() => {
+                    throw new Error("boot refused");
+                  })
                 : Effect.undefined;
             })
           ),
@@ -294,4 +296,5 @@ test("routing: Station gates subscription items, retries, deposes and then drain
 
       witness.assertComplete();
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
-  ));
+  );
+});

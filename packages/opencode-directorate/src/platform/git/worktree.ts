@@ -99,7 +99,7 @@ export class LiveEntry extends Schema.Class<
     const [mode, oid] = signature.split(":");
     const bytes = this.linkTarget ?? this.buf;
 
-    if (!bytes || !oid || mode !== this.gitMode) {
+    if (!bytes || !(oid !== undefined && oid !== "") || mode !== this.gitMode) {
       return Effect.succeed(false);
     }
 
@@ -128,7 +128,13 @@ export const recordedFile = (signature: string, buf: Uint8Array) => {
     return { mode: entry.gitMode, buf: entry.linkTarget ?? buf };
   }
 
-  return { mode: mode && /^\d{6}$/u.test(mode) ? mode : GIT_MODES.file, buf };
+  return {
+    mode:
+      mode !== undefined && mode !== "" && /^\d{6}$/u.test(mode)
+        ? mode
+        : GIT_MODES.file,
+    buf,
+  };
 };
 
 const linkEntry = (target: Uint8Array) =>
@@ -187,7 +193,7 @@ const submoduleHead = Effect.fnUntraced(function* submoduleHead(abs: string) {
   const git = yield* GitCommands;
 
   if ((yield* orMissing(fs.lstat(paths.join(abs, ".git")))) === undefined) {
-    return;
+    return yield* Effect.undefined;
   }
 
   const head = (yield* git
@@ -390,5 +396,6 @@ export class Worktree extends Context.Service<
   Worktree,
   Effect.Success<typeof make>
 >()("directorate/Worktree") {
-  static readonly layer = Layer.effect(Worktree, make);
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }

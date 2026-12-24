@@ -3,6 +3,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { Schema } from "effect";
+
 import { probeSync } from "../packages/opencode-directorate/test/process.ts";
 import { additionalProcessLaunchers } from "./process-launchers.ts";
 
@@ -128,7 +130,10 @@ export const assertProcessSafety = (
     );
   }
 
-  const strings: string[] = JSON.parse(audit.stdout);
+  const strings = Schema.decodeSync(
+    Schema.fromJsonString(Schema.Array(Schema.String))
+  )(audit.stdout);
+
   const command = strings.find(unsafeProcessCommand);
 
   if (command !== undefined) {

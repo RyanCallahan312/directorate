@@ -83,7 +83,7 @@ test("a report its caller cancels before commit writes nothing, and the review s
     { seal },
     "directorate_liaison",
     "lead",
-    (effect) => runPromise(effect, { signal })
+    async (effect) => await runPromise(effect, { signal })
   );
 
   try {
@@ -141,6 +141,8 @@ test(
             }
 
             yield* fs.rename(from, to);
+
+            return yield* Effect.undefined;
           }),
       })
     );
@@ -149,59 +151,75 @@ test(
     const layer = Layer.merge(commands, interruptedPublication);
     const dir = repo();
 
-    const first = yield* Effect.promise(() =>
-      harness(dir, undefined, runPromise, undefined, undefined, layer)
+    const first = yield* Effect.promise(
+      async () =>
+        await harness(dir, undefined, runPromise, undefined, undefined, layer)
     );
 
-    const opened = yield* Effect.promise(() =>
-      first.call("directorate_seal", { target: { kind: "local" } })
+    const opened = yield* Effect.promise(
+      async () =>
+        await first.call("directorate_seal", { target: { kind: "local" } })
     );
 
     const seal = first.sealOf(opened.content);
     const report = paths.join(state, seal, "report.md");
 
-    yield* Effect.promise(() => first.call("directorate_diff", { seal }));
-    yield* Effect.promise(() =>
-      first.launch(
-        "c1",
-        "directorate_auditor",
-        `lens: correctness\nseal: ${seal}`,
-        "a",
-        "running"
-      )
+    yield* Effect.promise(
+      async () => await first.call("directorate_diff", { seal })
     );
-    yield* Effect.promise(() => settled(undefined, testSignal()));
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(
+      async () =>
+        await first.launch(
+          "c1",
+          "directorate_auditor",
+          `lens: correctness\nseal: ${seal}`,
+          "a",
+          "running"
+        )
+    );
+    yield* Effect.promise(async () => {
+      await settled(undefined, testSignal());
+    });
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         first.call("directorate_report", { seal }),
         /Protocol hold \(Active Personnel\)/u
-      )
-    );
+      );
+    });
 
     stopAt = paths.join(state, seal, "seal.json");
-    yield* Effect.promise(() =>
-      assert.rejects(
-        first.call("directorate_report", { approach: "Staged attempt.", seal }),
+    yield* Effect.promise(async () => {
+      await assert.rejects(
+        first.call("directorate_report", {
+          approach: "Staged attempt.",
+          seal,
+        }),
         /injected stop at the reported seal commit/u
-      )
-    );
+      );
+    });
     const staged = yield* fs.readFileString(report);
     assert.match(staged, /Staged attempt\./u);
     assert.equal((yield* readSealJson(seal)).reportedAt, undefined);
 
-    const reopened = yield* Effect.promise(() => reload(first));
+    const reopened = yield* Effect.promise(async () => await reload(first));
 
     const exportEntries = Effect.gen(function* readExport() {
-      const exported = yield* Effect.promise(() =>
-        reopened.call("directorate_export", { seal }, "build", "requester")
+      const exported = yield* Effect.promise(
+        async () =>
+          await reopened.call(
+            "directorate_export",
+            { seal },
+            "build",
+            "requester"
+          )
       );
 
       const archive = / to (?<archive>.+\.zip)\./u.exec(exported.content)
         ?.groups?.["archive"];
 
-      assert.ok(archive, exported.content);
+      assert.ok(archive !== undefined && archive !== "", exported.content);
 
-      return yield* Effect.promise(() => archiveEntries(archive));
+      return yield* Effect.promise(async () => await archiveEntries(archive));
     });
 
     const open = yield* exportEntries;
@@ -220,15 +238,20 @@ test(
       follow.run
     );
 
-    yield* Effect.promise(() =>
-      Promise.race([
-        follow.started,
-        waiting.then(({ content }) => assert.fail(content)),
-      ])
+    yield* Effect.promise(
+      async () =>
+        await Promise.race([
+          follow.started,
+          waiting.then(({ content }) => assert.fail(content)),
+        ])
     );
 
-    const filed = yield* Effect.promise(() =>
-      reopened.call("directorate_report", { approach: "Filed retry.", seal })
+    const filed = yield* Effect.promise(
+      async () =>
+        await reopened.call("directorate_report", {
+          approach: "Filed retry.",
+          seal,
+        })
     );
 
     const directive = yield* fs.readFileString(report);
@@ -237,11 +260,15 @@ test(
     assert.ok((yield* readSealJson(seal)).reportedAt);
     assert.ok(handsOn(filed.content, seal, directive));
 
-    const waited = yield* Effect.promise(() => waiting);
+    const waited = yield* Effect.promise(async () => await waiting);
     assert.equal(waited.content, filed.content);
 
-    const reread = yield* Effect.promise(() =>
-      reopened.call("directorate_report", { approach: "Ignored.", seal })
+    const reread = yield* Effect.promise(
+      async () =>
+        await reopened.call("directorate_report", {
+          approach: "Ignored.",
+          seal,
+        })
     );
 
     assert.equal(reread.content, filed.content);
@@ -262,8 +289,8 @@ test(
 
     yield* fs.remove(report);
 
-    const missing = yield* Effect.promise(() =>
-      reopened.call("directorate_report", { seal })
+    const missing = yield* Effect.promise(
+      async () => await reopened.call("directorate_report", { seal })
     );
 
     assert.ok(

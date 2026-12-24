@@ -6,6 +6,7 @@ import path from "node:path";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { Rpc, Skill } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
   ConfigProvider,
   Effect,
@@ -121,7 +122,7 @@ const captureRegistrationsAt = async (state: string) => {
 
   const scope = Scope.makeUnsafe();
   // SAFETY: these are the only domains the plugin touches at load; the rest belong to tool and hook bodies.
-  const host = Object.assign(Object.create(null) as HostContext, ctx);
+  const host = fromPartial<HostContext>(ctx);
 
   try {
     await runPromise(
@@ -185,11 +186,11 @@ const captureRegistrationsAt = async (state: string) => {
   };
 };
 
-const captureRegistrations = () =>
-  runPromise(
+const captureRegistrations = async () =>
+  await runPromise(
     Scratch.makeScratchDir("directorate-surface-", { realPath: true }).pipe(
       Effect.flatMap((state) =>
-        Effect.promise(() => captureRegistrationsAt(state))
+        Effect.promise(async () => await captureRegistrationsAt(state))
       ),
       Effect.scoped,
       Effect.provide(NodeFileSystem.layer)

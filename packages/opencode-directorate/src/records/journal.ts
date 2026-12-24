@@ -77,7 +77,7 @@ export const journalOf = (
     );
 
     if (raw === undefined) {
-      return;
+      return yield* Effect.undefined;
     }
 
     const pair = yield* Journal.read(id, raw);

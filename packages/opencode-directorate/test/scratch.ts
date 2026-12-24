@@ -17,7 +17,7 @@ export const makeScratchDir = Effect.fnUntraced(function* makeScratchDir(
       : { directory: options.directory, prefix }
   );
 
-  return options?.realPath ? yield* fs.realPath(dir) : dir;
+  return options?.realPath === true ? yield* fs.realPath(dir) : dir;
 });
 
 const makeSyncDir = (
@@ -31,7 +31,7 @@ const makeSyncDir = (
     rmSync(dir, { force: true, recursive: true });
   });
 
-  return options?.realPath ? realpathSync(dir) : dir;
+  return options?.realPath === true ? realpathSync(dir) : dir;
 };
 
 export const makeTestDir = (

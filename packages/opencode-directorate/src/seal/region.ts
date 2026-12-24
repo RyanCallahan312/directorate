@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Struct, Schema } from "effect";
 
 import { SessionIdSchema } from "#platform/host-id.ts";
 import type { SessionId } from "#platform/host-id.ts";
@@ -98,7 +98,7 @@ export class Region extends Schema.Class<
   }
 
   get awaitsOwnerReview() {
-    return !this.disposition && !this.ownerRead;
+    return !this.disposition && !(this.ownerRead === true);
   }
 
   awaitsReader(reader: Reader) {
@@ -125,16 +125,17 @@ export class Region extends Schema.Class<
     );
   }
 
-  shown(reader: Reader, offset: number | undefined) {
+  shown(this: Region, reader: Reader, offset: number | undefined) {
     const priorOffset = this.offsets?.[reader.key];
 
     if (offset !== undefined) {
       return priorOffset === offset
         ? this
-        : new Region({
-            ...this,
-            offsets: { ...this.offsets, [reader.key]: offset },
-          });
+        : new Region(
+            Struct.assign(this, {
+              offsets: { ...this.offsets, [reader.key]: offset },
+            })
+          );
     }
 
     const hasReceipt = this.readBy.includes(reader.key);
@@ -142,7 +143,7 @@ export class Region extends Schema.Class<
 
     if (
       hasReceipt &&
-      (!reader.owner || this.ownerRead) &&
+      (!reader.owner || this.ownerRead === true) &&
       priorOffset === undefined &&
       !reread
     ) {
@@ -151,36 +152,40 @@ export class Region extends Schema.Class<
 
     const { [reader.key]: cleared, ...remaining } = this.offsets ?? {};
 
-    return new Region({
-      ...this,
-      inherited: reader.owner ? undefined : this.inherited,
-      offsets: cleared === undefined ? this.offsets : remaining,
-      ownerRead: reader.owner || this.ownerRead,
-      readBy: hasReceipt ? this.readBy : [...this.readBy, reader.key],
-    });
+    return new Region(
+      Struct.assign(this, {
+        inherited: reader.owner ? undefined : this.inherited,
+        offsets: cleared === undefined ? this.offsets : remaining,
+        ownerRead: reader.owner || this.ownerRead,
+        readBy: hasReceipt ? this.readBy : [...this.readBy, reader.key],
+      })
+    );
   }
 
   mustSkim(disposition: Disposition) {
     return isReviewed(disposition) && !this.readBy.length;
   }
 
-  disposed(disposition: Disposition, note: string) {
+  disposed(this: Region, disposition: Disposition, note: string) {
     return this.disposition === disposition &&
       this.note === note &&
       this.inherited === undefined
       ? this
-      : new Region({ ...this, disposition, inherited: undefined, note });
+      : new Region(
+          Struct.assign(this, { disposition, inherited: undefined, note })
+        );
   }
 
-  carrying(earlier: Region, from: SealId) {
-    return new Region({
-      ...this,
-      disposition: earlier.disposition,
-      inherited: earlier.inherited ?? from,
-      note: earlier.note,
-      ownerRead: earlier.ownerRead,
-      readBy: earlier.readBy,
-    });
+  carrying(this: Region, earlier: Region, from: SealId) {
+    return new Region(
+      Struct.assign(this, {
+        disposition: earlier.disposition,
+        inherited: earlier.inherited ?? from,
+        note: earlier.note,
+        ownerRead: earlier.ownerRead,
+        readBy: earlier.readBy,
+      })
+    );
   }
 }
 
@@ -213,13 +218,13 @@ export class Changes extends Schema.Class<
   unfetched: opt(Schema.String),
 }) {
   get listed() {
-    if (this.unfetched) {
+    if (this.unfetched !== undefined && this.unfetched !== "") {
       return [`(${this.unfetched})`];
     }
 
-    return [
-      ...new Set([...this.files, ...(this.baseMoved ? ["(base moved)"] : [])]),
-    ].toSorted();
+    const baseMovedItems = this.baseMoved ? ["(base moved)"] : [];
+
+    return [...new Set([...this.files, ...baseMovedItems])].toSorted();
   }
 }
 

@@ -14,9 +14,13 @@ export const HostLocationKeySchema = Schema.String.pipe(
 
 export type HostLocationKey = typeof HostLocationKeySchema.Type;
 
+const encodeHostLocation = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Array(Schema.String))
+);
+
 export const hostLocationKey = (ref: Location.Ref) =>
   HostLocationKeySchema.make(
-    JSON.stringify([ref.directory, ref.workspaceID ?? ""])
+    encodeHostLocation([ref.directory, ref.workspaceID ?? ""])
   );
 
 const timeOf = (time: DateTime.Utc | undefined) =>

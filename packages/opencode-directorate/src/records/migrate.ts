@@ -16,6 +16,14 @@ export const migrationStamp = "migrations.json";
 
 const StampSchema = Schema.Struct({ records: Schema.Finite });
 
+const encodeLegacyMode = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Unknown)
+);
+
+const encodeMigratedSeal = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Unknown, { space: 2 })
+);
+
 const StampJson = Schema.fromJsonString(StampSchema);
 
 const decodePending = Schema.decodeUnknownOption(PendingCommit);
@@ -38,11 +46,9 @@ const sealMigration = (text: string): Migration =>
         onNone: () =>
           isMode(seal["mode"])
             ? Result.succeed(Option.none())
-            : Result.fail(`unknown mode ${JSON.stringify(seal["mode"])}`),
+            : Result.fail(`unknown mode ${encodeLegacyMode(seal["mode"])}`),
         onSome: (mode) =>
-          Result.succeed(
-            Option.some(JSON.stringify({ ...seal, mode }, null, 2))
-          ),
+          Result.succeed(Option.some(encodeMigratedSeal({ ...seal, mode }))),
       }),
   });
 

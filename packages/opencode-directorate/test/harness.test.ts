@@ -26,6 +26,7 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
 import {
+  Schema,
   Bytes,
   Cause,
   Context,
@@ -97,6 +98,7 @@ import {
   twoLocations,
 } from "./harness.ts";
 import type { Harness, HostContext, HostWorld } from "./harness.ts";
+import { hostResult, testFailure } from "./host-failure.ts";
 import {
   expectWarnings,
   runPromise,
@@ -239,9 +241,13 @@ const reportsLeak =
       .split("\n")
       .find((text) => text.startsWith(prefix));
 
-    assert.ok(line, error.message);
+    assert.ok(line !== undefined && line !== "", error.message);
 
-    const entry = JSON.parse(line.slice(prefix.length));
+    const entry = Schema.decodeSync(
+      Schema.fromJsonString(
+        Schema.Struct({ id: Schema.String, count: Schema.Finite })
+      )
+    )(line.slice(prefix.length));
 
     assert.equal(entry.id, id);
     assert.equal(entry.count, count);
@@ -251,7 +257,7 @@ const reportsLeak =
 
 for (const { family, id, count, install } of leakCases) {
   test(`global verification reports ${family} resource multiplicity and cleans it`, async () => {
-    await install();
+    await Promise.resolve().then(install);
     await assert.rejects(verifyGlobals, reportsLeak(family, id, count));
     assert.ok(nothingLive());
   });
@@ -299,7 +305,14 @@ test("a failing finalizer and log assertion still close the next scope and clear
   const second = await harness(repo());
   const original = new Error("first finalizer failed");
   let secondClosed = false;
-  await runPromise(Scope.addFinalizer(first.scope, Effect.die(original)));
+  await runPromise(
+    Scope.addFinalizer(
+      first.scope,
+      Effect.sync(() => {
+        throw original;
+      })
+    )
+  );
   await runPromise(
     Scope.addFinalizer(
       second.scope,
@@ -312,13 +325,15 @@ test("a failing finalizer and log assertion still close the next scope and clear
   expectWarnings(/missing warning for harness self-test/u);
 
   const hooks: (() => void | Promise<void>)[] = [];
-  registerHarnessAfterEach((hook) => hooks.push(hook));
+  registerHarnessAfterEach((hook) => {
+    hooks.push(hook);
+  });
   assert.equal(hooks.length, 1);
 
   await assert.rejects(
     Promise.resolve().then(present(hooks[0])),
     (error: AggregateError) => {
-      assert.ok(error instanceof AggregateError);
+      assert.ok(Schema.is(Schema.instanceOf(AggregateError))(error));
       assert.equal(error.errors[0], original);
       assert.match(error.message, /the test logged a warning/u);
       reportsLeak("inspection", leakOwner, 1)(error);
@@ -603,7 +618,7 @@ test("scoped checkpoints, release/cancel gates, watchdog, and settleOnClock repo
         })
         .pipe(Effect.flip);
 
-      assert.ok(failure instanceof HarnessWatchdogError);
+      assert.ok(Schema.is(Schema.instanceOf(HarnessWatchdogError))(failure));
       assert.equal(failure.label, "never-settles");
       assert.deepEqual(failure.checkpointsSeen, [
         "step-one",
@@ -631,10 +646,10 @@ test("scoped checkpoints, release/cancel gates, watchdog, and settleOnClock repo
   await assert.rejects(
     settleOnClock(
       never(),
-      () => {
+      async () => {
         stepsMoved += 1;
 
-        return Promise.resolve();
+        await Promise.resolve();
       },
       "1 second",
       2,
@@ -645,7 +660,7 @@ test("scoped checkpoints, release/cancel gates, watchdog, and settleOnClock repo
       }
     ),
     (error: Error) => {
-      assert.ok(error instanceof HarnessWatchdogError);
+      assert.ok(Schema.is(Schema.instanceOf(HarnessWatchdogError))(error));
       assert.equal(stepsMoved, 2);
       assert.match(error.message, /Harness watchdog \[bounded-clock-test\]/u);
       assert.match(error.message, /checkpoints seen: armed/u);
@@ -660,8 +675,8 @@ test("the harness filters raw events and resets each dropped subscription", asyn
   const signal = testSignal();
   const bus = eventBus(() => 1);
 
-  const read = () =>
-    Effect.runPromiseExit(
+  const read = async () =>
+    await Effect.runPromiseExit(
       Stream.runHead(bus.subscribe({ types: ["session.created"] })),
       { signal }
     );
@@ -727,10 +742,12 @@ const bare = async (dir = repo(), ids?: string) => {
       Effect.gen(function* capture() {
         captured = host;
 
-        yield* Stream.runForEach(host.event.subscribe(), ({ data, type }) =>
-          Effect.sync(() => {
-            events.push({ data, type });
-          })
+        yield* Stream.runForEach(
+          Stream.mapError(host.event.subscribe(), testFailure),
+          ({ data, type }) =>
+            Effect.sync(() => {
+              events.push({ data, type });
+            })
         ).pipe(Effect.forkScoped);
       })
   );
@@ -744,21 +761,23 @@ const threeTurns = Effect.yieldNow.pipe(
 );
 
 /** Whether `promise` is still pending after the event loop has turned a few times. */
-const pending = (promise: Promise<unknown>) => {
+const pending = async (promise: Promise<unknown>) => {
   const settling = async () => {
     await Promise.allSettled([promise]);
 
     return false;
   };
 
-  return Promise.race([settling(), Effect.runPromise(threeTurns)]);
+  return await Promise.race([settling(), Effect.runPromise(threeTurns)]);
 };
 
 /** Adapts a latch to the fake host's Promise-based hold callbacks. */
-const until = (held: Latch.Latch) => () => Effect.runPromise(Latch.await(held));
+const until = (held: Latch.Latch) => async () => {
+  await Effect.runPromise(Latch.await(held));
+};
 
 /** A hold the test never lets go of. */
-const never = () => Effect.runPromise(Effect.never);
+const never = async () => await Effect.runPromise(Effect.never);
 
 /** The tag of the error an exit failed with. */
 const failedWith = (exit: Exit.Exit<unknown, unknown>) => {
@@ -802,7 +821,11 @@ test("the host holds a session read, an instruction read, a storage read and a s
 
   const sessionRead = Latch.makeUnsafe();
   h.beforeGet(until(sessionRead));
-  const got = runPromise(ctx.session.get({ sessionID: lead }));
+
+  const got = runPromise(
+    hostResult(ctx.session.get.bind(ctx.session), { sessionID: lead })
+  );
+
   assert.equal(await pending(got), true, "the session read waits");
   Latch.openUnsafe(sessionRead);
   const record = await got;
@@ -813,7 +836,10 @@ test("the host holds a session read, an instruction read, a storage read and a s
   h.beforeEntries(until(entryRead));
 
   const listed = runPromise(
-    ctx.session.instructions.entry.list({ sessionID: lead })
+    hostResult(
+      ctx.session.instructions.entry.list.bind(ctx.session.instructions.entry),
+      { sessionID: lead }
+    )
   );
 
   assert.equal(await pending(listed), true, "the instruction read waits");
@@ -850,9 +876,23 @@ test("a test leaves holds it never let go of: reads, a write, an admission and a
   leftHeld.push(
     runPromise(ctx.storage.get("held")),
     runPromise(ctx.storage.set("held", 1)),
-    runPromise(ctx.session.get({ sessionID: lead })),
-    runPromise(ctx.session.instructions.entry.list({ sessionID: lead })),
-    runPromise(ctx.session.prompt({ sessionID: lead, text: "held" }))
+    runPromise(
+      hostResult(ctx.session.get.bind(ctx.session), { sessionID: lead })
+    ),
+    runPromise(
+      hostResult(
+        ctx.session.instructions.entry.list.bind(
+          ctx.session.instructions.entry
+        ),
+        { sessionID: lead }
+      )
+    ),
+    runPromise(
+      hostResult(ctx.session.prompt.bind(ctx.session), {
+        sessionID: lead,
+        text: "held",
+      })
+    )
   );
 
   leftUnacknowledged.push(
@@ -928,8 +968,10 @@ test("the session double: what the host records of a session, a move, a deletion
   const dir = repo();
   const { ctx, events, h } = await bare(dir, "harness-sessions");
 
-  const get = (name: string) =>
-    runPromiseExit(ctx.session.get({ sessionID: h.S(name) }));
+  const get = async (name: string) =>
+    await runPromiseExit(
+      hostResult(ctx.session.get.bind(ctx.session), { sessionID: h.S(name) })
+    );
 
   assert.deepEqual(
     await get("unknown"),
@@ -967,7 +1009,10 @@ test("the session double: what the host records of a session, a move, a deletion
     time: { busy: undefined },
   });
 
-  const child = await runPromise(ctx.session.get({ sessionID: h.S("child") }));
+  const child = await runPromise(
+    hostResult(ctx.session.get.bind(ctx.session), { sessionID: h.S("child") })
+  );
+
   assert.equal(child.agent, "directorate_reviewer");
   assert.deepEqual(child.location, { directory: "/elsewhere" });
   assert.equal(child.outcome, "failed");
@@ -980,7 +1025,9 @@ test("the session double: what the host records of a session, a move, a deletion
   const next = await bare(dir, "harness-sessions");
 
   const again = await runPromise(
-    next.ctx.session.get({ sessionID: h.S("child") })
+    hostResult(next.ctx.session.get.bind(next.ctx.session), {
+      sessionID: h.S("child"),
+    })
   );
 
   assert.equal(again.agent, "directorate_reviewer");
@@ -991,13 +1038,20 @@ test("instruction entries: put, list and remove per session; the host refuses a 
   const lead = h.S("lead");
   const { entry } = ctx.session.instructions;
 
-  await runPromise(entry.put({ key: "a", sessionID: lead, value: "1" }));
-  await runPromise(entry.put({ key: "b", sessionID: lead, value: "2" }));
-  await runPromise(entry.remove({ key: "a", sessionID: lead }));
+  await runPromise(
+    hostResult(entry.put.bind(entry), { key: "a", sessionID: lead, value: "1" })
+  );
+  await runPromise(
+    hostResult(entry.put.bind(entry), { key: "b", sessionID: lead, value: "2" })
+  );
+  await runPromise(
+    hostResult(entry.remove.bind(entry), { key: "a", sessionID: lead })
+  );
 
-  assert.deepEqual(await runPromise(entry.list({ sessionID: lead })), [
-    { key: "b", value: "2" },
-  ]);
+  assert.deepEqual(
+    await runPromise(hostResult(entry.list.bind(entry), { sessionID: lead })),
+    [{ key: "b", value: "2" }]
+  );
 
   assert.deepEqual([...present(testWorld().entries.get(lead))], [["b", "2"]]);
 
@@ -1005,7 +1059,11 @@ test("instruction entries: put, list and remove per session; the host refuses a 
 
   try {
     const refused = await runPromiseExit(
-      entry.put({ key: "c", sessionID: lead, value: "3" })
+      hostResult(entry.put.bind(entry), {
+        key: "c",
+        sessionID: lead,
+        value: "3",
+      })
     );
 
     assert.equal(failedWith(refused), "Denied");
@@ -1020,20 +1078,29 @@ test("admission: the first admission of an ID wins, the host queues and announce
   const id = SessionMessage.ID.make("msg_first");
   const order: string[] = [];
 
-  h.duringAdmission((input) => {
+  h.duringAdmission(async (input) => {
     order.push(
       `admitting ${input.text}; queued ${testWorld().inbox.has(input.id)}`
     );
 
-    return Promise.resolve();
+    await Promise.resolve();
   });
 
   const first = await runPromise(
-    ctx.session.prompt({ id, sessionID: lead, text: "one" })
+    hostResult(ctx.session.prompt.bind(ctx.session), {
+      id,
+      sessionID: lead,
+      text: "one",
+    })
   );
 
   const second = await runPromise(
-    ctx.session.prompt({ delivery: "steer", id, sessionID: lead, text: "two" })
+    hostResult(ctx.session.prompt.bind(ctx.session), {
+      delivery: "steer",
+      id,
+      sessionID: lead,
+      text: "two",
+    })
   );
 
   assert.equal(second, first, "the held item answers the second admission");
@@ -1064,11 +1131,19 @@ test("admission: the first admission of an ID wins, the host queues and announce
   const notice = SessionMessage.ID.make("msg_notice");
 
   await runPromise(
-    ctx.session.synthetic({ id: notice, sessionID: lead, text: "told" })
+    hostResult(ctx.session.synthetic.bind(ctx.session), {
+      id: notice,
+      sessionID: lead,
+      text: "told",
+    })
   );
 
   await runPromise(
-    ctx.session.synthetic({ id: notice, sessionID: lead, text: "again" })
+    hostResult(ctx.session.synthetic.bind(ctx.session), {
+      id: notice,
+      sessionID: lead,
+      text: "again",
+    })
   );
 
   assert.deepEqual(h.notices, ["told"], "a repeated notice is not told twice");
@@ -1079,11 +1154,19 @@ test("admission: the first admission of an ID wins, the host queues and announce
   h.rejectNextPrompt(new Error("refused once"));
 
   const refused = await runPromiseExit(
-    ctx.session.prompt({ sessionID: lead, text: "three" })
+    hostResult(ctx.session.prompt.bind(ctx.session), {
+      sessionID: lead,
+      text: "three",
+    })
   );
 
   assert.ok(Exit.isFailure(refused));
-  await runPromise(ctx.session.prompt({ sessionID: lead, text: "four" }));
+  await runPromise(
+    hostResult(ctx.session.prompt.bind(ctx.session), {
+      sessionID: lead,
+      text: "four",
+    })
+  );
 
   assert.deepEqual(
     testWorld().inbox.items.map((item) => item.payload.text),
@@ -1095,7 +1178,11 @@ test("admission: the first admission of an ID wins, the host queues and announce
 test("history projection: a promoted input projects once, outcomes add idle markers, compaction leaves a checkpoint", async () => {
   const { ctx, events, h } = await bare();
   const lead = h.S("lead");
-  const history = () => runPromise(ctx.session.context({ sessionID: lead }));
+
+  const history = async () =>
+    await runPromise(
+      hostResult(ctx.session.context.bind(ctx.session), { sessionID: lead })
+    );
 
   await h.projectOrdinary("hello");
   const item = present(testWorld().inbox.items.at(-1));
@@ -1161,14 +1248,19 @@ test("session.wait returns at once unless the session executes; then it blocks u
   const { ctx, h } = await bare();
   const lead = Session.ID.make(h.S("lead"));
 
-  await runPromise(ctx.session.wait({ sessionID: lead }));
+  await runPromise(
+    hostResult(ctx.session.wait.bind(ctx.session), { sessionID: lead })
+  );
 
   h.projectOutcome("started");
   const stop = new AbortController();
 
-  const waiting = runPromiseExit(ctx.session.wait({ sessionID: lead }), {
-    signal: stop.signal,
-  });
+  const waiting = runPromiseExit(
+    hostResult(ctx.session.wait.bind(ctx.session), { sessionID: lead }),
+    {
+      signal: stop.signal,
+    }
+  );
 
   assert.equal(await pending(waiting), true);
   assert.equal(blockedWaits(), 1);
@@ -1178,7 +1270,9 @@ test("session.wait returns at once unless the session executes; then it blocks u
 
   // A wait that completes the execution, as OpenCode's does once the session goes idle.
   h.completeOnWait("lead");
-  await runPromise(ctx.session.wait({ sessionID: lead }));
+  await runPromise(
+    hostResult(ctx.session.wait.bind(ctx.session), { sessionID: lead })
+  );
   assert.equal(testWorld().executing.has(lead), false);
   assert.equal(
     present(testWorld().sessionRecords.get(lead)).outcome,
@@ -1197,11 +1291,14 @@ test("a test leaves host state behind: storage, reads, entries, sessions, the in
   await runPromise(ctx.storage.get("left"));
 
   await runPromise(
-    ctx.session.instructions.entry.put({
-      key: "k",
-      sessionID: lead,
-      value: "v",
-    })
+    hostResult(
+      ctx.session.instructions.entry.put.bind(ctx.session.instructions.entry),
+      {
+        key: "k",
+        sessionID: lead,
+        value: "v",
+      }
+    )
   );
 
   await h.createSession("child", "build", "lead");
@@ -1259,11 +1356,14 @@ test("a reload keeps the host's state, with and without overlap; two Locations s
   await runPromise(ctx.storage.set("kept", 1));
 
   await runPromise(
-    ctx.session.instructions.entry.put({
-      key: "k",
-      sessionID: lead,
-      value: "v",
-    })
+    hostResult(
+      ctx.session.instructions.entry.put.bind(ctx.session.instructions.entry),
+      {
+        key: "k",
+        sessionID: lead,
+        value: "v",
+      }
+    )
   );
 
   await h.createSession("lead", "build");
@@ -1386,8 +1486,8 @@ const readProcess = (command: ChildProcess.Command) =>
 
 type GitResult = Effect.Success<ReturnType<typeof readProcess>>;
 
-const readNative = (command: ChildProcess.Command) =>
-  runPromise(readProcess(command).pipe(Effect.provide(nativeGitSpawner)));
+const readNative = async (command: ChildProcess.Command) =>
+  await runPromise(readProcess(command).pipe(Effect.provide(nativeGitSpawner)));
 
 const assertGitParity = async (
   dir: string,
@@ -1414,7 +1514,7 @@ const assertGitParity = async (
   return actual;
 };
 
-const cacheTest = (name: string, run: () => Promise<void>) =>
+const cacheTest = (name: string, run: () => Promise<void>) => {
   test.serial(name, async () => {
     const nativeGit = process.env["DIRECTORATE_NATIVE_GIT"];
     delete process.env["DIRECTORATE_NATIVE_GIT"];
@@ -1427,6 +1527,7 @@ const cacheTest = (name: string, run: () => Promise<void>) =>
       }
     }
   });
+};
 
 cacheTest(
   "cached no-index diffs replay native bytes at new paths and invalidate on edits",
@@ -1468,7 +1569,7 @@ cacheTest(
     mkdirSync(config);
     writeFileSync(path.join(config, "ignore"), "b\nlonger-b\n");
 
-    const parity = (
+    const parity = async (
       dir: string,
       flags: readonly string[],
       a: string,
@@ -1492,7 +1593,7 @@ cacheTest(
         DIRECTORATE_DISPATCH_SHARD: dir === first ? "0/2" : "1/2",
       });
 
-      return assertGitParity(dir, args, command, cached, expected);
+      return await assertGitParity(dir, args, command, cached, expected);
     };
 
     const formats = [
@@ -1664,9 +1765,18 @@ const sharedCleanReads = new Set<readonly string[]>([
 
 const cleanReferences = new Map<readonly string[], Promise<GitResult>>();
 
-const cleanReference = (dir: string, args: readonly string[]) => {
+const cleanReference = (
+  dir: string,
+  args: readonly string[]
+):
+  | Promise<{
+      exitCode: ChildProcessSpawner.ExitCode;
+      stderr: Uint8Array<ArrayBuffer>;
+      stdout: Uint8Array<ArrayBuffer>;
+    }>
+  | undefined => {
   if (!sharedCleanReads.has(args)) {
-    return;
+    return undefined;
   }
 
   const previous = cleanReferences.get(args);
@@ -1780,12 +1890,12 @@ cacheTest(
 
     const cached = trackedGitSpawnerLayer.pipe(Layer.provide(counting));
 
-    const check = (
+    const check = async (
       dir: string,
       shard = "0/2",
       expected: readonly (GitResult | undefined)[] = []
     ) =>
-      Promise.all(
+      await Promise.all(
         queries.map(async (args, index) => {
           const actual = await assertGitParity(
             dir,
@@ -2087,8 +2197,8 @@ test.concurrent("cached Git matches native Git for non-repos, failures, symlinks
 for (const failure of ["interruption", "spawn failure"]) {
   cacheTest(
     `a cache fill's ${failure} does not poison concurrent readers or future hits`,
-    () =>
-      runPromise(
+    async () => {
+      await runPromise(
         Effect.gen(function* concurrentCacheReaders() {
           const native = yield* ChildProcessSpawner.ChildProcessSpawner;
           const fs = yield* FileSystem.FileSystem;
@@ -2180,6 +2290,7 @@ for (const failure of ["interruption", "spawn failure"]) {
             "a fresh fill succeeds and the next call hits"
           );
         }).pipe(Effect.provide(nativeGitSpawner))
-      )
+      );
+    }
   );
 }

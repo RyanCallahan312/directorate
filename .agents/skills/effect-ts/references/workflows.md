@@ -2,7 +2,7 @@
 
 Read this only for work that must survive suspension or process restart.
 Use `effect/workflow`; verify every constructor, Layer, and
-storage requirement against installed 4.1.2 source.
+storage requirement against installed 4.2.2 source.
 
 ## Choose
 
@@ -37,7 +37,7 @@ storage requirement against installed 4.1.2 source.
 - Do not use random request IDs as an idempotency key or claim external effects
   are exactly once.
 - Do not put deployment-specific sharding or message storage in workflow domain
-  logic; keep cluster wiring in deployment Layers (see the clustering branch).
+  logic; read [clustering.md](./clustering.md) when cluster wiring is required.
 
 Pinned starting points:
 

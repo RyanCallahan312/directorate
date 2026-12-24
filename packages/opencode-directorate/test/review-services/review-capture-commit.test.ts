@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import {
+  Schema,
   Cause,
   ConfigProvider,
   Context,
@@ -44,7 +45,7 @@ const opened = {
   seal: bareSeal({ deadline: DateTime.makeUnsafe("2099-01-01"), id: ID }),
 };
 
-const withCapture = <A, E>(
+const withCapture = async <A, E>(
   check: (
     capture: ReviewCapture["Service"],
     records: Records["Service"],
@@ -54,7 +55,7 @@ const withCapture = <A, E>(
     revisions: RecordCommit["Service"]
   ) => RecordCommit["Service"]["commit"]
 ) =>
-  runPromise(
+  await runPromise(
     Effect.gen(function* captureScope() {
       const root = yield* makeScratchDir("capture-cut-");
 
@@ -100,14 +101,14 @@ const sealExists = Effect.fnUntraced(function* checkingSeal(
   return yield* files.exists(paths.join(records.root, ID));
 });
 
-test("an explicit capture latch cancels the uncommitted attempt but still answers its waiter", () =>
-  withCapture((capture, records) =>
+test("an explicit capture latch cancels the uncommitted attempt but still answers its waiter", async () => {
+  await withCapture((capture, records) =>
     Effect.gen(function* cancelAttempt() {
       const attemptStarted = yield* Deferred.make<true>();
       const cancel = yield* Deferred.make<true>();
 
       const waiter = yield* capture
-        .capture(
+        .capture<never, never, never>(
           ID,
           Deferred.succeed(attemptStarted, true).pipe(
             Effect.andThen(Effect.never)
@@ -122,13 +123,14 @@ test("an explicit capture latch cancels the uncommitted attempt but still answer
       assert.equal(error._tag, "CaptureCancelled");
       assert.equal(yield* sealExists(records), false);
     })
-  ));
+  );
+});
 
-test("capture keeps its pair commit and reply after the explicit latch trips inside commit", () => {
+test("capture keeps its pair commit and reply after the explicit latch trips inside commit", async () => {
   const committing = Deferred.makeUnsafe<true>();
   const release = Deferred.makeUnsafe<true>();
 
-  return withCapture(
+  await withCapture(
     (capture, records) =>
       Effect.gen(function* cancelDuringCommit() {
         const cancel = yield* Deferred.make<true>();
@@ -154,15 +156,15 @@ test("capture keeps its pair commit and reply after the explicit latch trips ins
   );
 });
 
-test("a live capture attempt that interrupts itself replies WriterStopped with its review claim key", () =>
-  withCapture((capture, records, observation) =>
+test("a live capture attempt that interrupts itself replies WriterStopped with its review claim key", async () => {
+  await withCapture((capture, records, observation) =>
     Effect.gen(function* selfInterrupt() {
       const entered = yield* Deferred.make<true>();
       const cut = yield* Deferred.make<true>();
       const latch = yield* Deferred.make<true>();
 
       const waiter = yield* capture
-        .capture(
+        .capture<never, never, never>(
           ID,
           Deferred.succeed(entered, true).pipe(
             Effect.andThen(Deferred.await(cut)),
@@ -183,23 +185,24 @@ test("a live capture attempt that interrupts itself replies WriterStopped with i
       const error = yield* Fiber.join(waiter).pipe(Effect.flip);
 
       assert.ok(
-        error instanceof WriterStopped,
+        Schema.is(WriterStopped)(error),
         `expected WriterStopped, got ${error._tag}`
       );
       assert.equal(error.key, reviewClaim(ID));
       assert.equal(yield* Deferred.isDone(latch), false);
       assert.equal(yield* sealExists(records), false);
     })
-  ));
+  );
+});
 
-test("interrupting the capture caller interrupts its wait and trips the attempt latch", () =>
-  withCapture((capture) =>
+test("interrupting the capture caller interrupts its wait and trips the attempt latch", async () => {
+  await withCapture((capture) =>
     Effect.gen(function* callerInterrupt() {
       const entered = yield* Deferred.make<true>();
       const latch = yield* Deferred.make<true>();
 
       const waiter = yield* capture
-        .capture(
+        .capture<never, never, never>(
           ID,
           Deferred.succeed(entered, true).pipe(Effect.andThen(Effect.never)),
           latch
@@ -214,10 +217,11 @@ test("interrupting the capture caller interrupts its wait and trips the attempt 
       assert.ok(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
       assert.equal(yield* Deferred.isDone(latch), true);
     })
-  ));
+  );
+});
 
-test("a capture reply retains the typed failure in a mixed failure and interruption cause", () =>
-  withCapture((capture, records) =>
+test("a capture reply retains the typed failure in a mixed failure and interruption cause", async () => {
+  await withCapture((capture, records) =>
     Effect.gen(function* mixedCause() {
       const failure = "capture preparation failed";
       const cause = Cause.combine(Cause.interrupt(), Cause.fail(failure));
@@ -231,4 +235,5 @@ test("a capture reply retains the typed failure in a mixed failure and interrupt
       assert.deepEqual(Cause.findErrorOption(exit.cause), Option.some(failure));
       assert.equal(yield* sealExists(records), false);
     })
-  ));
+  );
+});

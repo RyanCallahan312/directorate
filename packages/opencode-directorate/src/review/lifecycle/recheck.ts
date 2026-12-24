@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema } from "effect";
+import { Struct, DateTime, Effect, Schema } from "effect";
 
 import { Actor } from "#agents/agent.ts";
 import { unansweredQuestions } from "#dispatch/obligations.ts";
@@ -101,13 +101,13 @@ const refuseSilentCarry = Effect.fnUntraced(function* refuseSilentCarry(
   prior: Seal
 ) {
   if (!prior.target.pinsLiteralHead(prior.headSha)) {
-    return;
+    return yield* Effect.undefined;
   }
 
   const head = yield* (yield* GitHistory).head(prior.repo);
 
   if (head === prior.headSha) {
-    return;
+    return yield* Effect.undefined;
   }
 
   if (prior.target.wholeFiles) {
@@ -157,7 +157,7 @@ const resolveRecheckEnds = Effect.fnUntraced(function* resolveRecheckEnds(
             })
         ),
         Effect.filterOrElse(
-          (c) => !c.unfetched,
+          (c) => !(c.unfetched !== undefined && c.unfetched !== ""),
           (c) =>
             Effect.fail(
               new TargetUnresolved({
@@ -250,15 +250,14 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
 
   const sealed = yield* capture(
     Seal.open(
-      {
-        ...ends,
+      Struct.assign(ends, {
         id,
         lensesOff: prior.lensesOff,
         mode: prior.mode,
         question: input.question ?? prior.question,
         recheckOf: prior.id,
         repo: prior.repo,
-      },
+      }),
       window,
       initialCustody(input.owner, host, pid)
     ),
@@ -278,12 +277,13 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
 
   const seal = yield* intentStage(marked, input.intent);
 
-  const changes = Changes.make({
-    ...listed,
-    files: [
-      ...new Set([...listed.files, ...cache.fresh, ...cache.dropped]),
-    ].toSorted(),
-  });
+  const changes = Changes.make(
+    Struct.assign(listed, {
+      files: [
+        ...new Set([...listed.files, ...cache.fresh, ...cache.dropped]),
+      ].toSorted(),
+    })
+  );
 
   return finishRecheck(prior, input.ledger, {
     cache,

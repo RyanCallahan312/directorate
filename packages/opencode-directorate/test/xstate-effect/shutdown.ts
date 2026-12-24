@@ -6,17 +6,14 @@ import assert from "node:assert/strict";
 import type { Plugin } from "@opencode/plugin/effect";
 import { LocationEvent } from "@opencode/schema/location-event";
 import { Schema } from "effect";
-import type { Stream } from "effect";
+import type { Stream, Types } from "effect";
 
 import { verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
 
 /** `true` only when `A` and `B` are the same type. */
-type Equals<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-    ? true
-    : false;
+type Equals<A, B> = Types.Equals<A, B>;
 
 const subscribeShutdown = (host: Plugin.Context) =>
   host.event.subscribe({ types: ["location.shutdown"] });

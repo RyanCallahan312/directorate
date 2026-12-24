@@ -63,16 +63,16 @@ const snapshotWriter = (
     yield* fs.writeFile(dest, buf);
   });
 
-export const captureArtifactsOf = ({ file }: RecordFiles) => {
-  const snapDir = (seal: Pick<Seal, "id" | "gen">) =>
-    file(seal.id, snapshotName(seal.gen));
+export const captureArtifactsOf = Effect.fn("Directorate.captureArtifactsOf")(
+  function* captureArtifacts({ file }: RecordFiles) {
+    const snapDir = (seal: Pick<Seal, "id" | "gen">) =>
+      file(seal.id, snapshotName(seal.gen));
 
-  const baseDir = (seal: Seal) => file(seal.id, baseName(seal.gen));
+    const baseDir = (seal: Seal) => file(seal.id, baseName(seal.gen));
 
-  const diffFile = (seal: Pick<Seal, "id" | "gen">) =>
-    file(seal.id, diffName(seal.gen));
+    const diffFile = (seal: Pick<Seal, "id" | "gen">) =>
+      file(seal.id, diffName(seal.gen));
 
-  return Effect.gen(function* captureArtifacts() {
     const fs = yield* FileSystem.FileSystem;
     const paths = yield* Path.Path;
 
@@ -115,8 +115,8 @@ export const captureArtifactsOf = ({ file }: RecordFiles) => {
       writeDiff,
       writeSnapshot: snapshotWriter(fs, paths, snapDir),
     };
-  });
-};
+  }
+);
 
 export class CaptureArtifacts extends Context.Service<
   CaptureArtifacts,

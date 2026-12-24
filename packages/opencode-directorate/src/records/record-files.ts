@@ -26,7 +26,7 @@ export const replacer = Effect.gen(function* replacer() {
     yield* fs.writeFileString(tmp, text, { mode: options.mode });
     yield* fs.rename(tmp, path);
   }, Effect.scoped);
-});
+}).pipe(Effect.withSpan("Directorate.replacer"));
 
 export const openRecordFiles = Effect.gen(function* openRecordFiles() {
   const fs = yield* FileSystem.FileSystem;
@@ -58,6 +58,6 @@ export const openRecordFiles = Effect.gen(function* openRecordFiles() {
     );
 
   return { file, readRecord, root, writeText };
-});
+}).pipe(Effect.withSpan("Directorate.openRecordFiles"));
 
 export type RecordFiles = Effect.Success<typeof openRecordFiles>;

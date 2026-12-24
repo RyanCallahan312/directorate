@@ -304,7 +304,7 @@ const releaseVersions = () => {
     effect: workspace.catalog.effect,
     "jsonc-parser": pkg.dependencies["jsonc-parser"],
     "solid-js": workspace.catalog["solid-js"],
-    typescript: workspace.catalog.typescript,
+    tsrs: workspace.catalog.tsrs,
     xstate: workspace.catalog.xstate,
   };
 
@@ -340,7 +340,10 @@ const packOnce = async (out: string) => {
   const files = await readdir(out);
   const [archive] = files;
   assert.ok(
-    files.length === 1 && archive && archive.endsWith(".tgz"),
+    files.length === 1 &&
+      archive !== undefined &&
+      archive !== "" &&
+      archive.endsWith(".tgz"),
     "Expected exactly one packed tarball"
   );
   const tarball = path.join(out, archive);
@@ -394,7 +397,7 @@ const liveRunner = (
 
     return { consumer, outcome: "passed" };
   },
-  pack: () => packOnce(out),
+  pack: async () => await packOnce(out),
 });
 
 class QualificationFailed extends Schema.TaggedError<
@@ -415,11 +418,13 @@ const prepare = async () => {
       Effect.flatMap((sandbox) =>
         Effect.tryPromise({
           catch: (cause) => new QualificationFailed({ cause }),
-          try: () =>
-            qualifyRelease(
+          try: async () =>
+            await qualifyRelease(
               liveRunner(sandbox, out, python, versions),
               versions,
-              (stage) => console.log(`Release ${stage}: passed`)
+              (stage) => {
+                console.log(`Release ${stage}: passed`);
+              }
             ),
         })
       ),
@@ -446,7 +451,12 @@ if (import.meta.main) {
 
   if (args.length === 0) {
     await prepare();
-  } else if (args.length === 2 && args[0] === "--publish" && args[1]) {
+  } else if (
+    args.length === 2 &&
+    args[0] === "--publish" &&
+    args[1] !== undefined &&
+    args[1] !== ""
+  ) {
     const receipt = Schema.decodeSync(Schema.fromJsonString(ReceiptSchema))(
       await Bun.file(args[1]).text()
     );

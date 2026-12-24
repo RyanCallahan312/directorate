@@ -25,7 +25,10 @@ export const sourcePathOf = (cwd: string, filename: string) =>
 
 export const relativeSpecifier = /^\.\.?(?:\/|$)/u;
 
-export const localPathOf = (file: string, specifier: string) => {
+export const localPathOf = (
+  file: string,
+  specifier: string
+): string | undefined => {
   const normalized = normalizeSeparators(specifier);
 
   if (normalized.startsWith("#")) {
@@ -35,4 +38,6 @@ export const localPathOf = (file: string, specifier: string) => {
   if (relativeSpecifier.test(normalized)) {
     return path.posix.join(path.posix.dirname(file), normalized);
   }
+
+  return undefined;
 };

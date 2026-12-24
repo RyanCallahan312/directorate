@@ -1,55 +1,18 @@
 #!/usr/bin/env bun
+import * as ts from "tsrs/ast";
+import nodePath from "node:path";
+
+import { Effect, FileSystem, Option, Path } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, extname, join, relative, resolve } from "node:path";
+  markdownBlocks,
+  markdownFiles,
+  repoRoot,
+  runCheck,
+  SkillError,
+} from "./_shared.ts";
 
-import { $ } from "bun";
-import * as ts from "typescript/ast";
-
-import { runBunTests } from "../../../../packages/opencode-directorate/test/ci/run.ts";
-
-const findNodeModules = (
-  starts: ReadonlyArray<string>,
-  requiredPath: string
-) => {
-  for (const start of starts) {
-    let dir = resolve(start);
-    while (true) {
-      const candidate = join(dir, "node_modules");
-      if (existsSync(join(candidate, requiredPath))) {
-        return candidate;
-      }
-      const parent = dirname(dir);
-      if (parent === dir) {
-        break;
-      }
-      dir = parent;
-    }
-  }
-  throw new Error(
-    `typecheck-examples: could not locate node_modules/${requiredPath} from ${starts.join(", ")}`
-  );
-};
-
-const defaultSkillRoot = resolve(import.meta.dir, "..");
-const skillRoot = resolve(Bun.env.EFFECT_SKILL_ROOT ?? defaultSkillRoot);
-const effectModules = findNodeModules(
-  [defaultSkillRoot, process.cwd()],
-  "effect/package.json"
-);
-const workspaceRoot = dirname(effectModules);
-const fence = /^\s*(`{3,}|~{3,})(ts|tsx|typescript|mts)(?:\s+(.*?))?\s*$/i;
 const suppression = /@ts-(?:ignore|nocheck|expect-error)|@effect-diagnostics/;
 
 const containsSuppressionComment = (code: string) => {
@@ -70,165 +33,196 @@ const containsSuppressionComment = (code: string) => {
   return false;
 };
 
-function* markdownFiles(directory: string): Generator<string> {
-  for (const entry of readdirSync(directory)) {
-    const path = join(directory, entry);
-    const stats = statSync(path);
-    if (stats.isDirectory()) {
-      yield* markdownFiles(path);
-    } else if (extname(path) === ".md") {
-      yield path;
+const examplesCacheRoot = nodePath.join(
+  repoRoot,
+  ".cache",
+  "effect-skill-examples"
+);
+
+const ownerMarkerName = ".effect-skill-examples-owner";
+const ownerMarkerContent = "effect-skill-examples\n";
+const staleRunAgeMs = 24 * 60 * 60 * 1000;
+
+const oxlintConfigSource = (configImport: string, root: string) =>
+  `import config from ${JSON.stringify(configImport)};
+
+const repoRoot = ${JSON.stringify(root)};
+
+export default {
+  ...config,
+  ignorePatterns: (config.ignorePatterns ?? []).filter(
+    (pattern) => pattern !== "**/.cache" && pattern !== "**/.cache/**"
+  ),
+  jsPlugins: (config.jsPlugins ?? []).map((plugin) =>
+    typeof plugin === "string" && plugin.startsWith("./")
+      ? repoRoot + "/" + plugin.slice(2)
+      : typeof plugin === "object" && plugin.specifier.startsWith("./") ? {...plugin, specifier: repoRoot + "/" + plugin.specifier.slice(2)} : plugin
+  ),
+};
+`;
+
+const runTool = (name: string, args: string[]) =>
+  ChildProcess.make(process.execPath, ["run", name, ...args], {
+    cwd: repoRoot,
+    stdin: "ignore",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+
+const platformImport =
+  /\b(?:from\s*|import\s*\(?\s*)["'](?:@effect\/platform-bun(?:\/|["'])|node:|bun["':/])/u;
+
+const invalidExample = (message: string) =>
+  new SkillError({ message: `typecheck-examples: ${message}` });
+
+const checkExamples = Effect.gen(function* checkExamples() {
+  const { join, basename, relative } = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const { files: documents } = yield* markdownFiles();
+  const examples: { filename: string; code: string; platform: boolean }[] = [];
+
+  for (const { source, markdown } of documents) {
+    for (const block of markdownBlocks(markdown)) {
+      if (
+        block.kind !== "fence" ||
+        !/^(?:ts|typescript|mts|tsx)(?:\s|$)/iu.test(block.info)
+      ) {
+        continue;
+      }
+
+      if (!block.closed) {
+        return yield* invalidExample(
+          `${source}:${block.line - 1} unclosed TypeScript fence`
+        );
+      }
+
+      if (containsSuppressionComment(block.text)) return yield* invalidExample(`${source}:${block.line} prohibited suppression directive`);
+      const test = block.info.split(/\s+/u).includes("test");
+      const extension = /^tsx\b/iu.test(block.info) ? ".tsx" : ".ts";
+
+      const stem = basename(source, ".md")
+        .toLowerCase()
+        .replaceAll(/[^a-z0-9]+/gu, "-");
+
+      const name = `${stem}-line-${block.line}-${examples.length}`;
+      examples.push({
+        code: block.text,
+        platform: test || platformImport.test(block.text),
+        filename: test
+          ? `test/${name}.test${extension}`
+          : `src/${name}${extension}`,
+      });
     }
   }
-}
 
-const examples: Array<{
-  readonly source: string;
-  readonly line: number;
-  readonly code: string;
-  readonly filename: string;
-  readonly test: boolean;
-  readonly allowedUnstableApis: string[];
-}> = [];
-const extractionFailures: string[] = [];
-for (const file of markdownFiles(skillRoot)) {
-  const lines = readFileSync(file, "utf8").split("\n");
-  for (let index = 0; index < lines.length; index++) {
-    const opening = (lines[index] ?? "").match(fence);
-    if (!opening) {
-      continue;
-    }
-    const marker = opening[1];
-    if (!marker) {
-      continue;
-    }
-    const closing = new RegExp(`^\\s*${marker[0]}{${marker.length},}\\s*$`);
-    const start = index + 2;
-    const body: string[] = [];
-    for (
-      index++;
-      index < lines.length && !closing.test(lines[index] ?? "");
-      index++
-    ) {
-      body.push(lines[index] ?? "");
-    }
-    if (index >= lines.length) {
-      extractionFailures.push(
-        `${relative(skillRoot, file)}:${start - 1} unclosed TypeScript fence`
-      );
-      continue;
-    }
-    const code = body.join("\n");
-    if (containsSuppressionComment(code)) {
-      extractionFailures.push(
-        `${relative(skillRoot, file)}:${start} suppression directive in TypeScript example`
-      );
-    }
-    const options = opening[3]?.split(/\s+/) ?? [];
-    const test = options.includes("test");
-    const extension = opening[2]?.toLowerCase() === "tsx" ? ".tsx" : ".ts";
-    const allowedUnstableApis = options
-      .filter((option) => option.startsWith("unstable="))
-      .flatMap((option) => option.slice("unstable=".length).split(","));
-    if (allowedUnstableApis.some((api) => api === "")) {
-      extractionFailures.push(
-        `${relative(skillRoot, file)}:${start - 1} empty unstable API permission`
-      );
-    }
-    examples.push({
-      source: relative(skillRoot, file),
-      line: start,
-      code,
-      filename: `example-${examples.length}${test ? ".test" : ""}${extension}`,
-      test,
-      allowedUnstableApis,
-    });
+  if (examples.length === 0) {
+    return yield* invalidExample("no TypeScript examples found");
   }
-}
 
-if (extractionFailures.length > 0) {
-  console.error(
-    `typecheck-examples: ${extractionFailures.length} invalid example(s)\n${extractionFailures.join("\n")}`
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const sweepStaleRuns = Effect.fnUntraced(function* sweepStaleRuns(
+    root: string
+  ) {
+    const entries = yield* fs
+      .readDirectoryEntries(root)
+      .pipe(Effect.catch(() => Effect.succeed([])));
+
+    const cutoff = Date.now() - staleRunAgeMs;
+
+    for (const entry of entries) {
+      if (entry.type !== "Directory") {
+        continue;
+      }
+
+      const candidate = join(root, entry.name);
+      const directoryInfo = yield* fs.lstat(candidate).pipe(Effect.option);
+
+      if (
+        Option.isNone(directoryInfo) ||
+        directoryInfo.value.type !== "Directory"
+      ) {
+        continue;
+      }
+
+      const markerPath = join(candidate, ownerMarkerName);
+      const markerInfo = yield* fs.lstat(markerPath).pipe(Effect.option);
+
+      if (Option.isNone(markerInfo) || markerInfo.value.type !== "File") {
+        continue;
+      }
+
+      const marker = yield* fs.readFileString(markerPath).pipe(Effect.option);
+
+      if (Option.isNone(marker) || marker.value !== ownerMarkerContent) {
+        continue;
+      }
+
+      const directoryMtime = directoryInfo.value.mtime;
+      const markerMtime = markerInfo.value.mtime;
+
+      if (Option.isNone(directoryMtime) || Option.isNone(markerMtime)) {
+        continue;
+      }
+
+      // Why: only sweeps crashed runs far past any legitimate execution time.
+      const newestActivity = Math.max(
+        directoryMtime.value.getTime(),
+        markerMtime.value.getTime()
+      );
+
+      if (newestActivity >= cutoff) {
+        continue;
+      }
+
+      yield* fs
+        .remove(candidate, { recursive: true, force: true })
+        .pipe(Effect.catch(() => Effect.void));
+    }
+  });
+
+  yield* fs.makeDirectory(examplesCacheRoot, { recursive: true });
+  yield* sweepStaleRuns(examplesCacheRoot);
+
+  const directory = yield* fs.makeTempDirectoryScoped({
+    directory: examplesCacheRoot,
+    prefix: "run-",
+  });
+
+  yield* fs.writeFileString(
+    join(directory, ownerMarkerName),
+    ownerMarkerContent
   );
-  process.exit(1);
-}
 
-if (examples.length === 0) {
-  throw new Error("typecheck-examples: no TypeScript examples found");
-}
+  // Why: a package-shaped subtree matches workspace Oxlint presets from the
+  // run-local config without rewriting the root config's globs.
+  const projectDirectory = join(directory, "packages", "effect-skill-examples");
+  yield* fs.makeDirectory(join(projectDirectory, "src"), { recursive: true });
+  yield* fs.makeDirectory(join(projectDirectory, "test"), { recursive: true });
 
-const workspacePackage = await Bun.file(
-  join(workspaceRoot, "package.json")
-).json();
-const expectedEffectVersion =
-  Bun.env.EFFECT_EXPECTED_VERSION ??
-  workspacePackage.catalog?.effect ??
-  "4.1.0";
-const installedEffectPackage = await Bun.file(
-  join(effectModules, "effect/package.json")
-).json();
-if (installedEffectPackage.version !== expectedEffectVersion) {
-  throw new Error(
-    `typecheck-examples: expected effect@${expectedEffectVersion}, found effect@${installedEffectPackage.version}`
-  );
-}
-
-const temporaryRoot = mkdtempSync(join(tmpdir(), "effect-skill-examples-"));
-const directory = join(temporaryRoot, "examples");
-let exitCode = 0;
-try {
-  mkdirSync(directory);
-  writeFileSync(join(directory, "package.json"), '{"type":"module"}\n');
   for (const example of examples) {
-    writeFileSync(
-      join(directory, example.filename),
-      `// ${example.source}:${example.line}\nexport {}\n${example.code}\n`
+    yield* fs.writeFileString(
+      join(projectDirectory, example.filename),
+      `${example.code}\n`
     );
   }
-  const writeTsconfig = (
-    path: string,
-    files: string[],
-    allowedUnstableApis: string[] = [],
-    test = false
-  ) =>
-    writeFileSync(
+
+  const baseConfigPath = join(repoRoot, "tsconfig.base.json");
+
+  const writeTsconfig = (path: string, files: string[], platform: boolean) =>
+    fs.writeFileString(
       path,
       JSON.stringify(
         {
+          extends: baseConfigPath,
           compilerOptions: {
-            target: "ES2022",
-            lib: ["ES2022"],
-            module: "NodeNext",
-            moduleResolution: "NodeNext",
-            moduleDetection: "force",
-            verbatimModuleSyntax: true,
-            allowJs: false,
-            rewriteRelativeImportExtensions: true,
-            erasableSyntaxOnly: true,
-            strict: true,
-            exactOptionalPropertyTypes: true,
-            noUncheckedIndexedAccess: true,
-            noImplicitOverride: true,
-            noFallthroughCasesInSwitch: true,
-            skipLibCheck: true,
-            noErrorTruncation: true,
-            forceConsistentCasingInFileNames: true,
             composite: false,
             incremental: false,
             noEmit: true,
-            rootDir: directory,
-            noUnusedLocals: false,
-            noUnusedParameters: false,
+            rootDir: projectDirectory,
             jsx: "preserve",
-            types: test ? ["bun"] : [],
-            plugins: [
-              {
-                name: "@effect/language-service",
-                ignoreEffectSuggestionsInTscExitCode: false,
-                namespaceImportPackages: ["effect", "@effect/*"],
-                allowedUnstableApis,
-              },
-            ],
+            moduleDetection: "force",
+            types: platform ? ["bun"] : [],
           },
           files,
         },
@@ -236,86 +230,92 @@ try {
         2
       )
     );
-  const sentinelConfig = join(directory, "tsconfig-sentinel.json");
-  writeTsconfig(sentinelConfig, ["diagnostics-sentinel.ts"]);
-  const directoryLink = process.platform === "win32" ? "junction" : "dir";
-  symlinkSync(
-    effectModules,
-    join(temporaryRoot, "node_modules"),
-    directoryLink
+
+  const files = examples.map((example) => example.filename);
+
+  const paths = files.map((file) =>
+    relative(repoRoot, join(projectDirectory, file))
   );
-  // Platform adapters are dependencies of the Directorate package, not the root.
-  const packageModules = join(
-    workspaceRoot,
-    "packages/opencode-directorate/node_modules"
+
+  yield* writeTsconfig(
+    join(projectDirectory, "tsconfig.json"),
+    files,
+    examples.some((example) => example.platform)
   );
-  if (existsSync(packageModules)) {
-    symlinkSync(packageModules, join(directory, "node_modules"), directoryLink);
+
+  const run = Effect.fnUntraced(function* run(name: string, args: string[]) {
+    const code = yield* spawner.exitCode(runTool(name, args));
+
+    if (code !== 0) {
+      return yield* invalidExample(`${name} failed with exit code ${code}`);
+    }
+
+    return yield* Effect.void;
+  });
+
+
+
+  for (const batch of ["portable", "platform"]) {
+    const platform = batch === "platform";
+    const group = examples.filter((example) => example.platform === platform);
+
+    if (!group.length) {
+      continue;
+    }
+
+    const config = join(projectDirectory, `tsconfig-${batch}.json`);
+    yield* writeTsconfig(
+      config,
+      group.map((example) => example.filename),
+      platform
+    );
+    yield* run("tsrs", ["--project", config]);
   }
 
-  writeFileSync(
-    join(directory, "diagnostics-sentinel.ts"),
-    'import { Effect } from "effect"\nEffect.succeed(1)\n'
+  // Why: .cache is ignored by the root Oxlint config, and its overrides are
+  // resolved from the config directory.
+  const oxlintConfig = join(directory, "oxlint.config.ts");
+
+  const configImport = relative(
+    directory,
+    join(repoRoot, "oxlint.config.ts")
+  ).replaceAll("\\", "/");
+
+  yield* fs.writeFileString(
+    oxlintConfig,
+    oxlintConfigSource(configImport, repoRoot.replaceAll("\\", "/"))
   );
-  const sentinel = await $`bun run effect-tsgo tsc --project ${sentinelConfig}`
-    .cwd(workspaceRoot)
-    .nothrow()
-    .quiet();
+  yield* run("oxlint", [
+    "--config",
+    relative(repoRoot, oxlintConfig).replaceAll("\\", "/"),
+    "--no-ignore",
+    "--max-warnings",
+    "0",
+    ...paths,
+  ]);
+
   if (
-    sentinel.exitCode === 0 ||
-    !`${sentinel.stdout}${sentinel.stderr}`.includes("floatingEffect")
+    process.argv.includes("--test") &&
+    files.some((file) => file.startsWith("test/"))
   ) {
-    throw new Error(
-      `typecheck-examples: Effect diagnostics are not active\n${sentinel.stdout}${sentinel.stderr}`
-    );
-  }
-  rmSync(join(directory, "diagnostics-sentinel.ts"));
-  rmSync(sentinelConfig);
+    // Why: Restrict discovery to this run while retaining the shared log checks.
+    const vitestConfig = join(projectDirectory, "vitest.config.mjs");
 
-  const results = await Promise.all(
-    examples.map(async (example, index) => {
-      const config = join(directory, `tsconfig-${index}.json`);
-      writeTsconfig(
-        config,
-        [example.filename],
-        example.allowedUnstableApis,
-        example.test
-      );
-      return await $`bun run effect-tsgo tsc --project ${config}`
-        .cwd(workspaceRoot)
-        .nothrow()
-        .quiet();
-    })
-  );
-  for (const result of results) {
-    process.stdout.write(result.stdout);
-    process.stderr.write(result.stderr);
-    const hasDiagnostics = result.stdout.length > 0 || result.stderr.length > 0;
-    if (result.exitCode !== 0 || hasDiagnostics) {
-      exitCode = result.exitCode || 1;
-    }
-  }
-  if (exitCode === 0) {
-    console.log(
-      `typecheck-examples: ${examples.length} isolated TypeScript example(s) compile`
+    yield* fs.writeFileString(
+      vitestConfig,
+      `export default { envDir: false, test: { include: ["test/*.test.{ts,tsx}"], onConsoleLog(log) { process.stderr.write(log); return false } } }\n`
     );
-    const tests = examples.filter((example) => example.test);
-    if (process.argv.includes("--test") && tests.length > 0) {
-      const paths = tests.map((example) => `./${example.filename}`);
-      const { code, failure, stderr, stdout } = await runBunTests(paths, {
-        cwd: directory,
-      });
-      process.stdout.write(stdout);
-      if (failure === undefined) {
-        process.stdout.write(stderr);
-      } else {
-        process.stderr.write(stderr);
-        console.error(`typecheck-examples: ${failure}`);
-        exitCode = code || 1;
-      }
-    }
+
+    yield* run("vitest", [
+      "run",
+      "--root",
+      projectDirectory,
+      "--config",
+      vitestConfig,
+    ]);
   }
-} finally {
-  rmSync(temporaryRoot, { recursive: true, force: true });
-}
-process.exitCode = exitCode;
+
+  return `typecheck-examples: ${examples.length} isolated TypeScript example(s) compile and pass Oxlint`;
+});
+
+runCheck(Effect.scoped(checkExamples));

@@ -327,18 +327,26 @@ const planJobs = (
   );
 };
 
-const runJob = (
+const runJob = async (
   job: ShardSpec,
   cwd: string,
   baseEnv: Record<string, string | undefined>
-) =>
-  runBunTests(
+) => {
+  const preloadArgs =
+    job.preload === undefined ? [] : ["--preload", job.preload];
+
+  const concurrencyArgs = job.concurrent === true ? ["--concurrent"] : [];
+
+  const filterArgs =
+    job.namePattern === undefined ? [] : ["-t", job.namePattern];
+
+  return await runBunTests(
     [
       "--timeout",
       String(TEST_TIMEOUT_MS),
-      ...(job.preload === undefined ? [] : ["--preload", job.preload]),
-      ...(job.concurrent ? ["--concurrent"] : []),
-      ...(job.namePattern === undefined ? [] : ["-t", job.namePattern]),
+      ...preloadArgs,
+      ...concurrencyArgs,
+      ...filterArgs,
       ...job.files.map((file) => (path.isAbsolute(file) ? file : `./${file}`)),
     ],
     {
@@ -347,6 +355,7 @@ const runJob = (
       env: job.env === undefined ? baseEnv : { ...baseEnv, ...job.env },
     }
   );
+};
 
 const pkg = path.resolve(import.meta.dirname, "..");
 
@@ -449,6 +458,13 @@ const replay = (
   { concurrency, files, seed }: ReturnType<typeof stressOptions>,
   shard?: number
 ) => {
+  const shardItems = shard === undefined ? [] : ["--shard", String(shard)];
+
+  const filesItems =
+    files.length === 0
+      ? []
+      : ["--", ...files.map((file) => Bun.$.escape(file))];
+
   const args = [
     "bun",
     "test/run.ts",
@@ -456,10 +472,8 @@ const replay = (
     String(seed),
     "--jobs",
     String(concurrency),
-    ...(shard === undefined ? [] : ["--shard", String(shard)]),
-    ...(files.length === 0
-      ? []
-      : ["--", ...files.map((file) => Bun.$.escape(file))]),
+    ...shardItems,
+    ...filesItems,
   ];
 
   return args.join(" ");

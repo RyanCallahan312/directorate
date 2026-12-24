@@ -50,23 +50,27 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
     },
   });
 
-  const withDisk = <A, E>(
+  const withDisk = async <A, E>(
     effect: Effect.Effect<A, E>,
     options?: Effect.RunOptions
   ) =>
-    runPromise(
+    await runPromise(
       effect.pipe(Effect.provideService(FileSystem.FileSystem, disk)),
       options
     );
 
   const h = await harness(repo(), undefined, withDisk);
   const session = h.S("lead");
-  const { transition } = bindingMachine;
+
+  const transition: (
+    ...args: Parameters<typeof bindingMachine.transition>
+  ) => [BindingSnapshot, unknown[]] =
+    bindingMachine.transition.bind(bindingMachine);
 
   const spy = spyOn(bindingMachine, "transition").mockImplementation(
     (...args: Parameters<typeof transition>) => {
       const [before, event] = args;
-      const result = transition.apply(bindingMachine, args);
+      const result = transition(...args);
       const [after] = result;
 
       if (before.context.session === session && event.type === "cancel") {
@@ -80,7 +84,9 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
     }
   );
 
-  onTestFinished(() => spy.mockRestore());
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
 
   const caller = new AbortController();
 
@@ -91,7 +97,7 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
         { target: { kind: "local" } },
         "directorate_liaison",
         "lead",
-        (effect) => withDisk(effect, { signal: caller.signal })
+        async (effect) => await withDisk(effect, { signal: caller.signal })
       );
 
       return "answered";
@@ -147,7 +153,7 @@ test("routing: Binding keeps the real pair commit in flight after caller cancell
       testWorld()
         .entries.get(session)
         ?.get("directorate-seal")
-        ?.includes(seal.id),
+        ?.includes(seal.id) === true,
       "Binding finishes the committed seal's marker"
     );
   } finally {

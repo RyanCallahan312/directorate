@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { defineRule } from "@oxlint/plugins";
-import { SyntaxKind } from "typescript/ast";
+import { SyntaxKind } from "tsrs/ast";
 import type {
   ExportDeclaration,
   Expression,
@@ -13,8 +13,8 @@ import type {
   PropertyName,
   SourceFile,
   VariableDeclaration,
-} from "typescript/ast";
-import * as ast from "typescript/ast/is";
+} from "tsrs/ast";
+import * as ast from "tsrs/ast/is";
 
 import { withLintCompiler } from "./compiler.ts";
 import {
@@ -176,17 +176,19 @@ const sourceFiles = () =>
 
 const tsStringText = (node: TsNode | undefined): string | undefined => {
   if (!node) {
-    return;
+    return undefined;
   }
 
   if (ast.isStringLiteral(node) || ast.isNoSubstitutionTemplateLiteral(node)) {
     return node.text;
   }
+
+  return undefined;
 };
 
 const tsPropertyName = (name: PropertyName | undefined): string | undefined => {
   if (!name) {
-    return;
+    return undefined;
   }
 
   if (ast.isIdentifier(name)) {
@@ -262,10 +264,7 @@ const extractTsModuleReferences = (
       ast.isImportEqualsDeclaration(node) &&
       ast.isExternalModuleReference(node.moduleReference)
     ) {
-      record(
-        tsStringText(node.moduleReference.expression),
-        Boolean(node.isTypeOnly)
-      );
+      record(tsStringText(node.moduleReference.expression), node.isTypeOnly);
     } else if (
       ast.isImportTypeNode(node) &&
       ast.isLiteralTypeNode(node.argument)
@@ -331,7 +330,7 @@ const importBindingFor = (
       return "layerModule";
     }
 
-    return;
+    return undefined;
   }
 
   if (moduleName === "effect/Context") {
@@ -349,6 +348,8 @@ const importBindingFor = (
       ? "layerConstructor"
       : undefined;
   }
+
+  return undefined;
 };
 
 const namespaceBindingFor = (moduleName: string): EffectBinding | undefined => {
@@ -363,6 +364,8 @@ const namespaceBindingFor = (moduleName: string): EffectBinding | undefined => {
   if (moduleName === "effect/Layer") {
     return "layerModule";
   }
+
+  return undefined;
 };
 
 const collectEffectImportBindings = (source: SourceFile) => {
@@ -374,7 +377,7 @@ const collectEffectImportBindings = (source: SourceFile) => {
       const clause = statement.importClause;
 
       if (
-        !moduleName ||
+        moduleName === undefined ||
         !clause ||
         clause.phaseModifier === SyntaxKind.TypeKeyword
       ) {
@@ -421,7 +424,11 @@ const collectEffectImportBindings = (source: SourceFile) => {
       ast.isExternalModuleReference(statement.moduleReference)
     ) {
       const moduleName = tsStringText(statement.moduleReference.expression);
-      const kind = moduleName ? namespaceBindingFor(moduleName) : undefined;
+
+      const kind =
+        moduleName !== undefined && moduleName !== ""
+          ? namespaceBindingFor(moduleName)
+          : undefined;
 
       if (kind) {
         bindings.set(statement.name.text, kind);
@@ -908,7 +915,7 @@ export const createModuleBoundariesRule = (
             entryDependencies.get(from)?.includes(to);
 
           if (isEntry(target, to)) {
-            if (!mayImportEntry) {
+            if (!(mayImportEntry === true)) {
               report(
                 "disallowedEntryImport",
                 resolved,
@@ -919,7 +926,7 @@ export const createModuleBoundariesRule = (
             const entry = `${to}/${to}.ts`;
 
             const fix =
-              mayImportEntry && files.has(entry)
+              mayImportEntry === true && files.has(entry)
                 ? `Use the owning slice's public entry "#${entry}"; expose a named capability there if needed.`
                 : portFix;
 

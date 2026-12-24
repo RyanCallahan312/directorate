@@ -52,7 +52,7 @@ test(
   "/directorate-configure in the TUI: a slash and palette command whose dialogs write directorate.jsonc through the RPC",
   scopedTest(function* savesFromTui() {
     const dir = repo();
-    const { client } = yield* Effect.promise(() => harness(dir));
+    const { client } = yield* Effect.promise(async () => await harness(dir));
 
     const t = tui(client, dir, [
       pick("Global Charter"),
@@ -109,19 +109,24 @@ test(
     assert.equal(t.left(), 0);
     assert.deepEqual(t.alerts, []);
     assert.match(present(t.toasts[0]?.message), /"500" is not 2–240 minutes/u);
-    assert.deepEqual(JSON.parse(yield* readText(globalSettings)), {
-      budget_minutes: { "deep-audit": 45 },
-      default_scope: "local",
-      lenses: { disabled: ["docs"] },
-      mode: "deep-audit",
-      panel: {
-        enabled: true,
-        models: [
-          { model: "prov/beta" },
-          { model: "prov/alpha", variant: "xhigh" },
-        ],
-      },
-    });
+    assert.deepEqual(
+      Schema.decodeSync(Schema.fromJsonString(Schema.Json))(
+        yield* readText(globalSettings)
+      ),
+      {
+        budget_minutes: { "deep-audit": 45 },
+        default_scope: "local",
+        lenses: { disabled: ["docs"] },
+        mode: "deep-audit",
+        panel: {
+          enabled: true,
+          models: [
+            { model: "prov/beta" },
+            { model: "prov/alpha", variant: "xhigh" },
+          ],
+        },
+      }
+    );
     assert.equal(t.toasts[1]?.variant, "success");
     assert.equal(
       present(t.toasts[1]?.message),
@@ -136,47 +141,50 @@ test(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const dir = repo();
-    const { client } = yield* Effect.promise(() => harness(dir));
+    const { client } = yield* Effect.promise(async () => await harness(dir));
 
-    const d = yield* Effect.promise(() =>
-      desktop(client, { location: { directory: dir } }, [
-        (x) => {
-          assert.deepEqual(
-            (x.options ?? []).map((o) => o.title),
-            ["Global Charter", "Local Jurisdiction (This project)"]
-          );
+    const d = yield* Effect.promise(
+      async () =>
+        await desktop(client, { location: { directory: dir } }, [
+          (x) => {
+            assert.deepEqual(
+              (x.options ?? []).map((o) => o.title),
+              ["Global Charter", "Local Jurisdiction (This project)"]
+            );
 
-          return pick("Local Jurisdiction (This project)")(x);
-        },
-        pick("Default mode"),
-        pick("deep-audit"),
-        pick("Time budgets"),
-        pick("deep-audit"),
-        (x) => {
-          assert.match(
-            present(x.description),
-            /Type "unset" to fall back to 60, ×1\.5 for panels min/u
-          );
+            return pick("Local Jurisdiction (This project)")(x);
+          },
+          pick("Default mode"),
+          pick("deep-audit"),
+          pick("Time budgets"),
+          pick("deep-audit"),
+          (x) => {
+            assert.match(
+              present(x.description),
+              /Type "unset" to fall back to 60, ×1\.5 for panels min/u
+            );
 
-          return "30";
-        },
-        pick("standard"),
-        () => "unset",
-        esc,
-        (x) => {
-          assert.equal(
-            (x.options ?? []).find((o) => o.title === "Save")?.group,
-            "File"
-          );
+            return "30";
+          },
+          pick("standard"),
+          () => "unset",
+          esc,
+          (x) => {
+            assert.equal(
+              (x.options ?? []).find((o) => o.title === "Save")?.group,
+              "File"
+            );
 
-          return pick("Save")(x);
-        },
-      ])
+            return pick("Save")(x);
+          },
+        ])
     );
 
     assert.equal(d.command.id, "configure");
     assert.deepEqual(d.command.slash, { name: "directorate-configure" });
-    yield* Effect.promise(() => d.command.run());
+    yield* Effect.promise(async () => {
+      await d.command.run();
+    });
     assert.equal(d.left(), 0);
     assert.deepEqual(d.alerts, []);
     assert.deepEqual(
@@ -193,22 +201,25 @@ test(
 
     // The app's select has no disabled options: in the home directory, "Local Jurisdiction (This project)" is left out.
     yield* fs.makeDirectory(home, { recursive: true });
-    const h = yield* Effect.promise(() => harness(home));
+    const h = yield* Effect.promise(async () => await harness(home));
 
-    const x = yield* Effect.promise(() =>
-      desktop(h.client, { location: { directory: home } }, [
-        (s) => {
-          assert.deepEqual(
-            (s.options ?? []).map((o) => o.title),
-            ["Global Charter"]
-          );
+    const x = yield* Effect.promise(
+      async () =>
+        await desktop(h.client, { location: { directory: home } }, [
+          (s) => {
+            assert.deepEqual(
+              (s.options ?? []).map((o) => o.title),
+              ["Global Charter"]
+            );
 
-          return esc();
-        },
-      ])
+            esc();
+          },
+        ])
     );
 
-    yield* Effect.promise(() => x.command.run());
+    yield* Effect.promise(async () => {
+      await x.command.run();
+    });
     assert.equal(x.left(), 0);
   })
 );
@@ -219,7 +230,7 @@ test(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const dir = repo();
-    const { client } = yield* Effect.promise(() => harness(dir));
+    const { client } = yield* Effect.promise(async () => await harness(dir));
     yield* writeText(
       globalSettings,
       JSON.stringify({ lenses: { disabled: ["ux"] }, mode: "standard" })
@@ -303,7 +314,7 @@ test(
 
     // In the home directory the project file would be the global one: there is no project scope.
     yield* fs.makeDirectory(home, { recursive: true });
-    const h = yield* Effect.promise(() => harness(home));
+    const h = yield* Effect.promise(async () => await harness(home));
 
     const x = tui(h.client, home, [
       (d) => {
@@ -314,7 +325,7 @@ test(
           true
         );
 
-        return esc();
+        esc();
       },
     ]);
 
@@ -322,15 +333,15 @@ test(
     assert.equal(x.left(), 0);
     const { write } = h.client.rpc(DirectorateRpc);
     assert.ok(write);
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         write({ scope: "project", settings: { mode: "deep-audit" } }),
         {
           message: /^No project settings here/u,
           type: "rejected",
         }
-      )
-    );
+      );
+    });
     assert.equal(
       yield* readText(globalSettings),
       before,
@@ -353,13 +364,13 @@ test(
   scopedTest(function* rejectsInvalidOtherScope() {
     const path = yield* Path.Path;
     const dir = repo();
-    const { call } = yield* Effect.promise(() => harness(dir));
+    const { call } = yield* Effect.promise(async () => await harness(dir));
     yield* writeText(path.join(dir, ".opencode/directorate.jsonc"), "{invalid");
     yield* writeText(globalSettings, '{"mode":"deep-audit"}\n');
 
     for (const settings of [{ mode: "standard" }, {}]) {
-      yield* Effect.promise(() =>
-        assert.rejects(
+      yield* Effect.promise(async () => {
+        await assert.rejects(
           call(
             "directorate_configure",
             { action: "write", scope: "global", settings },
@@ -367,8 +378,8 @@ test(
             "cfg"
           ),
           /is not valid Directorate settings/u
-        )
-      );
+        );
+      });
       assert.equal(yield* readText(globalSettings), '{"mode":"deep-audit"}\n');
     }
   })
@@ -381,7 +392,7 @@ test(
     const fs = yield* FileSystem.FileSystem;
     const dir = repo();
     const file = path.join(dir, ".opencode/directorate.jsonc");
-    const { client } = yield* Effect.promise(() => harness(dir));
+    const { client } = yield* Effect.promise(async () => await harness(dir));
     const rpc = client.rpc(DirectorateRpc);
     const write = present(rpc["write"]);
     const load = present(rpc["settings"]);
@@ -392,12 +403,12 @@ test(
       { scopes: { ready: { scope: "staged", includeUntracked: true } } },
       { scopes: { draft: { scope: "unstaged", paths: ["../outside"] } } },
     ]) {
-      yield* Effect.promise(() =>
-        assert.rejects(
+      yield* Effect.promise(async () => {
+        await assert.rejects(
           write({ scope: "project", settings }),
           /named default|reserved|working-tree|relative to the repository/u
-        )
-      );
+        );
+      });
       assert.equal(yield* fs.exists(file), false);
     }
 
@@ -416,10 +427,10 @@ test(
       },
     } satisfies WriteInput;
 
-    const saved = yield* Effect.promise(() => write(input));
+    const saved = yield* Effect.promise(async () => await write(input));
     assert.ok("path" in saved);
     assert.equal(saved.path, file);
-    const result = yield* Effect.promise(() => load(undefined));
+    const result = yield* Effect.promise(async () => await load(undefined));
     assert.ok("project" in result);
     assert.equal(result.project.default_scope, "draft");
     assert.deepEqual(result.project.scopes?.["draft"], {
@@ -433,7 +444,11 @@ test(
   "settings write RPC rejects invalid previous and writes when previous is omitted",
   scopedTest(function* validatesWriteIngress() {
     const fs = yield* FileSystem.FileSystem;
-    const { client, rpcs } = yield* Effect.promise(() => harness(repo()));
+
+    const { client, rpcs } = yield* Effect.promise(
+      async () => await harness(repo())
+    );
+
     // The fake client validates the definition it receives before invoking the registered handler.
     assert.equal(rpcs.get(DirectorateRpc.id)?.definition, DirectorateRpc);
 
@@ -444,14 +459,17 @@ test(
       settings: { mode: "deep-audit" },
     } satisfies WriteInput;
 
-    yield* Effect.promise(() =>
-      assert.rejects(write({ ...input, previous: { mode: "unsupported" } }), {
-        message: 'Expected "iterate" | "standard" | "deep-audit"',
-      })
-    );
+    yield* Effect.promise(async () => {
+      await assert.rejects(
+        write({ ...input, previous: { mode: "unsupported" } }),
+        {
+          message: 'Expected "iterate" | "standard" | "deep-audit"',
+        }
+      );
+    });
     assert.equal(yield* fs.exists(globalSettings), false);
 
-    const saved = yield* Effect.promise(() => write(input));
+    const saved = yield* Effect.promise(async () => await write(input));
 
     const expected = {
       effective: "mode deep-audit",
@@ -461,7 +479,9 @@ test(
 
     assert.deepEqual(saved, expected);
     assert.deepEqual(
-      JSON.parse(yield* readText(globalSettings)),
+      Schema.decodeSync(Schema.fromJsonString(Schema.Json))(
+        yield* readText(globalSettings)
+      ),
       input.settings
     );
   })
@@ -471,32 +491,38 @@ test(
   "settings dialogs do not save unchanged drafts or overwrite changes saved by another client",
   scopedTest(function* protectsConcurrentSettings() {
     const dir = repo();
-    const first = yield* Effect.promise(() => harness(dir));
-    const second = yield* Effect.promise(() => harness(dir));
+    const first = yield* Effect.promise(async () => await harness(dir));
+    const second = yield* Effect.promise(async () => await harness(dir));
     const write = present(first.client.rpc(DirectorateRpc)["write"]);
     const rpc = second.client.rpc(DirectorateRpc);
     const staleWrite = present(rpc["write"]);
 
-    yield* Effect.promise(() =>
-      write({
-        previous: {},
-        scope: "global",
-        settings: { default_scope: "local" },
-      })
+    yield* Effect.promise(
+      async () =>
+        await write({
+          previous: {},
+          scope: "global",
+          settings: { default_scope: "local" },
+        })
     );
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         staleWrite({
           previous: {},
           scope: "global",
           settings: { budget_minutes: { "deep-audit": 80 } },
         }),
         { message: /changed since this dialog opened/u, type: "rejected" }
-      )
-    );
-    assert.deepEqual(JSON.parse(yield* readText(globalSettings)), {
-      default_scope: "local",
+      );
     });
+    assert.deepEqual(
+      Schema.decodeSync(Schema.fromJsonString(Schema.Json))(
+        yield* readText(globalSettings)
+      ),
+      {
+        default_scope: "local",
+      }
+    );
 
     const noChanges = tui(
       {
@@ -531,11 +557,11 @@ test(
   scopedTest(function* retainsEmptyLensOverride() {
     const path = yield* Path.Path;
     const dir = repo();
-    const { call } = yield* Effect.promise(() => harness(dir));
+    const { call } = yield* Effect.promise(async () => await harness(dir));
 
     const cfg = (input: ToolInput) =>
-      Effect.promise(() =>
-        call("directorate_configure", input, "build", "cfg")
+      Effect.promise(
+        async () => await call("directorate_configure", input, "build", "cfg")
       );
 
     yield* cfg({
@@ -565,7 +591,7 @@ test(
   "the example settings use the built-in deep-audit panel budget",
   scopedTest(function* usesExampleBudget() {
     const path = yield* Path.Path;
-    const { call } = yield* Effect.promise(() => harness(repo()));
+    const { call } = yield* Effect.promise(async () => await harness(repo()));
 
     const example = yield* path.fromFileUrl(
       new URL("../directorate.example.json", import.meta.url)
@@ -573,10 +599,11 @@ test(
 
     yield* writeText(globalSettings, yield* readText(example));
 
-    const { content } = yield* Effect.promise(() =>
-      call("directorate_seal", {
-        target: { kind: "local" },
-      })
+    const { content } = yield* Effect.promise(
+      async () =>
+        await call("directorate_seal", {
+          target: { kind: "local" },
+        })
     );
 
     assert.match(
@@ -594,19 +621,22 @@ test(
   scopedTest(function* mergesSettingsByScope() {
     const path = yield* Path.Path;
     const dir = repo();
-    const { call, hooks, S } = yield* Effect.promise(() => harness(dir));
 
-    const cfg = (input: ToolInput) =>
-      call("directorate_configure", input, "build", "cfg");
+    const { call, hooks, S } = yield* Effect.promise(
+      async () => await harness(dir)
+    );
 
-    yield* Effect.promise(() =>
-      assert.rejects(
+    const cfg = async (input: ToolInput) =>
+      await call("directorate_configure", input, "build", "cfg");
+
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         call("directorate_configure", { action: "show" }),
         /review agents cannot modify Directorate settings/u
-      )
-    );
-    yield* Effect.promise(() =>
-      assert.rejects(
+      );
+    });
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         cfg({
           action: "write",
           scope: "global",
@@ -614,20 +644,20 @@ test(
         }),
         /auth|Expected/u,
         "the domain lenses are gone"
-      )
-    );
-    yield* Effect.promise(() =>
-      assert.rejects(
+      );
+    });
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         cfg({
           action: "write",
           scope: "global",
           settings: { panel: { models: [{ model: "prov/off" }] } },
         }),
         /prov\/off is not an available chat model/u
-      )
-    );
-    yield* Effect.promise(() =>
-      assert.rejects(
+      );
+    });
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         cfg({
           action: "write",
           scope: "global",
@@ -636,54 +666,62 @@ test(
           },
         }),
         /no thinking level "max" \(it has: high, xhigh\)/u
-      )
-    );
-    yield* Effect.promise(() =>
-      assert.rejects(
+      );
+    });
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         cfg({
           action: "write",
           scope: "global",
           settings: { panel: { models: [{ model: "prov/alpha#high" }] } },
         }),
         /put the thinking level in variant/u
-      )
-    );
+      );
+    });
 
-    const contentResult19 = yield* Effect.promise(() =>
-      cfg({
-        action: "write",
-        scope: "global",
-        settings: {
-          budget_minutes: { iterate: 12 },
-          mode: "iterate",
-          panel: {
-            enabled: true,
-            models: [
-              { model: "prov/alpha", variant: "xhigh" },
-              { model: "prov/beta" },
-            ],
+    const contentResult19 = yield* Effect.promise(
+      async () =>
+        await cfg({
+          action: "write",
+          scope: "global",
+          settings: {
+            budget_minutes: { iterate: 12 },
+            mode: "iterate",
+            panel: {
+              enabled: true,
+              models: [
+                { model: "prov/alpha", variant: "xhigh" },
+                { model: "prov/beta" },
+              ],
+            },
           },
-        },
-      })
+        })
     );
 
     const g = contentResult19.content;
 
     assert.ok(g.includes(`Wrote ${globalSettings}`));
     assert.deepEqual(
-      JSON.parse(yield* readText(globalSettings)).panel.models[0],
+      Schema.decodeSync(
+        Schema.fromJsonString(
+          Schema.Struct({
+            panel: Schema.Struct({ models: Schema.Array(Schema.Json) }),
+          })
+        )
+      )(yield* readText(globalSettings)).panel.models[0],
       { model: "prov/alpha", variant: "xhigh" }
     );
 
-    const contentResult20 = yield* Effect.promise(() =>
-      cfg({
-        action: "write",
-        scope: "project",
-        settings: {
-          lenses: { disabled: ["ux", "docs"] },
-          panel: { enabled: false },
-        },
-      })
+    const contentResult20 = yield* Effect.promise(
+      async () =>
+        await cfg({
+          action: "write",
+          scope: "project",
+          settings: {
+            lenses: { disabled: ["ux", "docs"] },
+            panel: { enabled: false },
+          },
+        })
     );
 
     const p = contentResult20.content;
@@ -696,8 +734,8 @@ test(
       /"disabled": \[\n\s+"ux"[\s\S]*\nEffective settings: mode iterate · panel off · panel models prov\/alpha#xhigh, prov\/beta · budgets iterate 12 min · lenses off ux, docs/u
     );
 
-    const contentResult21 = yield* Effect.promise(() =>
-      cfg({ action: "show", find: "ALP" })
+    const contentResult21 = yield* Effect.promise(
+      async () => await cfg({ action: "show", find: "ALP" })
     );
 
     const shown = contentResult21.content;
@@ -712,18 +750,21 @@ test(
       tools: {},
     };
 
-    yield* Effect.promise(() => present(hooks["session.context"])(ctx));
+    yield* Effect.promise(async () => {
+      await present(hooks["session.context"])(ctx);
+    });
     assert.match(
       present(ctx.system[0]?.text),
       /^\[directorate settings\] mode iterate · panel off/u
     );
 
     // Configured mode, budget, and lenses; the project turned the panel off, and a request turns it back on.
-    const contentResult22 = yield* Effect.promise(() =>
-      call("directorate_seal", {
-        panel: true,
-        target: { kind: "local" },
-      })
+    const contentResult22 = yield* Effect.promise(
+      async () =>
+        await call("directorate_seal", {
+          panel: true,
+          target: { kind: "local" },
+        })
     );
 
     const out = contentResult22.content;
@@ -747,14 +788,17 @@ test(
       tools: {},
     };
 
-    yield* Effect.promise(() => present(hooks["session.context"])(ctxAfter));
+    yield* Effect.promise(async () => {
+      await present(hooks["session.context"])(ctxAfter);
+    });
     assert.equal(ctxAfter.system[0]?.text, ctx.system[0]?.text);
-    yield* Effect.promise(() =>
-      cfg({
-        action: "write",
-        scope: "project",
-        settings: { mode: "deep-audit" },
-      })
+    yield* Effect.promise(
+      async () =>
+        await cfg({
+          action: "write",
+          scope: "project",
+          settings: { mode: "deep-audit" },
+        })
     );
 
     const ctxAfterEdit: SessionHookEvent = {
@@ -764,22 +808,23 @@ test(
       tools: {},
     };
 
-    yield* Effect.promise(() =>
-      present(hooks["session.context"])(ctxAfterEdit)
-    );
+    yield* Effect.promise(async () => {
+      await present(hooks["session.context"])(ctxAfterEdit);
+    });
     assert.equal(ctxAfterEdit.system[0]?.text, ctx.system[0]?.text);
-    yield* Effect.promise(() =>
-      cfg({
-        action: "write",
-        scope: "project",
-        settings: {
-          lenses: { disabled: ["ux", "docs"] },
-          panel: { enabled: false },
-        },
-      })
+    yield* Effect.promise(
+      async () =>
+        await cfg({
+          action: "write",
+          scope: "project",
+          settings: {
+            lenses: { disabled: ["ux", "docs"] },
+            panel: { enabled: false },
+          },
+        })
     );
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         call(
           "directorate_ledger_add",
           add(seal, { lens: "ux" }),
@@ -787,10 +832,10 @@ test(
           "scout"
         ),
         /ux lens is disabled/u
-      )
-    );
-    yield* Effect.promise(() =>
-      assert.rejects(
+      );
+    });
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         call(
           "directorate_ledger_add",
           add(seal, { lens: "billing" }),
@@ -799,18 +844,25 @@ test(
         ),
         /Expected "correctness" | "security"/u,
         "only the ten lenses are accepted"
-      )
-    );
-    yield* Effect.promise(() =>
-      call("directorate_ledger_add", add(seal), "directorate_auditor", "scout")
+      );
+    });
+    yield* Effect.promise(
+      async () =>
+        await call(
+          "directorate_ledger_add",
+          add(seal),
+          "directorate_auditor",
+          "scout"
+        )
     );
 
-    const contentResult23 = yield* Effect.promise(() =>
-      call("directorate_seal", {
-        abandon: true,
-        mode: "standard",
-        target: { kind: "local" },
-      })
+    const contentResult23 = yield* Effect.promise(
+      async () =>
+        await call("directorate_seal", {
+          abandon: true,
+          mode: "standard",
+          target: { kind: "local" },
+        })
     );
 
     const off = contentResult23.content;
@@ -823,12 +875,13 @@ test(
     assert.match(off, /budget 20 min/u);
 
     // {} removes a scope's file; a broken file is an error the tool names.
-    const contentResult24 = yield* Effect.promise(() =>
-      cfg({
-        action: "write",
-        scope: "global",
-        settings: {},
-      })
+    const contentResult24 = yield* Effect.promise(
+      async () =>
+        await cfg({
+          action: "write",
+          scope: "global",
+          settings: {},
+        })
     );
 
     assert.match(contentResult24.content, /Removed/u);
@@ -836,23 +889,23 @@ test(
       path.join(dir, ".opencode", "directorate.jsonc"),
       `{ "mode": "fast" }`
     );
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         cfg({ action: "show" }),
         /directorate\.jsonc is not valid Directorate settings/u
-      )
-    );
+      );
+    });
     yield* writeText(
       path.join(dir, ".opencode", "directorate.jsonc"),
       `{ "lense": { "disabled": ["ux"] } }`
     );
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         cfg({ action: "show" }),
         /not valid Directorate settings.*lense/su,
         "a misspelled key in a file is an error, not ignored"
-      )
-    );
+      );
+    });
   })
 );
 
@@ -862,12 +915,12 @@ test(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const dir = repo();
-    const { call } = yield* Effect.promise(() => harness(dir));
+    const { call } = yield* Effect.promise(async () => await harness(dir));
     const project = path.join(dir, ".opencode/directorate.jsonc");
     yield* writeText(project, "{invalid");
 
-    yield* Effect.promise(() =>
-      assert.rejects(
+    yield* Effect.promise(async () => {
+      await assert.rejects(
         call(
           "directorate_configure",
           {
@@ -884,13 +937,14 @@ test(
 
           return true;
         }
-      )
-    );
+      );
+    });
 
     yield* fs.remove(project);
 
-    const { content } = yield* Effect.promise(() =>
-      call("directorate_configure", { action: "show" }, "build", "cfg")
+    const { content } = yield* Effect.promise(
+      async () =>
+        await call("directorate_configure", { action: "show" }, "build", "cfg")
     );
 
     assert.ok(content.includes(`×${PANEL_BUDGET_FACTOR} for panels`));
@@ -906,7 +960,7 @@ test(
     );
 
     const dir = repo();
-    const h = yield* Effect.promise(() => harness(dir));
+    const h = yield* Effect.promise(async () => await harness(dir));
 
     // The picker's choices are pinned against scripted dialogs (pure-review/settings-configure.ts).
     const t = tui(h.client, dir, [
@@ -919,13 +973,19 @@ test(
     yield* Effect.promise(t.run);
     assert.equal(t.left(), 0);
     assert.deepEqual(t.alerts, []);
-    assert.deepEqual(JSON.parse(yield* readText(globalSettings)), {
-      budget_minutes: { "deep-audit": 45, standard: 15 },
-      mode: "iterate",
-    });
+    assert.deepEqual(
+      Schema.decodeSync(Schema.fromJsonString(Schema.Json))(
+        yield* readText(globalSettings)
+      ),
+      {
+        budget_minutes: { "deep-audit": 45, standard: 15 },
+        mode: "iterate",
+      }
+    );
 
-    const { content } = yield* Effect.promise(() =>
-      h.call("directorate_seal", { target: { kind: "local" } })
+    const { content } = yield* Effect.promise(
+      async () =>
+        await h.call("directorate_seal", { target: { kind: "local" } })
     );
 
     const sealed = yield* readText(`${state}/${sealOf(content)}/seal.json`);

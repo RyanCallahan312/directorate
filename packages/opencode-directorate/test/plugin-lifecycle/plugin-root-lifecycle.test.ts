@@ -18,35 +18,42 @@ import {
 } from "../harness.ts";
 import { runPromise, testSignal } from "../logs.ts";
 
-const withClock = (
+const withClock = async (
   body: (
     run: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>,
     adjust: (duration: Duration.Input) => Promise<void>,
     fs: FileSystem.FileSystem
   ) => Promise<void>
-) =>
-  runPromise(
+) => {
+  await runPromise(
     Effect.gen(function* lifecycleClock() {
       yield* TestClock.setTime(Date.now());
-      const context = yield* Effect.context<never>();
+      const context = yield* Effect.context();
       const fs = yield* FileSystem.FileSystem;
 
-      const run = <A, E>(effect: Effect.Effect<A, E>) =>
-        runPromise(effect.pipe(Effect.provideContext(context)));
+      const run = async <A, E>(effect: Effect.Effect<A, E>) =>
+        await runPromise(effect.pipe(Effect.provideContext(context)));
 
-      yield* Effect.promise(() =>
-        body(run, (duration) => run(TestClock.adjust(duration)), fs)
-      );
+      yield* Effect.promise(async () => {
+        await body(
+          run,
+          async (duration) => {
+            await run(TestClock.adjust(duration));
+          },
+          fs
+        );
+      });
     }).pipe(
       Effect.provide(Layer.merge(TestClock.layer(), NodeFileSystem.layer))
     )
   );
+};
 
 test(
   "the root publishes the tool catalog before transforming tools and starts only after the final access hook installs",
   { timeout: 15_000 },
-  () =>
-    withClock(async (run, adjust) => {
+  async () => {
+    await withClock(async (run, adjust) => {
       const entered = Deferred.makeUnsafe<true>();
       const release = Deferred.makeUnsafe<true>();
       const firstPull = Deferred.makeUnsafe<true>();
@@ -131,7 +138,8 @@ test(
         true,
         "the installed activation does pull and handle events"
       );
-    })
+    });
+  }
 );
 
 const bootFs = (fs: FileSystem.FileSystem, trace: string[]) =>
@@ -159,16 +167,18 @@ const bootFs = (fs: FileSystem.FileSystem, trace: string[]) =>
 test(
   "the root serves tools without a review adoption or binding intent scan",
   { timeout: 15_000 },
-  () =>
-    withClock(async (run, adjust, fs) => {
+  async () => {
+    await withClock(async (run, adjust, fs) => {
       const trace: string[] = [];
       const files = bootFs(fs, trace);
 
       const h = await harness(
         repo(),
         undefined,
-        (effect) =>
-          run(Effect.provideService(effect, FileSystem.FileSystem, files)),
+        async (effect) =>
+          await run(
+            Effect.provideService(effect, FileSystem.FileSystem, files)
+          ),
         undefined,
         undefined,
         undefined,
@@ -196,7 +206,8 @@ test(
         "No Directorate seals found for this repository."
       );
       assert.deepEqual(trace, []);
-    })
+    });
+  }
 );
 
 test("the registered Review prefix uses the activation catalog rather than a conflicting request catalog", async () => {
@@ -208,8 +219,8 @@ test("the registered Review prefix uses the activation catalog rather than a con
     keeps: () => Effect.succeed(false),
   });
 
-  const run = <A, E>(effect: Effect.Effect<A, E>) =>
-    runPromise(
+  const run = async <A, E>(effect: Effect.Effect<A, E>) =>
+    await runPromise(
       invoking ? Effect.provideService(effect, ToolCatalog, request) : effect
     );
 
@@ -223,10 +234,13 @@ test("the registered Review prefix uses the activation catalog rather than a con
         const catalog = yield* Effect.serviceOption(ToolCatalog);
         assert.ok(Option.isSome(catalog), "the request catalog is installed");
 
-        return yield* Effect.all([
-          catalog.value.harness("directorate_configure"),
-          catalog.value.harness("directorate_diff"),
-        ]);
+        return yield* Effect.all(
+          [
+            catalog.value.harness("directorate_configure"),
+            catalog.value.harness("directorate_diff"),
+          ],
+          { concurrency: 1 }
+        );
       })
     ),
     [true, false],

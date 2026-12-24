@@ -137,7 +137,7 @@ export class RecordSettlement extends Context.Service<
 export class Records extends Context.Service<Records, Repository["records"]>()(
   "directorate/Records"
 ) {
-  static readonly layer = Layer.effectContext(
+  static readonly services = Layer.effectContext(
     make.pipe(
       Effect.map((repository) =>
         Context.make(Records, repository.records).pipe(

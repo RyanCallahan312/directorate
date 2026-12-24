@@ -1,4 +1,4 @@
-import { DateTime, Effect, Match } from "effect";
+import { Struct, DateTime, Effect, Match } from "effect";
 
 import {
   GitCommands,
@@ -82,7 +82,9 @@ const commitEnds = Effect.fnUntraced(function* commitEnds(
 
   const headSha = yield* git.revParse(
     repo,
-    target.commit || target.head || "HEAD"
+    [target.commit, target.head].find(
+      (value) => value !== undefined && value !== ""
+    ) ?? "HEAD"
   );
 
   const baseSha = yield* git.parentOf(repo, headSha);
@@ -94,7 +96,7 @@ export const rangeEnds = Effect.fnUntraced(function* rangeEnds(
   repo: string,
   target: Target
 ) {
-  if (!target.base) {
+  if (!(target.base !== undefined && target.base !== "")) {
     return yield* new InvalidTarget({
       message: `${target.kind} target needs base (and optional head, default HEAD); base may be @default`,
     });
@@ -105,7 +107,9 @@ export const rangeEnds = Effect.fnUntraced(function* rangeEnds(
   const base =
     target.base === "@default" ? yield* git.defaultBranch(repo) : target.base;
 
-  const head = target.head || "HEAD";
+  const head =
+    target.head !== undefined && target.head !== "" ? target.head : "HEAD";
+
   const headSha = yield* git.revParse(repo, head);
   const baseTip = yield* git.revParse(repo, base);
 
@@ -120,7 +124,7 @@ const prEnds = Effect.fnUntraced(function* prEnds(
   repo: string,
   target: Target
 ) {
-  if (!target.pr) {
+  if (!(target.pr !== undefined && target.pr !== "")) {
     return yield* new InvalidTarget({
       message: "pr target needs pr (number or URL)",
     });
@@ -155,15 +159,16 @@ const sinceEnds = Effect.fnUntraced(function* sinceEnds(
   repo: string,
   target: Target
 ) {
-  const earlier = target.since
-    ? yield* (yield* Records).load(yield* sealIdOf(target.since, "lookup"))
-    : (yield* (yield* RecordDiscovery).list({ repo }))
-        .filter((s) => s.reportedAt)
-        .toSorted(
-          (a, b) =>
-            DateTime.toEpochMillis(b.reportedAt ?? b.createdAt) -
-            DateTime.toEpochMillis(a.reportedAt ?? a.createdAt)
-        )[0];
+  const earlier =
+    target.since !== undefined && target.since !== ""
+      ? yield* (yield* Records).load(yield* sealIdOf(target.since, "lookup"))
+      : (yield* (yield* RecordDiscovery).list({ repo }))
+          .filter((s) => s.reportedAt)
+          .toSorted(
+            (a, b) =>
+              DateTime.toEpochMillis(b.reportedAt ?? b.createdAt) -
+              DateTime.toEpochMillis(a.reportedAt ?? a.createdAt)
+          )[0];
 
   if (!earlier || earlier.repo !== repo || !earlier.reportedAt) {
     return yield* new InvalidTarget({
@@ -172,7 +177,9 @@ const sinceEnds = Effect.fnUntraced(function* sinceEnds(
   }
 
   const selected = yield* Effect.fromResult(
-    Target.make({ ...target, since: earlier.id }).within(earlier.target)
+    Target.make(Struct.assign(target, { since: earlier.id })).within(
+      earlier.target
+    )
   ).pipe(Effect.mapError((message) => new InvalidTarget({ message })));
 
   return Ends.make({
@@ -188,14 +195,25 @@ export const snapshotEnds = Effect.fnUntraced(function* snapshotEnds(
   repo: string,
   target: Target
 ) {
-  const head = target.head
-    ? yield* (yield* GitHistory).revParse(repo, target.head)
-    : yield* worktreeHead(repo);
+  const head =
+    target.head !== undefined && target.head !== ""
+      ? yield* (yield* GitHistory).revParse(repo, target.head)
+      : yield* worktreeHead(repo);
 
   return Ends.paths(head, target);
 });
 
-const incompatibleOptions = (target: Target) => {
+const incompatibleOptions = (
+  target: Target
+):
+  | "A PR number or URL requires kind pr."
+  | "Only commit, range, compare and paths accept head."
+  | "Specify one nonempty head or commit."
+  | "Use a nonempty reported seal id with kind since."
+  | "Use kind commit to review a single commit, or kind paths with head to review whole files at that commit."
+  | "Use range or compare to select a base revision."
+  | "includeUntracked requires a working-tree destination."
+  | undefined => {
   if (
     target.includeUntracked !== undefined &&
     !isWorktreeImage(target.postImage)
@@ -235,6 +253,8 @@ const incompatibleOptions = (target: Target) => {
   ) {
     return "Specify one nonempty head or commit.";
   }
+
+  return undefined;
 };
 
 export const resolveEnds = Effect.fn("Directorate.resolveEnds")(

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Struct, Schema } from "effect";
 import type { DateTime } from "effect";
 
 import { failedDispatches } from "#dispatch/obligations.ts";
@@ -54,8 +54,8 @@ export class Gates extends Schema.Class<
     return this.freshness === fingerprint;
   }
 
-  remembering(remembered: Remembered) {
-    return new Gates({ ...this, ...remembered });
+  remembering(this: Gates, remembered: Remembered) {
+    return new Gates(Struct.assign(this, remembered));
   }
 }
 
@@ -96,7 +96,8 @@ export class Directive extends Schema.Class<
     const secrets = seal.files.filter(
       (f) =>
         f.isChanged &&
-        f.excluded &&
+        f.excluded !== undefined &&
+        f.excluded !== "" &&
         (isSecret(f.path) || (f.oldPath !== undefined && isSecret(f.oldPath)))
     );
 
@@ -129,7 +130,11 @@ export class Directive extends Schema.Class<
         `${seatless.length} of ${seal.panel?.length} Directorate Seats did not review ${seatless.some((s) => isPartialSeat(s.status)) ? "every region" : "the target"}`,
         true,
       ],
-      [Boolean(fresh.unverified), "freshness could not be verified", true],
+      [
+        fresh.unverified !== undefined && fresh.unverified !== "",
+        "freshness could not be verified",
+        true,
+      ],
       [
         fresh.stale !== undefined,
         `code changed after the seal (${fresh.stale?.length} ${fresh.stale?.length === 1 ? "change" : "changes"})`,
@@ -154,7 +159,7 @@ export class Directive extends Schema.Class<
   forFiling(auto: boolean | undefined, extraReasons: readonly string[]) {
     return Directive.make({
       reasons: [...this.reasons, ...extraReasons],
-      status: auto && this.isComplete ? "partial" : this.status,
+      status: auto === true && this.isComplete ? "partial" : this.status,
     });
   }
 
@@ -209,7 +214,7 @@ export const directiveFiled = (
   auto: boolean | undefined
 ) =>
   seal.withProtocol({
-    autoReported: auto || undefined,
+    autoReported: auto === true || undefined,
     directive,
     reportedAt: at,
   });

@@ -49,7 +49,12 @@ const ledger = await Bun.file(
   new URL("../stored/ledger.json", import.meta.url)
 ).text();
 
-const LEGACY = SealIdSchema.make(JSON.parse(legacySeal).id);
+const LEGACY = SealIdSchema.make(
+  Schema.decodeSync(
+    Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
+  )(legacySeal).id
+);
+
 const decodeSeal = Schema.decodeSync(SealJson);
 const decodeLedger = Schema.decodeSync(LedgerJson);
 
@@ -69,7 +74,13 @@ const withId = (text: string, id: string) =>
 /** The released seal as V2 stores it: its historical value with the literal V2 mode, pretty-printed as Records writes. */
 const migratedSeal = (id: string) =>
   JSON.stringify(
-    { ...JSON.parse(legacySeal), id, mode: "deep-audit" },
+    {
+      ...Schema.decodeSync(
+        Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+      )(legacySeal),
+      id,
+      mode: "deep-audit",
+    },
     null,
     2
   );
@@ -135,7 +146,9 @@ test(
 
     const opened = yield* run(
       Records.use((records) =>
-        Effect.all([records.open(LEGACY), records.open(SECOND)])
+        Effect.all([records.open(LEGACY), records.open(SECOND)], {
+          concurrency: 1,
+        })
       )
     );
 

@@ -22,7 +22,7 @@ export class Shown extends Schema.Class<
   next: Count,
 }) {
   get canRecordProgress() {
-    return !this.missing;
+    return !(this.missing === true);
   }
 }
 
@@ -32,7 +32,7 @@ export const coverageSummary = (seal: Seal) => {
   const skimmed = seal.regions.filter((r) => isSkimmed(r.disposition));
 
   const assessed = seal.regions.filter(
-    (r) => isReviewed(r.disposition) && !r.ownerRead
+    (r) => isReviewed(r.disposition) && !(r.ownerRead === true)
   );
 
   const read = seal.regions.filter((r) => r.isRead);
@@ -42,7 +42,9 @@ export const coverageSummary = (seal: Seal) => {
   return {
     assessed: assessed.length,
     contextLimited: unread.filter((r) => r.isPartiallyRead),
-    excluded: seal.files.filter((f) => f.isChanged && f.excluded),
+    excluded: seal.files.filter(
+      (f) => f.isChanged && f.excluded !== undefined && f.excluded !== ""
+    ),
     fresh: read.length - inherited.length,
     inherited,
     read: read.length,
@@ -63,11 +65,11 @@ const requestedRegionPool = (
   reader: Reader,
   { ids, file }: typeof RegionRequestSchema.Type
 ) => {
-  if (ids?.length) {
+  if (ids !== undefined && ids.length > 0) {
     return regions.filter((r) => ids.includes(r.id));
   }
 
-  if (file) {
+  if (file !== undefined && file !== "") {
     return regions.filter((r) => r.file === file);
   }
 
@@ -95,7 +97,7 @@ export const nextRegions = (
   reader: Reader,
   request: typeof RegionRequestSchema.Type
 ) => {
-  const explicit = Boolean(request.ids?.length || request.file);
+  const explicit = Boolean((request.ids?.length ?? 0) > 0 || request.file);
   const pool = requestedRegionPool(seal.regions, reader, request);
   const picked = firstRegionChunk(pool);
 
@@ -171,7 +173,8 @@ const pairEqualKeyOccurrences = (
   const byKey = Map.groupBy(before, (r) => r.key);
 
   return [...Map.groupBy(after, (r) => r.key)].flatMap(([key, captured]) => {
-    const earlier = key ? byKey.get(key) : undefined;
+    const earlier =
+      key !== undefined && key !== "" ? byKey.get(key) : undefined;
 
     if (earlier?.length !== captured.length) {
       return [];

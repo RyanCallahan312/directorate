@@ -115,13 +115,13 @@ export const hostEventBus = <Event extends { readonly type: string }>({
                     acknowledge = undefined;
                   }
 
-                  return;
+                  return yield* Effect.undefined;
                 }
               } else {
                 const outcome = yield* hold;
 
                 if (outcome === "cancelled") {
-                  return;
+                  return yield* Effect.undefined;
                 }
 
                 acknowledge = next.ack;

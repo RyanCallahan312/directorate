@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import type { Plugin } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import { ConfigProvider, DateTime, Effect, Layer } from "effect";
 
 import { platformLayer } from "../../src/composition.ts";
@@ -33,9 +34,7 @@ const T0 = DateTime.makeUnsafe("2026-08-08T09:00:00.000Z");
 const activation = (stateDir: string) =>
   coldReviewLayer.pipe(
     // SAFETY: recording and taking launch origins reaches no host domain.
-    Layer.provideMerge(
-      Layer.succeed(Host, Object.create(null) as Plugin.Context)
-    ),
+    Layer.provideMerge(Layer.succeed(Host, fromPartial<Plugin.Context>({}))),
     Layer.provideMerge(platformLayer),
     Layer.provide(
       ConfigProvider.layer(
@@ -44,8 +43,8 @@ const activation = (stateDir: string) =>
     )
   );
 
-test("a launch heard in one activation is taken once in another, which never brings its review up: its writer keeps the claim and the origin", () =>
-  runPromise(
+test("a launch heard in one activation is taken once in another, which never brings its review up: its writer keeps the claim and the origin", async () => {
+  await runPromise(
     Effect.gen(function* acrossActivations() {
       const stateDir = yield* makeScratchDir("directorate-launches-");
       const first = yield* Layer.build(activation(stateDir));
@@ -136,4 +135,5 @@ test("a launch heard in one activation is taken once in another, which never bri
         "its writer keeps the origin until the call's result moves the review"
       );
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
-  ));
+  );
+});

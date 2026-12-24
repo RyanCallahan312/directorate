@@ -1,368 +1,207 @@
 #!/usr/bin/env bun
+import nodePath from "node:path";
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { Effect, FileSystem, Path } from "effect";
 
-import * as ts from "typescript/ast";
+import {
+  markdownBlocks,
+  markdownFiles,
+  repoRoot,
+  runCheck,
+  SkillError,
+} from "./_shared.ts";
 
-const findNodeModules = (
-  starts: ReadonlyArray<string>,
-  requiredPath: string
-) => {
-  for (const start of starts) {
-    let dir = resolve(start);
-    while (true) {
-      const candidate = join(dir, "node_modules");
-      if (existsSync(join(candidate, requiredPath))) {
-        return candidate;
-      }
-      const parent = dirname(dir);
-      if (parent === dir) {
-        break;
-      }
-      dir = parent;
-    }
-  }
-  throw new Error(
-    `verify-apis: could not locate node_modules/${requiredPath} from ${starts.join(", ")}`
-  );
-};
+const sourceRoot = nodePath.join(repoRoot, "node_modules/effect/src");
 
-const defaultSkillRoot = resolve(import.meta.dir, "..");
-const skillRoot = resolve(Bun.env.EFFECT_SKILL_ROOT ?? defaultSkillRoot);
-const sourceRoot = join(
-  findNodeModules([defaultSkillRoot, process.cwd()], "effect/src"),
-  "effect/src"
+const bunDist = nodePath.join(
+  repoRoot,
+  "node_modules/@effect/platform-bun/dist"
 );
+
 const banned = [
-  [/\bEffect\.catchAll\b/g, "Effect.catch"],
-  [/\bEffect\.either\b/g, "Effect.result"],
-  [/\bEffect\.forkDaemon\b/g, "Effect.forkDetach"],
-  [/\bEffect\.fork\s*\(/g, "Effect.forkChild / forkScoped / forkDetach"],
-  [/\bLayer\.scoped\b/g, "Layer.effect"],
-  [/\bContext\.(?:Tag|GenericTag)\b/g, "Context.Service"],
-  [/\bEffect\.async\s*\(/g, "Effect.callback"],
-  [/\bStream\.async\s*\(/g, "Stream.callback"],
-  [/\bEffect\.transaction\b/g, "Effect.tx"],
-  [/\bEffect\.retryTransaction\b/g, "Effect.txRetry"],
-  [/\bEffect\.atomic\b/g, "Effect.tx"],
-  [/\bEffect\.validateAll\b/g, "Effect.validate"],
-  [/\bStream\.asyncPush\b/g, "Stream.callback"],
-  [/\bStream\.asyncScoped\b/g, "Stream.callback"],
-  [/\bStream\.asyncEffect\b/g, "Stream.callback"],
-  [/\bStream\.flattenIterables\b/g, "Stream.flattenIterable"],
-  [/\bChunk\.unsafeFromArray\b/g, "Chunk.fromArrayUnsafe"],
-  [/\bCause\.isInterruptType\b/g, "Cause.isInterruptReason"],
-  [/\bSchema\.makeUnsafe\b/g, "Schema.make"],
-  [/\bServiceMap\./g, "Context"],
-  [/\bSchema\.TaggedErrorClass\b/g, "Schema.TaggedError"],
-  [/\bSchedule\.(?:both|either|take)\b/g, "Schedule.max / min / upTo"],
-  [/effect\/unstable\//g, "effect/<public subpath> (check package exports)"],
+  [/\bEither\./gu, "Result"],
+  [/\bEffect\.catchAll\b/gu, "Effect.catch"],
+  [/\bEffect\.either\b/gu, "Effect.result"],
+  [/\bEffect\.forkDaemon\b/gu, "Effect.forkDetach"],
+  [/\bEffect\.fork\s*\(/gu, "Effect.forkChild / forkScoped / forkDetach"],
+  [/\bLayer\.scoped\b/gu, "Layer.effect"],
+  [/\bContext\.(?:Tag|GenericTag)\b/gu, "Context.Service"],
+  [/\bEffect\.async\s*\(/gu, "Effect.callback"],
+  [/\bStream\.async\s*\(/gu, "Stream.callback"],
+  [/\bEffect\.transaction\b/gu, "Effect.tx"],
+  [/\bEffect\.retryTransaction\b/gu, "Effect.txRetry"],
+  [/\bEffect\.atomic\b/gu, "Effect.tx"],
+  [/\bEffect\.validateAll\b/gu, "Effect.validate"],
+  [/\bStream\.asyncPush\b/gu, "Stream.callback"],
+  [/\bStream\.asyncScoped\b/gu, "Stream.callback"],
+  [/\bStream\.asyncEffect\b/gu, "Stream.callback"],
+  [/\bStream\.flattenIterables\b/gu, "Stream.flattenIterable"],
+  [/\bChunk\.unsafeFromArray\b/gu, "Chunk.fromArrayUnsafe"],
+  [/\bCause\.isInterruptType\b/gu, "Cause.isInterruptReason"],
+  [/\bSchema\.makeUnsafe\b/gu, "Schema.make"],
+  [/\bServiceMap\./gu, "Context"],
+  [/\bSchema\.TaggedErrorClass\b/gu, "Schema.TaggedError"],
+  [/\bSchedule\.(?:both|either|take)\b/gu, "Schedule.max / min / upTo"],
+  [/effect\/unstable\//gu, "effect/<public subpath> (check package exports)"],
+  [/@effect\/(?:platform|schema)(?![\w-])/gu, "effect/<public subpath>"],
 ] as const;
 
-const apiSources = {
-  Bytes: "Bytes.ts",
-  Cache: "Cache.ts",
-  Cause: "Cause.ts",
-  ChildProcess: "process/ChildProcess.ts",
-  ChildProcessSpawner: "process/ChildProcessSpawner.ts",
-  Chunk: "Chunk.ts",
-  Clock: "Clock.ts",
-  Config: "Config.ts",
-  ConfigProvider: "ConfigProvider.ts",
-  Context: "Context.ts",
-  SecureRandom: "crypto/SecureRandom.ts",
-  Digest: "crypto/Digest.ts",
-  WebCrypto: "crypto/WebCrypto.ts",
-  Data: "Data.ts",
-  DateTime: "DateTime.ts",
-  Deferred: "Deferred.ts",
-  Duration: "Duration.ts",
-  Effect: "Effect.ts",
-  Exit: "Exit.ts",
-  Fiber: "Fiber.ts",
-  FileSystem: "FileSystem.ts",
-  Hex: "encoding/Hex.ts",
-  Layer: "Layer.ts",
-  Latch: "Latch.ts",
-  ManagedRuntime: "ManagedRuntime.ts",
-  Match: "Match.ts",
-  Option: "Option.ts",
-  Path: "Path.ts",
-  PlatformError: "PlatformError.ts",
-  Predicate: "Predicate.ts",
-  PubSub: "PubSub.ts",
-  Queue: "Queue.ts",
-  Random: "Random.ts",
-  Redacted: "Redacted.ts",
-  Ref: "Ref.ts",
-  Result: "Result.ts",
-  Schedule: "Schedule.ts",
-  Schema: "Schema.ts",
-  SchemaGetter: "SchemaGetter.ts",
-  SchemaIssue: "SchemaIssue.ts",
-  SchemaTransformation: "SchemaTransformation.ts",
-  Scope: "Scope.ts",
-  Semaphore: "Semaphore.ts",
-  Stream: "Stream.ts",
-  Struct: "Struct.ts",
-  TestClock: "testing/TestClock.ts",
-  Activity: "workflow/Activity.ts",
-  Chat: "ai/Chat.ts",
-  Decision: "ai/Decision.ts",
-  DecisionModel: "ai/DecisionModel.ts",
-  Entity: "cluster/Entity.ts",
-  HttpApi: "http-api/HttpApi.ts",
-  HttpApiEndpoint: "http-api/HttpApiEndpoint.ts",
-  HttpApiGroup: "http-api/HttpApiGroup.ts",
-  HttpBody: "http/HttpBody.ts",
-  HttpClient: "http/HttpClient.ts",
-  HttpClientRequest: "http/HttpClientRequest.ts",
-  HttpClientResponse: "http/HttpClientResponse.ts",
-  HttpIncomingMessage: "http/HttpIncomingMessage.ts",
-  HttpServerRespondable: "http/HttpServerRespondable.ts",
-  HttpServerResponse: "http/HttpServerResponse.ts",
-  LanguageModel: "ai/LanguageModel.ts",
-  OpenApi: "http-api/OpenApi.ts",
-  Rpc: "rpc/Rpc.ts",
-  RpcClient: "rpc/RpcClient.ts",
-  RpcGroup: "rpc/RpcGroup.ts",
-  RpcServer: "rpc/RpcServer.ts",
-  SqlClient: "sql/SqlClient.ts",
-  SqlSchema: "sql/SqlSchema.ts",
-  TestRunner: "cluster/TestRunner.ts",
-  VariantSchema: "schema/VariantSchema.ts",
-  Workflow: "workflow/Workflow.ts",
-  WorkflowEngine: "workflow/WorkflowEngine.ts",
-  Yaml: "encoding/Yaml.ts",
-  Zip: "encoding/Zip.ts",
-} as const;
-const markdownFencePattern = /^\s*(`{3,}|~{3,})(\w+)?/;
-const inlineCodePattern = /(?<!`)`([^`\n]+)`(?!`)/g;
-const scannedFenceLanguagePattern =
-  /^(?:ts|tsx|typescript|mts|js|jsx|javascript)$/i;
+const apiSources = [
+  "ai/Chat.ts",
+  "process/ChildProcess.ts",
+  "process/ChildProcessSpawner.ts",
+  "cli/Command.ts",
+  "crypto/SecureRandom.ts",
+  "crypto/Digest.ts",
+  "crypto/WebCrypto.ts",
+  "ai/Decision.ts",
+  "ai/DecisionModel.ts",
+  "encoding/Hex.ts",
+  "ai/LanguageModel.ts",
+  "persistence/RateLimiter.ts",
+  "rpc/Rpc.ts",
+  "rpc/RpcClient.ts",
+  "rpc/RpcGroup.ts",
+  "rpc/RpcServer.ts",
+  "testing/TestClock.ts",
+  "testing/TestSchema.ts",
+  "schema/VariantSchema.ts",
+  "encoding/Yaml.ts",
+  "encoding/Zip.ts",
+  "workflow/Activity.ts",
+  "cluster/Entity.ts",
+  "http/FindMyWay.ts",
+  "http-api/HttpApi.ts",
+  "http-api/HttpApiEndpoint.ts",
+  "http-api/HttpApiGroup.ts",
+  "http/HttpClient.ts",
+  "http/HttpClientRequest.ts",
+  "http/HttpClientResponse.ts",
+  "http/HttpIncomingMessage.ts",
+  "http/HttpRouter.ts",
+  "http/HttpServerRespondable.ts",
+  "http/HttpServerResponse.ts",
+  "http-api/OpenApi.ts",
+  "sql/SqlClient.ts",
+  "sql/SqlSchema.ts",
+  "cluster/TestRunner.ts",
+  "workflow/Workflow.ts",
+  "workflow/WorkflowEngine.ts",
+];
 
-// TypeScript 7 exposes a scanner, but no in-process createSourceFile API.
-// Ignore comments and strings when inspecting member references; full example
-// typechecking belongs to typecheck-examples.ts.
-const tokens = (code: string) => {
-  const scanner = ts.createScanner(true, ts.LanguageVariant.Standard, code);
-  const output: Array<{ text: string; line: number }> = [];
-  let line = 0;
-  let previousEnd = 0;
-  let previousStart = -1;
-  for (
-    let kind = scanner.scan();
-    kind !== ts.SyntaxKind.EndOfFile;
-    kind = scanner.scan()
-  ) {
-    const start = scanner.getTokenStart();
-    if (start <= previousStart) {
-      throw new Error(
-        "verify-apis: scanner did not advance; typecheck this example directly"
-      );
-    }
-    previousStart = start;
-    line += (code.slice(previousEnd, start).match(/\n/g) ?? []).length;
-    const text =
-      kind === ts.SyntaxKind.StringLiteral ||
-      kind === ts.SyntaxKind.NoSubstitutionTemplateLiteral
-        ? ""
-        : scanner.getTokenText();
-    output.push({ text, line });
-    previousEnd = start;
-  }
-  return output;
-};
+const inlineCodePattern = /(?<!`)`(?<code>[^`\n]+)`(?!`)/gu;
 
-const exportedSymbols = new Map<string, Set<string>>();
-for (const [namespace, path] of Object.entries(apiSources)) {
-  const file = join(sourceRoot, path);
-  const source = readFileSync(file, "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
-  const symbols = new Set<string>();
+const scanExports = (text: string, symbols: Set<string>) => {
+  const source = text
+    .replaceAll(/\/\*[\s\S]*?\*\//gu, "")
+    .replaceAll(/^\s*\/\/.*$/gmu, "");
+
   for (const match of source.matchAll(
-    /^export\s+(?:declare\s+)?(?:abstract\s+)?(?:const|let|var|function|class|interface|type|enum|namespace)\s+([\w$]+)/gm
+    /^export\s+(?:declare\s+)?(?:abstract\s+)?(?:const|let|var|function|class|interface|type|enum|namespace)\s+(?<name>[\w$]+)/gmu
   )) {
     if (match[1]) {
       symbols.add(match[1]);
     }
   }
-  for (const match of source.matchAll(/^export\s+(?:type\s+)?\{([^}]+)\}/gm)) {
+
+  for (const match of source.matchAll(
+    /^export\s+(?:type\s+)?\{(?<entries>[^}]+)\}/gmu
+  )) {
     for (const entry of (match[1] ?? "").split(",")) {
-      const name = entry.trim().split(/\s+/).at(-1);
-      if (name) {
+      const name = entry.trim().split(/\s+/u).at(-1);
+
+      if (name !== undefined && name !== "") {
         symbols.add(name);
       }
     }
   }
-  exportedSymbols.set(namespace, symbols);
-}
-
-type SourceUnit = {
-  readonly code: string;
-  readonly line: number;
-  readonly source: string;
-  readonly validateSyntax: boolean;
 };
 
-const markdownUnits = (file: string): SourceUnit[] => {
-  const source = relative(skillRoot, file);
-  const lines = readFileSync(file, "utf8").split("\n");
-  const units: SourceUnit[] = [];
-  let fenceMarker: string | undefined;
-  let fenceLanguage = "";
-  let fenceStart = 0;
-  let fenceBody: string[] = [];
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index] ?? "";
-    if (!fenceMarker) {
-      const opening = line.match(markdownFencePattern);
-      if (opening?.[1]) {
-        fenceMarker = opening[1];
-        fenceLanguage = opening[2] ?? "";
-        fenceStart = index + 2;
-        fenceBody = [];
-        continue;
-      }
-      for (const match of line.matchAll(inlineCodePattern)) {
-        if (match[1]) {
-          units.push({
-            code: match[1],
-            line: index + 1,
-            source,
-            validateSyntax: false,
-          });
-        }
-      }
+const verifyApis = Effect.gen(function* verifyApis() {
+  const { join, basename } = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const exportedSymbols = new Map<string, Set<string>>();
+
+  const rootModules = (yield* fs.readDirectory(sourceRoot)).filter((file) =>
+    /^[A-Z]\w*\.ts$/u.test(file)
+  );
+
+  for (const path of [...rootModules, ...apiSources]) {
+    const namespace = basename(path, ".ts");
+    const symbols = new Set<string>();
+    scanExports(yield* fs.readFileString(join(sourceRoot, path)), symbols);
+    exportedSymbols.set(namespace, symbols);
+  }
+
+  for (const file of yield* fs.readDirectory(bunDist)) {
+    if (!/^Bun\w+\.d\.ts$/u.test(file)) {
       continue;
     }
-    const closing = new RegExp(
-      `^\\s*${fenceMarker[0]}{${fenceMarker.length},}\\s*$`
-    );
-    if (closing.test(line)) {
-      if (scannedFenceLanguagePattern.test(fenceLanguage)) {
-        units.push({
-          code: fenceBody.join("\n"),
-          line: fenceStart,
-          source,
-          validateSyntax: true,
-        });
-      }
-      fenceMarker = undefined;
-      continue;
-    }
-    fenceBody.push(line);
-  }
-  return units;
-};
 
-const importedNamespaces = (source: string) => {
-  const imports = new Map<string, string>();
-  for (const match of source.matchAll(
-    /\bimport\s+(?:type\s+)?\{([^}]+)\}\s+from\s+["']effect(?:\/[^"']+)?["']/g
-  )) {
-    for (const entry of (match[1] ?? "").split(",")) {
-      const [exported, local = exported] = entry
-        .trim()
-        .replace(/^type\s+/, "")
-        .split(/\s+as\s+/);
-      if (!exported || !local) {
-        continue;
-      }
-      if (exported in apiSources) {
-        imports.set(local, exported);
-      }
-    }
+    const namespace = basename(file, ".d.ts");
+    const symbols = new Set<string>();
+    scanExports(yield* fs.readFileString(join(bunDist, file)), symbols);
+    exportedSymbols.set(namespace, symbols);
   }
-  return imports;
-};
 
-function* contentFiles(directory: string): Generator<string> {
-  for (const entry of readdirSync(directory)) {
-    const path = join(directory, entry);
-    const stats = statSync(path);
-    if (stats.isDirectory()) {
-      yield* contentFiles(path);
-    } else if ([".md", ".ts", ".tsx"].includes(extname(path))) {
-      yield path;
-    }
-  }
-}
+  const failures: string[] = [];
 
-const failures: string[] = [];
-for (const file of contentFiles(skillRoot)) {
-  // Validator implementations are not Effect examples. Scan the Markdown
-  // examples and any standalone examples outside scripts/ instead.
-  if (
-    relative(skillRoot, file).startsWith(`scripts${sep}`) ||
-    file.endsWith(".test.ts")
-  ) {
-    continue;
-  }
-  const units =
-    extname(file) === ".md"
-      ? markdownUnits(file)
-      : [
-          {
-            code: readFileSync(file, "utf8"),
-            line: 1,
-            source: relative(skillRoot, file),
-            validateSyntax: true,
-          },
-        ];
-  for (const unit of units) {
+  const checkBanned = (code: string, location: string) => {
     for (const [pattern, replacement] of banned) {
-      pattern.lastIndex = 0;
-      const match = pattern.exec(unit.code);
-      if (match) {
+      for (const match of code.matchAll(pattern)) {
+        if (code[match.index - 1] === ".") {
+          continue;
+        }
+
+        failures.push(`${location} ${match[0]} -> ${replacement}`);
+        break;
+      }
+    }
+  };
+
+  const checkInline = (code: string, location: string) => {
+    checkBanned(code, location);
+
+    for (const [reference, namespace, member] of code.matchAll(
+      /(?<![\w/.])(?<namespace>[A-Z][\w$]*)\.(?<member>[A-Za-z_$][\w$]*)/gu
+    )) {
+      if (
+        namespace &&
+        member &&
+        exportedSymbols.get(namespace)?.has(member) === false
+      ) {
         failures.push(
-          `${unit.source}:${unit.line} ${match[0]} -> ${replacement}`
+          `${location} ${reference} is not exported by installed ${namespace}`
         );
       }
     }
-    if (!unit.validateSyntax) {
-      for (const [namespace, symbols] of exportedSymbols) {
-        const memberPattern = new RegExp(
-          `(?<![\\w/])${namespace}\\.([A-Za-z_$][\\w$]*)`,
-          "g"
-        );
-        for (const match of unit.code.matchAll(memberPattern)) {
-          if (match[1] && !symbols.has(match[1])) {
-            failures.push(
-              `${unit.source}:${unit.line} ${namespace}.${match[1]} is not exported by installed ${namespace}`
-            );
+  };
+
+  const { files } = yield* markdownFiles();
+
+  for (const { source, markdown } of files) {
+    for (const block of markdownBlocks(markdown)) {
+      if (block.kind === "prose") {
+        for (const [, code] of block.text.matchAll(inlineCodePattern)) {
+          if (code) {
+            checkInline(code, `${source}:${block.line}`);
           }
         }
-      }
-      continue;
-    }
-    const imports = importedNamespaces(unit.code);
-    const sourceTokens = tokens(unit.code);
-    for (let index = 0; index < sourceTokens.length - 2; index++) {
-      const token = sourceTokens[index];
-      const dot = sourceTokens[index + 1];
-      const member = sourceTokens[index + 2];
-      if (!token || dot?.text !== "." || !member) {
-        continue;
-      }
-      const namespace = imports.get(token.text);
-      const symbols = namespace ? exportedSymbols.get(namespace) : undefined;
-      if (namespace && symbols && !symbols.has(member.text)) {
-        failures.push(
-          `${unit.source}:${unit.line + token.line} ${namespace}.${member.text} is not exported by installed ${namespace}`
-        );
+      } else if (/^(?:ts|typescript)\b/iu.test(block.info)) {
+        for (const [offset, line] of block.text.split("\n").entries()) {
+          checkBanned(line, `${source}:${block.line + offset}`);
+        }
       }
     }
   }
-}
 
-if (failures.length > 0) {
-  console.error(
-    `verify-apis: ${failures.length} stale API reference(s)\n${failures.join("\n")}`
-  );
-  process.exit(1);
-}
+  if (failures.length > 0) {
+    return yield* new SkillError({
+      message: `verify-apis: ${failures.length} stale API reference(s)\n${failures.join("\n")}`,
+    });
+  }
 
-console.log("verify-apis: installed Effect API references resolve");
+  return "verify-apis: installed Effect API references resolve";
+});
+
+runCheck(verifyApis);

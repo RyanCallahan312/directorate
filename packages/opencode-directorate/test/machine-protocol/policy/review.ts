@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Arbitrary, Effect, Result, Schema } from "effect";
+import { Struct, Arbitrary, Effect, Result, Schema } from "effect";
 
 import { Dispatch } from "../../../src/dispatch/run.ts";
 import { Directive, Gates } from "../../../src/report/directive.ts";
@@ -125,7 +125,7 @@ test("P-CLOCK: generated elapsed spans and independent stored budgets", () => {
         try {
           windowEdges(elapsed, budgetMinutes);
         } catch (error) {
-          if (error instanceof assert.AssertionError) {
+          if (Schema.is(Schema.instanceOf(assert.AssertionError))(error)) {
             return Effect.fail(error.message);
           }
 
@@ -250,16 +250,16 @@ test("W1e-P1: Door admits every writer with reported, owner and lockdown precede
     ];
 
     for (const filing of cases) {
-      const reported = Boolean(filing.reportedAt);
+      const reported = filing.reportedAt !== undefined;
 
       for (const holder of [owner.session, undefined]) {
-        if (filing.abandoned && holder === undefined) {
+        if (filing.abandoned === true && holder === undefined) {
           continue;
         }
 
         const seal = bareSeal({
           ...filing,
-          ...window,
+          ...windowFields(window),
           directive: reported
             ? Directive.make({ reasons: [], status: "complete" })
             : undefined,
@@ -286,7 +286,7 @@ const custodyFixture = (owner: Parameters<typeof initialCustody>[0]) =>
     halted(
       bareSeal({
         ...initialCustody(owner, "/local", 10),
-        ...Window.open(at(0), 12),
+        ...windowFields(Window.open(at(0), 12)),
         children: [
           Dispatch.make({
             agent: "directorate_auditor",
@@ -315,24 +315,25 @@ test("P-CUSTODY: halt and abandonment preserve legacy custody and other groups",
   assert.equal(initial.ownerSession, undefined);
 
   for (const owner of [undefined, old]) {
-    const seal = bareSeal({
-      ...custodyFixture(owner),
-      abandoned: undefined,
-      halted: undefined,
-      previousOwnerSessions: [session(3)],
-      recovery: Recovery.make({
-        admitted: true,
-        admittedAt: at(4),
-        id: message(1),
-        ownerSession: old.session,
-      }),
-      resumedAt: at(3),
-    });
+    const seal = bareSeal(
+      Struct.assign(custodyFixture(owner), {
+        abandoned: undefined,
+        halted: undefined,
+        previousOwnerSessions: [session(3)],
+        recovery: Recovery.make({
+          admitted: true,
+          admittedAt: at(4),
+          id: message(1),
+          ownerSession: old.session,
+        }),
+        resumedAt: at(3),
+      })
+    );
 
     const changed = abandoned(halted(seal));
     assert.deepEqual(
-      { ...changed },
-      { ...seal, abandoned: true, halted: true },
+      Struct.assign(changed, {}),
+      Struct.assign(seal, { abandoned: true, halted: true }),
       "P-CUSTODY only abandonment and halt change"
     );
     assert.equal(
@@ -342,4 +343,10 @@ test("P-CUSTODY: halt and abandonment preserve legacy custody and other groups",
     );
     validSeal(changed);
   }
+});
+
+const windowFields = ({ budgetMinutes, createdAt, deadline }: Window) => ({
+  budgetMinutes,
+  createdAt,
+  deadline,
 });

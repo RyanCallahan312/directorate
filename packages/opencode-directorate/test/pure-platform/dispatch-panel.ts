@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime } from "effect";
+import { Struct, DateTime } from "effect";
 
 import {
   missingSeats,
@@ -77,12 +77,13 @@ test("panel seats require one completed reader of every region and allocate in c
 test("an outstanding latest run reserves its seat, and the first free seat follows configuration order", () => {
   const regions = [region("one", [b])];
 
-  const running = Dispatch.make({
-    ...finished(a),
-    call: CallIdSchema.make("new-reader"),
-    endedAt: undefined,
-    status: "running",
-  });
+  const running = Dispatch.make(
+    Struct.assign(finished(a), {
+      call: CallIdSchema.make("new-reader"),
+      endedAt: undefined,
+      status: "running",
+    } as const)
+  );
 
   const reserved = bareSeal({
     children: [finished(a), running],

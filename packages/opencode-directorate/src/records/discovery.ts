@@ -54,10 +54,12 @@ export const discoveryOf = Effect.fnUntraced(function* discoveryOf(
 
     const out = seals.filter(
       (seal): seal is Seal =>
-        seal !== undefined && (!opts.repo || seal.repo === opts.repo)
+        seal !== undefined &&
+        (!(opts.repo !== undefined && opts.repo !== "") ||
+          seal.repo === opts.repo)
     );
 
-    return opts.limit ? out.slice(0, opts.limit) : out;
+    return (opts.limit ?? 0) === 0 ? out : out.slice(0, opts.limit);
   });
 
   const openSeals = Effect.fn("Records.openSeals")(function* openSeals(

@@ -220,8 +220,8 @@ const run = (schedule: typeof Schedule.Type) =>
     )
   ).pipe(Effect.provide(TestClock.layer()));
 
-test("lease schedules distinguish heartbeat, stall, reclaim and PID death", () =>
-  runPromise(
+test("lease schedules distinguish heartbeat, stall, reclaim and PID death", async () => {
+  await runPromise(
     Effect.gen(function* cases() {
       yield* run({ beats: 1, crashDelay: 0, reverse: false });
       yield* check(Arbitrary.schema(Schedule), run, {
@@ -229,4 +229,5 @@ test("lease schedules distinguish heartbeat, stall, reclaim and PID death", () =
         seed: process.env["DIRECTORATE_SCHEDULE_SEED"] ?? 0x6c_07,
       });
     })
-  ));
+  );
+});

@@ -6,6 +6,7 @@ import type { Scope } from "effect";
 import { nodeProcessIdentity } from "#platform/process-identity.ts";
 import type { ProcessIdentity } from "#platform/process-identity.ts";
 
+import { testFailure } from "./host-failure.ts";
 import { runPromise } from "./logs.ts";
 
 export { makeScratchDir } from "./scratch.ts";
@@ -29,22 +30,30 @@ type TestBody<A, R = never> = () => Generator<
   never
 >;
 
-export const runScoped = <A, E>(
+const testProgram = <A, E, R>(
+  body: () => Generator<Effect.Effect<unknown, E, R>, A, never>
+) => Effect.mapError(Effect.gen(body), testFailure);
+
+export const runScoped = async <A, E>(
   effect: Effect.Effect<A, E, ScopedTestServices>
 ): Promise<A> =>
-  runPromise(effect.pipe(Effect.scoped, Effect.provide(testPlatformLayer)));
+  await runPromise(
+    effect.pipe(Effect.scoped, Effect.provide(testPlatformLayer))
+  );
 
 export const scopedTest =
   <A>(body: TestBody<A>) =>
-  (): Promise<A> =>
-    runScoped(Effect.gen(body));
+  async (): Promise<A> =>
+    await runScoped(testProgram(body));
+
+type TestLayer<R, E> = Layer.Layer<R, E, TestPlatformServices>;
 
 export const scopedTestWith =
-  <R, LE>(layer: Layer.Layer<R, LE, TestPlatformServices>) =>
+  <R, LE>(layer: TestLayer<R, LE>) =>
   <A>(body: TestBody<A, R>) =>
-  (): Promise<A> =>
-    runPromise(
-      Effect.gen(body).pipe(
+  async (): Promise<A> =>
+    await runPromise(
+      testProgram(body).pipe(
         Effect.scoped,
         Effect.provide(layer.pipe(Layer.provideMerge(testPlatformLayer)))
       )

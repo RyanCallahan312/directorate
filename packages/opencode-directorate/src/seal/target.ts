@@ -1,4 +1,4 @@
-import { Result, Schema } from "effect";
+import { Struct, Result, Schema } from "effect";
 
 import { FileSelection, scopeOf } from "#exclusions.ts";
 
@@ -73,7 +73,9 @@ export class Target extends Schema.Class<
   get selection() {
     const selection = selections[this.kind];
 
-    return isSnapshot(selection) && this.head ? atRevision : selection;
+    return isSnapshot(selection) && this.head !== undefined && this.head !== ""
+      ? atRevision
+      : selection;
   }
 
   get wholeFiles() {
@@ -118,7 +120,7 @@ export class Target extends Schema.Class<
   }
 
   get restricted() {
-    return Boolean(this.scope || this.exclude?.length);
+    return this.scope !== undefined || (this.exclude?.length ?? 0) > 0;
   }
 
   get files() {
@@ -134,7 +136,7 @@ export class Target extends Schema.Class<
   }
 
   /** A named scope or earlier seal is an upper bound on the requested paths. */
-  within(parent: Target) {
+  within(this: Target, parent: Target) {
     if (
       parent.scope &&
       this.paths &&
@@ -145,16 +147,19 @@ export class Target extends Schema.Class<
       );
     }
 
-    const exclude = [
-      ...new Set([...(parent.exclude ?? []), ...(this.exclude ?? [])]),
-    ];
+    const parentItems = parent.exclude ?? [];
+    const excludeItems = this.exclude ?? [];
+    const exclude = [...new Set([...parentItems, ...excludeItems])];
+
+    const excludeFields = exclude.length ? { exclude } : {};
 
     return Result.succeed(
-      Target.make({
-        ...this,
-        paths: this.paths ?? parent.paths,
-        ...(exclude.length && { exclude }),
-      })
+      Target.make(
+        Struct.assign(this, {
+          paths: this.paths ?? parent.paths,
+          ...excludeFields,
+        })
+      )
     );
   }
 

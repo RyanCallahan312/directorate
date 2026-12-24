@@ -6,7 +6,7 @@ import { Zip } from "effect/encoding";
 import { runSync } from "../process.ts";
 
 export const streamedEntries = async (file: string) =>
-  Effect.runPromise(
+  await Effect.runPromise(
     Stream.make(await Bun.file(file).bytes()).pipe(
       Stream.pipeThroughChannel(Zip.decode()),
       Stream.mapEffect(({ body, header: { path, type } }) =>
@@ -22,12 +22,13 @@ export const streamedEntries = async (file: string) =>
     )
   );
 
-const unique = (paths: readonly string[], source: string) =>
+const unique = (paths: readonly string[], source: string) => {
   assert.equal(
     new Set(paths).size,
     paths.length,
     `duplicate ZIP path in ${source}`
   );
+};
 
 export const archiveEntries = async (file: string) => {
   const entries = await streamedEntries(file);
@@ -71,9 +72,10 @@ const comparableEntries = async (file: string) => {
   }));
 };
 
-export const sameArchive = async (first: string, second: string) =>
+export const sameArchive = async (first: string, second: string) => {
   assert.deepEqual(
     await comparableEntries(second),
     await comparableEntries(first),
     "ZIP entries differ"
   );
+};

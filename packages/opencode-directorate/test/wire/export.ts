@@ -4,7 +4,9 @@ import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcess
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
+  Data,
   Effect,
   FileSystem,
   Layer,
@@ -63,6 +65,11 @@ const fakeOpencodeHandle = (args: readonly string[]) => {
   return ChildProcessSpawner.makeHandle({
     all: stream,
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+    exitStatus: Effect.succeed(
+      Data.taggedEnum<ChildProcessSpawner.ExitStatus>().Exited({
+        code: ChildProcessSpawner.ExitCode(code),
+      })
+    ),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),
@@ -97,12 +104,12 @@ const cli = Layer.effect(
   )
 );
 
-export const exportArchive = (
+export const exportArchive = async (
   request: Extract<Request, { op: "archive" | "archive-existing" }>
 ) => {
   const { root, seal: text } = request;
 
-  return Effect.runPromise(
+  return await Effect.runPromise(
     Effect.gen(function* exporting() {
       const { join } = yield* Path.Path;
       const fs = yield* FileSystem.FileSystem;
@@ -148,7 +155,7 @@ export const exportArchive = (
       const { settle } = yield* RecordSettlement;
 
       // SAFETY: exportReview only reads app.version on the Host port.
-      const host = Object.assign(Object.create(null) as Plugin.Context, {
+      const host = fromPartial<Plugin.Context>({
         app: { version: "wire-fixture" },
       });
 
@@ -214,7 +221,7 @@ export const exportArchive = (
       const files = yield* fs.readDirectory(output);
       assert.equal(files.length, 1, "only the completed ZIP is published");
       const [file] = files;
-      assert.ok(file && file.endsWith(".zip"));
+      assert.ok(file !== undefined && file !== "" && file.endsWith(".zip"));
 
       return { file: join(output, file), message };
     }).pipe(Effect.provide(Layer.merge(atState(root), TestClock.layer())))

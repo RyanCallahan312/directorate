@@ -140,7 +140,7 @@ const makeFixture = () => {
     guardFile.replace('from "../mode.ts"', 'from "../../../mode.ts"')
   );
 
-  const run = (...args: string[]) => {
+  const run = async (...args: string[]) => {
     const scratch = mkdtempSync(path.join(root, "scratch-"));
 
     const child = Bun.spawn(
@@ -171,7 +171,7 @@ const makeFixture = () => {
 
     pending.push(result);
 
-    return result;
+    return await result;
   };
 
   return { catalogFile, folder, guardFile, pkg, root, run };
@@ -511,7 +511,7 @@ test.concurrent.each([
         .split(" ")
         .map(Number);
 
-      assert.ok(guardPid && grandchildPid);
+      assert.ok(Boolean(guardPid) && Boolean(grandchildPid));
       assert.match(readdirSync(scratch).join(" "), /^directorate-controls-/u);
 
       const { exitCode, stderr } = await child.close(signal);
@@ -717,7 +717,7 @@ test.concurrent("compile controls require a clean twin and exactly the pinned di
   );
   writeFileSync(
     path.join(pkg, fixtures, "wrong-operation.ts.txt"),
-    `${rejected.replace(operation, `value.count.toString(); // ${operation}`)}`
+    rejected.replace(operation, `value.count.toString(); // ${operation}`)
   );
   writeFileSync(
     path.join(pkg, fixtures, "extra-error.ts.txt"),

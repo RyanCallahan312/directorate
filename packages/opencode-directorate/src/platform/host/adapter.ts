@@ -105,7 +105,8 @@ export class ToolCatalog extends Context.Service<
   ToolCatalog,
   Effect.Success<typeof makeActivationCatalog>
 >()("directorate/ToolCatalog") {
-  static readonly layer = Layer.effect(ToolCatalog, makeActivationCatalog);
+  static readonly make = makeActivationCatalog;
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 /** A host whose experimental surface offers stateless text generation; older hosts and test doubles omit it. */
@@ -147,7 +148,8 @@ export class HostGeneration extends Context.Service<
   HostGeneration,
   Effect.Success<typeof makeHostGeneration>
 >()("directorate/HostGeneration") {
-  static readonly layer = Layer.effect(HostGeneration, makeHostGeneration);
+  static readonly make = makeHostGeneration;
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 /** One seeded child session: the launching `parent`, the agent it runs, its title, and its byte-identical prefix. */
@@ -197,14 +199,22 @@ const makeSessionForks = Effect.gen(function* makeSessionForks() {
       sessionID,
     }).pipe(Effect.ignore);
 
-  const seed = (request: ForkRequest) =>
-    adaptHostCall("creating a seeded session")(session.create.bind(session), {
-      ...(request.agent !== undefined && {
-        agent: HostAgent.ID.make(request.agent),
-      }),
-      parentID: request.parent,
-      title: request.title,
-    }).pipe(
+  const seed = (request: ForkRequest) => {
+    const agentFields =
+      request.agent === undefined
+        ? {}
+        : {
+            agent: HostAgent.ID.make(request.agent),
+          };
+
+    return adaptHostCall("creating a seeded session")(
+      session.create.bind(session),
+      {
+        ...agentFields,
+        parentID: request.parent,
+        title: request.title,
+      }
+    ).pipe(
       Effect.flatMap((created) =>
         adaptHostCall("seeding the prefix")(session.synthetic.bind(session), {
           resume: false,
@@ -216,6 +226,7 @@ const makeSessionForks = Effect.gen(function* makeSessionForks() {
         )
       )
     );
+  };
 
   const native = (request: ForkRequest, source: SessionId) =>
     forksNatively(session)
@@ -262,12 +273,16 @@ export class SessionForks extends Context.Service<
   SessionForks,
   Effect.Success<typeof makeSessionForks>
 >()("directorate/SessionForks") {
-  static readonly layer = Layer.effect(SessionForks, makeSessionForks);
+  static readonly make = makeSessionForks;
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 /** Runs a hook body under the activation's admission and services, within the host's hook deadline. */
 const serveHook =
-  <R>(services: Context.Context<R>, serving: () => Effect.Effect<boolean>) =>
+  <R>(
+    provide: ReturnType<typeof Effect.provideContext<R>>,
+    serving: () => Effect.Effect<boolean>
+  ) =>
   <A>(name: string, body: (event: A) => Effect.fn.Return<void, Error, R>) => {
     const run = Effect.fn(`Directorate.${name}`)(body);
 
@@ -275,18 +290,19 @@ const serveHook =
       asHook(
         serving().pipe(
           Effect.flatMap((enabled) =>
-            enabled
-              ? run(event).pipe(Effect.provideContext(services))
-              : Effect.void
+            enabled ? run(event).pipe(provide) : Effect.void
           )
         )
       );
   };
 
 const wrapHostHook =
-  <R>(services: Context.Context<R>, serving: () => Effect.Effect<boolean>) =>
+  <R>(
+    provide: ReturnType<typeof Effect.provideContext<R>>,
+    serving: () => Effect.Effect<boolean>
+  ) =>
   <A>(name: string, body: (event: A) => Effect.fn.Return<void, Error, R>) => {
-    const served = serveHook(services, serving)(name, body);
+    const served = serveHook(provide, serving)(name, body);
 
     return (event: A) => served(event).pipe(warnUnlessInterrupted(name));
   };
@@ -298,13 +314,16 @@ export class HookRefused extends Schema.TaggedError<
 >()("HookRefused", { message: Schema.String }) {}
 
 const isHookRefused = (error: Error): error is HookRefused =>
-  error instanceof HookRefused;
+  Schema.is(HookRefused)(error);
 
 /** Like a hook, but a {@link HookRefused} from the body rejects the guarded call instead of warning. */
 const wrapRefusableHook =
-  <R>(services: Context.Context<R>, serving: () => Effect.Effect<boolean>) =>
+  <R>(
+    provide: ReturnType<typeof Effect.provideContext<R>>,
+    serving: () => Effect.Effect<boolean>
+  ) =>
   <A>(name: string, body: (event: A) => Effect.fn.Return<void, Error, R>) => {
-    const served = serveHook(services, serving)(name, body);
+    const served = serveHook(provide, serving)(name, body);
 
     return (event: A) =>
       served(event).pipe(
@@ -328,13 +347,13 @@ export const actorFromToolContext = (c: Tool.Context) =>
   Actor.make({ agent: c.agent, session: c.sessionID });
 
 const toHostToolError = (error: Error) =>
-  error instanceof Tool.Error
+  Schema.is(Tool.Error)(error)
     ? error
     : new Tool.Error({ message: error.message });
 
 const installTool =
   <R>(
-    services: Context.Context<R>,
+    provide: ReturnType<typeof Effect.provideContext<R>>,
     host: Plugin.Context,
     admit: () => Effect.Effect<void, Error>
   ) =>
@@ -366,18 +385,16 @@ const installTool =
       return yield* spec.execute(value, c, name);
     });
 
-    return (editor: Editor) =>
+    return (editor: Editor) => {
       editor.add({
         description,
         execute: (value, c) =>
-          run(value, c).pipe(
-            Effect.provideContext(services),
-            Effect.mapError(toHostToolError)
-          ),
+          run(value, c).pipe(provide, Effect.mapError(toHostToolError)),
         input,
         name,
         options: { codemode: false },
       });
+    };
   };
 
 const registerTools = <R>(install: ReturnType<typeof installTool<R>>) =>
@@ -421,17 +438,21 @@ const wrapHostCommand =
       admit().pipe(Effect.andThen(() => definition.execute(invocation))),
   });
 
-export const bindHostAdapter = <R>() =>
-  Effect.gen(function* bindingHostAdapter() {
-    const services = yield* Effect.context<R | Host>();
+export const bindHostAdapter = Effect.fn("Directorate.bindHostAdapter")(
+  function* bindingHostAdapter<R>() {
+    const provide = yield* Effect.context<R | Host>().pipe(
+      Effect.map((services) => Effect.provideContext(services))
+    );
+
     const host = yield* Host;
     const admission = yield* ActivationAdmission;
     const admit = () => admission.admit();
 
     return {
       command: wrapHostCommand(admit),
-      hook: wrapHostHook(services, () => admission.serving()),
-      refusableHook: wrapRefusableHook(services, () => admission.serving()),
-      tools: registerTools(installTool(services, host, admit)),
+      hook: wrapHostHook(provide, () => admission.serving()),
+      refusableHook: wrapRefusableHook(provide, () => admission.serving()),
+      tools: registerTools(installTool(provide, host, admit)),
     };
-  });
+  }
+);

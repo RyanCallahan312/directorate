@@ -1,7 +1,7 @@
 import { describe, test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { DateTime, Option, Result } from "effect";
+import { Struct, DateTime, Option, Result } from "effect";
 
 import { Actor } from "../../src/agents/agent.ts";
 import { admission, EntryRejected, riskCardOf } from "../../src/ledger/add.ts";
@@ -152,7 +152,7 @@ test("entry kinds: only a defect bears the verdict; test gaps and quality items 
     Object.fromEntries(
       KindSchema.literals.map((kind) => [
         kind,
-        new Entry({ ...uncarded, kind }).isAdvisory,
+        new Entry(Struct.assign(uncarded, { kind })).isAdvisory,
       ])
     ),
     { defect: false, quality: true, "test-gap": true }
@@ -324,7 +324,7 @@ test("risk gate: advised entries skip Compliance, render as unverified Advisory 
   const directive = assess(seal, ledger, {}, "normal");
   assert.equal(directive.status, "complete");
 
-  const md = renderReport({ ledger, seal, ...directive });
+  const md = renderReport({ ledger, seal, ...decision(directive) });
   assert.match(md, /<Approved\/Tolerated> — No Anomalies Verified/u);
   assert.match(
     md,
@@ -528,4 +528,9 @@ describe("admission", () => {
       }
     );
   });
+});
+
+const decision = ({ reasons, status }: ReturnType<typeof assess>) => ({
+  reasons,
+  status,
 });

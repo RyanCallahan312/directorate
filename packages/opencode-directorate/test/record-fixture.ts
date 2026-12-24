@@ -15,7 +15,7 @@ export const recordFixture = Effect.gen(function* recordFixture() {
     ...(yield* RecordCreation),
     ...(yield* RecordSettlement),
   };
-});
+}).pipe(Effect.withSpan("Directorate.recordFixture"));
 
 export const withRecordFixture = <A, E, R>(
   use: (store: Effect.Success<typeof recordFixture>) => Effect.Effect<A, E, R>

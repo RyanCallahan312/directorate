@@ -1,8 +1,10 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
+import { fromPartial } from "@total-typescript/shoehorn";
 import type { Cause } from "effect";
 import {
+  Struct,
   Arbitrary,
   Clock,
   Context,
@@ -47,7 +49,7 @@ const Schedule = Schema.Struct({
 
 const hostEvent = (namespace: string, name: string): HostEvent =>
   // SAFETY: the tap consumes only the event identity/type, and the duties only its identity.
-  Object.assign(Object.create(null) as HostEvent, {
+  fromPartial<HostEvent>({
     created: 0,
     data: {},
     id: `schedule-${namespace}-${name}`,
@@ -95,8 +97,7 @@ const run = (schedule: typeof Schedule.Type) =>
 
       const backingOff = yield* Latch.make();
 
-      const observedClock = {
-        ...clock,
+      const observedClock = Struct.assign(clock, {
         sleep: (duration: Duration.Duration) =>
           Effect.gen(function* armBackoff() {
             const sleeper = yield* Effect.forkChild(clock.sleep(duration), {
@@ -109,12 +110,12 @@ const run = (schedule: typeof Schedule.Type) =>
 
             yield* Fiber.join(sleeper);
           }),
-      };
+      });
 
       const services = yield* Layer.buildWithScope(
         Station.layerAt(location).pipe(
           Layer.provideMerge(
-            Mailroom.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto))
+            Mailroom.services.pipe(Layer.provide(SecureRandom.layerWebCrypto))
           )
         ),
         scope
@@ -150,6 +151,8 @@ const run = (schedule: typeof Schedule.Type) =>
         if (event === after) {
           yield* processedAfter.open;
         }
+
+        return yield* Effect.undefined;
       });
 
       const duties = stationDuties(
@@ -224,8 +227,8 @@ const run = (schedule: typeof Schedule.Type) =>
     ])
   );
 
-test("Station schedules preserve process-wide live dedupe across resubscription", () =>
-  runPromise(
+test("Station schedules preserve process-wide live dedupe across resubscription", async () => {
+  await runPromise(
     Effect.gen(function* cases() {
       yield* run({ end: false, foreignCopies: 1, reverse: true });
       yield* check(Arbitrary.schema(Schedule), run, {
@@ -233,4 +236,5 @@ test("Station schedules preserve process-wide live dedupe across resubscription"
         seed: process.env["DIRECTORATE_SCHEDULE_SEED"] ?? 0x5b_19,
       });
     })
-  ));
+  );
+});

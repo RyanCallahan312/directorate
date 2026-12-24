@@ -18,8 +18,8 @@ import { RequestIdSchema } from "../../src/platform/mailroom/reply-channel.ts";
 import { runPromise } from "../logs.ts";
 import { coverage, observe, waitUntilQuiet } from "../machine-routing.ts";
 
-test("routing: Pump claims once, retries a busy offer and settles queued commands on close", () =>
-  runPromise(
+test("routing: Pump claims once, retries a busy offer and settles queued commands on close", async () => {
+  await runPromise(
     Effect.gen(function* pumpRouting() {
       const witness = coverage(pumpMachine);
       const start = yield* Deferred.make<undefined>();
@@ -46,7 +46,9 @@ test("routing: Pump claims once, retries a busy offer and settles queued command
       const machine = pumpMachine.provide({
         actions: {
           cancel: () =>
-            Effect.die(new Error("queued cancellation reached writer")),
+            Effect.sync(() => {
+              throw new Error("queued cancellation reached writer");
+            }),
           settle: ({ ids, outcome }) =>
             Effect.sync(() => {
               for (const id of ids) {
@@ -188,4 +190,5 @@ test("routing: Pump claims once, retries a busy offer and settles queued command
       refusedTrace.assertNoRejections();
       witness.assertComplete();
     }).pipe(Effect.scoped)
-  ));
+  );
+});

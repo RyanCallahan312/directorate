@@ -2,7 +2,7 @@ import { test } from "bun:test";
 // directorate_map through the plugin: the Change Map of a sealed change, without a generating host.
 import assert from "node:assert/strict";
 
-import { Effect, FileSystem, Path } from "effect";
+import { Predicate, Effect, FileSystem, Path } from "effect";
 
 import { diffName } from "../../src/records/artifacts.ts";
 import { runScoped } from "../effect-test.ts";
@@ -39,8 +39,9 @@ test("directorate_map gives the Liaison the overview and an Auditor one cluster'
 
   const report = await call("directorate_report", { seal }).catch(String);
 
+  assert.ok(Predicate.isString(report));
   assert.match(
-    String(report),
+    report,
     /Protocol hold \(Coverage\): 2 of 2 regions unread/u,
     "the map reads nothing for coverage"
   );

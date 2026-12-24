@@ -194,6 +194,9 @@ const make = Effect.gen(function* makeOpenCode() {
     });
 
   const run = Effect.fn("OpenCode.spawn")(function* run(request: ApiCall) {
+    const requestItems =
+      request.body === undefined ? [] : ["--data", request.body];
+
     const child = yield* spawner.spawn(
       ChildProcess.make(
         executable,
@@ -204,7 +207,7 @@ const make = Effect.gen(function* makeOpenCode() {
             "--param",
             `${name}=${value}`,
           ]),
-          ...(request.body === undefined ? [] : ["--data", request.body]),
+          ...requestItems,
         ],
         {
           extendEnv: true,
@@ -456,5 +459,6 @@ export class OpenCode extends Context.Service<
   OpenCode,
   Effect.Success<typeof make>
 >()("directorate-mcp/OpenCode") {
-  static readonly layer = Layer.effect(OpenCode, make);
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }

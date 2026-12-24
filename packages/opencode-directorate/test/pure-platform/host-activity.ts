@@ -10,6 +10,7 @@ import { Location } from "@opencode/schema/location";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
 import { Tool } from "@opencode/schema/tool";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
   Cause,
   DateTime,
@@ -44,6 +45,7 @@ import {
 } from "../../src/platform/platform.ts";
 import { sortedFields } from "../../src/platform/stored.ts";
 import { decodeUtf8 } from "../../src/platform/utf8.ts";
+import { hostResult } from "../host-failure.ts";
 import {
   expectWarnings,
   runPromise,
@@ -81,22 +83,28 @@ const makeHost = Effect.gen(function* makeHost() {
         Effect.suspend(() =>
           failRead
             ? Effect.fail(readFailure)
-            : Effect.sync(() => ({
-                agent: "build",
-                id: SESSION,
-                location: { directory: "/test" },
-                ...(record.outcome && { outcome: record.outcome }),
-                time: {
-                  busy:
-                    record.busy === undefined
-                      ? undefined
-                      : DateTime.makeUnsafe(record.busy),
-                  idle:
-                    record.idle === undefined
-                      ? undefined
-                      : DateTime.makeUnsafe(record.idle),
-                },
-              }))
+            : Effect.sync(() => {
+                const outcomeFields = record.outcome
+                  ? { outcome: record.outcome }
+                  : {};
+
+                return {
+                  agent: "build",
+                  id: SESSION,
+                  location: { directory: "/test" },
+                  ...outcomeFields,
+                  time: {
+                    busy:
+                      record.busy === undefined
+                        ? undefined
+                        : DateTime.makeUnsafe(record.busy),
+                    idle:
+                      record.idle === undefined
+                        ? undefined
+                        : DateTime.makeUnsafe(record.idle),
+                  },
+                };
+              })
         ),
       // Returns at once unless the session is executing in this process.
       wait: () =>
@@ -115,7 +123,7 @@ const makeHost = Effect.gen(function* makeHost() {
   };
 
   // SAFETY: `readHostSessionActivity` touches only the session domain above.
-  const host = Object.assign(Object.create(null) as Plugin.Context, ctx);
+  const host: Plugin.Context = fromPartial<Plugin.Context>(ctx);
 
   return {
     failReads: () => {
@@ -135,7 +143,9 @@ const makeHost = Effect.gen(function* makeHost() {
     },
     host,
     /** The session's record as the host shows it now. */
-    read: host.session.get({ sessionID: SESSION }),
+    read: hostResult(host.session.get.bind(host.session), {
+      sessionID: SESSION,
+    }),
     readFailure,
     /** Lets every wait return, and later ones block again. */
     release: Effect.gen(function* releaseWaits() {
@@ -157,8 +167,8 @@ const makeHost = Effect.gen(function* makeHost() {
 
 type FakeHost = Effect.Success<typeof makeHost>;
 
-const run = <A, E>(body: (fake: FakeHost) => Effect.Effect<A, E>) =>
-  runPromise(
+const run = async <A, E>(body: (fake: FakeHost) => Effect.Effect<A, E>) =>
+  await runPromise(
     makeHost.pipe(Effect.flatMap(body), Effect.provide(TestClock.layer()))
   );
 
@@ -178,8 +188,8 @@ const observe = Effect.fnUntraced(function* observing(fake: FakeHost) {
 
 const T = 1_000_000;
 
-test("a start within the millisecond of two ends is executing, not idle", () =>
-  run((fake) =>
+test("a start within the millisecond of two ends is executing, not idle", async () => {
+  await run((fake) =>
     Effect.gen(function* sameMillisecond() {
       fake.start(T);
       fake.finish(T, "succeeded");
@@ -200,10 +210,11 @@ test("a start within the millisecond of two ends is executing, not idle", () =>
       assert.ok(isHostSessionRunning(act));
       assert.ok(Option.isNone(hostSessionIdleAt(act)));
     })
-  ));
+  );
+});
 
-test("a settled session is idle at its last end", () =>
-  run((fake) =>
+test("a settled session is idle at its last end", async () => {
+  await run((fake) =>
     Effect.gen(function* settled() {
       fake.start(T);
       fake.finish(T, "succeeded");
@@ -219,10 +230,11 @@ test("a settled session is idle at its last end", () =>
       );
       assert.equal(act.session.outcome, "failed");
     })
-  ));
+  );
+});
 
-test("a session that settles during the wait is idle at its new end", () =>
-  run((fake) =>
+test("a session that settles during the wait is idle at its new end", async () => {
+  await run((fake) =>
     Effect.gen(function* settlesDuringWait() {
       fake.start(T);
       fake.finish(T, "succeeded");
@@ -254,10 +266,11 @@ test("a session that settles during the wait is idle at its new end", () =>
       );
       assert.equal(act.session.outcome, "failed");
     })
-  ));
+  );
+});
 
-test("a record read before a later turn ended answers with that turn's end", () =>
-  run((fake) =>
+test("a record read before a later turn ended answers with that turn's end", async () => {
+  await run((fake) =>
     Effect.gen(function* staleRead() {
       fake.start(T);
       fake.finish(T, "succeeded");
@@ -278,10 +291,11 @@ test("a record read before a later turn ended answers with that turn's end", () 
       );
       assert.equal(act.session.outcome, "failed");
     })
-  ));
+  );
+});
 
-test("a start a restart left with no end is orphaned", () =>
-  run((fake) =>
+test("a start a restart left with no end is orphaned", async () => {
+  await run((fake) =>
     Effect.gen(function* orphaned() {
       fake.start(T);
       fake.finish(T, "succeeded");
@@ -292,10 +306,11 @@ test("a start a restart left with no end is orphaned", () =>
 
       assert.ok(isHostSessionOrphaned(act));
     })
-  ));
+  );
+});
 
-test("a start in the millisecond of its only end, left by a restart, reads as settled", () =>
-  run((fake) =>
+test("a start in the millisecond of its only end, left by a restart, reads as settled", async () => {
+  await run((fake) =>
     Effect.gen(function* orphanedSameMillisecond() {
       fake.start(T);
       fake.finish(T, "succeeded");
@@ -307,10 +322,11 @@ test("a start in the millisecond of its only end, left by a restart, reads as se
       // Equal times on both reads: the host's record cannot tell this from a turn that ended, so it reads as idle.
       assert.ok(isHostSessionIdle(act));
     })
-  ));
+  );
+});
 
-test("a session executing with its start after its last end is running", () =>
-  run((fake) =>
+test("a session executing with its start after its last end is running", async () => {
+  await run((fake) =>
     Effect.gen(function* running() {
       fake.start(T);
       fake.finish(T, "succeeded");
@@ -320,10 +336,11 @@ test("a session executing with its start after its last end is running", () =>
 
       assert.ok(isHostSessionRunning(act));
     })
-  ));
+  );
+});
 
-test("a typed wait failure returns the original record without trying to reread", () =>
-  run((fake) =>
+test("a typed wait failure returns the original record without trying to reread", async () => {
+  await run((fake) =>
     Effect.gen(function* waitFailed() {
       const prior = yield* fake.read;
 
@@ -335,10 +352,11 @@ test("a typed wait failure returns the original record without trying to reread"
       assert.ok(isHostSessionRunning(observed));
       assert.equal(observed.session, prior);
     })
-  ));
+  );
+});
 
-test("a successful quiet probe does not recover failure of the fresh record read", () =>
-  run((fake) =>
+test("a successful quiet probe does not recover failure of the fresh record read", async () => {
+  await run((fake) =>
     Effect.gen(function* readFailed() {
       const prior = yield* fake.read;
 
@@ -350,7 +368,8 @@ test("a successful quiet probe does not recover failure of the fresh record read
 
       assert.equal(error.cause, fake.readFailure);
     })
-  ));
+  );
+});
 
 const messageTime = (at: number) => ({ created: DateTime.makeUnsafe(at) });
 
@@ -405,7 +424,9 @@ test("hook supervision warns on failures, but a mixed cause keeps just the inter
   expectWarnings(/\[directorate\] boundary: .*visible/u);
 
   await runPromise(
-    Effect.die("visible").pipe(warnUnlessInterrupted("boundary"))
+    Effect.sync(() => {
+      throw new Error("visible");
+    }).pipe(warnUnlessInterrupted("boundary"))
   );
 
   const interrupted = Cause.interrupt(42);
@@ -482,7 +503,9 @@ test("only ESRCH from the local PID probe proves the process is gone", async () 
     }
   );
 
-  onTestFinished(() => kill.mockRestore());
+  onTestFinished(() => {
+    kill.mockRestore();
+  });
 
   const assertProbe = async (reason: string | undefined, alive: boolean) => {
     code = reason;
@@ -498,13 +521,13 @@ test("only ESRCH from the local PID probe proves the process is gone", async () 
 
 type Editor = Parameters<Parameters<Plugin.Context["tool"]["transform"]>[0]>[0];
 
-test("the tool catalog publishes default harness and lockdown policies and replaces a declaration by name", () =>
-  runPromise(
+test("the tool catalog publishes default harness and lockdown policies and replaces a declaration by name", async () => {
+  await runPromise(
     Effect.gen(function* catalogPolicy() {
       const catalog = yield* ToolCatalog;
 
       // SAFETY: no editor transform or tool invocation runs in this test.
-      const host = Object.create(null) as Plugin.Context;
+      const host = fromPartial<Plugin.Context>({});
 
       const bound = yield* bindHostAdapter<never>().pipe(
         Effect.provideService(Host, host)
@@ -534,17 +557,18 @@ test("the tool catalog publishes default harness and lockdown policies and repla
       assert.equal(yield* catalog.keeps(Liaison.id, spec.name), true);
       assert.equal(yield* catalog.keeps("build", spec.name), false);
     }).pipe(Effect.provide(ToolCatalog.layer))
-  ));
+  );
+});
 
-test("tool admission, permission and execution preserve an existing host tool error", () =>
-  runPromise(
+test("tool admission, permission and execution preserve an existing host tool error", async () => {
+  await runPromise(
     Effect.gen(function* failingTool() {
       const calls: unknown[] = [];
       const original = new Tool.Error({ message: "already a host error" });
       const tools: Tool.Info[] = [];
 
       // SAFETY: this adapter only accesses the permission domain.
-      const host = Object.assign(Object.create(null) as Plugin.Context, {
+      const host = fromPartial<Plugin.Context>({
         permission: {
           assert: ({
             action,
@@ -590,19 +614,19 @@ test("tool admission, permission and execution preserve an existing host tool er
         return yield* original;
       };
 
-      const edit = yield* bound.tools((tool) =>
+      const edit = yield* bound.tools((tool) => {
         tool({
           description: "test tool",
           execute,
           files: ({ files }) => files,
           input,
           name: "exact_tool",
-        })
-      );
+        });
+      });
 
       // SAFETY: the transform only calls add.
       edit(
-        Object.assign(Object.create(null) as Editor, {
+        fromPartial<Editor>({
           add: (info: Tool.Info) => tools.push(info),
         })
       );
@@ -620,4 +644,5 @@ test("tool admission, permission and execution preserve an existing host tool er
         ["body", "exact_tool"],
       ]);
     }).pipe(Effect.provide(ToolCatalog.layer))
-  ));
+  );
+});

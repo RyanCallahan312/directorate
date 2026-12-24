@@ -9,12 +9,17 @@ import { FileEntry, FileStatusSchema, Region } from "#seal/region.ts";
 
 const REGION_MAX_PATCH_LINES = 400;
 
-export const shown = (p: string) =>
-  [...p].some(
-    (char) => char <= " " || char === "\u007F" || char === '"' || char === "\\"
-  )
-    ? JSON.stringify(p)
-    : p;
+const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
+
+export const shown = (path: string) => {
+  for (const char of path) {
+    if (char <= " " || char === "\u007F" || char === '"' || char === "\\") {
+      return quotePath(path);
+    }
+  }
+
+  return path;
+};
 
 export const hunkHeader = (line: string) => {
   const groups = /^@@ -(?<old>\d+)(?:,\d+)? \+(?<new>\d+)(?:,\d+)? @@/u.exec(
@@ -104,7 +109,10 @@ class ParsedFile extends Schema.Class<
   }
 
   get isReviewable() {
-    return !isBinary(this.status) && !this.excluded;
+    return (
+      !isBinary(this.status) &&
+      !(this.excluded !== undefined && this.excluded !== "")
+    );
   }
 }
 
@@ -150,7 +158,9 @@ class OriginalPatchStats extends Schema.Class<
   withheldReason(piece: Piece) {
     return (
       exclusionReason(piece.path) ??
-      (piece.oldPath ? exclusionReason(piece.oldPath) : undefined) ??
+      (piece.oldPath !== undefined && piece.oldPath !== ""
+        ? exclusionReason(piece.oldPath)
+        : undefined) ??
       (this.binary ? "binary" : undefined)
     );
   }
@@ -227,7 +237,7 @@ const appendKeptPatch = (out: string[], kept: readonly string[]) => {
 };
 
 const keptPatchLines = (piece: Piece, withheld: string | undefined) =>
-  withheld
+  withheld !== undefined && withheld !== ""
     ? [
         `diff --git ${shown(`a/${piece.oldPath ?? piece.path}`)} ${shown(`b/${piece.path}`)}`,
         `# directorate: content withheld (${withheld})`,

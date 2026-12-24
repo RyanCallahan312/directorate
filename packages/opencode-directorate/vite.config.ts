@@ -126,9 +126,12 @@ const isSliceEntry = (rel: string) => {
   );
 };
 
-const classifyForbiddenModule = (id: string, srcRoot: string) => {
+const classifyForbiddenModule = (
+  id: string,
+  srcRoot: string
+): string | undefined => {
   if (id === "" || id.startsWith("\0")) {
-    return;
+    return undefined;
   }
 
   const clean = normalizeId(id);
@@ -166,6 +169,8 @@ const classifyForbiddenModule = (id: string, srcRoot: string) => {
   ) {
     return `server runtime module "src/${relativeToSrc}"`;
   }
+
+  return undefined;
 };
 
 export const findForbiddenInlinedModules = (
@@ -304,8 +309,13 @@ export default defineConfig(({ mode }) => {
           // OpenCode 2.4.2 requests a single GUI bundle using the Rollup option.
           const output = config.build?.rolldownOptions?.output;
 
-          if (output && !Array.isArray(output) && output.inlineDynamicImports) {
-            delete output.inlineDynamicImports;
+          if (
+            output &&
+            !Array.isArray(output) &&
+            Object.getOwnPropertyDescriptor(output, "inlineDynamicImports")
+              ?.value === true
+          ) {
+            Reflect.deleteProperty(output, "inlineDynamicImports");
             output.codeSplitting = false;
           }
         },

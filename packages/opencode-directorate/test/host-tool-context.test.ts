@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 
 import { SessionMessage } from "@opencode/schema/session-message";
+import { fromPartial } from "@total-typescript/shoehorn";
 import { ConfigProvider, Effect, Fiber, Schema, Stream } from "effect";
 
 import directorate from "../src/index.ts";
@@ -38,7 +39,7 @@ const makeFake = (
     directory,
     now: () => 0,
     pluginID,
-    release: (held) => held,
+    release: async (held) => await held,
     releaseEffect: (held) => held.pipe(Effect.as("released" as const)),
     run: Effect.runPromise,
     session: (name) => `ses_${name}`,
@@ -46,9 +47,13 @@ const makeFake = (
   });
 
 test("the published host witness and both host doubles track the installed OpenCode plugin version", async () => {
-  const installed = await Bun.file(
-    new URL("../../package.json", import.meta.resolve("@opencode/plugin"))
-  ).json();
+  const installed = Schema.decodeSync(
+    Schema.fromJsonString(Schema.Struct({ version: Schema.String }))
+  )(
+    await Bun.file(
+      new URL("../../package.json", import.meta.resolve("@opencode/plugin"))
+    ).text()
+  );
 
   assert.strictEqual(trace.host.package, "@opencode/core");
   assert.strictEqual(trace.host.version, releasePin.opencode);
@@ -67,10 +72,7 @@ test("Directorate activates and registers commands, tools, and entry hooks under
   );
 
   // SAFETY: the fake supplies every capability Directorate uses at activation.
-  const host = Object.assign(
-    Object.create(null) as Parameters<typeof directorate.effect>[0],
-    context
-  );
+  const host = fromPartial<Parameters<typeof directorate.effect>[0]>(context);
 
   const config = ConfigProvider.layer(
     ConfigProvider.fromEnvRecord(
@@ -100,10 +102,14 @@ test("Directorate activates and registers commands, tools, and entry hooks under
 test("the black-box host registers the probes by name and dispatches the tool with the published executor context", async () => {
   const fake = makeFake();
   await Effect.runPromise(
-    fake.context.command.transform((editor) => editor.add(commandWitness))
+    fake.context.command.transform((editor) => {
+      editor.add(commandWitness);
+    })
   );
   await Effect.runPromise(
-    fake.context.tool.transform((editor) => editor.add(toolWitness))
+    fake.context.tool.transform((editor) => {
+      editor.add(toolWitness);
+    })
   );
 
   assert.deepStrictEqual(
@@ -129,19 +135,25 @@ test("session and permission hook mutations reach the next handler, and disposal
   const seen: string[] = [];
 
   const registrations = await Effect.runPromise(
-    Effect.forEach(["first", "second"], (label) =>
-      Effect.all([
-        fake.context.session.hook("context", (event) => {
-          assert.ok("system" in event);
+    Effect.forEach(
+      ["first", "second"],
+      (label) =>
+        Effect.all(
+          [
+            fake.context.session.hook("context", (event) => {
+              assert.ok("system" in event);
 
-          return recordSessionContext(label, seen)(event);
-        }),
-        fake.context.permission.hook("evaluate", (event) => {
-          assert.ok("resources" in event);
+              return recordSessionContext(label, seen)(event);
+            }),
+            fake.context.permission.hook("evaluate", (event) => {
+              assert.ok("resources" in event);
 
-          return recordPermission(label, seen)(event);
-        }),
-      ])
+              return recordPermission(label, seen)(event);
+            }),
+          ],
+          { concurrency: 1 }
+        ),
+      { concurrency: 1 }
     )
   );
 
@@ -168,6 +180,7 @@ test("session and permission hook mutations reach the next handler, and disposal
 
   await Effect.runPromise(
     Effect.forEach(registrations.flat(), ({ dispose }) => dispose, {
+      concurrency: 1,
       discard: true,
     })
   );
@@ -253,13 +266,13 @@ test("inbox retries retain the original pending item and subscribers receive onl
       const items = yield* Fiber.join(received);
       const pending = yield* fake.context.session.context({ sessionID });
 
-      yield* Effect.promise(
-        () => present(fake.promoteNext(sessionID, false)).delivery
-      );
+      yield* Effect.promise(async () => {
+        await present(fake.promoteNext(sessionID, false)).delivery;
+      });
       const firstPromotion = yield* fake.context.session.context({ sessionID });
-      yield* Effect.promise(
-        () => present(fake.promoteNext(sessionID, false)).delivery
-      );
+      yield* Effect.promise(async () => {
+        await present(fake.promoteNext(sessionID, false)).delivery;
+      });
 
       const history = yield* fake.context.session.context({ sessionID });
 

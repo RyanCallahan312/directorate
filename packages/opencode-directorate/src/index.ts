@@ -1,5 +1,4 @@
 import { Plugin } from "@opencode/plugin/effect";
-import type { Context } from "effect";
 import { Effect, Layer } from "effect";
 
 import { registerAccess, registerBundled } from "#agents/agents.ts";
@@ -84,9 +83,11 @@ const registerHost = function* registerHost(host: Plugin.Context) {
   yield* registerAccess();
 };
 
-const register = Effect.fn("Directorate.register")(function* register(
-  services: Context.Context<Services>
-) {
+const register = Effect.fn("Directorate.register")(function* register() {
+  const provide = yield* Effect.context<Services>().pipe(
+    Effect.map((services) => Effect.provideContext(services))
+  );
+
   const host = yield* Host;
   const lease = yield* ServerLease;
   const station = yield* Station;
@@ -100,14 +101,9 @@ const register = Effect.fn("Directorate.register")(function* register(
       stationDuties(
         acquire,
         lost,
-        migrateRecords().pipe(
-          Effect.provideContext(services),
-          Effect.andThen(gcAtBoot(store))
-        ),
+        migrateRecords().pipe(provide, Effect.andThen(gcAtBoot(store))),
         subscribeStationEvents(host),
-        onSessionEvent((event) =>
-          applySessionEvent(event).pipe(Effect.provideContext(services))
-        ),
+        onSessionEvent((event) => applySessionEvent(event).pipe(provide)),
         holder
       )
     )
@@ -128,7 +124,7 @@ type Services =
   | SessionMarkers;
 
 const productionLayer = (ctx: Plugin.Context) =>
-  Station.layer.pipe(
+  Station.live.pipe(
     Layer.provideMerge(reviewLayer),
     Layer.provideMerge(ServerLease.layer),
     Layer.provideMerge(PrepSessions.layer),
@@ -138,15 +134,14 @@ const productionLayer = (ctx: Plugin.Context) =>
     Layer.provideMerge(platformLayer)
   ) satisfies Layer.Layer<
     Services | Station | ServerLease | RecordDiscovery,
-    unknown,
-    never
+    unknown
   >;
 
 export default Plugin.define({
   effect: (ctx) =>
     Layer.build(productionLayer(ctx)).pipe(
       Effect.flatMap((services) =>
-        register(services).pipe(Effect.provideContext(services))
+        register().pipe(Effect.provideContext(services))
       ),
       Effect.orDie
     ),

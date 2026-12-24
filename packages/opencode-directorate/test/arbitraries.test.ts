@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Arbitrary, Effect, Option, Schema } from "effect";
+import { Cause, Struct, Arbitrary, Effect, Option, Schema } from "effect";
 
 import { ModelRef, PanelSeat, SeatSpecSchema } from "../src/dispatch/seat.ts";
 import {
@@ -80,7 +80,9 @@ const samples = <A>(
 
       for (const [index, value] of values.entries()) {
         assert.doesNotThrow(
-          () => observe(value),
+          () => {
+            observe(value);
+          },
           `${name}, seed=${rootSeed}, accepted sample ${index + 1}/${count}`
         );
       }
@@ -91,19 +93,22 @@ const samples = <A>(
   );
 };
 
-const sampled = <A>(
+const sampled = async <A>(
   name: string,
   arbitrary: Arbitrary.Arbitrary<A>,
   observe: (value: A) => void
 ) =>
-  Effect.runPromise(
+  await Effect.runPromise(
     check(
       arbitrary,
       (value) =>
-        Effect.try(() => {
-          observe(value);
+        Effect.try({
+          catch: (cause) => new Cause.UnknownError(cause),
+          try: () => {
+            observe(value);
 
-          return true;
+            return true;
+          },
         }),
       { runs: correlatedRuns, seed: `${seed}:${name}`, size }
     )
@@ -125,13 +130,13 @@ const codecRoundTrip = <T, I>(
 
 test("each stored root generates 1,000 re-decodable canonical wire values", async () => {
   await Promise.all(
-    Object.entries(wireRoots).map(([name, { arbitrary, schema }]) => {
+    Object.entries(wireRoots).map(async ([name, { arbitrary, schema }]) => {
       const validate = codecRoundTrip(
         Schema.make<Schema.Codec<unknown, unknown>>(schema.ast),
         name === "settings" ? { onExcessProperty: "error" } : undefined
       );
 
-      return Effect.runPromise(samples(name, storedRuns, arbitrary, validate));
+      await Effect.runPromise(samples(name, storedRuns, arbitrary, validate));
     })
   );
 });
@@ -167,7 +172,7 @@ test("machine and registered logic schemas decode generated values", async () =>
               }
             });
           },
-          { discard: true }
+          { concurrency: 1, discard: true }
         )
       );
 
@@ -217,17 +222,18 @@ test("the risk-budget gate merges only same-root live entries, and drops or advi
   }).pipe(
     Arbitrary.map(
       ({ base, carded, line, risk, status }) =>
-        new Entry({
-          ...base,
-          anchor: Anchor.make({
-            endLine: line,
-            line,
-            path: "src/a.ts",
-            side: "new",
-          }),
-          risk: carded ? risk : undefined,
-          status,
-        })
+        new Entry(
+          Struct.assign(base, {
+            anchor: Anchor.make({
+              endLine: line,
+              line,
+              path: "src/a.ts",
+              side: "new",
+            }),
+            risk: carded ? risk : undefined,
+            status,
+          })
+        )
     )
   );
 
@@ -249,7 +255,9 @@ test("the risk-budget gate merges only same-root live entries, and drops or advi
     );
 
     // A candidate reaches the gate as a fresh open entry.
-    const candidate = new Entry({ ...filed, status: "open", verdicts: [] });
+    const candidate = new Entry(
+      Struct.assign(filed, { status: "open", verdicts: [] } as const)
+    );
 
     const decision = riskGate(mode, others, candidate);
 
@@ -259,20 +267,22 @@ test("the risk-budget gate merges only same-root live entries, and drops or advi
     routes.add(
       GateDecisionSchema.match(decision, {
         Advise: () => {
-          assert.ok(card?.isAdvisory);
+          assert.ok(card?.isAdvisory === true);
           assert.ok(!admitted.unresolvedEntries().includes(candidate));
 
           return "advise";
         },
         Drop: () => {
-          assert.ok(card?.isAdvisory);
+          assert.ok(card?.isAdvisory === true);
           assert.equal(admitted, others);
 
           return "drop";
         },
         Merge: ({ of }) => {
           const twin = others.entryById(of);
-          assert.ok(twin && card?.rootCauseKey);
+          assert.ok(
+            twin && card?.rootCauseKey !== undefined && card.rootCauseKey !== ""
+          );
           assert.equal(twin.risk?.rootCauseKey, card.rootCauseKey);
           assert.equal(twin.anchor.path, candidate.anchor.path);
           assert.equal(twin.anchor.line, candidate.anchor.line);
@@ -282,7 +292,7 @@ test("the risk-budget gate merges only same-root live entries, and drops or advi
           return "merge";
         },
         Verify: () => {
-          assert.ok(!card?.isAdvisory);
+          assert.ok(!(card?.isAdvisory === true));
           assert.equal(admitted.entries.at(-1), candidate);
 
           return card ? "verify" : "verify without a card";
@@ -319,7 +329,7 @@ test("reachable Review inputs and populated Binding START use correlated produce
     bindingStart,
     ({ event, input }) => {
       assert.equal(event.actor.session, input.session);
-      assert.ok(event.request.panel_models?.length);
+      assert.ok((event.request.panel_models?.length ?? 0) > 0);
       decodeStart(event);
     }
   );
@@ -329,7 +339,7 @@ test("reachable Review inputs and populated Binding START use correlated produce
     reviewStart,
     ({ capture, held }) => {
       assert.equal(held.id, held.seal.id);
-      assert.ok(held.version);
+      assert.notEqual(held.version, undefined);
       assert.equal(capture.seal, undefined);
       assert.equal(capture.version, undefined);
       decodeReview(capture);
@@ -482,7 +492,11 @@ test("real wire decoders reject malformed models, settings and reversed windows"
     reviewStart,
     ({ held }) => {
       const valid = decodeJson(encodeSeal(held.seal));
-      const created = Date.parse(String(valid["createdAt"]));
+
+      const created = Date.parse(
+        Schema.decodeUnknownSync(Schema.String)(valid["createdAt"])
+      );
+
       const deadline = new Date(created - 1).toISOString();
 
       assert.ok(

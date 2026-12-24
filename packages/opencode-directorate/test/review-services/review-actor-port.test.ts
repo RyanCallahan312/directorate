@@ -3,7 +3,9 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import type { Plugin } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
+  Struct,
   Cause,
   ConfigProvider,
   Context,
@@ -46,13 +48,15 @@ const reviewOver = (host: Plugin.Context, stateDir: string) =>
     )
   );
 
-const callerContext = Context.Service<string>("test/review-authority/caller");
+class CallerContext extends Context.Service<CallerContext, string>()(
+  "test/review-authority/caller"
+) {}
 
 const authorityLayer = () => {
   const root = makeTestDir("directorate-review-authority-");
 
   // SAFETY: these Review operations require only the host's location.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     location: { directory: root },
   });
 
@@ -77,7 +81,10 @@ test("quiescence applies the pending journal before the caller body and releases
         id,
       });
 
-      const pending = Seal.make({ ...seal, description: "from the journal" });
+      const pending = Seal.make(
+        Struct.assign(seal, { description: "from the journal" } as const)
+      );
+
       const journal = paths.join(records.root, id, "commit.json");
       const canonical = paths.join(records.root, id, "seal.json");
 
@@ -108,7 +115,7 @@ test("quiescence applies the pending journal before the caller body and releases
           Effect.gen(function* callerBody() {
             yield* Effect.addFinalizer(() => Deferred.succeed(finalized, true));
 
-            const caller = yield* callerContext;
+            const caller = yield* CallerContext;
 
             const saved = yield* Schema.decodeEffect(SealJson)(
               yield* files.readFileString(canonical)
@@ -123,7 +130,7 @@ test("quiescence applies the pending journal before the caller body and releases
             return yield* Effect.never;
           })
         )
-        .pipe(Effect.provideService(callerContext, "caller"), Effect.forkChild);
+        .pipe(Effect.provideService(CallerContext, "caller"), Effect.forkChild);
 
       const first = yield* Deferred.await(observed);
 
@@ -207,7 +214,7 @@ test("a pre-tripped capture latch answers its caller without publishing a seal",
   const root = makeTestDir("directorate-capture-latch-");
 
   // SAFETY: the capture attempt uses no host operations.
-  const host = Object.assign(Object.create(null) as Plugin.Context, {
+  const host = fromPartial<Plugin.Context>({
     location: { directory: root },
   });
 

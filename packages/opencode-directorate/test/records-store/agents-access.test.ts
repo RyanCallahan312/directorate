@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
-import { Cause, Effect, Exit, FileSystem, Path } from "effect";
+import { fromPartial } from "@total-typescript/shoehorn";
+import { Schema, Cause, Effect, Exit, FileSystem, Path } from "effect";
 
 import {
   AgentIdSchema,
@@ -78,7 +79,7 @@ const fails = async (text: string) => {
   const [error] = exit.cause.reasons;
 
   assert.ok(
-    error && "error" in error && error.error instanceof BundledFileInvalid
+    error && "error" in error && Schema.is(BundledFileInvalid)(error.error)
   );
 
   return error.error.message;
@@ -106,8 +107,8 @@ test("parseMarkdown: a bundled file without or with broken frontmatter fails nam
   });
 });
 
-test("an invalid bundled skill prevents installation of both editor transforms", () =>
-  runPromise(
+test("an invalid bundled skill prevents installation of both editor transforms", async () => {
+  await runPromise(
     Effect.gen(function* invalidBundle() {
       const real = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;
@@ -126,7 +127,7 @@ test("an invalid bundled skill prevents installation of both editor transforms",
       });
 
       // SAFETY: registration uses only these host transform registrations.
-      const host = Object.assign(Object.create(null) as Plugin.Context, {
+      const host = fromPartial<Plugin.Context>({
         agent: {
           transform: () =>
             Effect.sync(() => {
@@ -166,4 +167,5 @@ test("an invalid bundled skill prevents installation of both editor transforms",
       Effect.scoped,
       Effect.provide([NodeFileSystem.layer, NodePath.layer])
     )
-  ));
+  );
+});

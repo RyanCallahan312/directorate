@@ -2,7 +2,7 @@ import { describe, test } from "bun:test";
 // Stage 0: formalizing the intent brief from what was stated and gathered, and the Adaptive Confidence Gate's rules.
 import assert from "node:assert/strict";
 
-import { Effect, Fiber, Layer, Schema } from "effect";
+import { Struct, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { GitCommands, GitFailed } from "../src/platform/git/command.ts";
@@ -103,7 +103,7 @@ test("[case:intent-gate-sha] a named commit outside the sealed range pauses the 
     gate?.conflicts[0]?.detail ?? "",
     /38f6517.*sealed head \(1234567890ab\).*2 commits/u
   );
-  assert.ok(gate?.awaiting);
+  assert.ok(gate?.awaiting === true);
 
   assert.equal(
     gateFor(
@@ -558,8 +558,8 @@ const naming = (sha: string): Stage0Request => ({
   stated: { request: `Re-check the fix in ${sha}.` },
 });
 
-const stageWith = (layer: Layer.Layer<GitCommands>, sha: string) =>
-  Effect.runPromise(
+const stageWith = async (layer: Layer.Layer<GitCommands>, sha: string) =>
+  await Effect.runPromise(
     intentStage(sealed, naming(sha)).pipe(
       Effect.map((s) => ({ brief: s.brief, intentGate: s.intentGate })),
       Effect.provide(layer)
@@ -773,7 +773,7 @@ describe("the seal result's next steps", () => {
 
     const seal = bareSeal({
       files: whole.files.map((f) =>
-        FileEntry.make({ ...f, status: "unchanged" })
+        FileEntry.make(Struct.assign(f, { status: "unchanged" } as const))
       ),
       regions: whole.regions,
       target: Target.make({ kind: "paths" }),

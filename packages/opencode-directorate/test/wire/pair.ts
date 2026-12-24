@@ -24,6 +24,7 @@ import {
   RecordCreation,
   Records,
   RecordSettlement,
+  recordServices,
   ReportReader,
   SealJson,
 } from "./bindings.ts";
@@ -66,8 +67,8 @@ const bytesAt = Effect.fnUntraced(function* bytesAt(directory: string) {
   };
 });
 
-export const reopenPair = (change: PairChange) =>
-  Effect.runPromise(
+export const reopenPair = async (change: PairChange) =>
+  await Effect.runPromise(
     Effect.gen(function* observePair() {
       const records = yield* Records;
       yield* migrateRecords();
@@ -86,12 +87,12 @@ export const reopenPair = (change: PairChange) =>
     }).pipe(Effect.provide(atState(change.root)))
   );
 
-export const writePair = (change: PairChange) => {
+export const writePair = async (change: PairChange) => {
   const injected = `wire stop ${change.stop}`;
   const unexpected: string[] = [];
   let hit = 0;
 
-  return Effect.runPromise(
+  return await Effect.runPromise(
     Effect.gen(function* commitWithFault() {
       const { create } = yield* RecordCreation;
       const { commit } = yield* RecordCommit;
@@ -143,7 +144,7 @@ export const writePair = (change: PairChange) => {
       });
 
       const stopped = yield* RecordCommit.pipe(
-        Effect.provide(Layer.fresh(Records.layer)),
+        Effect.provide(Layer.fresh(recordServices)),
         Effect.provideService(FileSystem.FileSystem, files)
       );
 
@@ -189,8 +190,8 @@ export const writePair = (change: PairChange) => {
   );
 };
 
-export const readPair = (change: PairChange) =>
-  Effect.runPromise(
+export const readPair = async (change: PairChange) =>
+  await Effect.runPromise(
     Effect.gen(function* readAndRepair() {
       const records = yield* Records;
       const { join } = yield* Path.Path;

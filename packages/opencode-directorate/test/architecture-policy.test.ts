@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import path from "node:path";
 
 import { Schema } from "effect";
-import type { Node } from "typescript/ast";
+import type { Node } from "tsrs/ast";
 import {
   isCallExpression,
   isFunctionLikeDeclaration,
   isIdentifier,
   isPropertyAccessExpression,
   isVariableDeclaration,
-} from "typescript/ast/is";
-import type { Project } from "typescript/async";
+} from "tsrs/ast/is";
+import type { Project } from "tsrs/async";
 
 import { locationOf, semanticFiles } from "./arbitraries/project-sources.ts";
 import { withFixtures } from "./arbitraries/source-fixtures.ts";
@@ -86,33 +86,49 @@ const lifetimeViolations = async (project: Project) => {
   const symbols = await checker.getSymbolAtLocation(references);
 
   const violations = await Promise.all(
-    references.map(async (node, index) => {
-      const symbol = symbols[index];
+    references.map(
+      async (
+        node,
+        index
+      ): Promise<
+        | {
+            readonly column: number;
+            readonly file: string;
+            readonly line: number;
+            readonly api: "forkDetach" | "sleep";
+            readonly reference: string;
+          }
+        | undefined
+      > => {
+        const symbol = symbols[index];
 
-      if (symbol === undefined) {
-        return;
+        if (symbol === undefined) {
+          return undefined;
+        }
+
+        const api = await unalias(checker, symbol);
+        const { name } = api;
+
+        if (
+          (name !== "sleep" && name !== "forkDetach") ||
+          !isEffectApi(api, "Effect", [name])
+        ) {
+          return undefined;
+        }
+
+        const location = locationOf(sourceRoot, node);
+
+        if (
+          name !== "forkDetach" ||
+          location.file !== "platform/mailroom.ts" ||
+          !inMailroomClose(node)
+        ) {
+          return { ...location, api: name, reference: node.getText() } as const;
+        }
+
+        return undefined;
       }
-
-      const api = await unalias(checker, symbol);
-      const { name } = api;
-
-      if (
-        (name !== "sleep" && name !== "forkDetach") ||
-        !isEffectApi(api, "Effect", [name])
-      ) {
-        return;
-      }
-
-      const location = locationOf(sourceRoot, node);
-
-      if (
-        name !== "forkDetach" ||
-        location.file !== "platform/mailroom.ts" ||
-        !inMailroomClose(node)
-      ) {
-        return { ...location, api: name, reference: node.getText() } as const;
-      }
-    })
+    )
   );
 
   return violations.filter((violation) => violation !== undefined);
@@ -185,11 +201,11 @@ test("lifetime policy resolves real Effect references in source and allows the M
 });
 
 test("slice entry re-exports have production consumers", async () => {
-  const manifest = await Bun.file(
-    path.join(packageRoot, "package.json")
-  ).json();
+  const manifest = Schema.decodeSync(
+    Schema.fromJsonString(Schema.Struct({ exports: Schema.Json }))
+  )(await Bun.file(path.join(packageRoot, "package.json")).text());
 
-  const exports = Schema.decodeUnknownSync(Schema.Json)(manifest.exports);
+  const { exports } = manifest;
 
   await withTypeScriptProject(packageRoot, async (project) => {
     assert.deepEqual(
@@ -240,7 +256,10 @@ test("documented port owners and providers match the compiler policy", async () 
     .split("\n### Ports point up\n")[1]
     ?.split("\n## ")[0];
 
-  assert.ok(policy, "Missing port map in ARCHITECTURE.md");
+  assert.ok(
+    policy !== undefined && policy !== "",
+    "Missing port map in ARCHITECTURE.md"
+  );
 
   const documented = policy
     .matchAll(
@@ -264,7 +283,9 @@ test("consumer-owned ports have conforming providers and retain their scope, bra
     const calls = await resolvedCalls(project, sourceRoot);
 
     const resolvedPorts = await Promise.all(
-      upwardPorts.map((port) => resolvePort(project, sourceRoot, port))
+      upwardPorts.map(
+        async (port) => await resolvePort(project, sourceRoot, port)
+      )
     );
 
     const ports = resolvedPorts.map(({ name, contract }) => ({
@@ -275,7 +296,9 @@ test("consumer-owned ports have conforming providers and retain their scope, bra
     const brands = await portBrandViolations(project, sourceRoot, ports);
 
     const boundaries = await Promise.all(
-      ports.map(({ name, type }) => readonlyViolations(project, type, name))
+      ports.map(
+        async ({ name, type }) => await readonlyViolations(project, type, name)
+      )
     );
 
     assert.deepEqual(
@@ -352,8 +375,9 @@ test("persisted codecs and machine contexts preserve branded readonly data", asy
     const brands = await dataBrandViolations(project, sourceRoot, surfaces);
 
     const boundaries = await Promise.all(
-      surfaces.map(({ name, type }) =>
-        readonlyViolations(project, type, name, true)
+      surfaces.map(
+        async ({ name, type }) =>
+          await readonlyViolations(project, type, name, true)
       )
     );
 
@@ -382,7 +406,7 @@ test("port policy rejects a relocated service, an invalid Layer binding and a sc
       import { Context as C } from "effect";
       import type { Effect, Scope } from "effect";
       export class Port extends C.Service<Port, {
-        readonly run: () => Effect.Effect<string, never, Scope.Scope>;
+        readonly run: (input: string) => Effect.Effect<string, never, Scope.Scope>;
       }>()("test/Port") {}
     `,
       "provider.ts": `

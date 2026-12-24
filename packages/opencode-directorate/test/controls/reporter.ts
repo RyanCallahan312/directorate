@@ -146,7 +146,11 @@ const REGISTRATION =
 const FAILURE =
   /<failure\b(?<attrs>[^>]*?)(?:\/>|>(?<body>[\s\S]*?)<\/failure>)/u;
 
-const expectedFailureText = (type: string, message: string, body: string) => {
+const expectedFailureText = (
+  type: string,
+  message: string,
+  body: string
+): string | undefined => {
   if (message === "An error occurred in Effect.tryPromise") {
     // The first nested exception is the cause; subsequent ones may be from teardown.
     const nested = body.replace(
@@ -164,6 +168,8 @@ const expectedFailureText = (type: string, message: string, body: string) => {
   if (type === "AssertionError" || type === "Error") {
     return message;
   }
+
+  return undefined;
 };
 
 const reportedWatchdog = (type: string, message: string, body: string) =>
@@ -198,7 +204,7 @@ const parseTestCase = (
 
   // Bun writes filtered-out tests as <skipped /> when `-t` is passed; only include matched guards.
   if (skipped && !selected(title)) {
-    return;
+    return undefined;
   }
 
   if (skipped) {
@@ -270,7 +276,7 @@ const checkUnexpectedStderr = (
       return stderr;
     }
 
-    return;
+    return undefined;
   }
 
   // Bun starts the failure report with a test file header. A leading newline
@@ -280,6 +286,8 @@ const checkUnexpectedStderr = (
   if (header?.index !== 0) {
     return stderr.slice(0, header?.index);
   }
+
+  return undefined;
 };
 
 export interface ParsedBunReport {

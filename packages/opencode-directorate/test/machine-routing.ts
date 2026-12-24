@@ -16,9 +16,11 @@ import type {
   TransitionInspectionEvent,
 } from "xstate";
 
-export const checkSchema = <A>(
+import { actorSystemOf } from "./actor-system.ts";
+
+export const checkSchema = (
   schema: StandardSchemaV1 | undefined,
-  value: A,
+  value: Schema.Unknown["Type"],
   label: string
 ) => {
   if (schema === undefined) {
@@ -33,7 +35,7 @@ export const checkSchema = <A>(
   const result = decoded["~standard"].validate(value);
 
   assert.ok(
-    !(result instanceof Promise),
+    !Predicate.isPromise(result),
     `${label}: expected a synchronous schema`
   );
   assert.equal(result.issues, undefined, label);
@@ -42,7 +44,9 @@ export const checkSchema = <A>(
 export const checkInput = <M extends AnyStateMachine>(
   machine: M,
   input: InputFrom<M>
-) => checkSchema(machine.schemas?.input, input, `${machine.id} input`);
+) => {
+  checkSchema(machine.schemas?.input, input, `${machine.id} input`);
+};
 
 const quiet = (snapshot: Snapshot<unknown>) =>
   isMachineSnapshot(snapshot) && !snapshot.hasTag("busy");
@@ -112,7 +116,7 @@ export const coverage = (machine: AnyStateMachine) => {
       snapshots.add(snapshot);
     },
     recordEvent: (event: EventObject) => {
-      const { type, ...payload } = event;
+      const { type, ...payload }: EventObject = event;
       const schema = machine.schemas?.events?.[type];
 
       if (schema !== undefined) {
@@ -148,9 +152,11 @@ export const observe = <M extends AnyStateMachine>(
     }
   });
 
-  const rejected = actor.system.onRejectedEvent((letter: EventRejection) =>
-    letters.push(letter)
-  );
+  const system = actorSystemOf(actor);
+
+  const rejected = system.onRejectedEvent((letter: EventRejection) => {
+    letters.push(letter);
+  });
 
   const handled = (item: TransitionInspectionEvent, index: number) => {
     const previous = trace[index - 1]?.snapshot ?? initial;
@@ -231,7 +237,7 @@ export const observe = <M extends AnyStateMachine>(
     },
     send: (event: EventFromLogic<M>) =>
       Effect.gen(function* send() {
-        const { type, ...payload } = event;
+        const { type, ...payload }: EventObject = event;
         const schema = actor.logic.schemas?.events?.[type];
         assert.ok(schema, `${actor.logic.id} has no external ${type} schema`);
         checkSchema(schema, payload, `${actor.logic.id} ${type}`);

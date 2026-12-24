@@ -41,6 +41,7 @@ import {
 } from "../../src/platform/mailroom.ts";
 import { RequestIdSchema } from "../../src/platform/mailroom/reply-channel.ts";
 import type { RequestId } from "../../src/platform/mailroom/reply-channel.ts";
+import { actorSystemOf } from "../actor-system.ts";
 import { drained } from "../actors.ts";
 import { runPromise, verifyLogs } from "../logs.ts";
 import { readersFor } from "../machine-protocol/family-readers.ts";
@@ -156,7 +157,7 @@ const scenario = Effect.gen(function* scenario() {
   const claims = Context.get(capabilities, WriterClaims);
 
   const services = yield* Layer.buildWithScope(
-    Mailroom.layer.pipe(
+    Mailroom.services.pipe(
       Layer.provide(
         Layer.succeed(WriterClaims, {
           ...claims,
@@ -261,19 +262,20 @@ const scenario = Effect.gen(function* scenario() {
   };
 });
 
-const run = <E>(
+const run = async <E>(
   body: (rig: Effect.Success<typeof scenario>) => Effect.Effect<void, E>
-) =>
-  runPromise(
+) => {
+  await runPromise(
     scenario.pipe(
       Effect.flatMap(body),
       Effect.scoped,
       Effect.provide([TestClock.layer(), NodeFileSystem.layer, NodePath.layer])
     )
   );
+};
 
-test("a replied ask waits on its busy writer but need not wait for idle after stop", () =>
-  run((rig) =>
+test("a replied ask waits on its busy writer but need not wait for idle after stop", async () => {
+  await run((rig) =>
     Effect.gen(function* busyStop() {
       rig.controls.holdAfterReply = true;
       const asked = yield* Effect.forkChild(rig.ask(1));
@@ -295,10 +297,11 @@ test("a replied ask waits on its busy writer but need not wait for idle after st
         "stop released the waiter at the same clock time"
       );
     })
-  ));
+  );
+});
 
-test("a writer stopped by the ask event factory is replaced without sending it a dead letter", () =>
-  run((rig) =>
+test("a writer stopped by the ask event factory is replaced without sending it a dead letter", async () => {
+  await run((rig) =>
     Effect.gen(function* stoppedBeforeOffer() {
       assert.equal(yield* rig.ask(4), 4);
       const [incumbent] = rig.actors;
@@ -306,7 +309,9 @@ test("a writer stopped by the ask event factory is replaced without sending it a
 
       const rejected: string[] = [];
 
-      const subscription = incumbent.system.onRejectedEvent(
+      const system = actorSystemOf(incumbent);
+
+      const subscription = system.onRejectedEvent(
         ({ event }: EventRejection) => {
           rejected.push(event.type);
         }
@@ -319,9 +324,13 @@ test("a writer stopped by the ask event factory is replaced without sending it a
         }
       };
 
-      const answer = yield* rig
-        .ask(1)
-        .pipe(Effect.ensuring(Effect.sync(() => subscription.unsubscribe())));
+      const answer = yield* rig.ask(1).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            subscription.unsubscribe();
+          })
+        )
+      );
 
       assert.equal(answer, 5);
       assert.equal(yield* rig.read, 5);
@@ -335,10 +344,11 @@ test("a writer stopped by the ask event factory is replaced without sending it a
       ]);
       assert.deepEqual(rejected, []);
     })
-  ));
+  );
+});
 
-test("stopping from the admission snapshot loses the receipt but does not replay the unanswered write", () =>
-  run((rig) =>
+test("stopping from the admission snapshot loses the receipt but does not replay the unanswered write", async () => {
+  await run((rig) =>
     Effect.gen(function* lostReceipt() {
       for (const commit of [false, true]) {
         rig.controls.commit = commit;
@@ -372,7 +382,7 @@ test("stopping from the admission snapshot loses the receipt but does not replay
           result && Exit.isSuccess(result),
           "admitted stop settled without an answer"
         );
-        assert.ok(result.value instanceof WriterStopped);
+        assert.ok(Schema.is(WriterStopped)(result.value));
         assert.equal(
           yield* rig.read,
           before,
@@ -399,10 +409,11 @@ test("stopping from the admission snapshot loses the receipt but does not replay
         );
       }
     })
-  ));
+  );
+});
 
-test("cancelling an admitted ask contacts its writer and lets the pending commit precede the next write", () =>
-  run((rig) =>
+test("cancelling an admitted ask contacts its writer and lets the pending commit precede the next write", async () => {
+  await run((rig) =>
     Effect.gen(function* cancelled() {
       rig.controls.hold = true;
       const asked = yield* Effect.forkChild(rig.ask(1));
@@ -439,7 +450,8 @@ test("cancelling an admitted ask contacts its writer and lets the pending commit
       );
       assert.equal(yield* rig.read, 11);
     })
-  ));
+  );
+});
 
 const dismissOffer = (actor: EffectActor<typeof writer>, stop: boolean) => {
   const { ignored } = actor.getSnapshot().context;
@@ -458,12 +470,15 @@ const dismissOffer = (actor: EffectActor<typeof writer>, stop: boolean) => {
   });
 };
 
-test("busy offers exhaust at three, while a pre-admission stop allows exactly one replacement", () =>
-  run((rig) =>
+test("busy offers exhaust at three, while a pre-admission stop allows exactly one replacement", async () => {
+  await run((rig) =>
     Effect.gen(function* limits() {
-      rig.controls.beforeOffer = (actor) => dismissOffer(actor, false);
+      rig.controls.beforeOffer = (actor) => {
+        dismissOffer(actor, false);
+      };
+
       const refused = yield* rig.ask(2).pipe(Effect.flip);
-      assert.ok(refused instanceof NotAdmitted);
+      assert.ok(Schema.is(NotAdmitted)(refused));
       assert.equal(rig.offers.length, 3);
       assert.deepEqual(
         rig.offers.map(({ id, writer: ordinal }) => [id, ordinal]),
@@ -477,9 +492,12 @@ test("busy offers exhaust at three, while a pre-admission stop allows exactly on
       assert.ok(actor);
       yield* waitFor(actor, (snapshot) => snapshot.matches("idle"));
 
-      rig.controls.beforeOffer = (candidate) => dismissOffer(candidate, true);
+      rig.controls.beforeOffer = (candidate) => {
+        dismissOffer(candidate, true);
+      };
+
       const stopped = yield* rig.ask(3).pipe(Effect.flip);
-      assert.ok(stopped instanceof WriterStopped);
+      assert.ok(Schema.is(WriterStopped)(stopped));
       const replacement = rig.offers.slice(3);
       assert.equal(
         replacement.length,
@@ -498,10 +516,11 @@ test("busy offers exhaust at three, while a pre-admission stop allows exactly on
       );
       assert.equal(yield* rig.read, 0);
     })
-  ));
+  );
+});
 
-test("a queued request whose Pump stops still gets its own replacement after a pre-admission stop", () =>
-  run((rig) =>
+test("a queued request whose Pump stops still gets its own replacement after a pre-admission stop", async () => {
+  await run((rig) =>
     Effect.gen(function* requeueThenRehydrate() {
       rig.controls.hold = true;
       rig.controls.commit = false;
@@ -525,7 +544,7 @@ test("a queued request whose Pump stops still gets its own replacement after a p
       );
       incumbent.stop();
       yield* rig.release.open;
-      assert.ok((yield* Fiber.join(blocker)) instanceof WriterStopped);
+      assert.ok(Schema.is(WriterStopped)(yield* Fiber.join(blocker)));
       const answer = yield* Fiber.join(queued);
       assert.ok(
         Result.isSuccess(answer),
@@ -540,10 +559,11 @@ test("a queued request whose Pump stops still gets its own replacement after a p
       assert.equal(attempts[0]?.id, attempts[1]?.id);
       assert.equal(yield* rig.read, 10);
     })
-  ));
+  );
+});
 
-test("after a pre-admission rehydrate, the same request retains all three requeues", () =>
-  run((rig) =>
+test("after a pre-admission rehydrate, the same request retains all three requeues", async () => {
+  await run((rig) =>
     Effect.gen(function* rehydrateThenRequeue() {
       rig.controls.beforeOffer = (actor) => {
         if (rig.actors.length === 1) {
@@ -588,4 +608,5 @@ test("after a pre-admission rehydrate, the same request retains all three requeu
       assert.equal(rig.offers[0]?.id, rig.offers[1]?.id);
       assert.equal(yield* rig.read, 10);
     })
-  ));
+  );
+});

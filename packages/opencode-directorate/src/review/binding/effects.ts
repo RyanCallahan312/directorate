@@ -1,5 +1,6 @@
 import { createEffectLogic } from "@xstate/effect";
 import {
+  Struct,
   Context,
   Deferred,
   Effect,
@@ -143,9 +144,10 @@ export const validateLogic = createEffectLogic({
         const routing = yield* SessionRouting;
         const { actor, request } = input.start;
 
-        const earlier = request.recheck
-          ? yield* store.load(yield* sealIdOf(request.recheck, "lookup"))
-          : undefined;
+        const earlier =
+          request.recheck !== undefined && request.recheck !== ""
+            ? yield* store.load(yield* sealIdOf(request.recheck, "lookup"))
+            : undefined;
 
         if (earlier) {
           yield* recheckable(earlier);
@@ -154,7 +156,7 @@ export const validateLogic = createEffectLogic({
         const replaced = yield* routing.active(actor.session);
 
         if (replaced) {
-          if (!request.abandon) {
+          if (!(request.abandon === true)) {
             return yield* new ReviewConflict({
               message: `This session already holds an active containment seal ${replaced.id}. Close it with directorate_report, or pass abandon: true to file its partial directive and start over.`,
             });
@@ -184,8 +186,11 @@ export const validateLogic = createEffectLogic({
 type OpenInput = typeof OpenInputSchema.Type;
 
 /** The requester's focus, read once: the seal records it as `question`, and Stage 0 folds it into the brief. */
-const focusOf = (input: OpenInput) =>
-  input.start.request.question?.trim() || undefined;
+const focusOf = (input: OpenInput) => {
+  const question = input.start.request.question?.trim();
+
+  return question === "" ? undefined : question;
+};
 
 type CaptureLatch = ReturnType<BindingCancellationLatches["Service"]["latch"]>;
 
@@ -266,12 +271,13 @@ const requestedTarget = Effect.fnUntraced(function* requestedTarget(
     });
   }
 
-  const selection = Target.make({
-    ...target,
-    paths: request.paths,
-    exclude: request.exclude,
-    includeUntracked: request.includeUntracked ?? target.includeUntracked,
-  });
+  const selection = Target.make(
+    Struct.assign(target, {
+      paths: request.paths,
+      exclude: request.exclude,
+      includeUntracked: request.includeUntracked ?? target.includeUntracked,
+    })
+  );
 
   return yield* Effect.fromResult(selection.within(target)).pipe(
     Effect.mapError((message) => new InvalidRequest({ message }))
@@ -289,10 +295,15 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
   const settings = yield* SettingsStore;
   const desk = yield* BindingCancellationLatches;
 
+  const requested =
+    request.repo !== undefined && request.repo !== ""
+      ? request.repo
+      : yield* routing.directory(a.session);
+
   const repo =
-    request.repo ||
-    (yield* routing.directory(a.session)) ||
-    host.location.directory;
+    requested !== undefined && requested !== ""
+      ? requested
+      : host.location.directory;
 
   yield* RecordDiscovery.use((discovery) => discovery.gc()).pipe(
     ignore("old seal cleanup failed", "Warn")

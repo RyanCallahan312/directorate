@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui";
 import { Session } from "@opencode/schema/session";
 import { SessionMessage } from "@opencode/schema/session-message";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
+  Cause,
   Clock,
   Deferred,
   Effect,
@@ -66,7 +68,9 @@ export const enqueueOrdinary = async (
     type: "session.inbox.enqueued",
   });
 
-  return () => h.bus.emit({ data, type: "session.inbox.delivered" });
+  return async () => {
+    await h.bus.emit({ data, type: "session.inbox.delivered" });
+  };
 };
 
 interface AddFindingOverrides {
@@ -109,10 +113,10 @@ export const fileShipFinding = async (
     shipState(h.S("lead"))["id"]
   );
 
-  const review = (tool: string, input: ToolInput, session = "reviewer") =>
-    h.call(tool, input, "directorate_liaison", session);
+  const review = async (tool: string, input: ToolInput, session = "reviewer") =>
+    await h.call(tool, input, "directorate_liaison", session);
 
-  assert.ok(h.prompts[0]?.text.includes(shipID));
+  assert.ok(h.prompts[0]?.text.includes(shipID) === true);
 
   const { content } = await review("directorate_seal", {
     scope: "local",
@@ -133,13 +137,13 @@ export const fileShipFinding = async (
     "scout"
   );
 
-  const verdict = (
+  const verdict = async (
     id: string,
     decision: "confirmed" | "resolved",
     rationale: string,
     anchor?: { quote: string }
   ) =>
-    h.call(
+    await h.call(
       "directorate_ledger_verdict",
       {
         evidence: ["src/a.ts:2"],
@@ -164,18 +168,18 @@ export const fileShipFinding = async (
  * Virtual time from now for budget tests: `load` starts a plugin instance on it, `adjust` moves it on, `now` reads it,
  * and `entered` tells whether anything entered a span of that name.
  */
-export const onVirtualTime = (
+export const onVirtualTime = async (
   body: (clock: {
     adjust: (duration: Duration.Input) => Promise<void>;
     load: (dir: string, ids?: string) => Promise<Harness>;
     now: () => Promise<number>;
     entered: (span: string) => boolean;
   }) => Promise<void>
-) =>
-  runPromise(
+) => {
+  await runPromise(
     Effect.gen(function* virtualTime() {
       yield* TestClock.setTime(Date.now());
-      const context = yield* Effect.context<never>();
+      const context = yield* Effect.context();
       const tracer = yield* Effect.tracer;
       const spans = new Set<string>();
 
@@ -189,22 +193,24 @@ export const onVirtualTime = (
         },
       });
 
-      const run = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.runPromiseWith(context)(
+      const run = async <A, E>(effect: Effect.Effect<A, E>) =>
+        await Effect.runPromiseWith(context)(
           Effect.provideService(effect, Tracer.Tracer, watched)
         );
 
-      yield* Effect.promise(() =>
-        body({
-          adjust: (duration) =>
-            Effect.runPromiseWith(context)(TestClock.adjust(duration)),
+      yield* Effect.promise(async () => {
+        await body({
+          adjust: async (duration) => {
+            await Effect.runPromiseWith(context)(TestClock.adjust(duration));
+          },
           entered: (span) => spans.has(span),
-          load: (dir, ids) => harness(dir, ids, run),
-          now: () => run(Clock.currentTimeMillis),
-        })
-      );
+          load: async (dir, ids) => await harness(dir, ids, run),
+          now: async () => await run(Clock.currentTimeMillis),
+        });
+      });
     }).pipe(Effect.provide(TestClock.layer()))
   );
+};
 
 /** Rewrites a stored seal through its codec and class. */
 export const reviseSeal = Effect.fnUntraced(function* reviseSeal(
@@ -230,8 +236,8 @@ export const following = (signal: AbortSignal) => {
   const tracer = Effect.runSync(Effect.tracer);
 
   return {
-    run: <A, E>(effect: Effect.Effect<A, E>) =>
-      runPromise(
+    run: async <A, E>(effect: Effect.Effect<A, E>) =>
+      await runPromise(
         Effect.provideService(
           effect,
           Tracer.Tracer,
@@ -257,46 +263,51 @@ export const following = (signal: AbortSignal) => {
  * resolves once it has booted and settled; `sweep` moves thirty seconds on (each live review's and ship's own watch
  * fires) and resolves once every activation has settled again.
  */
-export const virtual = (
+export const virtual = async (
   body: (clock: {
     load: (dir: string, ids: string) => Promise<Harness>;
     sweep: () => Promise<void>;
   }) => Promise<void>
-) =>
-  runPromise(
+) => {
+  await runPromise(
     Effect.gen(function* virtualTime() {
       yield* TestClock.setTime(Date.now());
-      const context = yield* Effect.context<never>();
+      const context = yield* Effect.context();
       let current: Harness | undefined;
 
-      const run = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.runPromiseWith(context)(effect);
+      const run = async <A, E>(effect: Effect.Effect<A, E>) =>
+        await Effect.runPromiseWith(context)(effect);
 
-      const adjust = (duration: Duration.Input) =>
-        run(TestClock.adjust(duration));
+      const adjust = async (duration: Duration.Input) => {
+        await run(TestClock.adjust(duration));
+      };
 
-      yield* Effect.tryPromise(() =>
-        body({
-          load: async (dir, ids) => {
-            if (current) {
-              await run(Scope.close(current.scope, Exit.void));
-              // A seal or ship from before the reload is older than the instance that recovers it.
-              await adjust("1 second");
-            }
+      yield* Effect.tryPromise({
+        catch: (cause) => new Cause.UnknownError(cause),
+        try: async () => {
+          await body({
+            load: async (dir, ids) => {
+              if (current) {
+                await run(Scope.close(current.scope, Exit.void));
+                // A seal or ship from before the reload is older than the instance that recovers it.
+                await adjust("1 second");
+              }
 
-            current = await harness(dir, ids, run);
-            await settled(adjust);
+              current = await harness(dir, ids, run);
+              await settled(adjust);
 
-            return current;
-          },
-          sweep: async () => {
-            await adjust("30 seconds");
-            await settled(adjust);
-          },
-        })
-      );
+              return current;
+            },
+            sweep: async () => {
+              await adjust("30 seconds");
+              await settled(adjust);
+            },
+          });
+        },
+      });
     }).pipe(Effect.provide(TestClock.layer()))
   );
+};
 
 export const LIAISON = "directorate_liaison";
 
@@ -329,7 +340,10 @@ export const shipWithOpenReview = async (h: Harness) => {
   await h.ship("--scope local");
   await h.deliver();
   await h.createSession("reviewer", LIAISON, "lead");
-  const shipID = String(shipState(h.S("lead"))["id"]);
+
+  const shipID = Schema.decodeUnknownSync(Schema.String)(
+    shipState(h.S("lead"))["id"]
+  );
 
   const sealed = await h.call(
     "directorate_seal",
@@ -466,16 +480,15 @@ export const tui = (
   const alerts: AlertMessage[] = [];
   const layers: TuiLayer[] = [];
 
-  const answer = (kind: string) => (dialog: DialogPrompt) => {
+  const answer = (kind: string) => async (dialog: DialogPrompt) => {
     seen.push({ kind, ...dialog });
     const step = steps.shift();
     assert.ok(step, `no step left for ${kind} "${dialog.title}"`);
 
-    return Promise.resolve(step(dialog));
+    return await Promise.resolve(step(dialog));
   };
 
   const context = {
-    client,
     data: { location: { default: () => ({ directory: dir }) } },
     keymap: {
       layer: (factory: () => TuiLayer) => {
@@ -485,10 +498,10 @@ export const tui = (
     location: { directory: dir },
     ui: {
       dialog: {
-        alert: (a: AlertMessage) => {
+        alert: async (a: AlertMessage) => {
           alerts.push(a);
 
-          return Promise.resolve();
+          await Promise.resolve();
         },
         confirm: answer("confirm"),
         prompt: answer("prompt"),
@@ -504,8 +517,11 @@ export const tui = (
   };
 
   // SAFETY: test double provides every TUI Plugin.Context surface that tui.ts uses.
-  tuiPlugin.setup(
-    Object.assign(Object.create(null) as TuiPlugin.Context, context)
+  assert.equal(
+    tuiPlugin.setup(
+      Object.assign(fromPartial<TuiPlugin.Context>(context), { client })
+    ),
+    undefined
   );
   const [layer] = layers;
   assert.ok(layer);
@@ -517,7 +533,9 @@ export const tui = (
     command,
     layer,
     left: () => steps.length,
-    run: () => command.run(),
+    run: async () => {
+      await command.run();
+    },
     seen,
     toasts,
   };
@@ -542,12 +560,12 @@ export const desktop = async (
   const alerts: AlertMessage[] = [];
   const commands: DesktopCommand[] = [];
 
-  const ask = (kind: string) => (dialog: DialogPrompt) => {
+  const ask = (kind: string) => async (dialog: DialogPrompt) => {
     seen.push({ kind, ...dialog });
     const step = steps.shift();
     assert.ok(step, `no step left for ${kind} "${dialog.title}"`);
 
-    return Promise.resolve(step(dialog));
+    return await Promise.resolve(step(dialog));
   };
 
   const ctx: DesktopContext = {
@@ -556,10 +574,10 @@ export const desktop = async (
     },
     client: "the app's own server: used only with no session",
     dialogs: {
-      alert: (a) => {
+      alert: async (a) => {
         alerts.push(a);
 
-        return Promise.resolve();
+        await Promise.resolve();
       },
       confirm: ask("confirm"),
       prompt: ask("prompt"),
@@ -592,7 +610,7 @@ export const pick = (title: string) => (d: DialogPrompt) => {
   const options = d.options ?? [];
   const o = options.find((x) => x.title === title);
   assert.ok(
-    o && !o.disabled,
+    o && !(o.disabled === true),
     `"${title}" not offered in "${d.title}": ${options.map((x) => x.title).join(", ")}`
   );
 

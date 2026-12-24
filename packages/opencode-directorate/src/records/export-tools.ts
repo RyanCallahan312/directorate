@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin/effect";
 import type { CommandDefinition } from "@opencode/plugin/effect/command";
-import { Schema } from "effect";
+import { Struct, Schema } from "effect";
 import type { Effect } from "effect";
 
 import { optional, str, submitHostPrompt } from "#platform/platform.ts";
@@ -47,15 +47,17 @@ export const exportCommand = (host: Plugin.Context) =>
     description:
       "Export full, unredacted Directorate reviews [seal ID or request in plain language]",
     execute: ({ delivery, prompt, sessionID }) =>
-      submitHostPrompt(host, {
-        ...prompt,
-        delivery,
-        sessionID,
-        text: [
-          "Handle the user's Directorate export request in <user_request> below. If it names a seal ID, use it directly. Otherwise call directorate_export_list to find retained reviews in the current project. For a blank request, use activeSeal or the first (newest) review. For a range or other selection, use the listing's UTC clock and review metadata, following nextBefore until all applicable pages have been checked. For time ranges use reportedAt when present, otherwise createdAt; interpret 'in the last month' as the rolling last 30 days unless the user specifies a calendar month. Ask if the scope is unclear; never silently broaden it. If a non-ID request matches more than 3 reviews, list the matches and ask the user to confirm before calling directorate_export.",
-          "Call directorate_export once per matching seal ID. Export existing reviews only; do not start a review. Do not open, attach, or upload the resulting unredacted ZIPs. Report their paths and any missing data or failed exports. If there are no matches, say so; pruned reviews cannot be recovered.",
-          `<user_request>\n${prompt.text}\n</user_request>`,
-        ].join("\n\n"),
-      }),
+      submitHostPrompt(
+        host,
+        Struct.assign(prompt, {
+          delivery,
+          sessionID,
+          text: [
+            "Handle the user's Directorate export request in <user_request> below. If it names a seal ID, use it directly. Otherwise call directorate_export_list to find retained reviews in the current project. For a blank request, use activeSeal or the first (newest) review. For a range or other selection, use the listing's UTC clock and review metadata, following nextBefore until all applicable pages have been checked. For time ranges use reportedAt when present, otherwise createdAt; interpret 'in the last month' as the rolling last 30 days unless the user specifies a calendar month. Ask if the scope is unclear; never silently broaden it. If a non-ID request matches more than 3 reviews, list the matches and ask the user to confirm before calling directorate_export.",
+            "Call directorate_export once per matching seal ID. Export existing reviews only; do not start a review. Do not open, attach, or upload the resulting unredacted ZIPs. Report their paths and any missing data or failed exports. If there are no matches, say so; pruned reviews cannot be recovered.",
+            `<user_request>\n${prompt.text}\n</user_request>`,
+          ].join("\n\n"),
+        })
+      ),
     name: "directorate-export",
   }) satisfies CommandDefinition;

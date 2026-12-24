@@ -47,5 +47,6 @@ export class ChangeBulletin extends Context.Service<
   ChangeBulletin,
   Effect.Success<typeof make>
 >()("directorate/ChangeBulletin") {
-  static readonly layer = Layer.effect(ChangeBulletin, make);
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }

@@ -50,7 +50,7 @@ const resolvesOnlyCarried = (entry: Entry, claim: VerdictClaim) =>
   !isResolving(claim.verdict) || entry.carried !== undefined;
 
 const decidesCarriedFinding = (agent: Agent, entry: Entry) =>
-  !entry.carried?.wasVerified || agent === Compliance;
+  !(entry.carried?.wasVerified === true) || agent === Compliance;
 
 const raisedBy = (by: Actor, entry: Entry) =>
   by.session === entry.raisedBy.session;
@@ -62,7 +62,10 @@ const isEligibleDuplicateTarget = Schema.is(
 const hidesHigherClaim = (target: Entry, entry: Entry) =>
   RANK[target.activeSeverity] > RANK[entry.activeSeverity];
 
-const refusingAnotherSessionsVerdict = (entry: Entry, claim: VerdictClaim) => {
+const refusingAnotherSessionsVerdict = (
+  entry: Entry,
+  claim: VerdictClaim
+): string | undefined => {
   if (!entry.isOpen) {
     return `${entry.id} is ${entry.status}. Only ${Compliance.id} may re-decide a decided entry.`;
   }
@@ -84,6 +87,8 @@ const refusingAnotherSessionsVerdict = (entry: Entry, claim: VerdictClaim) => {
   ) {
     return `You may confirm only as minor; route it to ${Compliance.id} to raise its severity.`;
   }
+
+  return undefined;
 };
 
 const duplicateError = (
@@ -91,7 +96,7 @@ const duplicateError = (
   agent: Agent,
   of: EntryId | undefined,
   ledger: Ledger
-) => {
+): string | undefined => {
   const target = ledger.entryById(of);
 
   if (!target) {
@@ -109,6 +114,8 @@ const duplicateError = (
   if (agent === Liaison && hidesHigherClaim(target, entry)) {
     return `${target.id} is ${currentSeverity(target)} and ${entry.id} claims ${currentSeverity(entry)}; merging would hide the higher claim. Route both to ${Compliance.id}.`;
   }
+
+  return undefined;
 };
 
 const evidenceError = (verdict: VerdictClaim["verdict"]) =>
@@ -151,9 +158,13 @@ export const reopen = (entry: Entry, reason: string) =>
 export const decide = (ledger: Ledger, entry: Entry) =>
   ledger.recordDecision(entry);
 
-const refusingOwnVerdict = (entry: Entry, by: Actor, claim: VerdictClaim) => {
+const refusingOwnVerdict = (
+  entry: Entry,
+  by: Actor,
+  claim: VerdictClaim
+): string | undefined => {
   if (!raisedBy(by, entry)) {
-    return;
+    return undefined;
   }
 
   if (affirms(claim)) {
@@ -163,13 +174,15 @@ const refusingOwnVerdict = (entry: Entry, by: Actor, claim: VerdictClaim) => {
   if (!entry.isOpen) {
     return `${entry.id} is ${entry.status}; you can only withdraw your own open entries.`;
   }
+
+  return undefined;
 };
 
 const refusingCarryVerdict = (
   entry: Entry,
   agent: Agent,
   claim: VerdictClaim
-) => {
+): string | undefined => {
   if (!resolvesOnlyCarried(entry, claim)) {
     return `${entry.id} is new in this review; resolved applies only to findings carried from the review this one re-checks. Refute it instead if it does not hold.`;
   }
@@ -177,6 +190,8 @@ const refusingCarryVerdict = (
   if (!decidesCarriedFinding(agent, entry)) {
     return `${entry.id} carries a verified finding from the earlier review; route it to ${Compliance.id} to decide whether it is still present, resolved, or was wrong.`;
   }
+
+  return undefined;
 };
 
 const refusingEvidenceOrTarget = (

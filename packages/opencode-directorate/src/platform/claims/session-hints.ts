@@ -69,7 +69,6 @@ export class SessionHints extends Context.Service<
   SessionHints,
   ReturnType<typeof sessionHintsOf>
 >()("directorate/SessionHints") {
-  static readonly layer = Layer.sync(SessionHints, () =>
-    sessionHintsOf(claimsTable())
-  );
+  static readonly make = Effect.sync(() => sessionHintsOf(claimsTable()));
+  static readonly layer = Layer.effect(this, this.make);
 }

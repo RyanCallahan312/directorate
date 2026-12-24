@@ -1,4 +1,4 @@
-import { Bytes, Effect, FileSystem, Path, Schema } from "effect";
+import { Option, Bytes, Effect, FileSystem, Path, Schema } from "effect";
 
 import { exclusionReason } from "#exclusions.ts";
 import {
@@ -79,7 +79,12 @@ const baseMode = Effect.fnUntraced(function* baseMode(
     path,
   ]);
 
-  return out.split(" ", 1)[0] || undefined;
+  return Option.getOrUndefined(
+    Option.filter(
+      Option.fromNullishOr(out.split(" ", 1)[0]),
+      (value) => value !== ""
+    )
+  );
 });
 
 const baseVersion = Effect.fnUntraced(function* baseVersion(
@@ -122,11 +127,13 @@ const renderVersionPatch = (
             rewriteDiffHeader(l, old ? a : "/dev/null", now ? b : "/dev/null")
           );
 
+  const patchBody = endOfHeader === -1 ? [] : body.slice(endOfHeader);
+
   return [
     `diff --git ${a} ${b}`,
     ...diffModeLines(old?.mode, now?.mode),
     ...headers,
-    ...(endOfHeader === -1 ? [] : body.slice(endOfHeader)),
+    ...patchBody,
   ];
 };
 
@@ -138,7 +145,7 @@ const versionPatch = Effect.fn("Directorate.versionPatch")(
     now: Version | undefined
   ) {
     if (sameVersion(old, now)) {
-      return;
+      return yield* Effect.undefined;
     }
 
     const git = yield* GitCommands;
@@ -202,7 +209,7 @@ export const untrackedPiece = Effect.fn("Directorate.untrackedPiece")(
   ) {
     const code = deleted ? "M" : "A";
 
-    if (exclusionReason(path)) {
+    if (exclusionReason(path) !== undefined) {
       return { code, lines: [], path } satisfies Piece;
     }
 
@@ -215,10 +222,12 @@ export const untrackedPiece = Effect.fn("Directorate.untrackedPiece")(
     const old = deleted ? yield* baseVersion(repo, base, path) : undefined;
     const lines = yield* versionPatch(repo, path, old, now);
 
+    const deletedItems = deleted && !old ? deleted.lines : [];
+
     return (
       lines && {
         code,
-        lines: [...(deleted && !old ? deleted.lines : []), ...lines],
+        lines: [...deletedItems, ...lines],
         path,
       }
     );
@@ -238,12 +247,12 @@ export const unwatchedPiece = Effect.fn("Directorate.unwatchedPiece")(
     repo: string,
     path: string,
     base: string,
-    removed = false
+    removed?: boolean
   ) {
     const wt = yield* Worktree;
 
-    if (exclusionReason(path)) {
-      const here = !removed && (yield* wt.present(repo, path));
+    if (exclusionReason(path) !== undefined) {
+      const here = removed !== true && (yield* wt.present(repo, path));
       const mode = yield* baseMode(repo, base, path);
 
       return {
@@ -254,7 +263,10 @@ export const unwatchedPiece = Effect.fn("Directorate.unwatchedPiece")(
     }
 
     const old = yield* baseVersion(repo, base, path);
-    const now = removed ? undefined : liveVersion(yield* wt.entry(repo, path));
+
+    const now =
+      removed === true ? undefined : liveVersion(yield* wt.entry(repo, path));
+
     const lines = yield* versionPatch(repo, path, old, now);
 
     return (
@@ -273,7 +285,7 @@ const recordedVersion = Effect.fnUntraced(function* recordedVersion(
   bytes: Effect.Effect<Uint8Array | undefined>
 ) {
   if (isDeletedSignature(signature)) {
-    return;
+    return yield* Effect.undefined;
   }
 
   const buf = yield* bytes;
@@ -301,14 +313,20 @@ const excludedPiece = Effect.fnUntraced(function* excludedPiece(
       : !isDeletedSignature(next);
 
   if (!old && !now) {
-    return;
+    return yield* Effect.undefined;
   }
 
-  if (next && now && isIndexedBlob(signature) && !isWithheldSignature(next)) {
+  if (
+    next !== undefined &&
+    next !== "" &&
+    now &&
+    isIndexedBlob(signature) &&
+    !isWithheldSignature(next)
+  ) {
     const entry = yield* (yield* Worktree).entry(seal.repo, path);
 
     if (yield* entry.matchesBlob(signature)) {
-      return;
+      return yield* Effect.undefined;
     }
   }
 
@@ -322,10 +340,10 @@ export const baselinePiece = Effect.fnUntraced(function* baselinePiece(
   next: string | undefined
 ) {
   if (signature === next && !isWithheldSignature(signature)) {
-    return;
+    return yield* Effect.undefined;
   }
 
-  if (exclusionReason(path) || isWithheldSignature(signature)) {
+  if (exclusionReason(path) !== undefined || isWithheldSignature(signature)) {
     return yield* excludedPiece(seal, path, signature, next);
   }
 

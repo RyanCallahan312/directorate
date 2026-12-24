@@ -32,8 +32,8 @@ import {
   waitUntilQuiet,
 } from "../machine-routing.ts";
 
-test("routing: Binding correlates cancel, completes the commit, and drains queued clears before release", () =>
-  runPromise(
+test("routing: Binding correlates cancel, completes the commit, and drains queued clears before release", async () => {
+  await runPromise(
     Effect.gen(function* bindingRouting() {
       const witness = coverage(bindingMachine);
 
@@ -284,4 +284,5 @@ test("routing: Binding correlates cancel, completes the commit, and drains queue
       stopped.trace.assertNoRejections();
       witness.assertComplete();
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
-  ));
+  );
+});

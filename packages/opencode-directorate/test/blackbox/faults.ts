@@ -55,7 +55,9 @@ export const hostFaults = ({ fired }: HostFaultsOptions = {}) => {
           const error = new Error("scripted admission lost after enqueue");
           failed?.(error);
 
-          return Effect.die(error);
+          return Effect.sync(() => {
+            throw error;
+          });
         }
 
         if (take(sessionID, "ack")) {
@@ -86,7 +88,9 @@ export const hostFaults = ({ fired }: HostFaultsOptions = {}) => {
           const error = new Error("scripted admission lost before enqueue");
           failed?.(error);
 
-          return Effect.die(error);
+          return Effect.sync(() => {
+            throw error;
+          });
         }
 
         return Effect.void;
@@ -102,7 +106,7 @@ export const hostFaults = ({ fired }: HostFaultsOptions = {}) => {
      * The error a ship write of the session fails with, if it does: an intent (a write naming an input the host has not
      * seen) with `intent` armed, the acknowledgement write `ack` armed, or any write once crashed.
      */
-    shipWrite: (sessionID: string, intent: boolean) => {
+    shipWrite: (sessionID: string, intent: boolean): Error | undefined => {
       if (intent && take(sessionID, "intent")) {
         return new Error("scripted storage write failure");
       }
@@ -112,6 +116,8 @@ export const hostFaults = ({ fired }: HostFaultsOptions = {}) => {
 
         return new Error("scripted storage write failure");
       }
+
+      return undefined;
     },
   };
 };

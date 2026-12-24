@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import { SymbolFlags, TypeFlags } from "typescript/async";
-import type { Project, Type } from "typescript/async";
+import { SymbolFlags, TypeFlags } from "tsrs/async";
+import type { Project, Type } from "tsrs/async";
 
 import type { ResolvedCall } from "./port-policy.ts";
 import {
   exportedSymbol,
   memberType,
+  standardLibrary,
   walkResolvedTypes,
 } from "./resolved-types.ts";
 
@@ -17,12 +18,9 @@ export const exportedValueType = async (
   file: string,
   name: string
 ) =>
-  project.checker.getTypeOfSymbol(
+  await project.checker.getTypeOfSymbol(
     await exportedSymbol(project, path.join(root, file), name)
   );
-
-const standardLibrary = (file: string) =>
-  /\/lib\/lib\.[\w.-]+\.d\.ts$/u.test(file);
 
 const collectionMutators = new Map([
   ["push", "Array"],
@@ -65,7 +63,8 @@ export const readonlyViolations = async (
       const collection = collectionMutators.get(member.name);
 
       if (
-        collection &&
+        collection !== undefined &&
+        collection !== "" &&
         member.declarations.some(({ path: file }) => standardLibrary(file))
       ) {
         violations.add(`${trail} exposes mutable ${collection}`);
@@ -82,7 +81,7 @@ export const readonlyViolations = async (
       const method = [
         SymbolFlags.Method,
         SymbolFlags.Method + SymbolFlags.Transient,
-      ].some((flag) => member.flags === flag);
+      ].includes(member.flags);
 
       if (data && !method && !(await checker.isReadonlySymbol(member))) {
         violations.add(`${trail}.${member.name} is writable`);
@@ -106,7 +105,7 @@ export const brandViolation = async (
   canonical: Type,
   label: string,
   name: string
-) => {
+): Promise<string | undefined> => {
   const { checker } = project;
   const actual = await type.getNonNullableType();
   const plain = await checker.getStringType();
@@ -121,6 +120,8 @@ export const brandViolation = async (
   ) {
     return `${label} must preserve canonical ${name}`;
   }
+
+  return undefined;
 };
 
 const brandOwners = {
@@ -137,7 +138,7 @@ export const namedBrand = async (
   root: string,
   brand: BrandName
 ) =>
-  project.checker.getDeclaredTypeOfSymbol(
+  await project.checker.getDeclaredTypeOfSymbol(
     await exportedSymbol(project, path.join(root, brandOwners[brand]), brand)
   );
 
@@ -155,11 +156,11 @@ interface Surface {
   readonly type: Type;
 }
 
-export const persistedSurfaces = (
+export const persistedSurfaces = async (
   project: Project,
   root: string
 ): Promise<Surface[]> =>
-  Promise.all(
+  await Promise.all(
     storedSurfaces.map(async ([file, name]) => ({
       name,
       type: await memberType(
@@ -170,13 +171,13 @@ export const persistedSurfaces = (
     }))
   );
 
-export const machineContexts = (
+export const machineContexts = async (
   project: Project,
   calls: readonly ResolvedCall[]
 ) => {
   const { checker } = project;
 
-  return Promise.all(
+  return await Promise.all(
     calls
       .values()
       .filter(
@@ -224,17 +225,17 @@ const dataBrands: readonly [
   ["review/binding/machine.ts context", "session", "SessionId"],
 ];
 
-export const dataBrandViolations = (
+export const dataBrandViolations = async (
   project: Project,
   root: string,
   surfaces: readonly Surface[]
 ) =>
-  Promise.all(
+  await Promise.all(
     dataBrands.map(async ([surface, field, brand]) => {
       const found = surfaces.find(({ name }) => name === surface);
       assert.ok(found, `Missing branded boundary ${surface}`);
 
-      return brandViolation(
+      return await brandViolation(
         project,
         await memberType(project.checker, found.type, field),
         await namedBrand(project, root, brand),
@@ -264,12 +265,12 @@ const portBrands: readonly [
   ["ActiveSeal", "claimed", 0, "SealId"],
 ];
 
-export const portBrandViolations = (
+export const portBrandViolations = async (
   project: Project,
   root: string,
   ports: readonly Surface[]
 ) =>
-  Promise.all(
+  await Promise.all(
     portBrands.map(async ([port, method, parameter, brand]) => {
       const found = ports.find(({ name }) => name === port);
       assert.ok(found, `Missing branded port ${port}`);
@@ -280,7 +281,7 @@ export const portBrandViolations = (
         `Missing call signature for ${port}.${method}`
       );
 
-      return Promise.all(
+      return await Promise.all(
         signatures.map(async (signature) => {
           const parameters = await signature.getParameters();
           const param = parameters[parameter];
@@ -289,7 +290,7 @@ export const portBrandViolations = (
             `Missing parameter ${parameter + 1} for ${port}.${method}`
           );
 
-          return brandViolation(
+          return await brandViolation(
             project,
             await project.checker.getTypeOfSymbol(param),
             await namedBrand(project, root, brand),

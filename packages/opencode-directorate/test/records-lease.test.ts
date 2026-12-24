@@ -57,8 +57,9 @@ const { join, resolve } = Effect.runSync(
   Path.Path.pipe(Effect.provide(NodePath.layer))
 );
 
-const runPromise = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
-  runLogged(effect.pipe(Effect.provide(NodeFileSystem.layer)));
+const runPromise = async <A, E>(
+  effect: Effect.Effect<A, E, FileSystem.FileSystem>
+) => await runLogged(effect.pipe(Effect.provide(NodeFileSystem.layer)));
 
 const isGranted = Schema.is(LeaseGranted);
 const isHeldElsewhere = Schema.is(HeldElsewhere);
@@ -165,10 +166,10 @@ const mtime = (disk: FileSystem.FileSystem, file: string) =>
     .stat(file)
     .pipe(Effect.map((info) => Option.getOrThrow(info.mtime).getTime()));
 
-const withTestClock = <A, E>(
+const withTestClock = async <A, E>(
   effect: Effect.Effect<A, E, FileSystem.FileSystem>
 ) =>
-  runPromise(
+  await runPromise(
     Effect.gen(function* testClock() {
       yield* TestClock.setTime(0);
 
@@ -188,8 +189,8 @@ test("the lease covers the default state root before the selected override witho
   const local = (root: string) =>
     join(root, ".local", "state", "opencode-directorate");
 
-  const roots = (env: Record<string, string>) =>
-    runPromise(
+  const roots = async (env: Record<string, string>) =>
+    await runPromise(
       leaseFor(env, identity).pipe(Effect.map((lease) => lease.roots))
     );
 
@@ -714,7 +715,10 @@ test("an existing lease with unreported mtime is fresh, not absent or as old as 
         Effect.provideService(FileSystem.FileSystem, unreported),
         Effect.provideService(ProcessIdentity, {
           host: TEST_HOST,
-          isAlive: () => Effect.die("foreign host must not probe local PID"),
+          isAlive: () =>
+            Effect.sync(() => {
+              throw new Error("foreign host must not probe local PID");
+            }),
           pid: 2002,
         }),
         Effect.provideService(StateRoot, state),
@@ -988,8 +992,8 @@ test.skipIf(process.platform === "win32")(
         "granted"
       );
 
-      const refuse = () =>
-        runPromise(
+      const refuse = async () => {
+        await runPromise(
           Effect.gen(function* contender() {
             const lease = yield* leaseFor(env, nodeProcessIdentity);
             const { outcome } = yield* acquireScopedIn(lease);
@@ -998,6 +1002,7 @@ test.skipIf(process.platform === "win32")(
             assert.equal(outcome.pid, child.pid);
           }).pipe(Effect.scoped)
         );
+      };
 
       await refuse();
       child.pause();
@@ -1584,7 +1589,7 @@ test("an activation that found the shared holding just before its last user let 
       const retain = Option.getOrThrow(registered(state, 1001));
       assert.ok(holding);
       const { released } = holding;
-      const runRelease = Effect.runForkWith(yield* Effect.context<never>());
+      const runRelease = Effect.runForkWith(yield* Effect.context());
       let releaseFiber: Fiber.Fiber<void> | undefined;
 
       Object.defineProperties(holding, {

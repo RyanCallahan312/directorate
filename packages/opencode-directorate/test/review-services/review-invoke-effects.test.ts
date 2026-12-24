@@ -31,8 +31,8 @@ const seal = bareSeal({});
 const { id } = seal;
 
 for (const taken of [false, true]) {
-  test(`interrupting a Review ask ${taken ? "keeps the taken latch until the job settles" : "discards its queued job and latch"}`, () =>
-    runPromise(
+  test(`interrupting a Review ask ${taken ? "keeps the taken latch until the job settles" : "discards its queued job and latch"}`, async () => {
+    await runPromise(
       Effect.gen(function* cancellation() {
         const requestId = RequestIdSchema.make("cancelled-command");
         const submitted = yield* Deferred.make<true>();
@@ -46,7 +46,10 @@ for (const taken of [false, true]) {
                 Effect.andThen(Deferred.succeed(submitted, true)),
                 Effect.andThen(Effect.never)
               ),
-            post: () => Effect.die("this command is submitted as an ask"),
+            post: () =>
+              Effect.sync(() => {
+                throw new Error("this command is submitted as an ask");
+              }),
           },
           channelOf<true, never>("1 minute"),
           jobs,
@@ -54,9 +57,11 @@ for (const taken of [false, true]) {
         );
 
         const caller = yield* submit(id, (guard) =>
-          guard(Effect.die("cancelled body entered")).pipe(
-            Effect.as(finished(undefined))
-          )
+          guard(
+            Effect.sync(() => {
+              throw new Error("cancelled body entered");
+            })
+          ).pipe(Effect.as(finished(undefined)))
         ).pipe(Effect.forkChild);
 
         yield* Deferred.await(submitted);
@@ -77,11 +82,12 @@ for (const taken of [false, true]) {
 
         assert.ok(Option.isNone(cancels.latchOf(requestId)));
       })
-    ));
+    );
+  });
 }
 
-test("the transaction invoke consumes the staged job once, and an empty turn leaves the seal alone", () =>
-  runPromise(
+test("the transaction invoke consumes the staged job once, and an empty turn leaves the seal alone", async () => {
+  await runPromise(
     Effect.gen(function* transact() {
       yield* TestClock.setTime(at);
       const jobs = reviewJobs();
@@ -106,10 +112,11 @@ test("the transaction invoke consumes the staged job once, and an empty turn lea
       assert.deepEqual(yield* run, { at, seal, version });
       assert.deepEqual(yield* run, { at, seal: undefined, version: undefined });
     }).pipe(Effect.provide(TestClock.layer()))
-  ));
+  );
+});
 
-test("restore uses the authoritative pair and version returned by a single open, and retains load failures", () =>
-  runPromise(
+test("restore uses the authoritative pair and version returned by a single open, and retains load failures", async () => {
+  await runPromise(
     Effect.gen(function* restore() {
       yield* TestClock.setTime(at);
 
@@ -146,4 +153,5 @@ test("restore uses the authoritative pair and version returned by a single open,
       assert.equal(yield* run.pipe(Effect.flip), missing);
       assert.deepEqual(opened, [id, id]);
     }).pipe(Effect.provide(TestClock.layer()))
-  ));
+  );
+});

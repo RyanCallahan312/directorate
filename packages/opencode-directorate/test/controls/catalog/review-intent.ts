@@ -201,7 +201,11 @@ export const reviewIntent = [
     edits: [
       {
         file: "src/review/brief.ts",
-        find: "    ? IntentBrief.make({ ...brief, inScope: [...brief.inScope, claim] })",
+        find: [
+          "? IntentBrief.make(",
+          "Struct.assign(brief, { inScope: [...brief.inScope, claim] })",
+          ")",
+        ].join("\n"),
         replace: "    ? brief",
       },
     ],

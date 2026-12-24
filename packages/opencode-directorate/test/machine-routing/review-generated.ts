@@ -47,8 +47,8 @@ const schedule = Arbitrary.all({
   }),
 });
 
-test("routing: generated Review schedules interleave settings, origins and offered door work", () =>
-  runPromise(
+test("routing: generated Review schedules interleave settings, origins and offered door work", async () => {
+  await runPromise(
     Effect.gen(function* generatedReview() {
       const scripts = yield* Arbitrary.sampleEffect(schedule, {
         count: 32,
@@ -242,4 +242,5 @@ test("routing: generated Review schedules interleave settings, origins and offer
         "generated scenarios must vary the producer choices, not just the IDs"
       );
     }).pipe(Effect.provide(TestClock.layer()))
-  ));
+  );
+});

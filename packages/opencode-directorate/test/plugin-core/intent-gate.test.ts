@@ -31,8 +31,8 @@ const dispatches = async (
 };
 
 /** The permission decision for each Directorate child the Liaison may dispatch. */
-const decisions = (h: Awaited<ReturnType<typeof harness>>) =>
-  Promise.all(CHILDREN.map((child) => dispatches(h, child)));
+const decisions = async (h: Awaited<ReturnType<typeof harness>>) =>
+  await Promise.all(CHILDREN.map(async (child) => await dispatches(h, child)));
 
 const headOf = (dir: string) =>
   new TextDecoder()

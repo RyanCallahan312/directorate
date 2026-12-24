@@ -54,7 +54,7 @@ const headingLines = (
     out.push(gateReadback(seal.intentGate));
   }
 
-  if (question && !seal.brief?.states(question)) {
+  if (question && !(seal.brief?.states(question) === true)) {
     out.push(`Focus: ${question}`);
   }
 
@@ -64,7 +64,7 @@ const headingLines = (
     );
   }
 
-  if (input.approach?.trim()) {
+  if (input.approach !== undefined && input.approach.trim() !== "") {
     out.push("", `**Approach:** ${input.approach.trim()}`);
   }
 
@@ -74,7 +74,7 @@ const headingLines = (
 const withSynthesis = (lines: string[], synthesis: string | undefined) => {
   const text = synthesis?.trim();
 
-  if (text) {
+  if (text !== undefined && text !== "") {
     lines.push("", "### Synthesis", text);
   }
 
@@ -91,9 +91,10 @@ export const renderDirectiveMarkdown = (
   const roots = projectDuplicateRoots(ledger);
   const who = (actor: Actor) => actorName(seal, actor);
 
-  const panel = seal.panel?.length
-    ? seatsRaising(seal, ledger, roots)
-    : undefined;
+  const panel =
+    seal.panel !== undefined && seal.panel.length > 0
+      ? seatsRaising(seal, ledger, roots)
+      : undefined;
 
   const out = headingLines(directive, input, dossier, cov, panel);
 

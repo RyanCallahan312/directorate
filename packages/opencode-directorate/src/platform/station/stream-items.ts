@@ -47,5 +47,6 @@ export class StreamItems extends Context.Service<
   StreamItems,
   Effect.Success<typeof make>
 >()("directorate/StreamItems") {
-  static readonly layer = Layer.effect(StreamItems, make);
+  static readonly make = make;
+  static readonly layer = Layer.effect(this, this.make);
 }

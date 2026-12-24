@@ -19,8 +19,8 @@ const freshSeal = () =>
     `directorate-20261128000000-${(unique += 1).toString(16).padStart(6, "0")}`
   );
 
-const bulletinOf = () =>
-  runPromise(
+const bulletinOf = async () =>
+  await runPromise(
     Effect.service(ChangeBulletin).pipe(Effect.provide(ChangeBulletin.layer))
   );
 

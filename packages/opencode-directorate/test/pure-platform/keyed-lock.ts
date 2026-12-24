@@ -9,15 +9,16 @@ import { runPromise, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => runPromise(effect);
+const run = async <A, E>(effect: Effect.Effect<A, E>) =>
+  await runPromise(effect);
 
 let unique = 0;
 
 /** A family no other test uses: the table is process-wide. */
 const freshFamily = () => `test-${(unique += 1)}`;
 
-test("starts from many sessions, finished, failed, or interrupted, leave the lock table empty", () =>
-  run(
+test("starts from many sessions, finished, failed, or interrupted, leave the lock table empty", async () => {
+  await run(
     Effect.gen(function* manySessions() {
       const lock = yield* keyedLock;
       const sessions = Array.from({ length: 20 }, (_, i) => `ses_${i}`);
@@ -60,10 +61,11 @@ test("starts from many sessions, finished, failed, or interrupted, leave the loc
 
       assert.equal(yield* lock.size, 0);
     })
-  ));
+  );
+});
 
-test("one start at a time per session; other sessions do not wait", () =>
-  run(
+test("one start at a time per session; other sessions do not wait", async () => {
+  await run(
     Effect.gen(function* oneAtATime() {
       const lock = yield* keyedLock;
       const independent = yield* keyedLock;
@@ -119,10 +121,11 @@ test("one start at a time per session; other sessions do not wait", () =>
       assert.deepEqual(order, ["a1", "b", "local a", "a1 done", "a2"]);
       assert.equal(yield* lock.size, 0);
     })
-  ));
+  );
+});
 
-test("a process lock is shared across activations: one holder per key, FIFO, others free", () =>
-  run(
+test("a process lock is shared across activations: one holder per key, FIFO, others free", async () => {
+  await run(
     Effect.gen(function* sharedAcrossActivations() {
       const family = freshFamily();
       const first = yield* processLock(family);
@@ -212,10 +215,11 @@ test("a process lock is shared across activations: one holder per key, FIFO, oth
       ]);
       assert.equal(yield* first.size, 0);
     })
-  ));
+  );
+});
 
-test("a process lock's waiter interrupted in line passes its turn on without letting the next in early", () =>
-  run(
+test("a process lock's waiter interrupted in line passes its turn on without letting the next in early", async () => {
+  await run(
     Effect.gen(function* interruptedInLine() {
       const family = freshFamily();
       const lock = yield* processLock(family);
@@ -290,10 +294,11 @@ test("a process lock's waiter interrupted in line passes its turn on without let
 
       assert.equal(yield* lock.size, 0);
     })
-  ));
+  );
+});
 
-test("a process lock's holder killed mid-permit lets every waiter in, in order, and leaves no key behind", () =>
-  run(
+test("a process lock's holder killed mid-permit lets every waiter in, in order, and leaves no key behind", async () => {
+  await run(
     Effect.gen(function* killedHolder() {
       const lock = yield* processLock(freshFamily());
       const entered = yield* Deferred.make<boolean>();
@@ -308,14 +313,17 @@ test("a process lock's holder killed mid-permit lets every waiter in, in order, 
 
       yield* Deferred.await(entered);
 
-      const waiters = yield* Effect.forEach(["first", "second"], (name) =>
-        Effect.forkChild(
-          lock.withPermit(
-            "k",
-            Effect.sync(() => order.push(name))
+      const waiters = yield* Effect.forEach(
+        ["first", "second"],
+        (name) =>
+          Effect.forkChild(
+            lock.withPermit(
+              "k",
+              Effect.sync(() => order.push(name))
+            ),
+            { startImmediately: true }
           ),
-          { startImmediately: true }
-        )
+        { concurrency: 1 }
       );
 
       assert.deepEqual(order, [], "the waiters wait for the holder");
@@ -327,10 +335,11 @@ test("a process lock's holder killed mid-permit lets every waiter in, in order, 
       assert.deepEqual(order, ["first", "second"]);
       assert.equal(yield* lock.size, 0);
     })
-  ));
+  );
+});
 
-test("an activation that closes releases every permit its fibers hold or wait for", () =>
-  run(
+test("an activation that closes releases every permit its fibers hold or wait for", async () => {
+  await run(
     Effect.gen(function* closingActivation() {
       const family = freshFamily();
       const lock = yield* processLock(family);
@@ -363,4 +372,5 @@ test("an activation that closes releases every permit its fibers hold or wait fo
         "taken"
       );
     })
-  ));
+  );
+});

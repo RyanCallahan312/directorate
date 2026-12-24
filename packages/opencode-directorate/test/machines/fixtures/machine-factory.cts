@@ -1,6 +1,7 @@
 const makeMachine = async () => {
   const { setup } = await import("xstate");
-  const { createMachine: define } = setup({});
+  const machineSetup = setup({});
+  const define = machineSetup.createMachine.bind(machineSetup);
 
   return define({});
 };

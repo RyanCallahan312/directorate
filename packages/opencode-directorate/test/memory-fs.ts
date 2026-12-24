@@ -1,5 +1,6 @@
 // Minimal in-memory Effect FileSystem for behavioral property suites that do not test OS filesystem crash semantics.
 import {
+  ByteSize,
   Effect,
   FileSystem,
   Layer,
@@ -63,7 +64,7 @@ const infoOf = (
   nlink: Option.some(1n),
   rdev: Option.none(),
   // SAFETY: FileSystem.File.Info["size"] is a branded bigint representing non-negative byte count.
-  size: BigInt(size) as FileSystem.File.Info["size"],
+  size: ByteSize.bytes(size),
   type,
   uid: Option.none(),
 });
@@ -160,7 +161,7 @@ export const memoryFileSystemLayer: Layer.Layer<FileSystem.FileSystem> =
             if (dirs.has(key)) {
               const prefix = `${key}/`;
 
-              if (options?.recursive) {
+              if (options?.recursive === true) {
                 for (const f of files.keys()) {
                   if (f.startsWith(prefix)) {
                     files.delete(f);
@@ -181,7 +182,9 @@ export const memoryFileSystemLayer: Layer.Layer<FileSystem.FileSystem> =
               return Effect.void;
             }
 
-            return options?.force ? Effect.void : notFound("remove", p);
+            return options?.force === true
+              ? Effect.void
+              : notFound("remove", p);
           });
 
         const makeTempDirectory: FileSystem.FileSystem["makeTempDirectory"] = (
@@ -190,9 +193,10 @@ export const memoryFileSystemLayer: Layer.Layer<FileSystem.FileSystem> =
           Effect.sync(() => {
             tmpSeq += 1;
 
-            const base = options?.directory
-              ? normalize(options.directory)
-              : "/mem";
+            const base =
+              options?.directory !== undefined && options.directory !== ""
+                ? normalize(options.directory)
+                : "/mem";
 
             const dir = normalize(
               path.join(base, `${options?.prefix ?? "tmp-"}${tmpSeq}`)
@@ -207,9 +211,10 @@ export const memoryFileSystemLayer: Layer.Layer<FileSystem.FileSystem> =
           Effect.sync(() => {
             tmpSeq += 1;
 
-            const base = options?.directory
-              ? normalize(options.directory)
-              : "/mem";
+            const base =
+              options?.directory !== undefined && options.directory !== ""
+                ? normalize(options.directory)
+                : "/mem";
 
             ensureParentDirs(base);
 
@@ -288,12 +293,12 @@ export const memoryFileSystemLayer: Layer.Layer<FileSystem.FileSystem> =
               const key = normalize(p);
 
               if (dirs.has(key)) {
-                return options?.recursive
+                return options?.recursive === true
                   ? Effect.void
                   : alreadyExists("makeDirectory", p);
               }
 
-              if (options?.recursive) {
+              if (options?.recursive === true) {
                 ensureParentDirs(key);
 
                 return Effect.void;

@@ -27,7 +27,9 @@ export const SeatSpecSchema = Schema.Struct({
 export type SeatSpec = typeof SeatSpecSchema.Type;
 
 export const seatRef = (s: SeatSpec) =>
-  s.variant ? `${s.model}#${s.variant}` : s.model;
+  s.variant !== undefined && s.variant !== ""
+    ? `${s.model}#${s.variant}`
+    : s.model;
 
 export class PanelSeat extends Schema.Class<
   PanelSeat,

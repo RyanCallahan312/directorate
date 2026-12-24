@@ -1,4 +1,5 @@
 import {
+  Data,
   Array as Arr,
   Chunk,
   Clock,
@@ -115,6 +116,12 @@ const handle = (
   ChildProcessSpawner.makeHandle({
     all: bytes(stdout + stderr),
     exitCode: Effect.as(exited, ChildProcessSpawner.ExitCode(exitCode)),
+    exitStatus: Effect.as(
+      exited,
+      Data.taggedEnum<ChildProcessSpawner.ExitStatus>().Exited({
+        code: ChildProcessSpawner.ExitCode(exitCode),
+      })
+    ),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),
@@ -250,7 +257,7 @@ export const calls = Effect.gen(function* calls() {
   const log = yield* CallLog;
 
   return yield* log.calls;
-});
+}).pipe(Effect.withSpan("Directorate.calls"));
 
 /** The calls of one operation the fake has been sent so far, oldest first. */
 export const sent = (operation: string) =>
@@ -268,12 +275,12 @@ const serverLayer = (script: Script) =>
       const spawner = ChildProcessSpawner.make((command) =>
         Effect.gen(function* spawnFake() {
           if (!ChildProcess.isStandardCommand(command)) {
-            return yield* Effect.die(
-              new Error("the fake runs one command at a time")
-            );
+            return yield* Effect.sync(() => {
+              throw new Error("the fake runs one command at a time");
+            });
           }
 
-          if (script.executableMissing) {
+          if (script.executableMissing === true) {
             return yield* PlatformError.systemError(
               ExecutableMissing.make({
                 description: "spawn opencode ENOENT",
@@ -286,13 +293,13 @@ const serverLayer = (script: Script) =>
           const call = yield* Effect.orDie(recorded(command));
           yield* Ref.update(log, Chunk.append(call));
 
-          if (script.defects?.includes(call.operation)) {
-            return yield* Effect.die(
-              new Error(`the fake crashed on ${call.operation}`)
-            );
+          if (script.defects?.includes(call.operation) === true) {
+            return yield* Effect.sync(() => {
+              throw new Error(`the fake crashed on ${call.operation}`);
+            });
           }
 
-          if (script.hangs?.includes(call.operation)) {
+          if (script.hangs?.includes(call.operation) === true) {
             return handle(0, "", "", Effect.never);
           }
 
@@ -302,7 +309,7 @@ const serverLayer = (script: Script) =>
             return handle(1, refused, "HTTP 404 Not Found\n");
           }
 
-          if (script.garbled?.includes(call.operation)) {
+          if (script.garbled?.includes(call.operation) === true) {
             return handle(0, encodeJson({ unexpected: true }));
           }
 

@@ -99,8 +99,8 @@ const conversed = Effect.fnUntraced(function* converse(
 
   yield* Effect.tryPromise({
     catch: (cause) => new BundleFailed({ message: String(cause) }),
-    try: () =>
-      build({
+    try: async () =>
+      await build({
         build: { outDir: path.join(scratch, "dist") },
         configFile: path.join(packageRoot, "vite.config.ts"),
         logLevel: "silent",

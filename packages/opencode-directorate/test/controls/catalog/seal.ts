@@ -39,7 +39,11 @@ export const seal = [
     edits: [
       {
         file: "src/seal/diff.ts",
-        find: "(piece.oldPath ? exclusionReason(piece.oldPath) : undefined) ??",
+        find: [
+          '(piece.oldPath !== undefined && piece.oldPath !== ""',
+          "? exclusionReason(piece.oldPath)",
+          ": undefined) ??",
+        ].join("\n"),
         replace: "",
       },
     ],

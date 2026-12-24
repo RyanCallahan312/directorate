@@ -69,7 +69,7 @@ export const assertInstalledArtifact = async (
 const compile = (file: string) => [
   process.execPath,
   "--no-install",
-  "./node_modules/typescript/bin/tsc",
+  "./node_modules/tsrs/bin/tsrs",
   "--pretty",
   "false",
   "-p",
@@ -123,17 +123,18 @@ export const verifyArtifactEntrypoints = async (
   };
 
   await Promise.all(
-    [entry, clients, retired].map((file) =>
-      Bun.write(
-        path.join(root, `${file}.json`),
-        JSON.stringify({
-          compilerOptions:
-            file === clients
-              ? { ...compilerOptions, checkJs: true, noImplicitAny: false }
-              : compilerOptions,
-          files: [file],
-        })
-      )
+    [entry, clients, retired].map(
+      async (file) =>
+        await Bun.write(
+          path.join(root, `${file}.json`),
+          JSON.stringify({
+            compilerOptions:
+              file === clients
+                ? { ...compilerOptions, checkJs: true, noImplicitAny: false }
+                : compilerOptions,
+            files: [file],
+          })
+        )
     )
   );
 

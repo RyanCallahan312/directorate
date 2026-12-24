@@ -52,7 +52,7 @@ export const subscribeStationEvents = (host: Plugin.Context) =>
       types: [...SessionEventTypeSchema.literals, "location.shutdown"],
     }),
     hostCallFailed("subscribing to station events")
-  );
+  ).pipe(Stream.withSpan("Directorate.subscribeStationEvents"));
 
 export const onSessionEvent =
   <E, R>(apply: (event: SessionEvent) => Effect.Effect<void, E, R>) =>
@@ -106,7 +106,8 @@ const claimChild = Effect.fn("Directorate.claimChild")(function* claimChild(
         seal: next,
       });
     },
-    (linked) => (linked ? routing.hintSession(sessionID, seal.id) : Effect.void)
+    (linked) =>
+      linked === true ? routing.hintSession(sessionID, seal.id) : Effect.void
   );
 });
 
@@ -196,7 +197,7 @@ export const applySessionEvent = (event: SessionEvent) => {
             EndEvidenceCases.Execution.make({ endedAt: at, status: "failed" })
           );
 
-          return seal.ownerSession === sessionID && !seal.halted
+          return seal.ownerSession === sessionID && !(seal.halted === true)
             ? halted(settled ?? seal)
             : settled;
         }),

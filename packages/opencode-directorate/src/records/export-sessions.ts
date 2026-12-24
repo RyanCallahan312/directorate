@@ -95,8 +95,9 @@ const exportSession = Effect.fnUntraced(function* exportSession(
   });
 
   const unavailable = [
-    !exportedTranscript && "transcript",
-    !exportedLog && "event log",
+    !(exportedTranscript !== undefined && exportedTranscript !== "") &&
+      "transcript",
+    !(exportedLog !== undefined && exportedLog !== "") && "event log",
   ].filter(Boolean);
 
   return {

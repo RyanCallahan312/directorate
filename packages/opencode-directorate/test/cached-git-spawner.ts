@@ -19,6 +19,7 @@ import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcess
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
+  Data,
   Bytes,
   Deferred,
   Effect,
@@ -111,11 +112,23 @@ const sameMetadata = (a: BigIntStats, b: BigIntStats) =>
   a.mtimeNs === b.mtimeNs &&
   a.ctimeNs === b.ctimeNs;
 
-const readFingerprint = (file: string, relative: string, stat: BigIntStats) => {
+const readFingerprint = (
+  file: string,
+  relative: string,
+  stat: BigIntStats
+):
+  | {
+      digest: string;
+      stamp: string;
+      validConfig: boolean;
+      validHead: boolean;
+      hasAttributes: boolean;
+    }
+  | undefined => {
   const bytes = readFileSync(file);
 
   if (BigInt(bytes.length) !== stat.size) {
-    return;
+    return undefined;
   }
 
   const digest = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -236,7 +249,9 @@ const isCanonicalRoot = (root: string, stat: BigIntStats) => {
   return true;
 };
 
-const contentStamp = (root: string) => {
+const contentStamp = (
+  root: string
+): { key: string; configKey: string; hasAttributes: boolean } | undefined => {
   try {
     const hash = new Bun.CryptoHasher("sha256");
     const uid = process.getuid?.();
@@ -251,7 +266,7 @@ const contentStamp = (root: string) => {
         (rootStat.uid !== BigInt(uid) || gitStat.uid !== BigInt(uid))) ||
       !isCanonicalRoot(root, rootStat)
     ) {
-      return;
+      return undefined;
     }
 
     let configKey: string | undefined;
@@ -342,6 +357,8 @@ const contentStamp = (root: string) => {
   } catch {
     // Disappearing or unreadable entries belong to native Git.
   }
+
+  return undefined;
 };
 
 /** Registers a private copy; each read checks its current contents. */
@@ -370,6 +387,11 @@ const makeCachedHandle = (
         ? Stream.empty
         : Stream.make(Bytes.concat([stdout, stderr])),
     exitCode: Effect.succeed(exitCode),
+    exitStatus: Effect.succeed(
+      Data.taggedEnum<ChildProcessSpawner.ExitStatus>().Exited({
+        code: exitCode,
+      })
+    ),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),
@@ -490,7 +512,9 @@ const noIndexFlags = new Set([
   "--exit-code",
 ]);
 
-const noIndexOperands = (args: readonly string[]) => {
+const noIndexOperands = (
+  args: readonly string[]
+): readonly [string, string] | undefined => {
   const separator = args.length - 3;
   const first = args[separator + 1];
   const second = args[separator + 2];
@@ -507,6 +531,8 @@ const noIndexOperands = (args: readonly string[]) => {
   ) {
     return [first, second] as const;
   }
+
+  return undefined;
 };
 
 interface DiffOperand {
@@ -516,7 +542,10 @@ interface DiffOperand {
 
 type DiffOperands = readonly [DiffOperand, DiffOperand];
 
-const operandFingerprint = (repo: string, operand: string) => {
+const operandFingerprint = (
+  repo: string,
+  operand: string
+): { raw: string; real: string; key: string } | undefined => {
   if (operand === "/dev/null" || operand === devNull) {
     return { raw: operand, real: operand, key: "null" };
   }
@@ -538,9 +567,22 @@ const operandFingerprint = (repo: string, operand: string) => {
       };
     }
   }
+
+  return undefined;
 };
 
-const operandStamp = (repo: string, operands: readonly [string, string]) => {
+const operandStamp = (
+  repo: string,
+  operands: readonly [string, string]
+):
+  | {
+      operands: readonly [
+        { raw: string; real: string; key: string },
+        { raw: string; real: string; key: string },
+      ];
+      key: string;
+    }
+  | undefined => {
   try {
     const first = operandFingerprint(repo, operands[0]);
     const second = operandFingerprint(repo, operands[1]);
@@ -554,6 +596,8 @@ const operandStamp = (repo: string, operands: readonly [string, string]) => {
   } catch {
     // Missing or unreadable operands belong to native Git.
   }
+
+  return undefined;
 };
 
 const canRelocateOperands = (operands: DiffOperands) => {
@@ -622,7 +666,17 @@ const isReadOnly = (command: string, args: readonly string[]) => {
   );
 };
 
-const cacheableRepo = (args: readonly string[]) => {
+const cacheableRepo = (
+  args: readonly string[]
+):
+  | {
+      operands: readonly [string, string] | undefined;
+      repo: string;
+      subcommand: string;
+      repoArg: number;
+      commandArg: number;
+    }
+  | undefined => {
   let repo: string | undefined;
 
   for (let index = 0; index < args.length; index += 1) {
@@ -640,7 +694,7 @@ const cacheableRepo = (args: readonly string[]) => {
         !path.isAbsolute(dir) ||
         path.resolve(dir) !== dir
       ) {
-        return;
+        return undefined;
       }
 
       repo = dir;
@@ -669,8 +723,10 @@ const cacheableRepo = (args: readonly string[]) => {
       };
     }
 
-    return;
+    return undefined;
   }
+
+  return undefined;
 };
 
 const gitEnvironment = new Set([
@@ -684,7 +740,9 @@ const gitEnvironment = new Set([
   "GIT_PAGER",
 ]);
 
-const cacheableEnvironment = (options: ChildProcess.CommandOptions) => {
+const cacheableEnvironment = (
+  options: ChildProcess.CommandOptions
+): Record<string, string | undefined> | undefined => {
   const env: Record<string, string | undefined> =
     options.env === undefined || options.extendEnv === true
       ? { ...process.env }
@@ -692,7 +750,7 @@ const cacheableEnvironment = (options: ChildProcess.CommandOptions) => {
 
   for (const [key, value] of Object.entries(options.env ?? {})) {
     if (value !== undefined && !Predicate.isString(value)) {
-      return;
+      return undefined;
     }
 
     env[key] = value;
@@ -710,9 +768,10 @@ const cacheableEnvironment = (options: ChildProcess.CommandOptions) => {
         key.startsWith("GIT_") &&
         !gitEnvironment.has(key)
     ) ||
-    env["PATH"]?.split(path.delimiter).some((dir) => !path.isAbsolute(dir))
+    env["PATH"]?.split(path.delimiter).some((dir) => !path.isAbsolute(dir)) ===
+      true
   ) {
-    return;
+    return undefined;
   }
 
   return env;
@@ -745,11 +804,11 @@ const systemAttributesPath = (env: Record<string, string | undefined>) => {
   return systemAttributesPaths.get(gitPath);
 };
 
-const configFileHash = (file: string) => {
+const configFileHash = (file: string): string | undefined => {
   const stat = statSync(file, { bigint: true, throwIfNoEntry: false });
 
   if (stat === undefined) {
-    return;
+    return undefined;
   }
 
   if (!stat.isFile()) {
@@ -768,13 +827,17 @@ const configFileHash = (file: string) => {
 const gitConfigFiles = (
   env: Record<string, string | undefined>,
   command: string
-) => {
+): string[] | undefined => {
+  const fallback =
+    env["HOME"] !== undefined && env["HOME"] !== ""
+      ? path.join(env["HOME"], ".config")
+      : undefined;
+
   const configHome =
-    env["XDG_CONFIG_HOME"] ||
-    (env["HOME"] && path.join(env["HOME"], ".config"));
+    (env["XDG_CONFIG_HOME"] ?? "") === "" ? fallback : env["XDG_CONFIG_HOME"];
 
   if (configHome === undefined || !path.isAbsolute(configHome)) {
-    return;
+    return undefined;
   }
 
   const files = ["ignore", "attributes"].map((name) =>
@@ -785,7 +848,7 @@ const gitConfigFiles = (
     const system = systemAttributesPath(env);
 
     if (system === undefined) {
-      return;
+      return undefined;
     }
 
     files.push(system);
@@ -794,7 +857,9 @@ const gitConfigFiles = (
   return files;
 };
 
-const configStamp = (files: readonly string[]) => {
+const configStamp = (
+  files: readonly string[]
+): { key: string; hasAttributes: boolean } | undefined => {
   try {
     const [ignore, ...attributes] = files.map(configFileHash);
 
@@ -805,6 +870,8 @@ const configStamp = (files: readonly string[]) => {
   } catch {
     // Let Git handle unreadable configuration files.
   }
+
+  return undefined;
 };
 
 const canReplay = (options: ChildProcess.CommandOptions) =>
@@ -813,20 +880,30 @@ const canReplay = (options: ChildProcess.CommandOptions) =>
   options.stdout === undefined &&
   options.stderr === undefined &&
   options.additionalFds === undefined &&
-  !options.detached;
+  !(options.detached === true);
 
 const extractCacheableGit = (
   command: ChildProcess.Command,
   isTracked: (repo: string) => boolean
-) => {
+):
+  | {
+      key: string;
+      configUnchanged: () => boolean;
+      operands: readonly [string, string] | undefined;
+      relocatable: boolean;
+      repo: string;
+      query: string | undefined;
+      subcommand: string;
+    }
+  | undefined => {
   if (!ChildProcess.isStandardCommand(command) || command.command !== "git") {
-    return;
+    return undefined;
   }
 
   const { options, args } = command;
 
   if (!canReplay(options) || !args.every(Predicate.isString)) {
-    return;
+    return undefined;
   }
 
   const parsed = cacheableRepo(args);
@@ -836,20 +913,20 @@ const extractCacheableGit = (
     !isTracked(parsed.repo) ||
     (options.cwd !== undefined && options.cwd !== parsed.repo)
   ) {
-    return;
+    return undefined;
   }
 
   const env = cacheableEnvironment(options);
 
   if (env === undefined) {
-    return;
+    return undefined;
   }
 
   const files = gitConfigFiles(env, parsed.subcommand);
   const config = files === undefined ? undefined : configStamp(files);
 
   if (files === undefined || config === undefined) {
-    return;
+    return undefined;
   }
 
   const gitEnv = Object.entries(env)
@@ -1029,7 +1106,7 @@ const cacheFile = (key: string) => {
 
 const readStored = (file: string | undefined): StoredEntry | undefined => {
   if (file === undefined) {
-    return;
+    return undefined;
   }
 
   try {
@@ -1078,7 +1155,7 @@ const readStored = (file: string | undefined): StoredEntry | undefined => {
             };
           }
 
-          return;
+          return undefined;
         }
 
         return {
@@ -1092,6 +1169,8 @@ const readStored = (file: string | undefined): StoredEntry | undefined => {
   } catch {
     // A process must still be able to run Git when the cache is unavailable.
   }
+
+  return undefined;
 };
 
 const writeStored = (file: string | undefined, entry: StoredEntry) => {

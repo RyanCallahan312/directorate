@@ -2,6 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import { Location } from "@opencode/schema/location";
+import { fromPartial } from "@total-typescript/shoehorn";
 import { Context, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -38,8 +39,8 @@ for (const cut of [
   "caller interrupt",
   "stop after publication",
 ] as const) {
-  test(`Binding protocol: ${cut}`, { timeout: 5000 }, () =>
-    runProtocol(
+  test(`Binding protocol: ${cut}`, { timeout: 5000 }, async () => {
+    await runProtocol(
       Effect.gen(function* bindingScenario() {
         const directory = repo();
 
@@ -54,7 +55,7 @@ for (const cut of [
 
         const host = Host.of(
           // SAFETY: this capture uses only the Location and these session operations.
-          Object.assign(Object.create(null) as Host["Service"], {
+          fromPartial<Host["Service"]>({
             location,
             session: {
               get: () =>
@@ -137,6 +138,7 @@ for (const cut of [
             .pipe(Effect.forkChild);
 
           const opened = yield* trace.until((event) => event.kind === "open");
+
           const owner = yield* trace.until((event) => event.kind === "hydrate");
 
           const reply = trace.until(
@@ -172,7 +174,11 @@ for (const cut of [
             expectFailure(yield* Fiber.await(caller), Schema.is(WriterStopped));
             yield* gate.letGo;
             yield* Fiber.join(closing);
-            assert.equal(owner.actor.getSnapshot().status, "stopped");
+            const stopped: unknown = owner.actor.getSnapshot();
+            assert.ok(
+              Schema.is(Schema.Struct({ status: Schema.String }))(stopped)
+            );
+            assert.equal(stopped.status, "stopped");
           } else {
             assert.match(yield* Fiber.join(caller), /containment/iu);
             assert.ok((yield* reply).accepted);
@@ -207,7 +213,7 @@ for (const cut of [
           );
 
           if (committed) {
-            assert.ok(marker?.includes(id));
+            assert.ok(marker?.includes(id) === true);
           }
 
           if (cut === "success") {
@@ -223,6 +229,6 @@ for (const cut of [
           }
         }).pipe(Effect.ensuring(gate.letGo));
       })
-    )
-  );
+    );
+  });
 }

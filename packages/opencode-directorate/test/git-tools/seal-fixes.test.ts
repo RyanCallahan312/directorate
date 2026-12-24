@@ -2,6 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import {
+  Struct,
   DateTime,
   Effect,
   FileSystem,
@@ -85,7 +86,11 @@ test("diff status: an excluded file's content change stays modified; binary stay
   const { files } = assemble(pieces);
 
   assert.deepEqual(
-    files.map((f) => [f.path, f.status, Boolean(f.excluded)]),
+    files.map((f) => [
+      f.path,
+      f.status,
+      f.excluded !== undefined && f.excluded !== "",
+    ]),
     [
       ["package-lock.json", "modified", true],
       ["img.png", "binary", true],
@@ -117,7 +122,10 @@ test(
       /^src\/a\.ts:1-2 of 2 · /u
     );
 
-    assert.ok(yield* checkQuote(seal, at("src/a.ts", 2), "const second = 2"));
+    assert.notEqual(
+      yield* checkQuote(seal, at("src/a.ts", 2), "const second = 2"),
+      undefined
+    );
 
     const quote = expectFailure(
       yield* Effect.exit(
@@ -208,13 +216,16 @@ test(
 );
 
 const reportedAfterReading = (seal: Seal) =>
-  Seal.make({
-    ...seal,
-    regions: seal.regions.map((r) =>
-      Region.make({ ...r, ownerRead: true, readBy: ["owner"] })
-    ),
-    reportedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
-  });
+  Seal.make(
+    Struct.assign(seal, {
+      regions: seal.regions.map((r) =>
+        Region.make(
+          Struct.assign(r, { ownerRead: true, readBy: ["owner"] as const })
+        )
+      ),
+      reportedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+    })
+  );
 
 test(
   "a literal-SHA re-check after a fix commit fails closed instead of carrying reads silently; an explicit target advances it with honest receipts",

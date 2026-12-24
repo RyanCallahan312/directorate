@@ -55,7 +55,7 @@ export const waitTool = (
         return yield* withBudgetFooter(start, LOCKED_WAIT_REPLY);
       }
 
-      if (start.leads?.length) {
+      if (start.leads !== undefined && start.leads.length > 0) {
         const ledger = yield* store.loadLedger(start.id);
 
         if (unroutedLeads(start, ledger).length) {

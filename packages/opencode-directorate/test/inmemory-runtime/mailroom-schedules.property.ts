@@ -153,13 +153,20 @@ const run = (schedule: typeof Schedule.Type) =>
       (offset) => keys[(schedule.hot + offset) % 3]
     );
 
-    assert.ok(hot && side && spare);
+    assert.ok(
+      hot !== undefined &&
+        hot !== "" &&
+        side !== undefined &&
+        side !== "" &&
+        spare !== undefined &&
+        spare !== ""
+    );
 
     const activate = Effect.gen(function* activate() {
       const lifetime = yield* Scope.fork(scope);
 
       const services = yield* Layer.buildWithScope(
-        Mailroom.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
+        Mailroom.services.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
         lifetime
       );
 
@@ -273,7 +280,8 @@ const run = (schedule: typeof Schedule.Type) =>
       assert.equal(yield* next.ask(side, amount), amount);
       const declined = yield* Effect.result(old.ask(spare, -amount));
       assert.ok(
-        Result.isFailure(declined) && declined.failure instanceof Declined
+        Result.isFailure(declined) &&
+          Schema.is(Schema.instanceOf(Declined))(declined.failure)
       );
       assert.equal(yield* old.ask(spare, amount), amount);
 
@@ -311,7 +319,7 @@ const run = (schedule: typeof Schedule.Type) =>
       );
 
       const contested = yield* next.ask(hot, 10_000).pipe(Effect.flip);
-      assert.ok(contested instanceof ClaimContested);
+      assert.ok(Schema.is(ClaimContested)(contested));
       assert.equal(contested.holder, old.mailroom.epoch);
       yield* commitRelease.open;
       yield* callbackEntered.await;
@@ -335,9 +343,10 @@ const run = (schedule: typeof Schedule.Type) =>
         [Exit.succeed(amount + (postBeforeTell ? 10 : 110))],
         "post heard once before teardown"
       );
+      const postBeforeTellItems = postBeforeTell ? [10, 100] : [100, 10];
       assert.deepEqual(
         histories.get(hot),
-        [amount, ...(postBeforeTell ? [10, 100] : [100, 10]), 1000, 10_000],
+        [amount, ...postBeforeTellItems, 1000, 10_000],
         "surviving hot-key operations commit in FIFO order across the writer replacement"
       );
       assert.equal(
@@ -359,8 +368,8 @@ const run = (schedule: typeof Schedule.Type) =>
     ])
   );
 
-test("Mailroom schedules preserve FIFO, one writer and the close join cap", () =>
-  runPromise(
+test("Mailroom schedules preserve FIFO, one writer and the close join cap", async () => {
+  await runPromise(
     Effect.gen(function* cases() {
       yield* run({ amount: 1, hot: 0, postBeforeTell: true, reverse: false });
       yield* check(Arbitrary.schema(Schedule), run, {
@@ -368,4 +377,5 @@ test("Mailroom schedules preserve FIFO, one writer and the close join cap", () =
         seed: process.env["DIRECTORATE_SCHEDULE_SEED"] ?? 0x4a_23,
       });
     })
-  ));
+  );
+});

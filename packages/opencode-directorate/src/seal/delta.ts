@@ -18,20 +18,25 @@ const fileHashes = Effect.fnUntraced(function* fileHashes(seal: Seal) {
 
   const hashed = yield* Effect.forEach(
     seal.files,
-    (f) =>
-      sha256(
+    (f) => {
+      const sealItems = seal.baseSigs ? [seal.baseSigs[f.path] ?? ""] : [];
+
+      return sha256(
         [
           f.status,
           f.oldPath ?? "",
           f.excluded ?? "",
-          ...(seal.baseSigs ? [seal.baseSigs[f.path] ?? ""] : []),
+          ...sealItems,
           seal.sigs?.[f.path] ?? "",
           ...(regions.get(f.path) ?? []).map(
             // Why: a legacy region without a key cannot prove its content unchanged, so it never matches.
             (r) => r.key ?? `unkeyed:${seal.id}:${r.id}`
           ),
         ].join("\0")
-      ).pipe(Effect.map((hash) => [f.path, ContentHashSchema.make(hash)])),
+      ).pipe(
+        Effect.map((hash) => [f.path, ContentHashSchema.make(hash)] as const)
+      );
+    },
     { concurrency: IO_CONCURRENCY }
   );
 
@@ -41,7 +46,11 @@ const fileHashes = Effect.fnUntraced(function* fileHashes(seal: Seal) {
 /** Signatures and import edges of the changed code files; unchanged files of a whole-file target are not read again. */
 const callerGraph = Effect.fnUntraced(function* callerGraph(seal: Seal) {
   const sealed = seal.files.filter(
-    (f) => f.isChanged && !f.isDeleted && !f.excluded && isCodeFile(f.path)
+    (f) =>
+      f.isChanged &&
+      !f.isDeleted &&
+      !(f.excluded !== undefined && f.excluded !== "") &&
+      isCodeFile(f.path)
   );
 
   const known = new Set(sealed.map((f) => f.path));

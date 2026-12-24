@@ -11,7 +11,7 @@ import {
 import { devNull } from "node:os";
 import path from "node:path";
 
-import { Effect, Path } from "effect";
+import { Schema, Effect, Path } from "effect";
 
 import {
   changedFiles,
@@ -67,7 +67,9 @@ test("changed discovery and deferrals match the runner's package plan", () => {
 
   assert.deepEqual(deferred.toSorted(), [...deferredTests.keys()].toSorted());
   assert.deepEqual(
-    full.jobs.flatMap(({ job }) => (job.ciOnly ? job.files : [])).toSorted(),
+    full.jobs
+      .flatMap(({ job }) => (job.ciOnly === true ? job.files : []))
+      .toSorted(),
     deferred.toSorted()
   );
   assert.deepEqual(
@@ -124,8 +126,8 @@ export type Markers = Marker | NamedMarker;
       "tools/nested/omitted.test.js": passing,
     });
 
-    const result = yield* Effect.promise(() =>
-      runBunTests([`./${wrapper}`], { cwd: pkg })
+    const result = yield* Effect.promise(
+      async () => await runBunTests([`./${wrapper}`], { cwd: pkg })
     );
 
     assert.equal(result.failure, undefined, result.stderr);
@@ -180,7 +182,10 @@ export type Markers = Marker | NamedMarker;
 test("a moved port and renamed fixture fall back, and an updated alias reaches its new target", () => {
   const root = makeTestDir("directorate-alias-");
   const at = (file: string) => path.join(root, file);
-  const write = (file: string, text: string) => writeFileSync(at(file), text);
+
+  const write = (file: string, text: string) => {
+    writeFileSync(at(file), text);
+  };
 
   for (const dir of ["src", "ports", "test", "test/fixtures"]) {
     mkdirSync(at(dir));
@@ -189,13 +194,14 @@ test("a moved port and renamed fixture fall back, and an updated alias reaches i
   copyFileSync(new URL("changed.ts", import.meta.url), at("test/changed.ts"));
   copyFileSync(new URL("process.ts", import.meta.url), at("test/process.ts"));
 
-  const manifest = (target: string) =>
+  const manifest = (target: string) => {
     write(
       "package.json",
       JSON.stringify({
         imports: { "#port/*": target, "#*": "./src/*" },
       })
     );
+  };
 
   const fixture = "test/fixtures/input.json";
   const renamedFixture = "test/fixtures/renamed.json";
@@ -203,7 +209,7 @@ test("a moved port and renamed fixture fall back, and an updated alias reaches i
   const movedPort = "ports/contract.ts";
   const suite = "test/consumer.test.ts";
 
-  const input = (file: string) =>
+  const input = (file: string) => {
     write(
       suite,
       `
@@ -211,6 +217,7 @@ test("a moved port and renamed fixture fall back, and an updated alias reaches i
     export const inputs = [port, new URL("./fixtures/${path.basename(file)}", import.meta.url)];
   `
     );
+  };
 
   const select = (...files: string[]) => {
     const result = runSync(
@@ -223,7 +230,15 @@ test("a moved port and renamed fixture fall back, and an updated alias reaches i
       { cwd: root }
     );
 
-    return JSON.parse(result);
+    return Schema.decodeSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          deferred: Schema.Array(Schema.String),
+          reason: Schema.optional(Schema.String),
+          tests: Schema.Array(Schema.String),
+        })
+      )
+    )(result);
   };
 
   manifest("./src/*");
@@ -537,7 +552,7 @@ test("affected machine, codec, graph and compatibility checks have runnable hint
     assert.ok(complete.tests.includes(deferredFile), file);
     assert.deepEqual(deferredCheckHints(complete.deferred), [], file);
     assert.equal(hints.length, 1, file);
-    assert.ok(hints[0]?.endsWith(`: ${command}`), file);
+    assert.ok(hints[0]?.endsWith(`: ${command}`) === true, file);
     assert.ok(planRun(["--suite", suite]).files.includes(deferredFile), file);
   }
 
@@ -559,7 +574,7 @@ test("a changed GUI bundle selects its consumers even if removed", () => {
       ? undefined
       : `deleted or missing input: ${file}`
   );
-  assert.ok(controlReason(file));
+  assert.ok((controlReason(file) ?? "") !== "");
 });
 
 test("changed tests rebuild the GUI for its consumers and source inputs", () => {

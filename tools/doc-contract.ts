@@ -339,7 +339,7 @@ const resolveScriptOwner = (
   cwdArg: string | undefined,
   rootScripts: ReadonlyMap<string, string>,
   workspaces: readonly WorkspacePackage[]
-) => {
+): ReadonlySet<string> | undefined => {
   if (cwdArg !== undefined) {
     const resolved = path.resolve(
       cwdArg.startsWith("..") ? path.dirname(docPath) : repoRoot,
@@ -356,7 +356,7 @@ const resolveScriptOwner = (
       return new Set(rootScripts.keys());
     }
 
-    return;
+    return undefined;
   }
 
   const workspace = workspaces.find((entry) =>
@@ -376,6 +376,7 @@ const resolveScriptOwner = (
 
 const hasInstalledBinary = (repoRoot: string, name: string) =>
   existsSync(path.join(repoRoot, "node_modules/.bin", name)) ||
+  existsSync(path.join(repoRoot, "node_modules/.bin", `${name}.exe`)) ||
   existsSync(path.join(repoRoot, "node_modules/.bin", `${name}.cmd`));
 
 export const verifyDocumentedScripts = (
@@ -488,7 +489,7 @@ const updateFence = (line: string, active: string | undefined) => {
     return { active: marker, isFence: true };
   }
 
-  if (marker[0] === active[0] && marker.length >= active.length) {
+  if (marker.startsWith(active)) {
     return { active: undefined, isFence: true };
   }
 
@@ -532,7 +533,7 @@ const checkLinkTarget = (
   anchorCache: Map<string, ReadonlySet<string>>
 ): string | undefined => {
   if (rawTarget === "" || /^[a-z]+:/iu.test(rawTarget)) {
-    return;
+    return undefined;
   }
 
   const [targetPath = "", encodedFragment] = rawTarget.split("#", 2);
@@ -564,6 +565,8 @@ const checkLinkTarget = (
       return `${relDoc}:${lineNumber} broken heading anchor "${rawTarget}"`;
     }
   }
+
+  return undefined;
 };
 
 export const verifyMarkdownLinks = (repoRoot: string): readonly string[] => {
@@ -652,14 +655,14 @@ const checkHashImportPolicy = (
 
 const checkSuggestionExitPolicy = (
   skillText: string,
-  pkgTsConfig: typeof TsConfigSchema.Type
+  baseTsConfig: typeof TsConfigSchema.Type
 ): readonly string[] => {
-  const effectPlugin = pkgTsConfig.compilerOptions?.plugins?.find(
+  const effectPlugin = baseTsConfig.compilerOptions?.plugins?.find(
     (plugin) => plugin.name === "@effect/language-service"
   );
 
   if (effectPlugin?.ignoreEffectSuggestionsInTscExitCode !== false) {
-    return [];
+    return ["tsconfig.base.json must fail on Effect suggestions"];
   }
 
   const issues: string[] = [];
@@ -672,7 +675,7 @@ const checkSuggestionExitPolicy = (
 
   if (!skillText.includes("ignoreEffectSuggestionsInTscExitCode: false")) {
     issues.push(
-      ".agents/skills/effect-ts/SKILL.md must document that ignoreEffectSuggestionsInTscExitCode: false makes Effect LS suggestions fail tsc"
+      ".agents/skills/effect-ts/SKILL.md must document that ignoreEffectSuggestionsInTscExitCode: false makes Effect LS suggestions fail tsrs"
     );
   }
 
@@ -713,7 +716,7 @@ const checkCatalogVersionPolicy = (
 const installedVersionDoc =
   ".agents/skills/effect-ts/references/installed-version.md";
 
-const checkTsgoVersionPolicy = (
+const checkToolchainPolicy = (
   installedVersionText: string,
   rootManifest: typeof RootManifestSchema.Type
 ): readonly string[] => {
@@ -723,14 +726,34 @@ const checkTsgoVersionPolicy = (
     return ["root package.json devDependencies must pin @effect/tsgo"];
   }
 
+  const toolchain = /^- Toolchain:.*$/mu.exec(installedVersionText)?.[0] ?? "";
+  const compiler = rootManifest.catalog?.["tsrs"];
+  const issues: string[] = [];
+
+  if (
+    !(compiler !== undefined && compiler !== "") ||
+    !toolchain.includes(`\`tsrs@${compiler}\``)
+  ) {
+    issues.push(
+      `${installedVersionDoc} must document the catalog tsrs version on its Toolchain line`
+    );
+  }
+
+  if (!toolchain.includes("`tsrs-lint`")) {
+    issues.push(
+      `${installedVersionDoc} must name tsrs-lint on its Toolchain line`
+    );
+  }
+
   const documented =
     /^- Toolchain:[^\r\n]*`@effect\/tsgo@(?<version>[^`\r\n]+)`/mu.exec(
       installedVersionText
     )?.groups?.["version"];
 
   return documented === pinned
-    ? []
+    ? issues
     : [
+        ...issues,
         `${installedVersionDoc} must document \`@effect/tsgo@${pinned}\` on its Toolchain line to match root package.json`,
       ];
 };
@@ -753,17 +776,14 @@ export const verifySkillPolicyConsistency = (
   const rootManifestPath = path.join(repoRoot, "package.json");
   const installedVersionPath = path.join(repoRoot, installedVersionDoc);
 
-  const pkgTsConfigPath = path.join(
-    repoRoot,
-    "packages/opencode-directorate/tsconfig.json"
-  );
+  const baseTsConfigPath = path.join(repoRoot, "tsconfig.base.json");
 
   const missing = [
     skillPath,
     srcAgentsPath,
     pkgManifestPath,
     rootManifestPath,
-    pkgTsConfigPath,
+    baseTsConfigPath,
     installedVersionPath,
   ].flatMap((required) =>
     existsSync(required)
@@ -788,13 +808,13 @@ export const verifySkillPolicyConsistency = (
     readFileSync(rootManifestPath, "utf-8")
   );
 
-  const pkgTsConfig = decodeTsConfig(readFileSync(pkgTsConfigPath, "utf-8"));
+  const baseTsConfig = decodeTsConfig(readFileSync(baseTsConfigPath, "utf-8"));
 
   return [
     ...checkHashImportPolicy(skillText, srcAgentsText, pkgManifest),
-    ...checkSuggestionExitPolicy(skillText, pkgTsConfig),
+    ...checkSuggestionExitPolicy(skillText, baseTsConfig),
     ...checkCatalogVersionPolicy(skillText, rootManifest),
-    ...checkTsgoVersionPolicy(
+    ...checkToolchainPolicy(
       readFileSync(installedVersionPath, "utf-8"),
       rootManifest
     ),

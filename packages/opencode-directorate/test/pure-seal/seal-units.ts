@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { DateTime, Effect, Option, Path, Result, Schema } from "effect";
+import { Struct, DateTime, Effect, Option, Path, Result, Schema } from "effect";
 
 import { Actor } from "../../src/agents/agent.ts";
 import {
@@ -506,7 +506,9 @@ test("line refs: decode and encode round-trip, including a path with a colon", a
 
   const refs = ["src/a:b.ts:3-7", "src/a.ts:12", "dir/x:1:3"];
 
-  const decoded = await Promise.all(refs.map((r) => runPromise(decode(r))));
+  const decoded = await Promise.all(
+    refs.map(async (r) => await runPromise(decode(r)))
+  );
 
   assert.deepEqual(decoded, [
     { end: 7, path: "src/a:b.ts", start: 3 },
@@ -514,7 +516,7 @@ test("line refs: decode and encode round-trip, including a path with a colon", a
     { end: 3, path: "dir/x:1", start: 3 },
   ]);
   assert.deepEqual(
-    await Promise.all(decoded.map((d) => runPromise(encode(d)))),
+    await Promise.all(decoded.map(async (d) => await runPromise(encode(d)))),
     refs
   );
 
@@ -612,7 +614,7 @@ test("page regions: the first region shows at least a line and alone takes start
   assert.match(missing.text, /^### R1\n\[content unavailable at the seal/u);
   assert.match(missing.text, /\n\n### R2\nx\ny$/u);
   assert.deepEqual(
-    missing.shown.map((s) => [s.id, s.complete, Boolean(s.missing)]),
+    missing.shown.map((s) => [s.id, s.complete, s.missing === true]),
     [
       ["R1", false, true],
       ["R2", true, false],
@@ -1081,28 +1083,34 @@ describe("PinnedEnds.parity", () => {
 
   test("the same ends", () => {
     assert.deepEqual(
-      earlier.parity(PinnedEnds.make({ ...earlier })),
+      earlier.parity(PinnedEnds.make(Struct.assign(earlier, {}))),
       Result.succeed("same")
     );
   });
 
   test("a head that moved", () => {
     assert.deepEqual(
-      earlier.parity(PinnedEnds.make({ ...earlier, headSha: "h2" })),
+      earlier.parity(
+        PinnedEnds.make(Struct.assign(earlier, { headSha: "h2" } as const))
+      ),
       Result.succeed("advanced")
     );
   });
 
   test("a base that moved", () => {
     assert.deepEqual(
-      earlier.parity(PinnedEnds.make({ ...earlier, baseSha: "b2" })),
+      earlier.parity(
+        PinnedEnds.make(Struct.assign(earlier, { baseSha: "b2" } as const))
+      ),
       Result.succeed("advanced")
     );
   });
 
   test("another repository", () => {
     assert.deepEqual(
-      earlier.parity(PinnedEnds.make({ ...earlier, repo: "/other" })),
+      earlier.parity(
+        PinnedEnds.make(Struct.assign(earlier, { repo: "/other" } as const))
+      ),
       Result.fail(
         new TargetMismatch({
           message:
@@ -1114,7 +1122,11 @@ describe("PinnedEnds.parity", () => {
 
   test("a working tree after a commit", () => {
     assert.deepEqual(
-      earlier.parity(PinnedEnds.make({ ...earlier, postImage: "worktree" })),
+      earlier.parity(
+        PinnedEnds.make(
+          Struct.assign(earlier, { postImage: "worktree" } as const)
+        )
+      ),
       Result.fail(
         new TargetMismatch({
           message:

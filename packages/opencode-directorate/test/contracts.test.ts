@@ -59,9 +59,21 @@ const golden = (name: string) => ({
 });
 
 // The released seal migrates only its mode; every other value is kept.
-const migratedSeal = { ...JSON.parse(read("seal.json")), mode: "deep-audit" };
+const migratedSeal = {
+  ...Schema.decodeSync(
+    Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+  )(read("seal.json")),
+  mode: "deep-audit",
+};
 
-const releasedLedger = JSON.parse(read("ledger.json"));
+const releasedLedger = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      entries: Schema.Array(Schema.Record(Schema.String, Schema.Json)),
+      notes: Schema.Array(Schema.Json),
+    })
+  )
+)(read("ledger.json"));
 
 // The released ledger with V2 risk cards on two entries: one with a root cause, one without.
 const { entries } = releasedLedger;
@@ -295,7 +307,14 @@ test("directorate.json: an explicit empty panel seat list is rejected before nor
 
 test("seal.json: the root re-applies the Window check, so a deadline before createdAt does not decode", () => {
   const createdAt = "2026-03-01T10:00:00.000Z";
-  const stored = { ...JSON.parse(read("seal.v2.json")), createdAt };
+
+  const stored = {
+    ...Schema.decodeSync(
+      Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+    )(read("seal.v2.json")),
+    createdAt,
+  };
+
   const decode = Schema.decodeSync(SealJson);
 
   assert.throws(

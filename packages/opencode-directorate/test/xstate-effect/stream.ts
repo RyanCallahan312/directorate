@@ -51,7 +51,7 @@ const events = createEffectEventStreamLogic(
             }
 
             if (item > ITEMS) {
-              return;
+              return yield* Effect.undefined;
             }
 
             gates.set(item, yield* Deferred.make<true>());
@@ -144,8 +144,8 @@ const tap = Effect.fnUntraced(function* make(gated: boolean) {
   });
 });
 
-test("a gated event stream pulls item N + 1 only after the parent finished handling item N", () =>
-  runPromise(
+test("a gated event stream pulls item N + 1 only after the parent finished handling item N", async () => {
+  await runPromise(
     Effect.gen(function* gated() {
       const service = yield* tap(true);
 
@@ -175,10 +175,11 @@ test("a gated event stream pulls item N + 1 only after the parent finished handl
         "handled 3",
       ]);
     })
-  ));
+  );
+});
 
-test("without the gate, the event stream relays ahead of the parent's handling, and a busy parent drops the items", () =>
-  runPromise(
+test("without the gate, the event stream relays ahead of the parent's handling, and a busy parent drops the items", async () => {
+  await runPromise(
     Effect.gen(function* ungated() {
       const service = yield* tap(false);
 
@@ -208,4 +209,5 @@ test("without the gate, the event stream relays ahead of the parent's handling, 
         "handled 1",
       ]);
     })
-  ));
+  );
+});

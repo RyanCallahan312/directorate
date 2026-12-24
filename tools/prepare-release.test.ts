@@ -192,8 +192,9 @@ test("publication independently refuses dirty or changed trees, swapped bytes, i
   const { calls, publish, reader, report, runner, state } = fakeRelease();
   const receipt = await qualifyRelease(runner, versions, report);
 
-  const attempt = (candidate = receipt) =>
-    publishVerifiedRelease(candidate, versions, reader, publish);
+  const attempt = async (candidate = receipt) => {
+    await publishVerifiedRelease(candidate, versions, reader, publish);
+  };
 
   state.dirty = true;
   await assert.rejects(attempt(), /clean Git tree/u);

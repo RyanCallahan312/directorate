@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { Struct, Schema } from "effect";
 
 import {
   Dispatch,
@@ -34,15 +34,17 @@ const run = Dispatch.make({
   status: "launching",
 });
 
-const running = Dispatch.make({ ...run, session: child, status: "running" });
+const running = Dispatch.make(
+  Struct.assign(run, { session: child, status: "running" } as const)
+);
 
-const completed = Dispatch.make({
-  ...running,
-  endedAt: end,
-  status: "completed",
-});
+const completed = Dispatch.make(
+  Struct.assign(running, { endedAt: end, status: "completed" } as const)
+);
 
-const failed = Dispatch.make({ ...completed, status: "failed" });
+const failed = Dispatch.make(
+  Struct.assign(completed, { status: "failed" } as const)
+);
 
 const only = (dispatch: Dispatch) => bareSeal({ children: [dispatch] });
 const encodeDispatch = Schema.encodeSync(Dispatch);
@@ -51,7 +53,7 @@ const storedDispatch = (dispatch: Dispatch) =>
   JSON.stringify(encodeDispatch(dispatch));
 
 test("D1: launch and claim require exact correlation and only one child takes the session", () => {
-  const neighbor = Dispatch.make({ ...run, call: call(2) });
+  const neighbor = Dispatch.make(Struct.assign(run, { call: call(2) }));
   const first = launched(bareSeal({}), run);
   assert.ok(first);
   const unlinked = launched(first, neighbor);
@@ -145,7 +147,11 @@ test("D3: stale ends, terminal returns and resume preserve status rules", () => 
   assert.ok(swapped);
   assert.deepEqual(
     swapped.children.map(storedDispatch),
-    [storedDispatch(Dispatch.make({ ...running, session: foreign }))],
+    [
+      storedDispatch(
+        Dispatch.make(Struct.assign(running, { session: foreign }))
+      ),
+    ],
     "D3 changed child uses the new running result"
   );
   assert.equal(
@@ -157,7 +163,7 @@ test("D3: stale ends, terminal returns and resume preserve status rules", () => 
   assert.ok(live);
   assert.deepEqual(
     live.children,
-    [Dispatch.make({ ...failed, endedAt: failedLater })],
+    [Dispatch.make(Struct.assign(failed, { endedAt: failedLater }))],
     "D3 a late live failure uses the event time"
   );
 
@@ -182,7 +188,7 @@ test("D3: stale ends, terminal returns and resume preserve status rules", () => 
     "D3 failed run does not resume"
   );
 
-  const later = Dispatch.make({ ...completed, call: call(2) });
+  const later = Dispatch.make(Struct.assign(completed, { call: call(2) }));
 
   const resumedLatest = resumed(
     bareSeal({ children: [completed, later] }),
@@ -194,7 +200,9 @@ test("D3: stale ends, terminal returns and resume preserve status rules", () => 
     resumedLatest.children.map(storedDispatch),
     [
       storedDispatch(completed),
-      storedDispatch(Dispatch.make({ ...running, call: later.call })),
+      storedDispatch(
+        Dispatch.make(Struct.assign(running, { call: later.call }))
+      ),
     ],
     "D3 only latest completed child resumes and clears its end"
   );
@@ -204,7 +212,10 @@ test("D3: stale ends, terminal returns and resume preserve status rules", () => 
   }
 });
 
-const follow = Dispatch.make({ ...run, followUp: {}, session: child });
+const follow = Dispatch.make(
+  Struct.assign(run, { followUp: {}, session: child })
+);
+
 const inbox = message(1);
 const second = message(2);
 const third = message(3);
@@ -233,10 +244,9 @@ test("D2: exact prompt and inbox evidence reaches running and cancellation is on
   assert.deepEqual(
     delivered.children,
     [
-      Dispatch.make({
-        ...running,
-        followUp: { delivered: true, inbox },
-      }),
+      Dispatch.make(
+        Struct.assign(running, { followUp: { delivered: true, inbox } })
+      ),
     ],
     "D2 exact delivery marks the run running"
   );
@@ -244,12 +254,7 @@ test("D2: exact prompt and inbox evidence reaches running and cancellation is on
   assert.ok(cancelled);
   assert.deepEqual(
     cancelled.children,
-    [
-      Dispatch.make({
-        ...failed,
-        followUp: { inbox },
-      }),
-    ],
+    [Dispatch.make(Struct.assign(failed, { followUp: { inbox } }))],
     "D2 pre-delivery cancellation fails the queued run"
   );
   assert.equal(
@@ -264,31 +269,33 @@ test("D2: exact prompt and inbox evidence reaches running and cancellation is on
 });
 
 test("D2: execution settles multiple delivered follow-ups but not queued, foreign or future runs", () => {
-  const delivered = Dispatch.make({
-    ...running,
-    followUp: { delivered: true, inbox },
-  });
+  const delivered = Dispatch.make(
+    Struct.assign(running, { followUp: { delivered: true, inbox } })
+  );
 
-  const next = Dispatch.make({
-    ...delivered,
-    call: call(2),
-    followUp: { delivered: true, inbox: second },
-  });
+  const next = Dispatch.make(
+    Struct.assign(delivered, {
+      call: call(2),
+      followUp: { delivered: true, inbox: second },
+    })
+  );
 
-  const queued = Dispatch.make({
-    ...follow,
-    call: call(3),
-    followUp: { inbox: third },
-  });
+  const queued = Dispatch.make(
+    Struct.assign(follow, { call: call(3), followUp: { inbox: third } })
+  );
 
-  const other = Dispatch.make({
-    ...delivered,
-    call: call(4),
-    session: foreign,
-  });
+  const other = Dispatch.make(
+    Struct.assign(delivered, { call: call(4), session: foreign })
+  );
 
-  const future = Dispatch.make({ ...running, call: call(5), startedAt: at(3) });
-  const exact = Dispatch.make({ ...running, call: call(6), startedAt: end });
+  const future = Dispatch.make(
+    Struct.assign(running, { call: call(5), startedAt: at(3) })
+  );
+
+  const exact = Dispatch.make(
+    Struct.assign(running, { call: call(6), startedAt: end })
+  );
+
   const runs = [delivered, next, queued, other, future];
 
   assert.equal(
@@ -315,8 +322,12 @@ test("D2: execution settles multiple delivered follow-ups but not queued, foreig
   assert.deepEqual(
     done.children.slice(0, 2),
     [
-      Dispatch.make({ ...delivered, endedAt: end, status: "completed" }),
-      Dispatch.make({ ...next, endedAt: end, status: "completed" }),
+      Dispatch.make(
+        Struct.assign(delivered, { endedAt: end, status: "completed" } as const)
+      ),
+      Dispatch.make(
+        Struct.assign(next, { endedAt: end, status: "completed" } as const)
+      ),
     ],
     "D2 all delivered follow-ups settle"
   );
@@ -327,7 +338,9 @@ test("D2: execution settles multiple delivered follow-ups but not queued, foreig
   );
   assert.deepEqual(
     done.children[5],
-    Dispatch.make({ ...exact, endedAt: end, status: "completed" }),
+    Dispatch.make(
+      Struct.assign(exact, { endedAt: end, status: "completed" } as const)
+    ),
     "D2 an ordinary run is eligible at its exact start"
   );
   validSeal(done);

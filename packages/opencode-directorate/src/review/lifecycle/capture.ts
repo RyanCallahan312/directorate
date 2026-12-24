@@ -64,7 +64,11 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
     const { pid } = yield* ProcessIdentity;
     const createdAt = yield* DateTime.now;
     const id = input.id ?? (yield* sealId(createdAt));
-    const panel = input.panel?.length ? [...new Set(input.panel)] : undefined;
+
+    const panel =
+      input.panel !== undefined && input.panel.length > 0
+        ? [...new Set(input.panel)]
+        : undefined;
 
     const window = Window.open(
       createdAt,

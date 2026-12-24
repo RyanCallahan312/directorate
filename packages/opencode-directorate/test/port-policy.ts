@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import type { CallExpression } from "typescript/ast";
-import { isCallExpression } from "typescript/ast/is";
-import { TypeFlags } from "typescript/async";
-import type { Project, Symbol as CompilerSymbol, Type } from "typescript/async";
+import type { CallExpression } from "tsrs/ast";
+import { isCallExpression } from "tsrs/ast/is";
+import { TypeFlags } from "tsrs/async";
+import type { Project, Symbol as CompilerSymbol, Type } from "tsrs/async";
 
 import { semanticFiles } from "./arbitraries/project-sources.ts";
 import {
@@ -117,7 +117,9 @@ export const isEffectApi = (
   names.includes(symbol.name) &&
   symbol.declarations.some(({ path: file }) => effectOrigin(file, module));
 
-const bindingKind = (symbol: CompilerSymbol) => {
+const bindingKind = (
+  symbol: CompilerSymbol
+): "effect" | "factory" | "value" | undefined => {
   if (isEffectApi(symbol, "Layer", ["effect"])) {
     return "effect";
   }
@@ -133,6 +135,8 @@ const bindingKind = (symbol: CompilerSymbol) => {
   ) {
     return "value";
   }
+
+  return undefined;
 };
 
 const provides = async (
@@ -140,13 +144,17 @@ const provides = async (
   type: Type,
   module: "Effect" | "Layer",
   position: number
-) => {
+): Promise<Type | undefined> => {
   const symbol = await type.getSymbol();
 
   if (
-    !symbol?.declarations.some(({ path: file }) => effectOrigin(file, module))
+    !(
+      symbol?.declarations.some(({ path: file }) =>
+        effectOrigin(file, module)
+      ) === true
+    )
   ) {
-    return;
+    return undefined;
   }
 
   const argumentsOfType = await typeArguments(project.checker, type);
@@ -215,13 +223,13 @@ const providerContract = async (
   kind: NonNullable<ReturnType<typeof bindingKind>>
 ) => {
   if (kind === "effect") {
-    return provides(project, type, "Effect", 0);
+    return await provides(project, type, "Effect", 0);
   }
 
   if (kind === "factory") {
     const [signature] = await type.getCallSignatures();
 
-    return signature?.getReturnType();
+    return await signature?.getReturnType();
   }
 
   return type;
@@ -236,7 +244,7 @@ export const portViolations = async (
   const { checker } = project;
 
   const declared = await Promise.all(
-    ports.map((port) => resolvePort(project, root, port))
+    ports.map(async (port) => await resolvePort(project, root, port))
   );
 
   const byId = new Map(declared.map((port) => [port.symbol.id, port]));
@@ -330,14 +338,15 @@ export const portViolations = async (
     const providers = bindings.get(port.symbol.id);
 
     if (providers?.size !== 1 || !providers.has(port.provider)) {
+      const providersItems = providers ?? [];
       violations.push(
-        `${port.name} providers must be exactly ${port.provider}; found ${[...(providers ?? [])].toSorted().join(", ") || "none"}`
+        `${port.name} providers must be exactly ${port.provider}; found ${[...providersItems].toSorted().join(", ") || "none"}`
       );
     }
   }
 
   const scoped = await Promise.all(
-    declared.map((port) => scopeViolations(project, port))
+    declared.map(async (port) => await scopeViolations(project, port))
   );
 
   return [...violations, ...scoped.flat()].toSorted();
@@ -360,15 +369,20 @@ export const layerOutputViolations = async (project: Project, root: string) => {
     0
   );
 
-  const services = output?.isUnionType() ? await output.getTypes() : [output];
-  const symbols = await Promise.all(services.map((type) => type?.getSymbol()));
+  const services =
+    output?.isUnionType() === true ? await output.getTypes() : [output];
+
+  const symbols = await Promise.all(
+    services.map(async (type) => await type?.getSymbol())
+  );
+
   const supplied = new Set(symbols.map((symbol) => symbol?.id));
 
   const expected = await Promise.all(
     upwardPorts
       .values()
       .filter(({ provider }) => provider === review)
-      .map((port) => resolvePort(project, root, port))
+      .map(async (port) => await resolvePort(project, root, port))
   );
 
   return expected

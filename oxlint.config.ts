@@ -1,6 +1,7 @@
 import base from "@rc312/oxlint-rules";
 import effectStarter from "@rc312/oxlint-rules/configs/effect-starter";
 import effectStrict from "@rc312/oxlint-rules/configs/effect-strict";
+import strictRules from "@rc312/oxlint-rules/configs/strict";
 import { defineConfig } from "oxlint";
 import type { OxlintOverride } from "oxlint";
 import core from "ultracite/oxlint/core";
@@ -54,7 +55,7 @@ const allowedFacades = [
 
 export default defineConfig({
   env: core.env,
-  extends: [core, base, effectStrict, effectStarter],
+  extends: [core, base, strictRules, effectStrict, effectStarter],
   ignorePatterns: [...core.ignorePatterns, ".agents/**", ".claude/**"],
   jsPlugins: [
     { name: "directorate", specifier: "./tools/oxlint/directorate/index.ts" },
@@ -66,6 +67,11 @@ export default defineConfig({
         "./packages/opencode-directorate/node_modules/@xstate/effect/dist/xstate-effect-oxlint.js",
     },
   ],
+  options: {
+    typeAware: true,
+    denyWarnings: true,
+    reportUnusedDisableDirectives: "error",
+  },
   overrides: [
     {
       // The modeling rules of packages/opencode-directorate/src/AGENTS.md that a syntax tree can check.
@@ -209,6 +215,7 @@ export default defineConfig({
       rules: {
         "eslint/no-restricted-globals": [
           "error",
+          "global",
           {
             message:
               "Use Effect Clock/TestClock, machine delays, Deferred, or Latch instead of setTimeout.",
@@ -267,7 +274,7 @@ export default defineConfig({
         "packages/opencode-directorate/test/controls/harness.test.ts",
       ],
       rules: {
-        "eslint/no-restricted-globals": "off",
+        "eslint/no-restricted-globals": ["error", "global"],
         "eslint/no-restricted-imports": "off",
         "eslint/no-restricted-properties": "off",
         "strict/no-native-wait": "off",
@@ -290,6 +297,26 @@ export default defineConfig({
     },
   ],
   rules: {
+    "no-sequences": ["error", { allowInParentheses: false }],
+    "no-restricted-globals": ["error", "global"],
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-expect-error": true,
+        "ts-ignore": true,
+        "ts-nocheck": true,
+        "ts-check": false,
+      },
+    ],
+    "anti-slop/no-disabled-type-assertion-rules": "error",
+    "anti-slop/max-ternary-depth": "error",
+    "anti-slop/no-conditional-spread": "error",
+    "anti-slop/no-dev-env-branch": "error",
+    "anti-slop/no-instanceof": "error",
+    "anti-slop-effect/no-service-parameters": "error",
+    "anti-slop-effect/require-operation-span": "error",
+    "anti-slop-effect/require-service-make-layer": "error",
+    "anti-slop-effect/stream-large-files": "error",
     "xstate-effect/no-inline-effect": "error",
   },
 });

@@ -46,7 +46,7 @@ const pickVariant = Effect.fnUntraced(function* pickVariant(
   });
 
   if (variant === undefined) {
-    return;
+    return yield* Effect.undefined;
   }
 
   return isModelDefault(variant)
@@ -141,9 +141,10 @@ export const editSeats = Effect.fnUntraced(function* editSeats(
       current: at,
       options: [
         ...seats.map((s, i) => ({
-          description: s.variant
-            ? `thinking ${s.variant}`
-            : "model's default thinking",
+          description:
+            s.variant !== undefined && s.variant !== ""
+              ? `thinking ${s.variant}`
+              : "model's default thinking",
           group: "Seats",
           title: s.model,
           value: i,

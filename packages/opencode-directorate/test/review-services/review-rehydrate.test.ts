@@ -1,7 +1,7 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Option, Stream } from "effect";
+import { Struct, Effect, Layer, Option, Stream } from "effect";
 
 import { ReviewObservation } from "../../src/dispatch/dispatch.ts";
 import { BackgroundWrite } from "../../src/seal/door.ts";
@@ -12,10 +12,10 @@ import { fixture } from "./review-fixture.ts";
 
 afterEach(verifyLogs);
 
-test("a new bureau observes an unheld seal without adopting it, then rehydrates its committed state on demand", () => {
+test("a new bureau observes an unheld seal without adopting it, then rehydrates its committed state on demand", async () => {
   const { id, layer, open } = fixture();
 
-  return runPromise(
+  await runPromise(
     Effect.gen(function* restart() {
       yield* Effect.gen(function* firstActivation() {
         yield* open;
@@ -23,7 +23,9 @@ test("a new bureau observes an unheld seal without adopting it, then rehydrates 
           door.mutate(id, BackgroundWrite.make({}), ({ seal }) =>
             Effect.succeed({
               out: undefined,
-              seal: Seal.make({ ...seal, description: "last committed" }),
+              seal: Seal.make(
+                Struct.assign(seal, { description: "last committed" })
+              ),
             })
           )
         );

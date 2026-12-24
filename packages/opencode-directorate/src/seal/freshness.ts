@@ -154,11 +154,11 @@ const currentEnds = Effect.fn("Directorate.currentEnds")(function* currentEnds(
     return yield* Current.mutable(seal);
   }
 
-  if (target.isPullRequest && target.pr) {
+  if (target.isPullRequest && target.pr !== undefined && target.pr !== "") {
     return yield* currentPullRequest(seal, target.pr);
   }
 
-  if (target.wholeFiles && target.head) {
+  if (target.wholeFiles && target.head !== undefined && target.head !== "") {
     const snapshot = yield* snapshotEnds(seal.repo, target);
 
     return yield* Current.commit(seal, CommitPair.make(snapshot));

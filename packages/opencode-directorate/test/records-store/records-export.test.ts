@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import type { Plugin } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
   ConfigProvider,
   Deferred,
@@ -47,7 +48,7 @@ const { join } = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
 const ID = SealIdSchema.make("directorate-20260101000000-abcdef");
 
 // SAFETY: exportReview reads only the host's app version.
-const host = Object.assign(Object.create(null) as Plugin.Context, {
+const host = fromPartial<Plugin.Context>({
   app: { version: "test" },
 });
 
@@ -61,7 +62,11 @@ const tracing = (events: string[]) =>
         spawn: (request: Parameters<typeof cli.spawn>[0]) =>
           Effect.sync(() => {
             assert.ok(ChildProcess.isStandardCommand(request));
-            events.push([request.command, ...request.args].join(" "));
+            events.push(
+              [request.command, ...request.args]
+                .map((part) => Schema.decodeUnknownSync(Schema.String)(part))
+                .join(" ")
+            );
           }).pipe(Effect.andThen(cli.spawn(request))),
       }))
     )
@@ -94,10 +99,10 @@ const exportPlatform = (dir: string) =>
     )
   );
 
-const exported = (events: string[], busy?: string) => {
+const exported = async (events: string[], busy?: string) => {
   const dir = makeTestDir("directorate-export-");
 
-  return runPromise(
+  return await runPromise(
     Effect.gen(function* exporting() {
       const st = yield* recordFixture;
       const files = yield* FileSystem.FileSystem;
@@ -136,8 +141,8 @@ test("export frees the review before it collects the transcript and non-followin
   ]);
 });
 
-test("archive refuses nonregular entries and reports its deadline as an export failure", () =>
-  runPromise(
+test("archive refuses nonregular entries and reports its deadline as an export failure", async () => {
+  await runPromise(
     Effect.gen(function* archiveFailures() {
       const files = yield* FileSystem.FileSystem;
       const paths = yield* Path.Path;
@@ -190,7 +195,8 @@ test("archive refuses nonregular entries and reports its deadline as an export f
         Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, TestClock.layer())
       )
     )
-  ));
+  );
+});
 
 test("a review that cannot be held still fails the export with ActiveSeal's words, collecting nothing", async () => {
   const events: string[] = [];
@@ -235,9 +241,13 @@ test(
       const archives = yield* fs.readDirectory(output);
       assert.equal(archives.length, 1);
       const [name] = archives;
-      assert.ok(name);
+      assert.ok(name !== undefined && name !== "");
       const archive = paths.join(output, name);
-      const entries = yield* Effect.promise(() => archiveEntries(archive));
+
+      const entries = yield* Effect.promise(
+        async () => await archiveEntries(archive)
+      );
+
       yield* fs.remove(archive);
 
       const files = new Map(
@@ -248,7 +258,7 @@ test(
       );
 
       const raw = files.get("manifest.json");
-      assert.ok(raw);
+      assert.ok(raw !== undefined && raw !== "");
 
       const manifest = yield* Schema.decodeEffect(ExportManifest)(raw);
 

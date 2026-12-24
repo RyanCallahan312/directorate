@@ -319,8 +319,8 @@ test("parallel launches with the same description link even when the second laun
     await settled(undefined, testSignal());
   };
 
-  const returned = (id: string, child: string) =>
-    present(hooks["tool.execute.after"])({
+  const returned = async (id: string, child: string) => {
+    await present(hooks["tool.execute.after"])({
       id,
       result: {
         metadata: { metadata: { sessionID: S(child), status: "running" } },
@@ -329,6 +329,7 @@ test("parallel launches with the same description link even when the second laun
       status: "completed",
       tool: "subagent",
     });
+  };
 
   await create("b", titleB);
   await returned("c2", "b");
@@ -609,8 +610,8 @@ test("a launch the Directive was filed before it linked is stopped, not adopted,
   assert.deepEqual(stored.children, []);
 });
 
-test("a subagent launch rejected before it runs (a drain denial) leaves no failed child", () =>
-  onVirtualTime(async ({ adjust, load }) => {
+test("a subagent launch rejected before it runs (a drain denial) leaves no failed child", async () => {
+  await onVirtualTime(async ({ adjust, load }) => {
     const { S, call, hooks } = await load(repo());
 
     const { content } = await call("directorate_seal", {
@@ -644,7 +645,8 @@ test("a subagent launch rejected before it runs (a drain denial) leaves no faile
     });
     const denied = await runScoped(readSealJson(seal));
     assert.deepEqual(denied.children, []);
-  }));
+  });
+});
 
 test(
   "hooks write the seal only for changes: unrelated subagents and running auditors' tool calls leave it alone",
@@ -652,46 +654,50 @@ test(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
 
-    const { S, call, launch, hooks, bus } = yield* Effect.promise(() =>
-      harness(repo())
+    const { S, call, launch, hooks, bus } = yield* Effect.promise(
+      async () => await harness(repo())
     );
 
-    const contentResult43 = yield* Effect.promise(() =>
-      call("directorate_seal", {
-        mode: "standard",
-        target: { kind: "local" },
-      })
+    const contentResult43 = yield* Effect.promise(
+      async () =>
+        await call("directorate_seal", {
+          mode: "standard",
+          target: { kind: "local" },
+        })
     );
 
     const seal = sealOf(contentResult43.content);
 
-    const fin = yield* Effect.promise(() =>
-      launch(
-        "c1",
-        "directorate_auditor",
-        "lens: correctness\nseal: x\nquestion: q1",
-        "a",
-        "running"
-      )
+    const fin = yield* Effect.promise(
+      async () =>
+        await launch(
+          "c1",
+          "directorate_auditor",
+          "lens: correctness\nseal: x\nquestion: q1",
+          "a",
+          "running"
+        )
     );
 
-    yield* Effect.promise(() => fin());
+    yield* Effect.promise(async () => {
+      await fin();
+    });
     const file = path.join(state, seal, "seal.json");
     const before = yield* fs.stat(file);
-    yield* Effect.promise(() =>
-      bus.emit({ data: { sessionID: S("lead") }, type: "session.idle" })
-    );
-    yield* Effect.promise(() =>
-      present(hooks["tool.execute.before"])({
+    yield* Effect.promise(async () => {
+      await bus.emit({ data: { sessionID: S("lead") }, type: "session.idle" });
+    });
+    yield* Effect.promise(async () => {
+      await present(hooks["tool.execute.before"])({
         agent: "directorate_liaison",
         id: "e1",
         input: { agent: "explore", prompt: "look around" },
         sessionID: S("lead"),
         tool: "subagent",
-      })
-    );
-    yield* Effect.promise(() =>
-      present(hooks["tool.execute.after"])({
+      });
+    });
+    yield* Effect.promise(async () => {
+      await present(hooks["tool.execute.after"])({
         id: "e1",
         result: {
           content: `<subagent sessionID="${S("x")}" state="completed">`,
@@ -700,18 +706,18 @@ test(
         sessionID: S("lead"),
         status: "completed",
         tool: "subagent",
-      })
-    );
-    yield* Effect.promise(() =>
-      present(hooks["tool.execute.before"])({
+      });
+    });
+    yield* Effect.promise(async () => {
+      await present(hooks["tool.execute.before"])({
         agent: "directorate_auditor",
         id: "r1",
         input: {},
         messageID: "m",
         sessionID: S("a"),
         tool: "directorate_read",
-      })
-    );
+      });
+    });
     const after = yield* fs.stat(file);
     assert.equal(
       Option.getOrThrow(after.ino),

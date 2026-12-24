@@ -2,7 +2,9 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import { Location } from "@opencode/schema/location";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
+  Struct,
   Context,
   Effect,
   Exit,
@@ -76,8 +78,8 @@ const cuts = [
 ] as const;
 
 for (const [index, cut] of cuts.entries()) {
-  test(`Review protocol: ${cut}`, { timeout: 5000 }, () =>
-    runProtocol(
+  test(`Review protocol: ${cut}`, { timeout: 5000 }, async () => {
+    await runProtocol(
       Effect.gen(function* reviewScenario() {
         const path = yield* Path;
         const directory = repo();
@@ -88,7 +90,7 @@ for (const [index, cut] of cuts.entries()) {
 
         const host = Host.of(
           // SAFETY: the unarmed Bureau for a seeded review only uses the Location and marker lookup.
-          Object.assign(Object.create(null) as Host["Service"], {
+          fromPartial<Host["Service"]>({
             location,
             session: {
               instructions: { entry: { list: () => Effect.succeed([]) } },
@@ -125,7 +127,10 @@ for (const [index, cut] of cuts.entries()) {
           })
         );
 
-        const next = Seal.make({ ...initial, description: "published" });
+        const next = Seal.make(
+          Struct.assign(initial, { description: "published" } as const)
+        );
+
         const native = Context.get(context, FileSystem.FileSystem);
         const raw = Context.get(context, Records);
         const revisions = Context.get(context, RecordCommit);
@@ -160,11 +165,13 @@ for (const [index, cut] of cuts.entries()) {
                   if (cut === "stop after") {
                     yield* gate.wait;
                   }
+
+                  return yield* Effect.undefined;
                 })
               : native.rename(from, to),
         });
 
-        const injected = yield* Layer.build(Layer.fresh(Records.layer)).pipe(
+        const injected = yield* Layer.build(Layer.fresh(Records.services)).pipe(
           Effect.provideContext(Context.add(context, FileSystem.FileSystem, fs))
         );
 
@@ -207,6 +214,7 @@ for (const [index, cut] of cuts.entries()) {
         yield* Effect.gen(function* writeAndCut() {
           const caller = yield* write.pipe(Effect.forkChild);
           const opened = yield* trace.until((event) => event.kind === "open");
+
           const owner = yield* trace.until((event) => event.kind === "hydrate");
 
           const committedDescription = () =>
@@ -275,7 +283,7 @@ for (const [index, cut] of cuts.entries()) {
 
           const draining = yield* Effect.gen(function* draining() {
             if (cut !== "activation fence") {
-              return;
+              return yield* Effect.undefined;
             }
 
             const activation = Context.get(context, Mailroom);
@@ -322,7 +330,11 @@ for (const [index, cut] of cuts.entries()) {
 
           if (closing) {
             yield* Fiber.join(closing);
-            assert.equal(owner.actor.getSnapshot().status, "stopped");
+            const stopped: unknown = owner.actor.getSnapshot();
+            assert.ok(
+              Schema.is(Schema.Struct({ status: Schema.String }))(stopped)
+            );
+            assert.equal(stopped.status, "stopped");
             assert.equal(committedDescription(), initial.description);
           }
 
@@ -427,7 +439,11 @@ for (const [index, cut] of cuts.entries()) {
               const unavailable = yield* Context.get(services, ActiveSeal)
                 .quiesced(
                   initial.id,
-                  Effect.die("copy cannot begin before the journal is applied")
+                  Effect.sync(() => {
+                    throw new Error(
+                      "copy cannot begin before the journal is applied"
+                    );
+                  })
                 )
                 .pipe(Effect.flip);
 
@@ -439,7 +455,10 @@ for (const [index, cut] of cuts.entries()) {
               assert.ok(yield* native.exists(path.join(dir, "commit.json")));
 
               // The next authoritative write finishes the pending pair before the journal is removed.
-              yield* revisions.commit(next.id, { out: undefined, seal: next });
+              yield* revisions.commit(next.id, {
+                out: undefined,
+                seal: next,
+              });
               assert.ok(!(yield* native.exists(path.join(dir, "commit.json"))));
               assert.equal(
                 decodeSeal(yield* native.readFileString(destination))
@@ -451,10 +470,11 @@ for (const [index, cut] of cuts.entries()) {
 
           if (cut === "success") {
             // External replacement changes the version. The real Pump restores it before it admits the next request.
-            const external = Seal.make({
-              ...next,
-              description: "external replacement",
-            });
+            const external = Seal.make(
+              Struct.assign(next, {
+                description: "external replacement",
+              } as const)
+            );
 
             yield* revisions.commit(external.id, {
               out: undefined,
@@ -479,6 +499,6 @@ for (const [index, cut] of cuts.entries()) {
           }
         }).pipe(Effect.ensuring(gate.letGo));
       })
-    )
-  );
+    );
+  });
 }

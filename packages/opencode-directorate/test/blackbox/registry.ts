@@ -102,7 +102,8 @@ export const hostRegistry = <
     hook: (domain: string) => (name: string, handler: HookHandler) =>
       Effect.sync(() => {
         const key = `${domain}.${name}`;
-        hooks.set(key, [...(hooks.get(key) ?? []), handler]);
+        const hooksItems = hooks.get(key) ?? [];
+        hooks.set(key, [...hooksItems, handler]);
         hooked?.(key);
 
         return registered;

@@ -137,7 +137,7 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
   const assignment = Option.getOrUndefined(decodeAssignment(ev.input));
 
   if (!assignment) {
-    return;
+    return yield* Effect.undefined;
   }
 
   const seal = yield* ports.routing
@@ -145,7 +145,7 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
     .pipe(pastHookDeadline(undefined, "the launch goes as the host sent it"));
 
   if (!seal) {
-    return;
+    return yield* Effect.undefined;
   }
 
   const bound = assignedLens(assignment, seal);
@@ -219,12 +219,17 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
 
   // Invariant: the brief reaches a fresh worker once: in a seeded session's prep prefix, or else in its assignment.
   if (launch && Predicate.isObject(ev.input)) {
+    const modelFields =
+      launch.model !== undefined && launch.model !== ""
+        ? { model: launch.model }
+        : {};
+
     ev.input = launch.followUp
       ? { ...ev.input, prompt: followUpPrompt(launch) }
       : {
           ...ev.input,
           description: launchTitle(launch),
-          ...(launch.model && { model: launch.model }),
+          ...modelFields,
           ...Option.match(seeded, {
             onNone: () =>
               seal.brief && { prompt: withBrief(launch.prompt, seal.brief) },
@@ -232,6 +237,8 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
           }),
         };
   }
+
+  return yield* Effect.undefined;
 });
 
 const stopUnowned = Effect.fn("Directorate.stopUnowned")(function* stopUnowned(
@@ -361,6 +368,8 @@ const recordReturn = Effect.fnUntraced(function* recordReturn(
   );
 
   yield* awaitPostedWrite(recorded.afterHandled);
+
+  return yield* Effect.undefined;
 });
 
 export const registerLaunches = Effect.fnUntraced(function* registerLaunches() {

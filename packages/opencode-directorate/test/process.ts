@@ -1,5 +1,15 @@
 import { Effect, Option } from "effect";
 
+const once = <A, B extends object>(start: (input: A) => B, fallback: A) => {
+  let result: B | undefined;
+
+  return (input: A = fallback) => {
+    result ??= start(input);
+
+    return result;
+  };
+};
+
 interface ProcessOptions {
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
@@ -165,8 +175,8 @@ export const spawnOwned = (
 
   const drains = new AbortController();
 
-  const drain = (pipe: ReadableStream<Uint8Array>) =>
-    new Response(
+  const drain = async (pipe: ReadableStream<Uint8Array>) =>
+    await new Response(
       pipe.pipeThrough(new TransformStream(), { signal: drains.signal })
     ).text();
 
@@ -206,7 +216,7 @@ export const spawnOwned = (
     }
   };
 
-  const wait = Effect.promise(() => result).pipe(
+  const wait = Effect.promise(async () => await result).pipe(
     Effect.timeoutOption("2 seconds")
   );
 
@@ -237,12 +247,10 @@ export const spawnOwned = (
     );
   };
 
-  let closing: Promise<ProcessResult> | undefined;
-
   return {
-    close: (signal: StopSignal = "SIGTERM") => (closing ??= finish(signal)),
+    close: once<StopSignal, Promise<ProcessResult>>(finish, "SIGTERM"),
     exitedBefore: (milestone: string) =>
-      Effect.promise(() => child.exited).pipe(
+      Effect.promise(async () => await child.exited).pipe(
         Effect.andThen(wait),
         Effect.flatMap((output) =>
           Effect.fail(
@@ -254,7 +262,9 @@ export const spawnOwned = (
           )
         )
       ),
-    pause: () => send("SIGSTOP"),
+    pause: () => {
+      send("SIGSTOP");
+    },
     pid: child.pid,
   };
 };

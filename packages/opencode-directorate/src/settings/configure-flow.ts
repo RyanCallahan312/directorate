@@ -45,7 +45,7 @@ export const NO_PROJECT_FILE =
 const selectScope = (dialog: Dialogs, now: SettingsView) =>
   dialog.select<SettingsScope>({
     options: [
-      now.files.global
+      now.files.global !== undefined && now.files.global !== ""
         ? {
             description: `${dialog.path(now.files.global)}: every repository`,
             title: SCOPE_TITLES.global,
@@ -57,7 +57,7 @@ const selectScope = (dialog: Dialogs, now: SettingsView) =>
             title: SCOPE_TITLES.global,
             value: "global",
           },
-      now.files.project
+      now.files.project !== undefined && now.files.project !== ""
         ? {
             description: `${dialog.path(now.files.project)}: overrides global key by key`,
             title: `${SCOPE_TITLES.project} (This project)`,
@@ -177,7 +177,7 @@ const saveDraft = Effect.fnUntraced(function* saveDraft(
       variant: "success",
     });
 
-    return;
+    return yield* Effect.undefined;
   }
 
   const conflict = isSettingsChanged(result.failure.reason);

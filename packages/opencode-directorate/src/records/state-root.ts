@@ -23,31 +23,29 @@ export const defaultStateRoot = Effect.gen(function* defaultStateRoot() {
     ),
     Config.option
   );
-}).pipe(Effect.orDie);
+}).pipe(Effect.orDie, Effect.withSpan("Directorate.defaultStateRoot"));
 
 export class StateRoot extends Context.Service<StateRoot, string>()(
   "directorate/StateRoot"
 ) {
-  static readonly layer = Layer.effect(
-    StateRoot,
-    Effect.gen(function* layer() {
-      const custom = yield* Config.NonEmptyString("DIRECTORATE_STATE_DIR").pipe(
-        Config.option,
-        Effect.mapError(
-          (cause) => new StateRootUnavailable({ cause, message: cause.message })
-        )
-      );
+  static readonly make = Effect.gen(function* make() {
+    const custom = yield* Config.NonEmptyString("DIRECTORATE_STATE_DIR").pipe(
+      Config.option,
+      Effect.mapError(
+        (cause) => new StateRootUnavailable({ cause, message: cause.message })
+      )
+    );
 
-      const root = Option.isSome(custom) ? custom : yield* defaultStateRoot;
+    const root = Option.isSome(custom) ? custom : yield* defaultStateRoot;
 
-      return yield* Option.match(root, {
-        onNone: () =>
-          new StateRootUnavailable({
-            message:
-              "Cannot find a state directory: set DIRECTORATE_STATE_DIR, XDG_STATE_HOME, or HOME",
-          }),
-        onSome: Effect.succeed,
-      });
-    })
-  );
+    return yield* Option.match(root, {
+      onNone: () =>
+        new StateRootUnavailable({
+          message:
+            "Cannot find a state directory: set DIRECTORATE_STATE_DIR, XDG_STATE_HOME, or HOME",
+        }),
+      onSome: Effect.succeed,
+    });
+  });
+  static readonly layer = Layer.effect(this, this.make);
 }

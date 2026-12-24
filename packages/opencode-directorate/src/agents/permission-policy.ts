@@ -41,7 +41,7 @@ export const accessDecision = (
 ) =>
   AccessRequestSchema.match(request, {
     DirectorateChild: ({ child }) =>
-      caller?.mayDispatch(child)
+      caller?.mayDispatch(child) === true
         ? AccessDecisionSchema.cases.CheckReview.make({ child })
         : AccessDecisionSchema.cases.RefuseCaller.make({}),
     HarnessTool: () =>

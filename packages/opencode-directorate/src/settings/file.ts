@@ -106,7 +106,7 @@ export const SettingsSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (s) =>
-      !s.default_scope ||
+      !(s.default_scope !== undefined && s.default_scope !== "") ||
       isReviewScope(s.default_scope) ||
       Object.hasOwn(s.scopes ?? {}, s.default_scope) ||
       "Define the named default scope in this settings file."
@@ -116,21 +116,40 @@ export const SettingsSchema = Schema.Struct({
 export type Settings = typeof SettingsSchema.Type;
 
 const configuredBudgets = (budget: Settings["budget_minutes"]) => {
+  const deepAuditFields =
+    budget?.["deep-audit"] === undefined
+      ? {}
+      : {
+          "deep-audit": budget["deep-audit"],
+        };
+
+  const iterateFields =
+    budget?.iterate === undefined ? {} : { iterate: budget.iterate };
+
+  const standardFields =
+    budget?.standard === undefined ? {} : { standard: budget.standard };
+
   const kept = {
-    ...(budget?.["deep-audit"] !== undefined && {
-      "deep-audit": budget["deep-audit"],
-    }),
-    ...(budget?.iterate !== undefined && { iterate: budget.iterate }),
-    ...(budget?.standard !== undefined && { standard: budget.standard }),
+    ...deepAuditFields,
+    ...iterateFields,
+    ...standardFields,
   };
 
   return Object.keys(kept).length ? kept : undefined;
 };
 
 const configuredPanel = (panel: Settings["panel"]) => {
+  const enabledFields =
+    panel?.enabled === undefined ? {} : { enabled: panel.enabled };
+
+  const modelsFields =
+    panel?.models !== undefined && panel.models.length > 0
+      ? { models: panel.models }
+      : {};
+
   const kept = {
-    ...(panel?.enabled !== undefined && { enabled: panel.enabled }),
-    ...(panel?.models?.length && { models: panel.models }),
+    ...enabledFields,
+    ...modelsFields,
   };
 
   return Object.keys(kept).length ? kept : undefined;
@@ -140,16 +159,37 @@ export const normalizeSettings = (settings: Settings): Settings => {
   const budgets = configuredBudgets(settings.budget_minutes);
   const panel = configuredPanel(settings.panel);
 
+  const scopesFields =
+    settings.scopes && Object.keys(settings.scopes).length
+      ? { scopes: settings.scopes }
+      : {};
+
+  const budgetFields = budgets ? { budget_minutes: budgets } : {};
+
+  const defaultScopeFields =
+    settings.default_scope !== undefined && settings.default_scope !== ""
+      ? {
+          default_scope: settings.default_scope,
+        }
+      : {};
+
+  const lensesFields =
+    settings.lenses?.disabled === undefined
+      ? {}
+      : {
+          lenses: { disabled: settings.lenses.disabled },
+        };
+
+  const modeFields = settings.mode ? { mode: settings.mode } : {};
+  const panelFields = panel ? { panel } : {};
+
   return {
-    ...(settings.scopes &&
-      Object.keys(settings.scopes).length && { scopes: settings.scopes }),
-    ...(budgets && { budget_minutes: budgets }),
-    ...(settings.default_scope && { default_scope: settings.default_scope }),
-    ...(settings.lenses?.disabled !== undefined && {
-      lenses: { disabled: settings.lenses.disabled },
-    }),
-    ...(settings.mode && { mode: settings.mode }),
-    ...(panel && { panel }),
+    ...scopesFields,
+    ...budgetFields,
+    ...defaultScopeFields,
+    ...lensesFields,
+    ...modeFields,
+    ...panelFields,
   };
 };
 
@@ -163,22 +203,47 @@ export const sameSettings = (a: Settings, b: Settings) =>
 
 export const SettingsJson = Schema.fromJsonString(SettingsSchema, { space: 2 });
 
-export const merge = (global: Settings, project: Settings): Settings => ({
-  ...global,
-  ...project,
-  ...((global.scopes || project.scopes) && {
-    scopes: { ...global.scopes, ...project.scopes },
-  }),
-  ...((global.budget_minutes || project.budget_minutes) && {
-    budget_minutes: { ...global.budget_minutes, ...project.budget_minutes },
-  }),
-  ...((global.lenses || project.lenses) && {
-    lenses: { ...global.lenses, ...project.lenses },
-  }),
-  ...((global.panel || project.panel) && {
-    panel: { ...global.panel, ...project.panel },
-  }),
-});
+export const merge = (global: Settings, project: Settings): Settings => {
+  const mergedScopes =
+    (global.scopes ?? project.scopes)
+      ? {
+          scopes: { ...global.scopes, ...project.scopes },
+        }
+      : {};
+
+  const mergedBudgets =
+    (global.budget_minutes ?? project.budget_minutes)
+      ? {
+          budget_minutes: {
+            ...global.budget_minutes,
+            ...project.budget_minutes,
+          },
+        }
+      : {};
+
+  const mergedLenses =
+    (global.lenses ?? project.lenses)
+      ? {
+          lenses: { ...global.lenses, ...project.lenses },
+        }
+      : {};
+
+  const mergedPanel =
+    (global.panel ?? project.panel)
+      ? {
+          panel: { ...global.panel, ...project.panel },
+        }
+      : {};
+
+  return {
+    ...global,
+    ...project,
+    ...mergedScopes,
+    ...mergedBudgets,
+    ...mergedLenses,
+    ...mergedPanel,
+  };
+};
 
 const RequestedSchema = Schema.Struct({
   budgetMinutes: Schema.optional(Schema.Finite),
@@ -191,17 +256,21 @@ export const resolve = (s: Settings, input: typeof RequestedSchema.Type) => {
   const mode = input.mode ?? s.mode ?? DEFAULT_MODE;
 
   const configuredPanelModels =
-    (input.panel ?? s.panel?.enabled)
+    (input.panel ?? s.panel?.enabled === true)
       ? (s.panel?.models?.map(seatRef) ?? DEFAULT_PANEL)
       : undefined;
 
-  const requestedPanelModels = input.panelModels?.length
-    ? input.panelModels
-    : undefined;
+  const requestedPanelModels =
+    input.panelModels !== undefined && input.panelModels.length > 0
+      ? input.panelModels
+      : undefined;
 
   return {
     budgetMinutes: input.budgetMinutes ?? s.budget_minutes?.[mode],
-    lensesOff: s.lenses?.disabled?.length ? s.lenses.disabled : undefined,
+    lensesOff:
+      s.lenses?.disabled !== undefined && s.lenses.disabled.length > 0
+        ? s.lenses.disabled
+        : undefined,
     mode,
     panel: requestedPanelModels ?? configuredPanelModels,
   };
@@ -213,14 +282,18 @@ export const describe = (settings: Settings) => {
   const parts = [
     s.scopes && `named scopes: ${Object.keys(s.scopes).join(", ")}`,
     s.mode && `mode ${s.mode}`,
-    s.default_scope && `scope ${s.default_scope}`,
+    s.default_scope !== undefined &&
+      s.default_scope !== "" &&
+      `scope ${s.default_scope}`,
     s.panel?.enabled !== undefined && `panel ${s.panel.enabled ? "on" : "off"}`,
     s.panel?.models && `panel models ${s.panel.models.map(seatRef).join(", ")}`,
     s.budget_minutes &&
       `budgets ${Object.entries(s.budget_minutes)
         .map(([m, n]) => `${m} ${n} min`)
         .join(", ")}`,
-    s.lenses?.disabled?.length && `lenses off ${s.lenses.disabled.join(", ")}`,
+    s.lenses?.disabled !== undefined &&
+      s.lenses.disabled.length > 0 &&
+      `lenses off ${s.lenses.disabled.join(", ")}`,
   ].filter(Boolean);
 
   return parts.length ? parts.join(" · ") : undefined;

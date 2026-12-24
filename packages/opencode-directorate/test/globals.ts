@@ -95,7 +95,7 @@ export const runChecks = async (
       failures.push(error);
     }
 
-    return run(index + 1);
+    await run(index + 1);
   };
 
   await run(0);
@@ -131,14 +131,15 @@ export const verifyGlobals = async () => {
       }
     },
     // A leaked permit must not block the lease's release from taking its lock.
-    () => permitsTable().clear(),
+    () => {
+      permitsTable().clear();
+    },
     // A holding owns an actor and possibly an on-disk lease. Give every
     // retained user its normal release before removing the registry entries.
     ...holdings.flatMap((holding) =>
-      Array.from(
-        { length: holding[holdingUserCount] },
-        () => () => runPromise(holding.release)
-      )
+      Array.from({ length: holding[holdingUserCount] }, () => async () => {
+        await runPromise(holding.release);
+      })
     ),
     () => {
       claims.holders.clear();

@@ -4,6 +4,7 @@ import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import type { Plugin } from "@opencode/plugin/effect";
+import { fromPartial } from "@total-typescript/shoehorn";
 import {
   ConfigProvider,
   DateTime,
@@ -119,7 +120,7 @@ test(
     }).pipe(
       Effect.provide(coldReviewLayer),
       // SAFETY: recording and taking launch origins reaches no host domain.
-      Effect.provideService(Host, Object.create(null) as Plugin.Context),
+      Effect.provideService(Host, fromPartial<Plugin.Context>({})),
       Effect.provide(testPlatform(state))
     );
   })
@@ -265,15 +266,18 @@ const fakeHost = Effect.gen(function* fakeHost() {
   const emit = Effect.fnUntraced(function* emitted(
     type: string,
     data: EventData,
-    created = 0
+    created?: number
   ) {
     const handled = yield* Deferred.make<true>();
-    yield* Queue.offer(queue, { event: { created, data, type }, handled });
+    yield* Queue.offer(queue, {
+      event: { created: created ?? 0, data, type },
+      handled,
+    });
     yield* Deferred.await(handled);
   });
 
   // SAFETY: dispatch and the Review ports touch only the host domains above.
-  const host = Object.assign(Object.create(null) as Plugin.Context, ctx);
+  const host = fromPartial<Plugin.Context>(ctx);
 
   return {
     emit,
@@ -305,13 +309,13 @@ const failingRecords = Effect.fnUntraced(function* recordsFailingOnDemand(
       ),
   });
 
-  return Layer.fresh(Records.layer).pipe(
+  return Layer.fresh(Records.services).pipe(
     Layer.provide(Layer.succeed(FileSystem.FileSystem, fs))
   );
 });
 
 /** A sealed review owned by LEAD, with dispatch registered over a door whose seal saves fail on demand. */
-const withDispatch = <A, E>(
+const withDispatch = async <A, E>(
   body: (
     env: Effect.Success<typeof fakeHost> & {
       failing: Ref.Ref<boolean>;
@@ -323,7 +327,7 @@ const withDispatch = <A, E>(
     LaunchOrigins | SessionRouting | Records | RecordCommit
   >
 ) =>
-  scopedTest(function* withDispatchFixtures() {
+  await scopedTest(function* withDispatchFixtures() {
     const state = yield* makeScratchDir("directorate-state-");
     const dir = yield* repo();
 
@@ -353,10 +357,10 @@ const withDispatch = <A, E>(
     }).pipe(Effect.provide(testPlatform(state)));
   })();
 
-test("a launch the seal failed to save is not sent on: its input is unchanged and no run is recorded", () => {
+test("a launch the seal failed to save is not sent on: its input is unchanged and no run is recorded", async () => {
   expectWarnings(/could not register \S+ in [\s\S]*refused to replace/u);
 
-  return withDispatch(({ failing, hook, seal }) =>
+  await withDispatch(({ failing, hook, seal }) =>
     Effect.gen(function* failedLaunch() {
       const store = yield* Records;
       const rejected = subagentCall("c-rejected");
@@ -380,10 +384,10 @@ test("a launch the seal failed to save is not sent on: its input is unchanged an
   );
 });
 
-test("a child is bound to its review only once the seal saved its claim", () => {
+test("a child is bound to its review only once the seal saved its claim", async () => {
   expectWarnings(/could not link \S+ ses_child to [\s\S]*refused to replace/u);
 
-  return withDispatch(({ emit, failing, hook, seal }) =>
+  await withDispatch(({ emit, failing, hook, seal }) =>
     Effect.gen(function* claim() {
       const routing = yield* SessionRouting;
       const store = yield* Records;
@@ -410,12 +414,12 @@ test("a child is bound to its review only once the seal saved its claim", () => 
   );
 });
 
-test("a subagent result the seal failed to save does not bind the child it names", () => {
+test("a subagent result the seal failed to save does not bind the child it names", async () => {
   expectWarnings(
     /could not record subagent result in [\s\S]*refused to replace/u
   );
 
-  return withDispatch(({ failing, hook, seal }) =>
+  await withDispatch(({ failing, hook, seal }) =>
     Effect.gen(function* result() {
       const routing = yield* SessionRouting;
       yield* hook("execute.before")(subagentCall("c-1"));
@@ -439,8 +443,8 @@ test("a subagent result the seal failed to save does not bind the child it names
   );
 });
 
-test("a successful subagent hook records completion text ahead of conflicting child failure metadata", () =>
-  withDispatch(({ hook, seal }) =>
+test("a successful subagent hook records completion text ahead of conflicting child failure metadata", async () => {
+  await withDispatch(({ hook, seal }) =>
     Effect.gen(function* conflictingReturn() {
       const store = yield* Records;
       yield* hook("execute.before")(subagentCall("c-conflict"));
@@ -452,10 +456,11 @@ test("a successful subagent hook records completion text ahead of conflicting ch
       assert.equal(child.session, "ses_conflict");
       assert.equal(child.status, "completed", "completion text wins");
     })
-  ));
+  );
+});
 
-test("an owner session shutdown is not a custody halt, but a user stop is", () =>
-  withDispatch(({ emit, hook, seal }) =>
+test("an owner session shutdown is not a custody halt, but a user stop is", async () => {
+  await withDispatch(({ emit, hook, seal }) =>
     Effect.gen(function* stopped() {
       const store = yield* Records;
       const before = yield* store.load(seal);
@@ -495,10 +500,11 @@ test("an owner session shutdown is not a custody halt, but a user stop is", () =
 
       assert.equal((yield* store.load(seal)).halted, true, "user stop halts");
     })
-  ));
+  );
+});
 
-test("a child that appears after its review was reported is stopped, not adopted, and its launch is let go", () =>
-  withDispatch(({ emit, failing, hook, interrupted, seal }) =>
+test("a child that appears after its review was reported is stopped, not adopted, and its launch is let go", async () => {
+  await withDispatch(({ emit, failing, hook, interrupted, seal }) =>
     Effect.gen(function* late() {
       const launches = yield* LaunchOrigins;
       const routing = yield* SessionRouting;
@@ -551,4 +557,5 @@ test("a child that appears after its review was reported is stopped, not adopted
       assert.equal(yield* launches.lingering(seal), false);
       assert.deepEqual(yield* launches.launchesBy(LEAD), new Set());
     })
-  ));
+  );
+});
