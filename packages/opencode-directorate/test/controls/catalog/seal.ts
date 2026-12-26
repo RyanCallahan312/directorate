@@ -117,7 +117,7 @@ export const seal = [
     ],
     guards: [
       {
-        failure: "undefined == true",
+        failure: "the replacement review lost its session marker",
         file: "test/plugin-core/binding.test.ts",
         title:
           "abandoning files the prior review and leaves the new marker readable after reload",

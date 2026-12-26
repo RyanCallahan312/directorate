@@ -386,7 +386,7 @@ const assertDesktopBundleLoads = async (guiSource: string) => {
 };
 
 const reviewDescription =
-  "Start a Directorate review [request, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]";
+  "Start a Directorate review [request, --profile name, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]";
 
 const changedDescription = "Reloaded Directorate review from packed source";
 

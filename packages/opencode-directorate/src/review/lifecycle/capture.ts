@@ -7,11 +7,6 @@ import { GitCommands, Host, ProcessIdentity } from "#platform/platform.ts";
 import { emptyLedger } from "#records/records.ts";
 import { initialCustody } from "#review/custody.ts";
 import { intentStage, Stage0RequestSchema } from "#review/intent-stage.ts";
-import {
-  DEFAULT_BUDGET,
-  ModeSchema,
-  PANEL_BUDGET_FACTOR,
-} from "#review/request.ts";
 import { Window } from "#review/window.ts";
 import { Seal } from "#seal/record.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
@@ -22,6 +17,7 @@ import {
   withDeltaNode,
 } from "#seal/seal.ts";
 import { Target } from "#seal/target.ts";
+import { FrozenProfileSchema } from "#settings/file.ts";
 
 export const sealId = Effect.fnUntraced(function* sealId(
   createdAt: DateTime.Utc
@@ -46,7 +42,7 @@ const SealRequestSchema = Schema.Struct({
   id: Schema.optional(SealIdSchema),
   intent: Stage0RequestSchema,
   lensesOff: Schema.optional(Schema.Array(Schema.String)),
-  mode: ModeSchema,
+  profile: FrozenProfileSchema,
   owner: Schema.optionalKey(Actor),
   panel: Schema.optional(Schema.Array(Schema.String)),
   question: Schema.optional(Schema.String),
@@ -73,7 +69,9 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
     const window = Window.open(
       createdAt,
       input.budgetMinutes ??
-        DEFAULT_BUDGET[input.mode] * (panel ? PANEL_BUDGET_FACTOR : 1)
+        (panel
+          ? input.profile.panel.budget_minutes
+          : input.profile.budget_minutes)
     );
 
     return {
@@ -89,8 +87,9 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
               headSha: ends.headSha,
               id,
               lensesOff: input.lensesOff,
-              mode: input.mode,
+              mode: input.profile.policy,
               panel,
+              profile: input.profile,
               postImage: ends.postImage,
               question: input.question,
               repo: top,

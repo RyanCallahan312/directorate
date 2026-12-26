@@ -8,7 +8,6 @@ import {
   FileSystem,
   Latch,
   Layer,
-  Option,
   Path,
   Schema,
   Stream,
@@ -46,6 +45,7 @@ if (!silent.includes(operation)) {
 }
 `;
 
+const INITIALIZE = 1;
 const TOOL_CALL = 2;
 
 const ReplySchema = Schema.fromJsonString(
@@ -56,6 +56,7 @@ const ReplySchema = Schema.fromJsonString(
         content: Schema.optionalKey(
           Schema.Array(Schema.Struct({ text: Schema.String }))
         ),
+        instructions: Schema.optionalKey(Schema.String),
         isError: Schema.optionalKey(Schema.Boolean),
       })
     ),
@@ -107,6 +108,10 @@ const conversed = Effect.fnUntraced(function* converse(
         root: packageRoot,
       }),
   });
+  yield* fs.copyFile(
+    path.join(packageRoot, "package.json"),
+    path.join(scratch, "package.json")
+  );
   yield* fs.writeFileString(path.join(scratch, "api"), FAKE_OPENCODE);
 
   // Why: Node is the runtime the bundle ships for, so the test runs it by name.
@@ -124,7 +129,7 @@ const conversed = Effect.fnUntraced(function* converse(
 
   const conversation = [
     {
-      id: 1,
+      id: INITIALIZE,
       jsonrpc: "2.0",
       method: "initialize",
       params: {
@@ -156,27 +161,23 @@ const conversed = Effect.fnUntraced(function* converse(
     Effect.forkScoped
   );
 
-  const result = yield* server.stdout.pipe(
+  const replies = yield* server.stdout.pipe(
     Stream.decodeText,
     Stream.splitLines,
     Stream.mapEffect((line) => decodeReply(line)),
-    Stream.filter((reply) => reply.id === TOOL_CALL),
-    Stream.runHead,
-    Effect.flatMap(
-      Option.match({
-        onNone: () =>
-          Effect.fail(
-            new ServerSilent({
-              message:
-                "the server closed its output before answering the tool call",
-            })
-          ),
-        onSome: (reply) => Effect.succeed(reply.result),
-      })
-    )
+    Stream.takeUntil((reply) => reply.id === TOOL_CALL),
+    Stream.runCollect
   );
 
   yield* Latch.open(answered);
+
+  const result = replies.find((reply) => reply.id === TOOL_CALL)?.result;
+
+  if (!result) {
+    return yield* new ServerSilent({
+      message: "the server closed its output before answering the tool call",
+    });
+  }
 
   const calls = yield* fs.stream(path.join(scratch, "calls.ndjson")).pipe(
     Stream.decodeText,
@@ -188,6 +189,8 @@ const conversed = Effect.fnUntraced(function* converse(
   return {
     calls,
     exitCode: yield* server.exitCode,
+    instructions: replies.find((reply) => reply.id === INITIALIZE)?.result
+      ?.instructions,
     result,
     scratch,
     stderr: yield* Fiber.join(stderr),
@@ -204,14 +207,15 @@ export const testBundle = (
       "under Node: carries a review from stdin to the opencode command line and back",
       () =>
         Effect.gen(function* bundledReview() {
-          const { calls, exitCode, result, scratch, stderr } = yield* conversed(
-            testDirectory,
-            filename
-          );
+          const { calls, exitCode, instructions, result, scratch, stderr } =
+            yield* conversed(testDirectory, filename);
 
-          const reply = result?.content?.[0]?.text ?? "";
+          const reply = result.content?.[0]?.text ?? "";
 
-          expect(result?.isError, reply).toBe(false);
+          expect(instructions).toContain(TOOL_NAME);
+          expect(instructions).toMatch(/code review requests/iu);
+          expect(instructions).toContain("--scope local");
+          expect(result.isError, reply).toBe(false);
           expect(reply.endsWith(DIRECTIVE), reply).toBe(true);
           expect(calls.slice(0, 2)).toStrictEqual([
             [

@@ -32,13 +32,13 @@ Load the plugin's commands, agents, and review lenses in a fresh OpenCode proces
 
 ## Usage
 
+OpenCode agents can dispatch the Liaison for requests like “Check this diff for regressions” or “Is this PR safe to merge?” The Liaison's description also suggests an independent review before handing off risky changes. The agent decides when to use it. You can always request or skip a review explicitly.
+
 ### `/directorate-review` — Run a review
 
-Run `/directorate-review` from your normal OpenCode session. With no arguments, it uses your configured scope (`branch` by default) and prompts for panel choice and review mode: `iterate` (fast inner loop: defects in the touched risk surfaces), `standard` (defects, test gaps, and design notes), or `deep-audit` (adds broader ops, docs, and UX polish).
+Run `/directorate-review --profile iterate --scope local` for a quick review of uncommitted edits. A bare `/directorate-review` offers a choice of profile and panel preference. When you give a target or request without naming a profile, the Liaison compares the goal, risk and scope with your profile descriptions. It chooses the most specific clear match, including custom profiles. If there’s no clear match, it uses the configured default (initially `standard`). An explicit profile always takes precedence.
 
-`iterate` includes test gaps only for the bug the change fixes. Quality items appear as non-blocking Advisory Notes.
-
-Settings and retained reviews from earlier versions migrate to these modes automatically (`default` and `code-quality` become `standard`, `full` becomes `deep-audit`).
+Each seal records the profile name and its complete settings. Explicit scope, panel, model or time requests apply to that run and leave the profile unchanged. Editing or deleting a profile affects future reviews.
 
 Choose a scope in plain language or with `--scope`. Each scope describes one comparison or a whole-file snapshot:
 
@@ -71,33 +71,57 @@ A partially staged file has two different diffs. If HEAD contains `10`, the inde
 /directorate-review --recheck
 ```
 
-Pass a specific seal ID (`--recheck <seal-id>`, shown at the top of a Directive) to target an earlier review, optionally followed by a focus note. Re-checks reuse the earlier target and mode on a single model (without a panel) and revisit changed code, unreviewed regions, and affected findings.
+Pass a specific seal ID (`--recheck <seal-id>`, shown at the top of a Directive) to target an earlier review, optionally followed by a focus note. A re-check uses the original target and sealed profile, even if the file has changed. It uses one model and the profile's re-check budget. Omit `--profile` when re-checking.
 
-### `/directorate-configure` — Configure defaults
+### `/directorate-configure` — Configure profiles
 
-Run `/directorate-configure` in the TUI or OpenCode Desktop (or pick **Configure The Directorate** from the command palette) to edit defaults interactively without starting an agent turn (you can also ask an agent in chat to inspect or update settings via `directorate_configure`):
+In the TUI or OpenCode Desktop, run `/directorate-configure`, choose global or project settings, and select **Save** to generate a file. New files include three editable profiles. Each starts with the `branch` scope, a single model and no disabled lenses. The budgets below are in minutes.
 
-- **Scope & mode:** default review scope and mode (`iterate`, `standard`, `deep-audit`)
-- **Panel (Directorate Seats):** multi-model panel on/off, seat models, and thinking levels
-- **Guardrails:** time budgets (10 minutes for `iterate`, 20 for `standard`, 60 for `deep-audit`) and disabled review lenses
+| Profile | Review policy | Single | Panel | Re-check |
+| --- | --- | --: | --: | --: |
+| `iterate` | Defects in touched areas and test gaps for the bug being fixed | 10 | 15 | 10 |
+| `standard` | Defects, test gaps and design notes | 20 | 30 | 10 |
+| `deep-audit` | Broader coverage including operations, documentation and UX | 60 | 90 | 30 |
 
-Settings are stored in your OpenCode config directory (default `~/.config/opencode/directorate.jsonc`) and `<repo>/.opencode/directorate.jsonc` (project overrides, key by key). New files use JSONC: line and block comments and trailing commas are supported. Updating settings preserves comments; saving an empty scope removes its file. An existing `directorate.json` is read and updated in place. Keep only one filename per scope, or set `DIRECTORATE_SETTINGS` to an explicit global file. See [`directorate.example.json`](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/directorate.example.json) for an example.
+Choose **Edit profile** to select one, then **New profile…** to copy it under a new name. Set its review policy, default scope, panel preferences, seat models and thinking levels, budgets and disabled lenses independently. **Default profile** sets the fallback for ambiguous requests. To delete a custom profile, first choose a different default. **Clear this file** removes the selected file on save. Agents can inspect and save settings with `directorate_configure`.
 
-Give a recurring selection a name in `directorate.jsonc`, then run `/directorate-review --scope backend`. Project definitions override global ones by name. Names start with a lowercase letter, contain only lowercase letters, digits, `_` and `-`, and cannot replace a built-in scope. Each definition uses a built-in scope. You can set `default_scope` to a name defined in the same file.
+Use **Profile description** to explain when agents should choose a profile. Give a specific review goal or kind of change in one line of up to 400 characters. Older profiles without a description inherit one from their review policy. The description helps the Liaison choose a profile before sealing. Re-checks keep the original selection.
+
+Each entry in `profiles` must be complete. The policy controls review depth independently of the profile name. For example, this project file adds a `release` profile with a named `backend` scope. Run `/directorate-review --profile release --scope backend` or use the configured defaults.
 
 ```json
 {
-  "default_scope": "unstaged",
-  "scopes": {
-    "backend": {
-      "scope": "branch",
-      "paths": ["src/platform", "src/records"],
-      "exclude": ["src/platform/generated"]
-    },
-    "draft": { "scope": "unstaged", "includeUntracked": true }
+  "default_profile": "release",
+  "profiles": {
+    "release": {
+      "description": "Backend release readiness, especially schema migrations and rollback plans.",
+      "policy": "deep-audit",
+      "default_scope": "backend",
+      "scopes": {
+        "backend": {
+          "scope": "branch",
+          "paths": ["src/platform", "src/records"],
+          "exclude": ["src/platform/generated"]
+        }
+      },
+      "budget_minutes": 45,
+      "recheck_budget_minutes": 15,
+      "panel": {
+        "enabled": false,
+        "models": [{ "model": "openai/gpt-6.2-sol", "variant": "high" }],
+        "budget_minutes": 75
+      },
+      "lenses": { "disabled": [] }
+    }
   }
 }
 ```
+
+Names start with a lowercase letter and contain up to 64 lowercase letters, digits, underscores or hyphens. Profile names reserve `constructor` and `unset`. Define a custom default profile in the same file and a named default scope inside its profile. Named scopes use a built-in scope and cannot replace one.
+
+Global settings live in your OpenCode config directory (usually `~/.config/opencode/directorate.jsonc`). Set `DIRECTORATE_SETTINGS` to choose another global file. A project file at `<repo>/.opencode/directorate.jsonc` replaces entire profiles by name and can select its own default. Other profiles remain available. JSONC supports comments and trailing commas. An existing `directorate.json` is updated in place. Keep one filename per location.
+
+Earlier flat settings still load. Saving a change converts them to complete profiles. Keep flat settings and profiles in separate files during migration. See the [full example](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/directorate.example.json).
 
 ### `/directorate-export` — Export a review
 

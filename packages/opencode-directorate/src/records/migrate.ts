@@ -46,7 +46,11 @@ const sealMigration = (text: string): Migration =>
         onNone: () =>
           isMode(seal["mode"])
             ? Result.succeed(Option.none())
-            : Result.fail(`unknown mode ${encodeLegacyMode(seal["mode"])}`),
+            : Result.fail(
+                seal["mode"] === undefined
+                  ? "missing mode"
+                  : `unknown mode ${encodeLegacyMode(seal["mode"])}`
+              ),
         onSome: (mode) =>
           Result.succeed(Option.some(encodeMigratedSeal({ ...seal, mode }))),
       }),

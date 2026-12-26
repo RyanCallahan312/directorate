@@ -40,6 +40,7 @@ import {
 } from "../../src/records/repository.ts";
 import { Region } from "../../src/seal/region.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
+import { SettingsJson, profileSettings } from "../../src/settings/file.ts";
 import { SettingsStore } from "../../src/settings/settings.ts";
 import {
   makeScratchDir,
@@ -1064,7 +1065,10 @@ test(
       "ledger.json",
       "seal.json",
     ]);
-    assert.equal(yield* readText(at), '{\n  "mode": "deep-audit"\n}\n');
+    assert.equal(
+      yield* readText(at),
+      `${Schema.encodeSync(SettingsJson)(profileSettings({ mode: "deep-audit" }))}\n`
+    );
     assert.deepEqual(
       (yield* fs.readDirectory(dir)).filter((n) =>
         n.startsWith(".directorate-")

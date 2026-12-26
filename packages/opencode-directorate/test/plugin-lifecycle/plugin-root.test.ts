@@ -21,10 +21,12 @@ test("the root installs one Review context callback that uses the activation's s
     tools: {},
   });
 
-  assert.deepEqual(
-    system.map(({ text }) => text),
-    ["[directorate settings] mode deep-audit"]
-  );
+  assert.equal(system.length, 1);
+  const guide = present(system[0]?.text);
+  assert.match(guide, /^\[directorate settings\] profile deep-audit/u);
+  assert.match(guide, /"iterate".*Quick feedback/u);
+  assert.match(guide, /"standard".*Routine pull requests/u);
+  assert.match(guide, /"deep-audit".*High-risk/u);
 });
 
 // Records migrate at boot, settings on their first load: the store tests own the migrated bytes of each.

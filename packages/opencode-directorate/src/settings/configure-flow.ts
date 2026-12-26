@@ -1,27 +1,23 @@
 import { Effect, Match, Result, Schema } from "effect";
 
 import { seatRef } from "#dispatch/seat.ts";
-import { DEFAULT_BUDGET, ModeSchema } from "#review/request.ts";
-import { isSettingsChanged, SettingsScopeSchema } from "#settings/file.ts";
-import type { Settings, SettingsScope } from "#settings/file.ts";
-import type { SettingsView } from "#settings/rpc.ts";
+import { isProfileName, ModeSchema } from "#review/request.ts";
 import {
-  budgetOf,
-  flowContext,
-  isSave,
-  lensesOff,
-  modeFallback,
-  panelDescription,
-  scopeFallback,
-  seatsFallback,
-  SettingsDraft,
-  unset,
-} from "#settings/wizard-draft.ts";
+  defaultProfile,
+  isSettingsChanged,
+  isUnset,
+  profilesOf,
+  SettingsScopeSchema,
+} from "#settings/file.ts";
+import type { SettingsScope } from "#settings/file.ts";
+import type { SettingsView } from "#settings/rpc.ts";
+import { flowContext, isSave, SettingsDraft } from "#settings/wizard-draft.ts";
 import type { FlowContext, MenuItem } from "#settings/wizard-draft.ts";
 import {
   editBudgets,
+  editDescription,
   editLenses,
-  editMode,
+  editPolicy,
   editPanel,
   editReviewScope,
 } from "#settings/wizard-editors.ts";
@@ -59,7 +55,7 @@ const selectScope = (dialog: Dialogs, now: SettingsView) =>
           },
       now.files.project !== undefined && now.files.project !== ""
         ? {
-            description: `${dialog.path(now.files.project)}: overrides global key by key`,
+            description: `${dialog.path(now.files.project)}: overrides global profiles by name`,
             title: `${SCOPE_TITLES.project} (This project)`,
             value: "project",
           }
@@ -73,73 +69,179 @@ const selectScope = (dialog: Dialogs, now: SettingsView) =>
     title: "The Directorate // Settings",
   });
 
-const menuOptions = (ctx: FlowContext, draft: Settings, changed: boolean) =>
-  [
+const isBuiltin = Schema.is(ModeSchema);
+
+const menuOptions = (ctx: FlowContext, draft: SettingsDraft) => {
+  const p = draft.profile;
+  const current = defaultProfile(draft.settings);
+  const removable = !isBuiltin(draft.editing) && draft.editing !== current;
+
+  return [
+    { title: "Default profile", value: "default", description: current },
+    { title: "Edit profile", value: "select", description: draft.editing },
     {
-      description: draft.default_scope ?? unset(scopeFallback(ctx.base)),
+      title: "New profile…",
+      value: "clone",
+      description: `Copy ${draft.editing}`,
+    },
+    {
+      title: "Delete profile",
+      value: "delete",
+      disabled: !removable,
+      description: removable
+        ? draft.editing
+        : "Choose a non-default custom profile",
+    },
+    {
+      title: "Profile description",
+      value: "description",
+      description: p.description ?? "",
+      group: draft.editing,
+    },
+    {
+      title: "Review policy",
+      value: "policy",
+      description: p.policy,
+      group: draft.editing,
+    },
+    {
       title: "Default review scope",
       value: "review-scope",
+      description: p.default_scope,
+      group: draft.editing,
     },
     {
-      description: draft.mode ?? unset(modeFallback(ctx.base)),
-      title: "Default mode",
-      value: "mode",
-    },
-    {
-      description: panelDescription(ctx.base, draft),
       title: "Panel by default",
       value: "panel",
+      description: p.panel.enabled ? "on" : "off",
+      group: draft.editing,
     },
     {
-      description:
-        draft.panel?.models?.map(seatRef).join(", ") ??
-        unset(seatsFallback(ctx.base)),
       title: "Directorate Seats (panel models)",
       value: "seats",
+      description: p.panel.models.map(seatRef).join(", "),
+      group: draft.editing,
     },
     {
-      description: `${ModeSchema.literals
-        .map(
-          (m) =>
-            `${m} ${budgetOf(draft, m) ?? budgetOf(ctx.base, m) ?? DEFAULT_BUDGET[m]}`
-        )
-        .join(" · ")} min`,
       title: "Time budgets",
       value: "budgets",
+      description: `single ${p.budget_minutes} · panel ${p.panel.budget_minutes} · re-check ${p.recheck_budget_minutes} min`,
+      group: draft.editing,
     },
     {
-      description: lensesOff(ctx.base, draft).join(", ") || "none",
       title: "Disabled lenses",
       value: "lenses",
+      description: p.lenses.disabled.join(", ") || "none",
+      group: draft.editing,
     },
     {
-      description: "unset every key; saving removes the file",
-      group: "File",
       title: "Clear this file",
       value: "clear",
+      description: "Saving removes this file",
+      group: "File",
     },
     {
+      title:
+        draft.hasChanges || isUnset(draft.snapshot[draft.scope])
+          ? "Save"
+          : "Save (no changes)",
+      value: "save",
       description: ctx.dialog.path(ctx.now.files[ctx.scope] ?? ""),
       group: "File",
-      title: changed ? "Save" : "Save (no changes)",
-      value: "save",
     },
   ] satisfies readonly DialogChoice<MenuItem>[];
+};
 
-const menuAction = (item: Exclude<MenuItem, "save">) =>
+const selectProfile = Effect.fnUntraced(function* selectProfile(
+  ctx: FlowContext,
+  draft: SettingsDraft,
+  makeDefault: boolean
+) {
+  const profiles = profilesOf(draft.settings);
+
+  const name = yield* ctx.dialog.select<string>({
+    title: makeDefault ? "Default profile" : "Edit profile",
+    current: makeDefault ? defaultProfile(draft.settings) : draft.editing,
+    options: Object.entries(profiles).map(([value, p]) => ({
+      title: value,
+      value,
+      description: `${p.description ?? p.policy} · ${p.default_scope}`,
+    })),
+  });
+
+  if (name === undefined) {
+    return draft;
+  }
+
+  return makeDefault
+    ? draft.staged({ profiles, default_profile: name }, "default", name)
+    : draft.staged(draft.settings, "select", name);
+});
+
+const cloneProfile = Effect.fnUntraced(function* cloneProfile(
+  ctx: FlowContext,
+  draft: SettingsDraft
+) {
+  const name = (yield* ctx.dialog.prompt({
+    title: "New profile name",
+    description: `Copy ${draft.editing}. Use a lowercase letter followed by lowercase letters, numbers, underscores or hyphens.`,
+  }))?.trim();
+
+  if (name === undefined) {
+    return draft;
+  }
+
+  if (!isProfileName(name) || Object.hasOwn(profilesOf(draft.settings), name)) {
+    yield* ctx.dialog.toast({
+      description: "Choose a valid, unused profile name.",
+      variant: "error",
+    });
+
+    return draft;
+  }
+
+  return draft.updated(draft.profile, "clone", name);
+});
+
+const removeProfile = (draft: SettingsDraft) => {
+  const { [draft.editing]: _, ...profiles } = draft.settings.profiles ?? {};
+
+  return draft.staged(
+    { ...draft.settings, profiles },
+    "delete",
+    defaultProfile(draft.settings)
+  );
+};
+
+const menuAction = (
+  item: Exclude<MenuItem, "save">,
+  ctx: FlowContext,
+  draft: SettingsDraft
+) =>
   Match.value(item).pipe(
-    Match.when("review-scope", () => editReviewScope),
-    Match.when("mode", () => editMode),
-    Match.when("panel", () => editPanel),
-    Match.when("seats", () => editSeats),
-    Match.when("budgets", () => editBudgets),
-    Match.when("lenses", () => editLenses),
-    Match.when(
-      "clear",
-      () => (_ctx: FlowContext, _draft: Settings) =>
-        Effect.succeed<Settings>({})
+    Match.when("default", () => selectProfile(ctx, draft, true)),
+    Match.when("select", () => selectProfile(ctx, draft, false)),
+    Match.when("clone", () => cloneProfile(ctx, draft)),
+    Match.when("delete", () => Effect.succeed(removeProfile(draft))),
+    Match.when("clear", () =>
+      Effect.succeed(draft.staged({}, item, defaultProfile({})))
     ),
-    Match.exhaustive
+    Match.orElse((field) => {
+      const editor = Match.value(field).pipe(
+        Match.when("review-scope", () => editReviewScope),
+        Match.when("description", () => editDescription),
+        Match.when("policy", () => editPolicy),
+        Match.when("panel", () => editPanel),
+        Match.when("seats", () => editSeats),
+        Match.when("budgets", () => editBudgets),
+        Match.when("lenses", () => editLenses),
+        Match.exhaustive
+      );
+
+      return editor(ctx, draft.profile).pipe(
+        Effect.map((p) => draft.updated(p, item))
+      );
+    })
   );
 
 const confirmDiscard = Effect.fnUntraced(function* confirmDiscard(
@@ -200,7 +302,7 @@ const draftMenuStep = Effect.fnUntraced(function* draftMenuStep(
 
   const item = yield* ctx.dialog.select<MenuItem>({
     current: draft.focus,
-    options: menuOptions(ctx, draft.settings, changed),
+    options: menuOptions(ctx, draft),
     title: `The Directorate // ${SCOPE_TITLES[draft.scope]}${changed ? " (unsaved)" : ""}`,
   });
 
@@ -209,12 +311,12 @@ const draftMenuStep = Effect.fnUntraced(function* draftMenuStep(
   }
 
   if (isSave(item)) {
-    return changed
+    return changed || isUnset(draft.snapshot[draft.scope])
       ? yield* saveDraft(ctx, draft.staged(draft.settings, item))
       : undefined;
   }
 
-  return draft.staged(yield* menuAction(item)(ctx, draft.settings), item);
+  return yield* menuAction(item, ctx, draft);
 });
 
 export const configure = Effect.fnUntraced(function* configure(

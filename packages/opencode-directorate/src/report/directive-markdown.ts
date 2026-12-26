@@ -34,7 +34,7 @@ const headingLines = (
   const headline = directive.verdictHeadline(verdict[0]?.sev, resolved.length);
 
   const out = [
-    `**Directorate Directive: ${headline}** · status: **${status}** · mode: ${seal.mode}`,
+    `**Directorate Directive: ${headline}** · status: **${status}** · mode: ${seal.mode}${seal.profile ? ` · profile: ${seal.profile.name}` : ""}`,
     `Containment: ${seal.description} · seal \`${seal.id}\`${seal.recheckOf ? ` · re-check of \`${seal.recheckOf}\`` : ""} · fingerprint \`${seal.fingerprint.slice(0, 12)}\` · regions ${cov.read}/${cov.total} observed${cov.assessed ? ` (${cov.assessed} by disposition)` : ""}${cov.skimmed.length ? `, ${cov.skimmed.length} skimmed` : ""}${cov.skipped.length ? `, ${cov.skipped.length} skipped` : ""} · ${verdict.length} verified${advisory.length ? `, ${advisory.length} advisory` : ""}${seal.recheckOf ? `, ${resolved.length} resolved` : ""}, ${refuted.length} refuted, ${merged} merged, ${leads.length} unverified`,
   ];
 

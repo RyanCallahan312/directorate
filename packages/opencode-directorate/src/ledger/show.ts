@@ -48,7 +48,7 @@ export const sealIndex = (seals: readonly Seal[], now: DateTime.Utc) => {
     "",
     ...recent.map(
       (s) =>
-        `- \`${s.id}\` ${s.mode} · ${s.description} · created ${DateTime.formatIso(s.createdAt)} · ${sealStatus(s, now)}`
+        `- \`${s.id}\` ${s.profile?.name ?? s.mode} · ${s.description} · created ${DateTime.formatIso(s.createdAt)} · ${sealStatus(s, now)}`
     ),
   ].join("\n");
 };
@@ -86,7 +86,7 @@ export const entryRow = (seal: Seal, e: Entry, brief: boolean) =>
 export const sealHeader = (seal: Seal, ledger: Ledger, now: DateTime.Utc) => {
   const cov = coverageSummary(seal);
 
-  return `seal ${seal.id} · ${seal.mode} · base ${seal.baseLabel} · head ${seal.headLabel} · read ${cov.read}/${cov.total} · notes ${ledger.notes.length} · ${sealStatus(seal, now)}`;
+  return `seal ${seal.id} · ${seal.profile?.name ?? seal.mode} · base ${seal.baseLabel} · head ${seal.headLabel} · read ${cov.read}/${cov.total} · notes ${ledger.notes.length} · ${sealStatus(seal, now)}`;
 };
 
 const LedgerDisplaySchema = Schema.Struct({

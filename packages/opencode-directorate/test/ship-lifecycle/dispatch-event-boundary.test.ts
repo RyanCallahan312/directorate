@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import * as SessionEvent from "@opencode/schema/session-event";
 import { Result, Schema } from "effect";
 
-import { harness, repo } from "../harness.ts";
+import { harness, repo, settled } from "../harness.ts";
 import { expectWarnings, verifyLogs } from "../logs.ts";
 
 afterEach(verifyLogs);
@@ -31,6 +31,8 @@ test("Dispatch converts a delivery epoch before an unbound routing miss", async 
     data: { inboxID: "msg_unbound", sessionID: h.S("unbound") },
     type: "session.inbox.delivered",
   });
+  // Let the Station finish routing the delivery before teardown checks the warning.
+  await settled();
 });
 
 test("the Station tap leaves ignored creation and unrouted inbox payloads to their original validation boundaries", async () => {

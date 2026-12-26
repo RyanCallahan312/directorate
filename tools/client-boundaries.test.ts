@@ -38,6 +38,19 @@ test("the marketplaces launch their public MCP packages", () => {
   ]);
 });
 
+for (const file of [
+  `../plugins/directorate/${codexPlugin.skills}code-review/SKILL.md`,
+  "../plugins/claude-directorate/skills/review/SKILL.md",
+]) {
+  test(`agents can select the review skill in ${file}`, async () => {
+    const skill = await Bun.file(new URL(file, import.meta.url)).text();
+    const metadata = skill.split(/^---\s*$/mu)[1] ?? "";
+    assert.match(metadata, /^description: .*code review/imu);
+    assert.doesNotMatch(metadata, /^disable-model-invocation:\s*true/imu);
+    assert.match(skill, /directorate_review/u);
+  });
+}
+
 for (const [directory, sibling] of [
   ["plugins/directorate", claude.name],
   ["plugins/claude-directorate", codex.name],

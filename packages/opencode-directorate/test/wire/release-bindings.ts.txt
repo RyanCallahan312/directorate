@@ -5,6 +5,7 @@ import { LedgerJson } from "../../src/feature/ledger/entry.ts";
 import { SettingsJson, SettingsSchema } from "../../src/feature/settings/file.ts";
 import { SealJson } from "../../src/seal/record.ts";
 
+export const exportHost = { app: { version: "wire-fixture" } };
 export { LedgerJson, SealJson };
 export { SettingsStore } from "../../src/feature/settings/settings.ts";
 export { platformLayer } from "../../src/index.ts";

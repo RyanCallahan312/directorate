@@ -18,7 +18,11 @@ import { Window } from "../src/review/window.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { LineRef, RepoPath } from "../src/seal/repo-path.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { SettingsJson, SettingsSchema } from "../src/settings/file.ts";
+import {
+  profileSettings,
+  SettingsJson,
+  SettingsSchema,
+} from "../src/settings/file.ts";
 
 export { machineSchemaRoots } from "./arbitraries/machines.ts";
 
@@ -62,8 +66,17 @@ const panelSettings = Arbitrary.all({
 });
 
 export const settings = Arbitrary.all({
+  named: Arbitrary.schema(Schema.Boolean),
   fields: Arbitrary.schema(
-    SettingsSchema.mapFields(Struct.omit(["panel", "default_scope", "scopes"]))
+    SettingsSchema.mapFields(
+      Struct.omit([
+        "panel",
+        "default_scope",
+        "scopes",
+        "profiles",
+        "default_profile",
+      ])
+    )
   ),
   selection: Arbitrary.schema(
     Schema.Struct({
@@ -78,38 +91,42 @@ export const settings = Arbitrary.all({
     Arbitrary.flatMap((set) => (set ? panelSettings : Arbitrary.Constant(null)))
   ),
 }).pipe(
-  Arbitrary.map(({ fields, panel, selection, folder, includeUntracked }) => {
-    const scopesFields =
-      selection.default_scope === "draft"
-        ? {
-            scopes: {
-              draft: {
-                scope: "unstaged" as const,
-                paths: [folder],
-                exclude: [`${folder}/generated`],
-                includeUntracked,
+  Arbitrary.map(
+    ({ fields, panel, selection, folder, includeUntracked, named }) => {
+      const scopesFields =
+        selection.default_scope === "draft"
+          ? {
+              scopes: {
+                draft: {
+                  scope: "unstaged" as const,
+                  paths: [folder],
+                  exclude: [`${folder}/generated`],
+                  includeUntracked,
+                },
               },
-            },
-          }
-        : {};
+            }
+          : {};
 
-    const panelFields =
-      panel === null
-        ? {}
-        : {
-            panel:
-              panel.enabled === undefined
-                ? { models: panel.models }
-                : { enabled: panel.enabled, models: panel.models },
-          };
+      const panelFields =
+        panel === null
+          ? {}
+          : {
+              panel:
+                panel.enabled === undefined
+                  ? { models: panel.models }
+                  : { enabled: panel.enabled, models: panel.models },
+            };
 
-    return SettingsSchema.make({
-      ...fields,
-      ...selection,
-      ...scopesFields,
-      ...panelFields,
-    });
-  })
+      const legacy = SettingsSchema.make({
+        ...fields,
+        ...selection,
+        ...scopesFields,
+        ...panelFields,
+      });
+
+      return named ? profileSettings(legacy) : legacy;
+    }
+  )
 );
 
 export const panelRequest = Arbitrary.array(modelRef, {

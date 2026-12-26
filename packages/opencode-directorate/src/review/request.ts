@@ -67,6 +67,16 @@ const ScopeNameSchema = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9_-]{0,63}$/u)
 );
 
+const reservedProfile = Schema.is(Schema.Literals(["constructor", "unset"]));
+
+export const ProfileNameSchema = ScopeNameSchema.check(
+  Schema.makeFilter(
+    (name) => !reservedProfile(name) || "Reserved profile name."
+  )
+);
+
+export const isProfileName = Schema.is(ProfileNameSchema);
+
 export const ScopeSelectorSchema = Schema.Union([
   ReviewScopeSchema,
   ScopeNameSchema,
@@ -93,6 +103,7 @@ export const REVIEW_SCOPE_TARGET = Schema.Record(
 export const supportsUntracked = (scope: typeof ReviewScopeSchema.Type) =>
   isWorktreeImage(Target.make(REVIEW_SCOPE_TARGET[scope]).postImage);
 
+const PROFILE_FLAG = /^\s*--profile(?=\s|=|$)(?:(?:=|\s+)(?<value>\S+))?/u;
 const SCOPE_FLAG = /^\s*--scope(?=\s|=|$)(?:(?:=|\s+)(?<value>\S+))?/u;
 
 const SELECT_FLAG =
@@ -102,7 +113,7 @@ const decodePath = Schema.decodeUnknownOption(RepoScope);
 const decodeExclude = Schema.decodeUnknownOption(RepoPath);
 
 export const hasSelectionFlag = (text: string) =>
-  /^\s*--(?:scope|path|exclude|include-untracked|since-last-review|recheck)(?=\s|=|$)/u.test(
+  /^\s*--(?:profile|scope|path|exclude|include-untracked|since-last-review|recheck)(?=\s|=|$)/u.test(
     text
   );
 
@@ -138,6 +149,7 @@ class ReviewRequest extends Schema.Class<
   { readonly brand: unique symbol }
 >("directorate/ReviewRequest")({
   body: Schema.String,
+  profile: Schema.optional(ProfileNameSchema),
   scope: Schema.optional(ScopeSelectorSchema),
   paths: Schema.Array(Schema.String),
   exclude: Schema.Array(Schema.String),
@@ -161,6 +173,7 @@ const pathArg = ({ groups }: RegExpExecArray) =>
   groups?.["double"] ?? groups?.["single"] ?? groups?.["bare"];
 
 const leadingFlags = (body: string) => {
+  const choice = PROFILE_FLAG.exec(body);
   const preset = SCOPE_FLAG.exec(body);
   const previous = SINCE_LAST.exec(body);
   const include = INCLUDE_NEW.exec(body);
@@ -171,7 +184,8 @@ const leadingFlags = (body: string) => {
     previous,
     include,
     selection,
-    flag: preset ?? previous ?? include ?? selection,
+    choice,
+    flag: choice ?? preset ?? previous ?? include ?? selection,
   };
 };
 
@@ -181,16 +195,31 @@ const validPath = (value: string | undefined, path: boolean): value is string =>
   !value?.startsWith("--") &&
   Option.isSome(path ? decodePath(value) : decodeExclude(value));
 
+const uniqueProfile = (flag: RegExpExecArray, prior?: string) => {
+  const value = flag.groups?.["value"];
+
+  return prior === undefined && isProfileName(value) ? value : undefined;
+};
+
+const conflictingScope = (
+  flags: ReturnType<typeof leadingFlags>,
+  scope: string | undefined,
+  since: boolean
+) =>
+  (flags.preset ?? flags.previous) !== null && (scope !== undefined || since);
+
 const parseRequest = (text: string) => {
   const paths: string[] = [];
   const exclude: string[] = [];
   let body = text;
   let since = false;
   let untracked = false;
+  let profile: string | undefined;
   let scope: string | undefined;
 
   while (body.trimStart().startsWith("--")) {
-    const { preset, previous, include, selection, flag } = leadingFlags(body);
+    const flags = leadingFlags(body);
+    const { choice, preset, previous, include, selection, flag } = flags;
 
     if (!flag) {
       if (hasSelectionFlag(body)) {
@@ -202,8 +231,16 @@ const parseRequest = (text: string) => {
       break;
     }
 
-    if ((preset || previous) && (scope !== undefined || since)) {
+    if (conflictingScope(flags, scope, since)) {
       return Result.fail("Choose one --scope or --since-last-review.");
+    }
+
+    if (choice) {
+      profile = uniqueProfile(choice, profile);
+
+      if (profile === undefined) {
+        return Result.fail("Supply one --profile <name>.");
+      }
     }
 
     if (preset) {
@@ -249,14 +286,22 @@ const parseRequest = (text: string) => {
   }
 
   return Result.succeed(
-    ReviewRequest.make({ body, scope, paths, exclude, untracked, since })
+    ReviewRequest.make({
+      body,
+      profile,
+      scope,
+      paths,
+      exclude,
+      untracked,
+      since,
+    })
   );
 };
 
 const scopeHelp = `Use ${ReviewScopeSchema.literals.map((s) => `--scope ${s}`).join(", ")}, or a configured scope name.`;
 
 const carryRequest = (hasBody: boolean) =>
-  `Start a Directorate code review${hasBody ? " using the <user_request> above" : ""}. Interpret it as natural language and carry through the requested target, scope, mode, model preferences, time limit, and any focus or constraints. Use configured defaults for details the user didn't specify. Ask only if a missing or conflicting detail prevents you from honoring the request. Do not silently drop a constraint or widen the target.`;
+  `Start a Directorate code review${hasBody ? " using the <user_request> above" : ""}. Interpret it as natural language and carry through the requested target, scope, profile, model preferences, time limit, and any focus or constraints. Let the Liaison choose a profile from its descriptions unless the user selected one. Use configured defaults for other unspecified details. Ask only if a missing or conflicting detail prevents you from honoring the request. Do not silently drop a constraint or widen the target.`;
 
 const targetInstructions = (request: ReviewRequest) => {
   const { scope, filters } = request;
@@ -277,7 +322,7 @@ const targetInstructions = (request: ReviewRequest) => {
     : instructions;
 };
 
-const requestText = (request: ReviewRequest) => {
+const requestText = (request: ReviewRequest, names: readonly string[]) => {
   const { body, scope } = request;
   const hasBody = body.trim().length > 0;
 
@@ -285,11 +330,14 @@ const requestText = (request: ReviewRequest) => {
     hasBody ? `<user_request>\n${body}\n</user_request>` : "",
     (scope !== undefined && scope !== "") ||
     hasBody ||
+    request.profile !== undefined ||
     request.since ||
     request.filters
       ? carryRequest(hasBody)
-      : "Start a Directorate code review. Before dispatching, use the question tool to offer the mode (configured default, iterate, standard, or deep-audit) and panel preference (configured default, single model, or Directorate Seats). If the user cancels, do not start a review.",
-    `Dispatch ${Liaison.id} with the user's request and any clarified options. Leave configured defaults unset rather than guessing them. Wait for the Liaison and relay its final Directive verbatim. Do not run the review yourself.`,
+      : `Start a Directorate code review. Before dispatching, use the question tool to offer the profile (automatic selection, configured default, ${names.join(", ")}) and panel preference (configured default, single model, or Directorate Seats). If the user cancels, do not start a review.`,
+    request.profile !== undefined &&
+      `Tell the Liaison to pass profile: "${request.profile}" to directorate_seal.`,
+    `Dispatch ${Liaison.id} with the user's request and any clarified options. Forward any explicit choice, including a request for the configured default. Otherwise leave the profile to the Liaison. Wait for the Liaison and relay its final Directive verbatim. Do not run the review yourself.`,
     "Reviewing everything in named files or directories uses a whole-file target (kind: paths, with repository-relative paths), including unchanged files. A request for changes only is a diff review, not a whole-file review.",
     targetInstructions(request),
   ]
@@ -297,24 +345,39 @@ const requestText = (request: ReviewRequest) => {
     .join("\n\n");
 };
 
+const ReviewChoicesSchema = Schema.Struct({
+  profiles: Schema.Array(ProfileNameSchema),
+  scopes: Schema.Array(ScopeSelectorSchema),
+});
+
 export const reviewRequest = Effect.fnUntraced(function* requestPrompt(
   text: string,
-  names: Effect.Effect<readonly string[], InvalidRequest> = Effect.succeed([])
+  choices: (
+    name?: string
+  ) => Effect.Effect<typeof ReviewChoicesSchema.Type, InvalidRequest> = () =>
+    Effect.succeed({ profiles: ModeSchema.literals, scopes: [] })
 ) {
   const request = yield* Effect.fromResult(parseRequest(text)).pipe(
     Effect.mapError((message) => new InvalidRequest({ message }))
   );
 
-  const { scope } = request;
+  const { scope, profile } = request;
+  const { profiles, scopes } = yield* choices(profile);
+
+  if (profile !== undefined && !profiles.includes(profile)) {
+    return yield* new InvalidRequest({
+      message: `Unknown review profile "${profile}". Choose from ${profiles.join(", ")}.`,
+    });
+  }
 
   if (
     scope !== undefined &&
     scope !== "" &&
     !isReviewScope(scope) &&
-    !(yield* names).includes(scope)
+    !scopes.includes(scope)
   ) {
     return yield* new InvalidRequest({ message: scopeHelp });
   }
 
-  return requestText(request);
+  return requestText(request, profiles);
 });

@@ -3,8 +3,6 @@ import assert from "node:assert/strict";
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
-import type { Plugin } from "@opencode/plugin/effect";
-import { fromPartial } from "@total-typescript/shoehorn";
 import {
   Data,
   Effect,
@@ -24,6 +22,7 @@ import { TestClock } from "effect/testing";
 
 import {
   ActiveSeal,
+  exportHost,
   exportReview,
   Host,
   migrateRecords,
@@ -154,13 +153,8 @@ export const exportArchive = async (
       yield* migrateRecords();
       const { settle } = yield* RecordSettlement;
 
-      // SAFETY: exportReview only reads app.version on the Host port.
-      const host = fromPartial<Plugin.Context>({
-        app: { version: "wire-fixture" },
-      });
-
       const publish = exportReview(id).pipe(
-        Effect.provideService(Host, host),
+        Effect.provideService(Host, exportHost),
         Effect.provideService(
           ActiveSeal,
           ActiveSeal.of({

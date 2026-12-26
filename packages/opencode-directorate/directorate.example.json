@@ -1,24 +1,92 @@
 {
-  "default_scope": "branch",
-  "mode": "deep-audit",
-  "panel": {
-    "enabled": true,
-    "models": [
-      {
-        "model": "claude-agent/opus",
-        "variant": "high"
+  "default_profile": "deep-audit",
+  "profiles": {
+    "iterate": {
+      "description": "Quick feedback on a small change or bug fix during development. Focus on defects in the touched code.",
+      "policy": "iterate",
+      "default_scope": "branch",
+      "scopes": {},
+      "budget_minutes": 10,
+      "recheck_budget_minutes": 10,
+      "panel": {
+        "enabled": false,
+        "models": [
+          {
+            "model": "claude-agent/opus",
+            "variant": "high"
+          },
+          {
+            "model": "openai/gpt-6.2-sol",
+            "variant": "high"
+          },
+          {
+            "model": "github-copilot/gemini-4-neon",
+            "variant": "high"
+          }
+        ],
+        "budget_minutes": 15
       },
-      {
-        "model": "openai/gpt-6.2-sol",
-        "variant": "high"
-      },
-      {
-        "model": "github-copilot/gemini-4-neon",
-        "variant": "high"
+      "lenses": {
+        "disabled": []
       }
-    ]
-  },
-  "lenses": {
-    "disabled": []
+    },
+    "standard": {
+      "description": "Routine pull requests and pre-merge reviews. Check for regressions, missing tests and design issues.",
+      "policy": "standard",
+      "default_scope": "branch",
+      "scopes": {},
+      "budget_minutes": 20,
+      "recheck_budget_minutes": 10,
+      "panel": {
+        "enabled": false,
+        "models": [
+          {
+            "model": "claude-agent/opus",
+            "variant": "high"
+          },
+          {
+            "model": "openai/gpt-6.2-sol",
+            "variant": "high"
+          },
+          {
+            "model": "github-copilot/gemini-4-neon",
+            "variant": "high"
+          }
+        ],
+        "budget_minutes": 30
+      },
+      "lenses": {
+        "disabled": []
+      }
+    },
+    "deep-audit": {
+      "description": "High-risk or wide-ranging changes such as data migrations, authorization changes and major releases. Include operations, documentation and UX.",
+      "policy": "deep-audit",
+      "default_scope": "branch",
+      "scopes": {},
+      "budget_minutes": 60,
+      "recheck_budget_minutes": 30,
+      "panel": {
+        "enabled": true,
+        "models": [
+          {
+            "model": "claude-agent/opus",
+            "variant": "high"
+          },
+          {
+            "model": "openai/gpt-6.2-sol",
+            "variant": "high"
+          },
+          {
+            "model": "github-copilot/gemini-4-neon",
+            "variant": "high"
+          }
+        ],
+        "budget_minutes": 90
+      },
+      "lenses": {
+        "disabled": []
+      }
+    }
   }
 }

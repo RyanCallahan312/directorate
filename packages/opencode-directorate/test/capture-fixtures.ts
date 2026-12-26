@@ -7,7 +7,9 @@ import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { prepareFreshCapture } from "../src/review/lifecycle/capture.ts";
 import { prepareRecheckCapture } from "../src/review/lifecycle/recheck.ts";
+import type { Mode } from "../src/review/request.ts";
 import { openReview } from "../src/seal/seal.ts";
+import { builtInProfile } from "../src/settings/file.ts";
 
 type Unstated<A extends { readonly intent: unknown }> = Omit<A, "intent"> &
   Partial<Pick<A, "intent">>;
@@ -20,10 +22,20 @@ const UNSTATED = { explicitBar: true };
  * exercise capture itself need no actor.
  */
 export const createSeal = (
-  input: Unstated<Parameters<typeof prepareFreshCapture>[0]>,
+  input: Omit<
+    Unstated<Parameters<typeof prepareFreshCapture>[0]>,
+    "profile"
+  > & { readonly mode: Mode },
   beforeCapture?: Parameters<typeof prepareFreshCapture>[1]
 ) =>
-  prepareFreshCapture({ intent: UNSTATED, ...input }, beforeCapture).pipe(
+  prepareFreshCapture(
+    {
+      intent: UNSTATED,
+      ...input,
+      profile: { name: input.mode, ...builtInProfile(input.mode) },
+    },
+    beforeCapture
+  ).pipe(
     Effect.flatMap(({ attempt, id }) => openReview(id, attempt)),
     Effect.map(({ out }) => out)
   );

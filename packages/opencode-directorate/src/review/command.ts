@@ -10,6 +10,7 @@ import {
   recheckFlag,
   reviewRequest,
 } from "#review/request.ts";
+import { profilesOf, selectProfile } from "#settings/file.ts";
 import type { SettingsStore } from "#settings/settings.ts";
 
 export const reviewCommand = (
@@ -18,7 +19,7 @@ export const reviewCommand = (
 ) =>
   ({
     description:
-      "Start a Directorate review [request, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]",
+      "Start a Directorate review [request, --profile name, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]",
     execute: ({ delivery, prompt, sessionID }) => {
       const recheck = recheckFlag(prompt.text);
 
@@ -55,14 +56,18 @@ export const reviewCommand = (
       }
 
       return Effect.gen(function* submitReviewPrompt() {
-        const names = settings.load(host.location.directory).pipe(
-          Effect.map(({ effective }) => Object.keys(effective.scopes ?? {})),
-          Effect.mapError(
-            (cause) => new InvalidRequest({ message: cause.message })
-          )
-        );
+        const choices = (name?: string) =>
+          settings.load(host.location.directory).pipe(
+            Effect.map(({ effective }) => ({
+              profiles: Object.keys(profilesOf(effective)),
+              scopes: Object.keys(selectProfile(effective, name)?.scopes ?? {}),
+            })),
+            Effect.mapError(
+              (cause) => new InvalidRequest({ message: cause.message })
+            )
+          );
 
-        const text = yield* reviewRequest(prompt.text, names);
+        const text = yield* reviewRequest(prompt.text, choices);
         yield* submitHostPrompt(
           host,
           Struct.assign(prompt, { delivery, sessionID, text })

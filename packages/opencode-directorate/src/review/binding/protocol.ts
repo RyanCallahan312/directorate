@@ -5,7 +5,11 @@ import { ModelRef } from "#dispatch/seat.ts";
 import { SessionIdSchema } from "#platform/host-id.ts";
 import { optional, RequestIdSchema, str } from "#platform/platform.ts";
 import { StatedIntentSchema } from "#review/brief.ts";
-import { ModeSchema, ScopeSelectorSchema } from "#review/request.ts";
+import {
+  ModeSchema,
+  ProfileNameSchema,
+  ScopeSelectorSchema,
+} from "#review/request.ts";
 import { BudgetMinutesSchema } from "#review/window.ts";
 import { Seal } from "#seal/record.ts";
 import { SealIdSchema } from "#seal/seal-id.ts";
@@ -46,10 +50,15 @@ export const SealInputSchema = Schema.Struct({
         "Only what the requester stated about their intent; omit what they did not say. Frozen into the intent brief every Auditor, Seat, and Compliance assignment receives.",
     })
   ),
+  profile: optional(
+    ProfileNameSchema.annotate({
+      description:
+        "Freeze the requested profile or the clearest match from the profile descriptions in [directorate settings]. Omit for the configured default when uncertain.",
+    })
+  ),
   mode: optional(
     ModeSchema.annotate({
-      description:
-        "Omit to use the configured default (directorate.jsonc), else standard.",
+      description: "Legacy alias for a built-in profile. Prefer profile.",
     })
   ),
   panel: optional(
@@ -72,7 +81,7 @@ export const SealInputSchema = Schema.Struct({
   recheck: optional(
     str.annotate({
       description:
-        "Seal id of a reported review to re-check after fixes: seals its target as it is now (or the target you pass, which must seal the same kind of image in the same repository), keeps what was read in unchanged regions as inherited receipts, and carries its findings for re-decision. A review pinned to a literal commit refuses to re-check unchanged once HEAD has moved: pass target to advance it. Takes no scope, mode, or panel.",
+        "Seal id of a reported review to re-check after fixes: seals its target as it is now (or the target you pass, which must seal the same kind of image in the same repository), keeps what was read in unchanged regions as inherited receipts, and carries its findings for re-decision. A review pinned to a literal commit refuses to re-check unchanged once HEAD has moved: pass target to advance it. Reuses the frozen profile. Takes no profile, scope, mode, or panel.",
     })
   ),
   repo: optional(

@@ -82,10 +82,9 @@ test("the wizard displays the menu in command order with scope labels and fallba
 
   const { dialogs, seen } = scripted([
     "Global Charter",
-    "Default mode",
+    "Default profile",
     undefined,
-    "Default mode",
-    "Unset",
+    "Clear this file",
     "Save",
   ]);
 
@@ -113,8 +112,13 @@ test("the wizard displays the menu in command order with scope labels and fallba
   assert.deepEqual(
     seen[1]?.options.map((option) => option.title),
     [
+      "Default profile",
+      "Edit profile",
+      "New profile…",
+      "Delete profile",
+      "Profile description",
+      "Review policy",
       "Default review scope",
-      "Default mode",
       "Panel by default",
       "Directorate Seats (panel models)",
       "Time budgets",
@@ -123,17 +127,14 @@ test("the wizard displays the menu in command order with scope labels and fallba
       "Save (no changes)",
     ]
   );
-  assert.equal(
-    seen[2]?.options.find((option) => option.title === "Unset")?.description,
-    "unset: standard"
-  );
+  assert.equal(seen[2]?.options[0]?.title, "iterate");
   assert.deepEqual(seen[3], seen[1]);
   assert.deepEqual(writes, [
     { previous: { mode: "deep-audit" }, scope: "global", settings: {} },
   ]);
 });
 
-test("the mode picker offers only the V2 modes, and the menu shows the mode and budgets under V2 names", async () => {
+test("legacy mode budgets populate independent profiles in the picker", async () => {
   const snapshot = view(
     { budget_minutes: { "deep-audit": 45, standard: 15 }, mode: "standard" },
     { global: GLOBAL }
@@ -141,7 +142,7 @@ test("the mode picker offers only the V2 modes, and the menu shows the mode and 
 
   const { dialogs, left, seen } = scripted([
     "Global Charter",
-    "Default mode",
+    "Default profile",
     undefined,
     undefined,
   ]);
@@ -163,82 +164,67 @@ test("the mode picker offers only the V2 modes, and the menu shows the mode and 
       .map(({ description, title }) => ({ description, title }));
 
   assert.equal(left(), 0);
-  assert.deepEqual(shown(1, ["Default mode", "Time budgets"]), [
-    { description: "standard", title: "Default mode" },
+  assert.deepEqual(shown(1, ["Default profile", "Time budgets"]), [
+    { description: "standard", title: "Default profile" },
     {
-      description: "iterate 10 · standard 15 · deep-audit 45 min",
+      description: "single 15 · panel 15 · re-check 10 min",
       title: "Time budgets",
     },
   ]);
   assert.deepEqual(
-    shown(2),
-    [
-      {
-        description: "fast inner loop: defects in the touched risk surfaces",
-        title: "iterate",
-      },
-      {
-        description: "pre-merge review: defects, test gaps, and design notes",
-        title: "standard",
-      },
-      {
-        description: "every applicable lens, including broader concerns",
-        title: "deep-audit",
-      },
-      { description: "unset: standard", title: "Unset" },
-    ],
-    "[assert:wizard-offers-v2-modes] the mode picker offers only V2 modes"
+    shown(2)?.map((o) => o.title),
+    ["iterate", "standard", "deep-audit"]
   );
 });
 
-test("the project lens editor distinguishes an empty override from inheriting the global list", async () => {
-  const lensPath = "/repo/.opencode/directorate.json";
-
-  const settings = view(
-    { lenses: { disabled: ["correctness"] } },
-    { global: GLOBAL, project: lensPath }
+test("a new profile copies the selected profile and edits remain isolated", async () => {
+  const { dialogs, left } = scripted(
+    [
+      "Global Charter",
+      "New profile…",
+      "Profile description",
+      "Disabled lenses",
+      "correctness",
+      undefined,
+      "Review policy",
+      "iterate",
+      "Default profile",
+      "quick",
+      "Save",
+    ],
+    ["quick", "Small backend fixes."]
   );
 
-  const saves: WriteInput[] = [];
-
-  const backendFor = (current: SettingsView) =>
-    backend(Effect.succeed(current), (input) =>
-      Effect.sync(() => {
-        saves.push(input);
-
-        return { effective: "unchanged", path: lensPath, removed: false };
-      })
-    );
-
-  const useAll = scripted([
-    "Local Jurisdiction (This project)",
-    "Disabled lenses",
-    "correctness",
-    undefined,
-    "Save",
-  ]);
-
-  await runPromise(configure(useAll.dialogs, backendFor(settings)));
-
-  const useGlobal = scripted([
-    "Local Jurisdiction (This project)",
-    "Disabled lenses",
-    "Use the global setting",
-    undefined,
-    "Save",
-  ]);
-
+  const writes: WriteInput[] = [];
   await runPromise(
     configure(
-      useGlobal.dialogs,
-      backendFor({ ...settings, project: { lenses: { disabled: [] } } })
+      dialogs,
+      backend(
+        Effect.succeed(
+          view({ lenses: { disabled: ["correctness"] } }, { global: GLOBAL })
+        ),
+        (input) =>
+          Effect.sync(() => {
+            writes.push(input);
+
+            return { effective: "", path: GLOBAL, removed: false };
+          })
+      )
     )
   );
-
-  assert.deepEqual(
-    saves.map(({ settings: draft }) => draft),
-    [{ lenses: { disabled: [] } }, {}]
+  assert.equal(left(), 0);
+  const saved = writes[0]?.settings;
+  assert.equal(saved?.default_profile, "quick");
+  assert.equal(saved?.profiles?.["quick"]?.policy, "iterate");
+  assert.equal(saved?.profiles?.["quick"]?.description, "Small backend fixes.");
+  assert.match(
+    saved?.profiles?.["standard"]?.description ?? "",
+    /Routine pull requests/u
   );
+  assert.deepEqual(saved?.profiles?.["quick"]?.lenses.disabled, []);
+  assert.deepEqual(saved?.profiles?.["standard"]?.lenses.disabled, [
+    "correctness",
+  ]);
 });
 
 test("without a global config directory the Global Charter is shown but cannot be picked", async () => {
@@ -277,11 +263,11 @@ test("a file changed under the dialog is read again and the walk continues from 
 
   const { alerts, dialogs, left, seen } = scripted([
     "Global Charter",
-    "Default mode",
+    "Default profile",
     "standard",
     "Save",
     // Back at the menu, showing the file as it is now.
-    "Default mode",
+    "Default profile",
     "standard",
     "Save",
   ]);
@@ -314,13 +300,14 @@ test("a file changed under the dialog is read again and the walk continues from 
   );
 
   assert.equal(
-    menus.at(-1)?.options.find((o) => o.title === "Default mode")?.description,
+    menus.at(-1)?.options.find((o) => o.title === "Default profile")
+      ?.description,
     "standard"
   );
   assert.equal(
     menus
       .find((m, i) => i > 0 && !m.title.includes("unsaved"))
-      ?.options.find((o) => o.title === "Default mode")?.description,
+      ?.options.find((o) => o.title === "Default profile")?.description,
     "iterate",
     "after the reload the menu starts from the fresh file"
   );
@@ -336,7 +323,7 @@ test("a refused save keeps the draft to fix, and saves against the same file", a
 
   const { alerts, dialogs, left } = scripted([
     "Global Charter",
-    "Default mode",
+    "Default profile",
     "deep-audit",
     "Save",
     "Save",
@@ -364,13 +351,13 @@ test("a refused save keeps the draft to fix, and saves against the same file", a
 
   assert.equal(left(), 0);
   assert.deepEqual(alerts, ["Settings are busy."]);
-  assert.deepEqual(writes, [
-    { previous: {}, scope: "global", settings: { mode: "deep-audit" } },
-    { previous: {}, scope: "global", settings: { mode: "deep-audit" } },
-  ]);
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[0], writes[1]);
+  assert.deepEqual(writes[0]?.previous, {});
+  assert.equal(writes[0]?.settings.default_profile, "deep-audit");
 });
 
-test("editors leave no empty sections: removing every seat and budget writes nothing for them", async () => {
+test("resetting seats and budgets restores the built-in values for that policy", async () => {
   let written: Settings | undefined;
 
   const { dialogs, left } = scripted(
@@ -380,7 +367,7 @@ test("editors leave no empty sections: removing every seat and budget writes not
       "Remove all",
       undefined,
       "Time budgets",
-      "deep-audit",
+      "Single model",
       undefined,
       "Save",
     ],
@@ -412,7 +399,8 @@ test("editors leave no empty sections: removing every seat and budget writes not
   );
 
   assert.equal(left(), 0);
-  assert.deepEqual(written, { mode: "deep-audit" });
+  assert.equal(written?.profiles?.["deep-audit"]?.budget_minutes, 60);
+  assert.ok(written?.profiles?.["deep-audit"]?.panel.models.length);
 });
 
 test("choosing Model default seats the model with no variant, and clears a seat's variant", async () => {
@@ -453,9 +441,10 @@ test("choosing Model default seats the model with no variant, and clears a seat'
   );
 
   assert.equal(left(), 0);
-  assert.deepEqual(written, {
-    panel: { models: [{ model: "p/b" }, { model: "p/b" }] },
-  });
+  assert.deepEqual(written?.profiles?.["standard"]?.panel.models, [
+    { model: "p/b" },
+    { model: "p/b" },
+  ]);
   assert.deepEqual(
     seen
       .filter((s) => s.title.startsWith("Thinking level"))
@@ -599,6 +588,7 @@ test("the wizard sends the exact previous object and leaves proposed seat valida
   const { alerts, dialogs } = scripted([
     "Global Charter",
     "Directorate Seats (panel models)",
+    "Remove all",
     "Add a Seat…",
     model,
     undefined,
@@ -627,6 +617,8 @@ test("the wizard sends the exact previous object and leaves proposed seat valida
   assert.ok(write);
   assert.equal(write.previous, previous);
   assert.deepEqual(Object.keys(previous), ["panel", "mode"]);
-  assert.deepEqual(write.settings.panel?.models, [{ model }]);
+  assert.deepEqual(write.settings.profiles?.["deep-audit"]?.panel.models, [
+    { model },
+  ]);
   assert.deepEqual(alerts, ["Invalid seat"]);
 });

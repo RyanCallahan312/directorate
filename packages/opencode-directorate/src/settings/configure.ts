@@ -2,7 +2,7 @@ import type { RpcHandlers } from "@opencode/plugin/effect/rpc";
 import type { Tool } from "@opencode/schema/tool";
 import { Effect, Match, Schema } from "effect";
 
-import { DEFAULT_PANEL } from "#dispatch/seat.ts";
+import { DEFAULT_PANEL, seatRef } from "#dispatch/seat.ts";
 import { LensSchema } from "#ledger/entry.ts";
 import { ignore } from "#platform/error.ts";
 import {
@@ -26,6 +26,7 @@ import { NO_GLOBAL_FILE, NO_PROJECT_FILE } from "#settings/configure-flow.ts";
 import { nextDialog } from "#settings/desktop.ts";
 import {
   describe,
+  profileGuide,
   isUnset,
   SettingsFailureSchema,
   SettingsSchema,
@@ -104,7 +105,16 @@ const saveSettings = (host: Host["Service"], store: SettingsStore["Service"]) =>
     input: Settings,
     previous?: Settings
   ) {
-    const seats = input.panel?.models ?? [];
+    const legacySeats = input.panel?.models ?? [];
+
+    const seats = [
+      ...legacySeats,
+      ...Object.values(input.profiles ?? {}).flatMap((profile) =>
+        profile.panel.models.filter(
+          (seat) => !DEFAULT_PANEL.includes(seatRef(seat))
+        )
+      ),
+    ];
 
     if (seats.length) {
       const available = yield* availableChatModels(host, directory);
@@ -211,7 +221,8 @@ const showSettingsFromTool = Effect.fnUntraced(function* showSettingsFromTool(
     show("Global", now.files.global ?? NO_GLOBAL_FILE, now.global),
     show("Project", now.files.project ?? NO_PROJECT_FILE, now.project),
     `Effective: ${describe(now.effective) ?? "Directorate defaults"}.`,
-    `Unset keys keep Directorate defaults: scope ${DEFAULT_REVIEW_SCOPE}; mode ${DEFAULT_MODE}; panel off, with seats ${DEFAULT_PANEL.join(", ")}; budgets ${ModeSchema.literals.map((m) => DEFAULT_BUDGET[m]).join(", ")} min (${ModeSchema.literals.join(", ")}), ×${PANEL_BUDGET_FACTOR} for panels; no lenses disabled.`,
+    `Built-in profiles: default ${DEFAULT_MODE}, scope ${DEFAULT_REVIEW_SCOPE}, panel off, with seats ${DEFAULT_PANEL.join(", ")}; budgets ${ModeSchema.literals.map((m) => DEFAULT_BUDGET[m]).join(", ")} min (${ModeSchema.literals.join(", ")}), ×${PANEL_BUDGET_FACTOR} for panels; no lenses disabled.`,
+    profileGuide(now.effective),
     `Lenses: ${LensSchema.literals.join(", ")}.`,
   ];
 
@@ -270,7 +281,7 @@ export const configureTool = (
 ) => {
   tool({
     description:
-      "Show or write Directorate settings (directorate.jsonc): default review scope and mode, panel on/off and its models (Directorate Seats) with thinking levels, time budgets, and disabled lenses. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.jsonc; project: <repo>/.opencode/directorate.jsonc) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
+      "Show or write Directorate settings (directorate.jsonc): default_profile and profiles keyed by name. Each profile defines description (when agents should choose it), policy, default_scope, scopes, panel with models and budget_minutes, budget_minutes, recheck_budget_minutes and lenses.disabled. Built-ins iterate, standard and deep-audit are supplied on save. Flat fields are for legacy files only. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.jsonc; project: <repo>/.opencode/directorate.jsonc) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
     execute: executeConfigure,
     harness: false,
     input: ConfigureInput,

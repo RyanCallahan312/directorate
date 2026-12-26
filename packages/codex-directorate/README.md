@@ -37,11 +37,11 @@ One call waits up to 4 minutes for the review, so keep `tool_timeout_sec` at 300
 
 ## Use
 
-Ask Codex for a review in plain language:
+Codex can choose The Directorate for a code review or an independent check of a risky change. You can also ask for it by name.
 
 ```text
-Run a Directorate review of my local changes.
-Run a Directorate review of PR #123 in standard mode with one model, focused on migration safety.
+Check my local changes for regressions.
+Run a Directorate review of PR #123 with the standard profile with one model, focused on migration safety.
 Re-check the last Directive after my fixes.
 ```
 
@@ -50,7 +50,7 @@ Codex calls `directorate_review` with these arguments:
 | Argument | Meaning |
 | --- | --- |
 | `directory` | Absolute path of the Git repository or worktree to review. Required to start a review. |
-| `request` | What you would type after `/directorate-review`: a target, a focus, a mode, one model or a panel, `--scope staged\|unstaged\|local\|committed\|branch\|repository\|name`, `--path`, `--exclude`, `--include-untracked`, `--since-last-review`, or `--recheck`. Omit it to review with your configured defaults. |
+| `request` | What you would type after `/directorate-review`: a target, a focus, `--profile <name>`, one model or a panel, `--scope staged\|unstaged\|local\|committed\|branch\|repository\|name`, `--path`, `--exclude`, `--include-untracked`, `--since-last-review`, or `--recheck`. Omit it to review with your configured defaults. |
 | `session` | The OpenCode session an earlier call named. With `request`, it sends a follow-up to the same session: an answer, or `--recheck`. |
 | `after` | Previous message ID. When the tool returns it, pass it back with `session` and no `request` so the previous reply cannot be mistaken for a new one. |
 
@@ -58,7 +58,9 @@ A review takes 10 to 60 minutes, longer than one tool call may run. Each call wa
 
 The review runs in OpenCode, in a session titled **Directorate review (Codex)**. You can watch it there. It continues when Codex stops waiting, so stop it in OpenCode if you no longer want it. Do not edit the reviewed files while it runs: an edit after the snapshot makes the Directive stale.
 
-The tool cannot show OpenCode's question dialogs. With no `request`, it asks for your configured defaults (`/directorate-configure` in OpenCode) instead of the mode and panel prompt. When the review needs an answer, it replies with the question, and Codex sends your answer to the same session.
+If you give a review goal without a profile, the OpenCode Liaison uses your profile descriptions to choose a clear match and falls back to the configured default. Use `--profile <name>` to choose explicitly.
+
+The tool cannot show OpenCode's question dialogs. With no `request`, it asks for your configured defaults (`/directorate-configure` in OpenCode) instead of the profile and panel prompt. When the review needs an answer, it replies with the question, and Codex sends your answer to the same session.
 
 ## Settings
 

@@ -19,6 +19,7 @@ import {
 
 import { platformLayer } from "../../src/composition.ts";
 import { GitCommands } from "../../src/platform/platform.ts";
+import { SettingsJson } from "../../src/settings/file.ts";
 import type { Settings } from "../../src/settings/file.ts";
 import { SettingsStore } from "../../src/settings/settings.ts";
 import { SettingsChanged } from "../../src/settings/store.ts";
@@ -383,7 +384,10 @@ test(
     const { result, text } = yield* saveOverLegacy({ mode: "deep-audit" });
 
     assert.ok(Result.isSuccess(result), "the save lands");
-    assert.equal(text, '{\n  "mode": "standard"\n}\n');
+    assert.equal(
+      Schema.decodeSync(SettingsJson)(text).default_profile,
+      "standard"
+    );
   })
 );
 
@@ -658,7 +662,11 @@ test(
 
           yield* writeText(at, annotated);
           yield* store.write("project", dir, project, project);
-          assert.equal(yield* readText(at), annotated);
+          const migrated = (yield* store.load(dir)).project;
+          assert.equal(migrated.profiles?.["standard"]?.panel.enabled, true);
+          const firstSave = yield* readText(at);
+          yield* store.write("project", dir, migrated, migrated);
+          assert.equal(yield* readText(at), firstSave);
 
           const settings: Settings = {
             mode: "iterate",
@@ -667,15 +675,21 @@ test(
             default_scope: "local",
           };
 
-          yield* store.write("project", dir, settings, project);
-          assert.deepEqual((yield* store.load(dir)).project, settings);
+          yield* store.write("project", dir, settings, migrated);
+          const saved = (yield* store.load(dir)).project;
+          assert.equal(saved.default_profile, "iterate");
+          assert.deepEqual(
+            saved.profiles?.["standard"]?.panel.models,
+            settings.panel?.models
+          );
           const written = yield* readText(at);
 
-          assert.match(written, /"enabled": false, \/\/ Panel toggle/u);
+          assert.match(written, /"enabled": false/u);
 
           for (const comment of [
             "// Project defaults",
             "// Review cadence",
+            "// Panel toggle",
             "/* added while dialog was open */",
             "/* revisit docs */",
             "/* legacy budget note */",

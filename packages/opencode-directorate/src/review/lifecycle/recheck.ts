@@ -2,7 +2,7 @@ import { Struct, DateTime, Effect, Schema } from "effect";
 
 import { Actor } from "#agents/agent.ts";
 import { unansweredQuestions } from "#dispatch/obligations.ts";
-import { Ledger } from "#ledger/entry.ts";
+import { Ledger, LensSchema } from "#ledger/entry.ts";
 import {
   GitHistory,
   IO_CONCURRENCY,
@@ -40,6 +40,7 @@ import {
   TargetMismatch,
 } from "#seal/target-parity.ts";
 import { Target } from "#seal/target.ts";
+import { builtInProfile } from "#settings/file.ts";
 
 export class ReviewConflict extends Schema.TaggedError<
   ReviewConflict,
@@ -232,6 +233,15 @@ const finishRecheck = (
   };
 };
 
+const knownLens = Schema.is(LensSchema);
+
+const recheckProfile = (prior: Seal) =>
+  prior.profile ?? {
+    ...builtInProfile(prior.mode),
+    name: prior.mode,
+    lenses: { disabled: prior.lensesOff?.filter(knownLens) ?? [] },
+  };
+
 const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
   input: typeof RecheckRequestSchema.Type,
   { host, id, pid, window }: typeof RecheckSeedSchema.Type,
@@ -254,6 +264,7 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
         id,
         lensesOff: prior.lensesOff,
         mode: prior.mode,
+        profile: recheckProfile(prior),
         question: input.question ?? prior.question,
         recheckOf: prior.id,
         repo: prior.repo,
@@ -312,7 +323,9 @@ export const prepareRecheckCapture = Effect.fn("Directorate.rechecking")(
 
     const window = Window.open(
       createdAt,
-      input.budgetMinutes ?? recheckMinutes(prior.mode)
+      input.budgetMinutes ??
+        prior.profile?.recheck_budget_minutes ??
+        recheckMinutes(prior.mode)
     );
 
     return {

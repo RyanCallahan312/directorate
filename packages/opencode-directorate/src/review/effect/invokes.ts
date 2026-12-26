@@ -14,7 +14,7 @@ import {
   SettingsOutputSchema,
   TransactedSchema,
 } from "#review/protocol.ts";
-import { describe } from "#settings/file.ts";
+import { describe, describeProfile } from "#settings/file.ts";
 import { SettingsStore } from "#settings/settings.ts";
 
 const transactRequest = Effect.fnUntraced(function* transactRequest(
@@ -46,6 +46,10 @@ export const settingsLogic = createEffectLogic({
     Effect.gen(function* settings() {
       if (!input.seal) {
         return { frozen: false, line: undefined };
+      }
+
+      if (input.seal.profile) {
+        return { frozen: true, line: describeProfile(input.seal.profile) };
       }
 
       const store = yield* SettingsStore;

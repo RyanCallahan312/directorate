@@ -265,6 +265,7 @@ const classified = [
   "json:encodeExportPage",
   "json:encodeReturnedContent",
   "json:SettingsSummaryJson",
+  "json:encodeProfileChoices",
   "json:encodeFilterPaths",
   "json:encodeDocumentValue",
   "json:encodeMigratedSettings",

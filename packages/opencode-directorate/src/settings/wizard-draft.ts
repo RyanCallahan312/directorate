@@ -1,66 +1,17 @@
 import { Schema } from "effect";
 
-import { DEFAULT_PANEL, seatRef } from "#dispatch/seat.ts";
+import { DEFAULT_MODE } from "#review/request.ts";
 import {
-  DEFAULT_BUDGET,
-  DEFAULT_MODE,
-  DEFAULT_REVIEW_SCOPE,
-  PANEL_BUDGET_FACTOR,
-} from "#review/request.ts";
-import type { Mode } from "#review/request.ts";
-import {
+  builtInProfile,
+  defaultProfile,
   isProjectScope,
-  normalizeSettings,
+  isUnset,
+  profileSettings,
   sameSettings,
 } from "#settings/file.ts";
-import type { Settings, SettingsScope } from "#settings/file.ts";
+import type { Profile, Settings, SettingsScope } from "#settings/file.ts";
 import type { SettingsView, WriteInput } from "#settings/rpc.ts";
 import type { Backend, Dialogs } from "#settings/wizard-ports.ts";
-
-const PanelChoiceSchema = Schema.Literals(["on", "off", "unset"]);
-
-export type PanelChoice = typeof PanelChoiceSchema.Type;
-
-export const isPanelOn = Schema.is(PanelChoiceSchema.pick(["on"]));
-
-export const unset = (fallback: string) => `unset: ${fallback}`;
-
-export const scopeFallback = (base: Settings) =>
-  base.default_scope ?? DEFAULT_REVIEW_SCOPE;
-
-export const modeFallback = (base: Settings) => base.mode ?? DEFAULT_MODE;
-
-export const panelFallback = (base: Settings) =>
-  base.panel?.enabled === true ? "on" : "off";
-
-export const budgetOf = (s: Settings, m: Mode) => s.budget_minutes?.[m];
-
-export const budgetFallback = (base: Settings, m: Mode) =>
-  budgetOf(base, m) ??
-  `${DEFAULT_BUDGET[m]}, ×${PANEL_BUDGET_FACTOR} for panels`;
-
-export const seatsFallback = (base: Settings) =>
-  (base.panel?.models ?? []).map(seatRef).join(", ") ||
-  DEFAULT_PANEL.join(", ");
-
-export const lensesOff = (base: Settings, s: Settings) =>
-  s.lenses?.disabled ?? base.lenses?.disabled ?? [];
-
-export const panelState = (enabled: boolean | undefined): PanelChoice => {
-  if (enabled === undefined) {
-    return "unset";
-  }
-
-  return enabled ? "on" : "off";
-};
-
-export const panelDescription = (base: Settings, draft: Settings): string => {
-  if (draft.panel?.enabled === undefined) {
-    return unset(panelFallback(base));
-  }
-
-  return draft.panel.enabled ? "on" : "off";
-};
 
 export const flowContext = (
   dialog: Dialogs,
@@ -68,7 +19,6 @@ export const flowContext = (
   now: SettingsView,
   scope: SettingsScope
 ) => ({
-  base: isProjectScope(scope) ? now.global : {},
   dialog,
   directorate,
   now,
@@ -78,8 +28,13 @@ export const flowContext = (
 export type FlowContext = ReturnType<typeof flowContext>;
 
 const MenuItemSchema = Schema.Literals([
+  "default",
+  "select",
+  "clone",
+  "delete",
+  "description",
+  "policy",
   "review-scope",
-  "mode",
   "panel",
   "seats",
   "budgets",
@@ -92,22 +47,31 @@ export type MenuItem = typeof MenuItemSchema.Type;
 
 export const isSave = Schema.is(MenuItemSchema.pick(["save"]));
 
+const initial = (snapshot: SettingsView, scope: SettingsScope) =>
+  profileSettings(
+    snapshot[scope],
+    isProjectScope(scope) ? snapshot.global : {}
+  );
+
 export class SettingsDraft {
   readonly snapshot: SettingsView;
   readonly scope: SettingsScope;
   readonly settings: Settings;
   readonly focus: MenuItem | undefined;
+  readonly editing: string;
 
   constructor(
     snapshot: SettingsView,
     scope: SettingsScope,
     settings: Settings,
-    focus: MenuItem | undefined
+    focus: MenuItem | undefined,
+    editing = defaultProfile(settings)
   ) {
     this.snapshot = snapshot;
     this.scope = scope;
     this.settings = settings;
     this.focus = focus;
+    this.editing = editing;
   }
 
   static fromSnapshot(
@@ -115,16 +79,13 @@ export class SettingsDraft {
     scope: SettingsScope,
     focus?: MenuItem
   ) {
-    return new SettingsDraft(
-      snapshot,
-      scope,
-      normalizeSettings(snapshot[scope]),
-      focus
-    );
+    return new SettingsDraft(snapshot, scope, initial(snapshot, scope), focus);
   }
 
   get hasChanges() {
-    return !sameSettings(this.settings, this.snapshot[this.scope]);
+    return isUnset(this.settings)
+      ? !isUnset(this.snapshot[this.scope])
+      : !sameSettings(this.settings, initial(this.snapshot, this.scope));
   }
 
   get saveInput(): Required<WriteInput> {
@@ -135,8 +96,30 @@ export class SettingsDraft {
     };
   }
 
-  staged(settings: Settings, focus: MenuItem) {
-    return new SettingsDraft(this.snapshot, this.scope, settings, focus);
+  get profile() {
+    return (
+      this.settings.profiles?.[this.editing] ?? builtInProfile(DEFAULT_MODE)
+    );
+  }
+
+  staged(settings: Settings, focus: MenuItem, editing = this.editing) {
+    return new SettingsDraft(
+      this.snapshot,
+      this.scope,
+      settings,
+      focus,
+      editing
+    );
+  }
+
+  updated(profile: Profile, focus: MenuItem, name = this.editing) {
+    const settings = profileSettings(this.settings);
+
+    return this.staged(
+      { ...settings, profiles: { ...settings.profiles, [name]: profile } },
+      focus,
+      name
+    );
   }
 
   reloaded(snapshot: SettingsView) {

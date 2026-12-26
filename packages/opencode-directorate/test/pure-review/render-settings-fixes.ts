@@ -22,7 +22,7 @@ const present = <T>(value: T | undefined): T => {
  * and Save. Returns what was written (undefined when nothing changed) and the error toasts shown.
  */
 const enterBudget = async (text: string, global: Settings = {}) => {
-  const answers = ["global", "budgets", "standard", undefined, "save"];
+  const answers = ["global", "budgets", "Single model", undefined, "save"];
   const errors: string[] = [];
   let written: Settings | undefined;
 
@@ -86,7 +86,9 @@ test("the settings dialog accepts exactly the budgets directorate.json's decoder
 
   for (const [i, { errors, written }] of walks.entries()) {
     const minutes = present(values[i]);
-    const accepted = written?.budget_minutes?.standard === minutes;
+
+    const accepted =
+      written?.profiles?.["standard"]?.budget_minutes === minutes;
 
     assert.equal(accepted, decodes(minutes), `${minutes} minutes`);
     assert.equal(errors.length, accepted ? 0 : 1, `${minutes} minutes`);
@@ -97,11 +99,12 @@ test("the settings dialog accepts exactly the budgets directorate.json's decoder
   }
 });
 
-test("the settings dialog's 'unset' drops a budget without validating it", async () => {
+test("the settings dialog resets a budget without changing another profile", async () => {
   const { errors, written } = await enterBudget("unset", {
     budget_minutes: { "deep-audit": 60, standard: 30 },
   });
 
   assert.deepEqual(errors, []);
-  assert.deepEqual(written?.budget_minutes, { "deep-audit": 60 });
+  assert.equal(written?.profiles?.["standard"]?.budget_minutes, 20);
+  assert.equal(written?.profiles?.["deep-audit"]?.budget_minutes, 60);
 });

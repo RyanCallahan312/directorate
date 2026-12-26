@@ -207,6 +207,14 @@ const prefixed = async <A, E>(
   );
 };
 
+const assertFreshChoices = (lines: readonly string[]) => {
+  assert.equal(lines.length, 1);
+  assert.match(
+    lines[0] ?? "",
+    /^\[directorate settings\] profile standard .*\(configured default\)\nProfile choices/u
+  );
+};
+
 const read = (settings: Read) => Effect.succeed(settings);
 
 test("an unreadable settings file is shown for one request, not frozen for the review", async () => {
@@ -342,7 +350,7 @@ test("a busy Review serves its frozen settings directly, then filing restores th
       assert.deepEqual(first, ["[directorate settings] mode deep-audit"]);
       assert.deepEqual(second, ["[directorate settings] mode deep-audit"]);
       assert.equal(remaining, 1, "busy replies did not use the fallback read");
-      assert.deepEqual(yield* push(), ["[directorate settings] mode standard"]);
+      assertFreshChoices(yield* push());
     })
   );
 });
@@ -392,7 +400,7 @@ test("filing cancels a load in flight and discards the frozen line: nothing is f
 
       // The reported review serves no frozen line, and the Liaison's next request reads its settings again.
       assert.ok(Option.isNone(yield* line.settingsLine(seal.id)));
-      assert.deepEqual(yield* push(), ["[directorate settings] mode standard"]);
+      assertFreshChoices(yield* push());
       assert.equal(yield* Queue.size(reads), 0);
     })
   );

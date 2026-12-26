@@ -1,24 +1,98 @@
 {
-  "lenses": {
-    "disabled": [
-      "security",
-      "performance",
-      "ops",
-      "docs",
-      "ux"
-    ]
-  },
-  "panel": {
-    "enabled": true,
-    "models": [
-      {
-        "model": "openai/gpt-6.2-sol",
-        "variant": "high"
+  "default_profile": "standard",
+  "profiles": {
+    "iterate": {
+      "description": "Quick feedback on a small change or bug fix during development. Focus on defects in the touched code.",
+      "policy": "iterate",
+      "default_scope": "branch",
+      "scopes": {},
+      "budget_minutes": 10,
+      "recheck_budget_minutes": 10,
+      "panel": {
+        "enabled": true,
+        "models": [
+          {
+            "model": "openai/gpt-6.2-sol",
+            "variant": "high"
+          },
+          {
+            "model": "claude-agent/opus",
+            "variant": "medium"
+          }
+        ],
+        "budget_minutes": 15
       },
-      {
-        "model": "claude-agent/opus",
-        "variant": "medium"
+      "lenses": {
+        "disabled": [
+          "security",
+          "performance",
+          "ops",
+          "docs",
+          "ux"
+        ]
       }
-    ]
+    },
+    "standard": {
+      "description": "Routine pull requests and pre-merge reviews. Check for regressions, missing tests and design issues.",
+      "policy": "standard",
+      "default_scope": "branch",
+      "scopes": {},
+      "budget_minutes": 20,
+      "recheck_budget_minutes": 10,
+      "panel": {
+        "enabled": true,
+        "models": [
+          {
+            "model": "openai/gpt-6.2-sol",
+            "variant": "high"
+          },
+          {
+            "model": "claude-agent/opus",
+            "variant": "medium"
+          }
+        ],
+        "budget_minutes": 30
+      },
+      "lenses": {
+        "disabled": [
+          "security",
+          "performance",
+          "ops",
+          "docs",
+          "ux"
+        ]
+      }
+    },
+    "deep-audit": {
+      "description": "High-risk or wide-ranging changes such as data migrations, authorization changes and major releases. Include operations, documentation and UX.",
+      "policy": "deep-audit",
+      "default_scope": "branch",
+      "scopes": {},
+      "budget_minutes": 60,
+      "recheck_budget_minutes": 30,
+      "panel": {
+        "enabled": true,
+        "models": [
+          {
+            "model": "openai/gpt-6.2-sol",
+            "variant": "high"
+          },
+          {
+            "model": "claude-agent/opus",
+            "variant": "medium"
+          }
+        ],
+        "budget_minutes": 90
+      },
+      "lenses": {
+        "disabled": [
+          "security",
+          "performance",
+          "ops",
+          "docs",
+          "ux"
+        ]
+      }
+    }
   }
 }

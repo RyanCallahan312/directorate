@@ -21,6 +21,7 @@ const RECHECK_DISALLOWED_OPTIONS = [
   "exclude",
   "includeUntracked",
   "mode",
+  "profile",
   "panel",
   "panel_models",
   "repo",
@@ -29,6 +30,12 @@ const RECHECK_DISALLOWED_OPTIONS = [
 const invalidSealRequest = (
   input: typeof SealInputSchema.Type
 ): InvalidRequest | undefined => {
+  if (input.mode && input.profile !== undefined) {
+    return new InvalidRequest({
+      message: "Pass profile or the legacy mode, not both.",
+    });
+  }
+
   if (input.scope !== undefined && input.scope !== "" && input.target) {
     return new InvalidRequest({
       message: "Pass either scope or target, not both.",
@@ -42,7 +49,7 @@ const invalidSealRequest = (
   ) {
     return new InvalidRequest({
       message:
-        "A re-check reuses the earlier review's mode, without a panel, and its target unless you pass target to advance it. Pass recheck with only target, budget_minutes, question, intent, or abandon.",
+        "A re-check reuses the earlier review's mode and frozen profile, without a panel, and its target unless you pass target to advance it. Pass recheck with only target, budget_minutes, question, intent, or abandon.",
     });
   }
 
@@ -128,7 +135,7 @@ export const reviewTools = Effect.fnUntraced(function* reviewTools(
   const tools = (tool: DefineTool<ReviewDoor>) => {
     tool({
       description:
-        "Start a Directorate review: pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). Scopes: staged (HEAD to index), unstaged (index to tracked working tree), local (all uncommitted), committed (branch commits only), branch (committed plus local), repository (whole files), or configured name. Apply paths/exclude to any scope or target. Targets: auto (branch), local, staged, unstaged, commit, range (merge base; base may be @default), compare (exact base to head), pr, paths (whole files at head or working tree), since (earlier seal to working tree, fresh review). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
+        "Start a Directorate review: freeze the selected profile, pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). Scopes: staged (HEAD to index), unstaged (index to tracked working tree), local (all uncommitted), committed (branch commits only), branch (committed plus local), repository (whole files), or configured name. Apply paths/exclude to any scope or target. Targets: auto (branch), local, staged, unstaged, commit, range (merge base; base may be @default), compare (exact base to head), pr, paths (whole files at head or working tree), since (earlier seal to working tree, fresh review). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
       *execute(input, c) {
         const invalid = invalidSealRequest(input);
 

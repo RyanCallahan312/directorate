@@ -53,7 +53,7 @@ test("recheckFlag needs the flag itself, first and in lower case", () => {
   assert.equal(recheckFlag(""), undefined);
 });
 
-test("Review asks for mode and panel on a bare request and honors a leading scope", async () => {
+test("Review asks for profile and panel on a bare request and honors a leading scope", async () => {
   const literal = "  review --scope local and explain why \n";
   assert.match(await runPromise(reviewRequest("  ")), /use the question tool/u);
   const unscoped = await runPromise(reviewRequest(literal));
@@ -101,7 +101,20 @@ test("review selection flags compose, stay ahead of prose, and fail closed on ma
   assert.match(prompt, /<user_request>\ncheck migration\n/u);
   assert.doesNotMatch(prompt, /use the question tool/u);
 
+  const selected = await runPromise(
+    reviewRequest("--scope api --profile hotfix", () =>
+      Effect.succeed({ profiles: ["hotfix"], scopes: ["api"] })
+    )
+  );
+
+  assert.match(selected, /pass profile: "hotfix"/u);
+  assert.match(selected, /pass scope: "api"/u);
+
   const invalid = [
+    "--profile",
+    "--profile one --profile two",
+    "--profile missing",
+    "--profile standard --recheck",
     "--scope staged --scope local",
     "--since-last-review --scope branch",
     "--scope staged --include-untracked",

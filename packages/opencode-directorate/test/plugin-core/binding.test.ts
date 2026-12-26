@@ -32,7 +32,10 @@ test("abandoning files the prior review and leaves the new marker readable after
   assert.ok(abandoned.reportedAt);
   assert.equal(h.notices.length, 0);
   const entry = testWorld().entries.get(h.S("lead"))?.get("directorate-seal");
-  assert.ok(entry !== undefined && entry !== "");
+  assert.ok(
+    entry !== undefined && entry !== "",
+    "the replacement review lost its session marker"
+  );
   assert.ok(entry.includes(second));
   assert.ok(!entry.includes(first));
 

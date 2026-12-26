@@ -45,6 +45,7 @@ export const listExportReviews = Effect.fn("Directorate.listExportReviews")(
         createdAt: DateTime.formatIso(seal.createdAt),
         description: seal.description.slice(0, 200),
         mode: seal.mode,
+        profile: seal.profile?.name,
         reportedAt: seal.reportedAt && DateTime.formatIso(seal.reportedAt),
         seal: seal.id,
         target: seal.target.kind,

@@ -19,9 +19,11 @@ export const PROTOCOLS = [
   McpProtocol.v2024_11_05,
 ] as const;
 
-const INSTRUCTIONS = `The Directorate reviews code in OpenCode and answers with a Directive, its final report. When the user asks for a Directorate review, call ${TOOL_NAME} with the repository's absolute path. A review takes 10 to 60 minutes: when a result says the review is still running, call ${TOOL_NAME} again with the exact continuation arguments it gives, including after when present. Relay the Directive verbatim, starting with its verdict and status lines; never call a partial or stale Directive clean.`;
+const WHEN_TO_REVIEW = `Use for code review requests, including checking a diff or PR for regressions, assessing merge readiness and verifying fixes, even when the user doesn't name The Directorate. Consider an independent review before handing off risky changes such as migrations or permission changes. Respect opt-outs. Skip routine edits and explanations unless review is requested.`;
 
-const DESCRIPTION = `Run The Directorate, an evidence-gated code review, on a Git repository. Sends \`/${REVIEW_COMMAND} <request>\` to OpenCode and waits for the Directive, the final report. A review takes 10 to 60 minutes and waits at most 4 minutes per call. To keep waiting, copy the returned arguments exactly. The review reads the code and never edits it.`;
+const INSTRUCTIONS = `${WHEN_TO_REVIEW} Call ${TOOL_NAME} with the absolute Git worktree path and the user's target, focus and constraints. Pass a requested --profile name through on new reviews. Otherwise let the OpenCode Liaison choose from the configured profile descriptions. For an independent check of your uncommitted edits, use --scope local with --path filters for the files you changed. Keep reviewed files unchanged while waiting. Resume with the exact continuation arguments, including after when present. Send answers and --recheck after fixes to the same session. Relay the Directive verbatim, starting with its verdict and status lines. Never call a partial or stale Directive clean.`;
+
+const DESCRIPTION = `${WHEN_TO_REVIEW} Runs /${REVIEW_COMMAND} in OpenCode on a Git snapshot without editing files. Allow 10–60 minutes, up to 4 minutes per call. Copy continuation arguments exactly to keep waiting. After fixes to a prior Directive, send --recheck to its session.`;
 
 // Why: the arguments a reply tells the client to send back are encoded by the schema that decodes them.
 const encodeInput = Schema.encodeSync(Schema.fromJsonString(ReviewInputSchema));

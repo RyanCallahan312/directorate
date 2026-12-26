@@ -6,6 +6,7 @@ import { Effect, FileSystem, Path, Schema } from "effect";
 
 import { DEFAULT_BUDGET, PANEL_BUDGET_FACTOR } from "../src/review/request.ts";
 import { SealJson } from "../src/seal/record.ts";
+import { SettingsJson } from "../src/settings/file.ts";
 import type { WriteInput, WriteResult } from "../src/settings/rpc.ts";
 import { readText, runScoped, scopedTest, writeText } from "./effect-test.ts";
 import {
@@ -14,12 +15,22 @@ import {
   harness,
   home,
   present,
+  reload,
   repo,
   sealOf,
   state,
 } from "./harness.ts";
 import type { SessionHookEvent, ToolInput } from "./harness.ts";
-import { add, desktop, esc, pick, tui } from "./plugin-support.ts";
+import {
+  add,
+  desktop,
+  esc,
+  pick,
+  readSealJson,
+  tui,
+} from "./plugin-support.ts";
+
+const decodeProfiles = Schema.decodeSync(SettingsJson);
 
 test("Desktop configuration stops when its plugin is unloaded during a dialog", async () => {
   const dir = repo();
@@ -56,13 +67,14 @@ test(
 
     const t = tui(client, dir, [
       pick("Global Charter"),
+      pick("Default profile"),
+      pick("deep-audit"),
       pick("Default review scope"),
       pick("local"),
-      pick("Default mode"),
-      pick("deep-audit"),
       pick("Panel by default"),
       pick("On"),
       pick("Directorate Seats (panel models)"),
+      pick("Remove all"),
       pick("Add a Seat…"),
       (d) => {
         assert.deepEqual(
@@ -80,9 +92,9 @@ test(
       pick("Move up"),
       esc,
       pick("Time budgets"),
-      pick("deep-audit"),
+      pick("Single model"),
       () => "500",
-      pick("deep-audit"),
+      pick("Single model"),
       () => "45",
       esc,
       pick("Disabled lenses"),
@@ -109,28 +121,31 @@ test(
     assert.equal(t.left(), 0);
     assert.deepEqual(t.alerts, []);
     assert.match(present(t.toasts[0]?.message), /"500" is not 2–240 minutes/u);
-    assert.deepEqual(
-      Schema.decodeSync(Schema.fromJsonString(Schema.Json))(
-        yield* readText(globalSettings)
-      ),
-      {
-        budget_minutes: { "deep-audit": 45 },
-        default_scope: "local",
-        lenses: { disabled: ["docs"] },
-        mode: "deep-audit",
-        panel: {
-          enabled: true,
-          models: [
-            { model: "prov/beta" },
-            { model: "prov/alpha", variant: "xhigh" },
-          ],
-        },
-      }
-    );
+    const saved = decodeProfiles(yield* readText(globalSettings));
+    assert.equal(saved.default_profile, "deep-audit");
+    assert.equal(saved.profiles?.["standard"]?.default_scope, "branch");
+    assert.deepEqual(saved.profiles?.["deep-audit"], {
+      description:
+        "High-risk or wide-ranging changes such as data migrations, authorization changes and major releases. Include operations, documentation and UX.",
+      policy: "deep-audit",
+      budget_minutes: 45,
+      recheck_budget_minutes: 30,
+      default_scope: "local",
+      scopes: {},
+      lenses: { disabled: ["docs"] },
+      panel: {
+        enabled: true,
+        budget_minutes: 90,
+        models: [
+          { model: "prov/beta" },
+          { model: "prov/alpha", variant: "xhigh" },
+        ],
+      },
+    });
     assert.equal(t.toasts[1]?.variant, "success");
-    assert.equal(
+    assert.match(
       present(t.toasts[1]?.message),
-      `<Filed/Saved> ${globalSettings}. Effective: mode deep-audit · scope local · panel on · panel models prov/beta, prov/alpha#xhigh · budgets deep-audit 45 min · lenses off docs.`
+      /Effective: profile deep-audit .*scope local .*panel on .*45 min.*lenses off docs/u
     );
   })
 );
@@ -154,19 +169,19 @@ test(
 
             return pick("Local Jurisdiction (This project)")(x);
           },
-          pick("Default mode"),
+          pick("Default profile"),
           pick("deep-audit"),
           pick("Time budgets"),
-          pick("deep-audit"),
+          pick("Single model"),
           (x) => {
             assert.match(
               present(x.description),
-              /Type "unset" to fall back to 60, ×1\.5 for panels min/u
+              /Type "unset" to reset to 60 min/u
             );
 
             return "30";
           },
-          pick("standard"),
+          pick("Panel"),
           () => "unset",
           esc,
           (x) => {
@@ -187,16 +202,18 @@ test(
     });
     assert.equal(d.left(), 0);
     assert.deepEqual(d.alerts, []);
-    assert.deepEqual(
-      JSON.parse(
-        yield* readText(path.join(dir, ".opencode", "directorate.jsonc"))
-      ),
-      { budget_minutes: { "deep-audit": 30 }, mode: "deep-audit" }
+
+    const saved = decodeProfiles(
+      yield* readText(path.join(dir, ".opencode", "directorate.jsonc"))
     );
+
+    assert.equal(saved.default_profile, "deep-audit");
+    assert.equal(saved.profiles?.["deep-audit"]?.budget_minutes, 30);
+    assert.equal(saved.profiles?.["deep-audit"]?.panel.budget_minutes, 90);
     assert.equal(d.toasts[0]?.variant, "success");
-    assert.equal(
+    assert.match(
       present(d.toasts[0]?.description),
-      `<Filed/Saved> ${path.join(dir, ".opencode", "directorate.jsonc")}. Effective: mode deep-audit · budgets deep-audit 30 min.`
+      /Effective: profile deep-audit .*30 min/u
     );
 
     // The app's select has no disabled options: in the home directory, "Local Jurisdiction (This project)" is left out.
@@ -248,9 +265,9 @@ test(
         );
 
         assert.equal(
-          by["Default mode"],
-          "unset: standard",
-          "an unset key shows what it falls back to"
+          by["Default profile"],
+          "standard",
+          "the global default is initially selected"
         );
         assert.equal(by["Disabled lenses"], "ux");
         assert.equal(by["Directorate Seats (panel models)"], "prov/off");
@@ -271,6 +288,13 @@ test(
       pick("prov/off"),
       pick("Remove"),
       esc,
+      ...["iterate", "deep-audit"].flatMap((name) => [
+        pick("Edit profile"),
+        pick(name),
+        pick("Directorate Seats (panel models)"),
+        pick("Remove all"),
+        esc,
+      ]),
       pick("Save"),
     ]);
 
@@ -281,21 +305,21 @@ test(
       present(t.alerts[0]?.message),
       /prov\/off is not an available chat model/u
     );
-    assert.deepEqual(
-      JSON.parse(
-        yield* readText(path.join(dir, ".opencode", "directorate.jsonc"))
-      ),
-      { lenses: { disabled: [] } },
-      "an empty list still overrides the global one"
+
+    const saved = decodeProfiles(
+      yield* readText(path.join(dir, ".opencode", "directorate.jsonc"))
     );
-    assert.match(present(t.toasts[0]?.message), /Effective: mode standard\.$/u);
+
+    assert.deepEqual(saved.profiles?.["standard"]?.lenses.disabled, []);
+    assert.deepEqual(saved.profiles?.["iterate"]?.lenses.disabled, ["ux"]);
+    assert.match(present(t.toasts[0]?.message), /Effective: profile standard/u);
 
     // Escape with unsaved changes asks first; keeping them returns to the menu.
     const before = yield* readText(globalSettings);
 
     const u = tui(client, dir, [
       pick("Global Charter"),
-      pick("Default mode"),
+      pick("Default profile"),
       pick("deep-audit"),
       esc,
       () => false,
@@ -432,8 +456,8 @@ test(
     assert.equal(saved.path, file);
     const result = yield* Effect.promise(async () => await load(undefined));
     assert.ok("project" in result);
-    assert.equal(result.project.default_scope, "draft");
-    assert.deepEqual(result.project.scopes?.["draft"], {
+    assert.equal(result.project.profiles?.["standard"]?.default_scope, "draft");
+    assert.deepEqual(result.project.profiles?.["standard"]?.scopes["draft"], {
       ...input.settings.scopes.draft,
       paths: ["src"],
     });
@@ -472,17 +496,16 @@ test(
     const saved = yield* Effect.promise(async () => await write(input));
 
     const expected = {
-      effective: "mode deep-audit",
+      effective:
+        "profile deep-audit · policy deep-audit · scope branch · panel off · budgets 60 min, panel 90 min, re-check 30 min · profiles: iterate, standard, deep-audit",
       path: globalSettings,
       removed: false,
     } satisfies WriteResult;
 
     assert.deepEqual(saved, expected);
-    assert.deepEqual(
-      Schema.decodeSync(Schema.fromJsonString(Schema.Json))(
-        yield* readText(globalSettings)
-      ),
-      input.settings
+    assert.equal(
+      decodeProfiles(yield* readText(globalSettings)).default_profile,
+      "deep-audit"
     );
   })
 );
@@ -515,13 +538,10 @@ test(
         { message: /changed since this dialog opened/u, type: "rejected" }
       );
     });
-    assert.deepEqual(
-      Schema.decodeSync(Schema.fromJsonString(Schema.Json))(
-        yield* readText(globalSettings)
-      ),
-      {
-        default_scope: "local",
-      }
+    assert.equal(
+      decodeProfiles(yield* readText(globalSettings)).profiles?.["standard"]
+        ?.default_scope,
+      "local"
     );
 
     const noChanges = tui(
@@ -575,15 +595,12 @@ test(
       settings: { budget_minutes: {}, lenses: { disabled: [] }, panel: {} },
     });
     const project = path.join(dir, ".opencode", "directorate.jsonc");
-    assert.deepEqual(JSON.parse(yield* readText(project)), {
-      lenses: { disabled: [] },
-    });
+    const saved = decodeProfiles(yield* readText(project));
+    assert.deepEqual(saved.profiles?.["standard"]?.lenses.disabled, []);
     const { content } = yield* cfg({ action: "show" });
-    assert.match(
-      content,
-      /^Project .*:\s+```json\n\{\n\s+"lenses": \{\n\s+"disabled": \[\]/mu
-    );
-    assert.match(content, /^Effective: Directorate defaults\.$/mu);
+    assert.match(content, /^Project .*:[\s\S]*"disabled": \[\]/mu);
+    assert.match(content, /^Effective: profile standard/mu);
+    assert.doesNotMatch(content, /^Effective: .*lenses off/mu);
   })
 );
 
@@ -702,13 +719,8 @@ test(
 
     assert.ok(g.includes(`Wrote ${globalSettings}`));
     assert.deepEqual(
-      Schema.decodeSync(
-        Schema.fromJsonString(
-          Schema.Struct({
-            panel: Schema.Struct({ models: Schema.Array(Schema.Json) }),
-          })
-        )
-      )(yield* readText(globalSettings)).panel.models[0],
+      decodeProfiles(yield* readText(globalSettings)).profiles?.["iterate"]
+        ?.panel.models[0],
       { model: "prov/alpha", variant: "xhigh" }
     );
 
@@ -731,7 +743,7 @@ test(
     );
     assert.match(
       p,
-      /"disabled": \[\n\s+"ux"[\s\S]*\nEffective settings: mode iterate · panel off · panel models prov\/alpha#xhigh, prov\/beta · budgets iterate 12 min · lenses off ux, docs/u
+      /"disabled": \[\n\s+"ux"[\s\S]*\nEffective settings: profile iterate .*panel off .*12 min.*lenses off ux, docs/u
     );
 
     const contentResult21 = yield* Effect.promise(
@@ -755,7 +767,7 @@ test(
     });
     assert.match(
       present(ctx.system[0]?.text),
-      /^\[directorate settings\] mode iterate · panel off/u
+      /^\[directorate settings\] profile iterate .*panel off/u
     );
 
     // Configured mode, budget, and lenses; the project turned the panel off, and a request turns it back on.
@@ -780,7 +792,7 @@ test(
 
     assert.equal(record.mode, "iterate");
 
-    // The settings system line stays identical after sealing—even if directorate.jsonc changes mid-review—so the KV-cache prefix holds.
+    // The sealed line distinguishes the profile defaults from this run and stays stable across edits.
     const ctxAfter: SessionHookEvent = {
       agent: "directorate_liaison",
       sessionID: S("lead"),
@@ -791,7 +803,10 @@ test(
     yield* Effect.promise(async () => {
       await present(hooks["session.context"])(ctxAfter);
     });
-    assert.equal(ctxAfter.system[0]?.text, ctx.system[0]?.text);
+    assert.match(
+      present(ctxAfter.system[0]?.text),
+      /profile iterate.*panel off.*Sealed run: panel on, budget 12 min/u
+    );
     yield* Effect.promise(
       async () =>
         await cfg({
@@ -811,7 +826,7 @@ test(
     yield* Effect.promise(async () => {
       await present(hooks["session.context"])(ctxAfterEdit);
     });
-    assert.equal(ctxAfterEdit.system[0]?.text, ctx.system[0]?.text);
+    assert.equal(ctxAfterEdit.system[0]?.text, ctxAfter.system[0]?.text);
     yield* Effect.promise(
       async () =>
         await cfg({
@@ -965,7 +980,7 @@ test(
     // The picker's choices are pinned against scripted dialogs (pure-review/settings-configure.ts).
     const t = tui(h.client, dir, [
       pick("Global Charter"),
-      pick("Default mode"),
+      pick("Default profile"),
       pick("iterate"),
       pick("Save"),
     ]);
@@ -973,15 +988,10 @@ test(
     yield* Effect.promise(t.run);
     assert.equal(t.left(), 0);
     assert.deepEqual(t.alerts, []);
-    assert.deepEqual(
-      Schema.decodeSync(Schema.fromJsonString(Schema.Json))(
-        yield* readText(globalSettings)
-      ),
-      {
-        budget_minutes: { "deep-audit": 45, standard: 15 },
-        mode: "iterate",
-      }
-    );
+    const saved = decodeProfiles(yield* readText(globalSettings));
+    assert.equal(saved.default_profile, "iterate");
+    assert.equal(saved.profiles?.["deep-audit"]?.budget_minutes, 45);
+    assert.equal(saved.profiles?.["standard"]?.budget_minutes, 15);
 
     const { content } = yield* Effect.promise(
       async () =>
@@ -996,3 +1006,141 @@ test(
     assert.equal(budgetMinutes, DEFAULT_BUDGET.iterate);
   })
 );
+
+test("saving a new file generates all three profiles and one-run overrides leave them intact", async () => {
+  const dir = repo();
+  const { call, client } = await harness(dir);
+  const t = tui(client, dir, [pick("Global Charter"), pick("Save")]);
+  await t.run();
+  const text = await runScoped(readText(globalSettings));
+  const saved = decodeProfiles(text);
+
+  assert.equal(saved.default_profile, "standard");
+  assert.deepEqual(Object.keys(saved.profiles ?? {}).toSorted(), [
+    "deep-audit",
+    "iterate",
+    "standard",
+  ]);
+  const iterate = present(saved.profiles?.["iterate"]);
+  assert.match(iterate.description ?? "", /Quick feedback/u);
+  assert.match(
+    saved.profiles?.["standard"]?.description ?? "",
+    /Routine pull requests/u
+  );
+  assert.match(saved.profiles?.["deep-audit"]?.description ?? "", /High-risk/u);
+  assert.equal(iterate.panel.enabled, false);
+  assert.equal(iterate.panel.budget_minutes, 15);
+
+  const opened = await call("directorate_seal", {
+    profile: "iterate",
+    scope: "local",
+    panel_models: ["prov/alpha", "prov/beta"],
+  });
+
+  const stored = await runScoped(readSealJson(sealOf(opened.content)));
+
+  assert.deepEqual(stored.profile, { name: "iterate", ...iterate });
+  assert.deepEqual(stored.panel, ["prov/alpha", "prov/beta"]);
+  assert.equal(stored.budgetMinutes, 15);
+  assert.equal(await runScoped(readText(globalSettings)), text);
+});
+
+test("a named profile freezes before the first prompt and survives a config edit, reload and re-check", async () => {
+  const initial = await harness(repo());
+  const { S, call, hooks } = initial;
+
+  const profile = {
+    description: 'Fast checks for "backend" bug fixes.',
+    policy: "iterate",
+    default_scope: "backend",
+    scopes: { backend: { scope: "local", paths: ["src/a.ts"] } },
+    budget_minutes: 14,
+    recheck_budget_minutes: 7,
+    panel: {
+      enabled: false,
+      models: [{ model: "prov/beta" }],
+      budget_minutes: 22,
+    },
+    lenses: { disabled: ["performance"] },
+  };
+
+  await call(
+    "directorate_configure",
+    {
+      action: "write",
+      scope: "global",
+      settings: { default_profile: "standard", profiles: { quick: profile } },
+    },
+    "build"
+  );
+  const saved = decodeProfiles(await runScoped(readText(globalSettings)));
+  assert.deepEqual(Object.keys(saved.profiles ?? {}).toSorted(), [
+    "deep-audit",
+    "iterate",
+    "quick",
+    "standard",
+  ]);
+  await assert.rejects(
+    call("directorate_seal", { profile: "missing" }),
+    /Unknown review profile/u
+  );
+
+  const before: SessionHookEvent = {
+    agent: "directorate_liaison",
+    sessionID: S("lead"),
+    system: [],
+    tools: {},
+  };
+
+  await present(hooks["session.context"])(before);
+  const guide = present(before.system[0]?.text);
+  assert.match(guide, /profile standard/u);
+  assert.match(guide, /"quick"/u);
+  assert.ok(guide.includes(JSON.stringify(profile.description)));
+  assert.match(guide, /"deep-audit"/u);
+
+  const opened = await call("directorate_seal", { profile: "quick" });
+  const seal = sealOf(opened.content);
+  await runScoped(writeText(globalSettings, '{"mode":"deep-audit"}'));
+  const stored = await runScoped(readSealJson(seal));
+  assert.deepEqual(stored.profile, { name: "quick", ...profile });
+  assert.equal(stored.mode, "iterate");
+  assert.equal(stored.budgetMinutes, 14);
+  assert.deepEqual(
+    stored.files.map((file) => file.path),
+    ["src/a.ts"]
+  );
+
+  const ctx: SessionHookEvent = {
+    agent: "directorate_liaison",
+    sessionID: S("lead"),
+    system: [],
+    tools: {},
+  };
+
+  await present(hooks["session.context"])(ctx);
+  assert.match(
+    present(ctx.system[0]?.text),
+    /profile quick.*iterate.*performance/u
+  );
+  assert.doesNotMatch(present(ctx.system[0]?.text), /"deep-audit"/u);
+  const restarted = await reload(initial);
+  const afterReload: SessionHookEvent = { ...ctx, system: [] };
+  await present(restarted.hooks["session.context"])(afterReload);
+  assert.equal(afterReload.system[0]?.text, ctx.system[0]?.text);
+  await restarted.call("directorate_diff", { seal });
+  const report = await restarted.call("directorate_report", { seal });
+  assert.match(report.content, /profile: quick/u);
+  await assert.rejects(
+    restarted.call("directorate_seal", { recheck: seal, profile: "standard" }),
+    /re-check/u
+  );
+
+  const rechecked = await restarted.call("directorate_seal", { recheck: seal });
+  const next = sealOf(rechecked.content);
+
+  const checked = await runScoped(readSealJson(next));
+  assert.deepEqual(checked.profile, stored.profile);
+  assert.equal(checked.budgetMinutes, 7);
+  assert.deepEqual(checked.lensesOff, ["performance"]);
+});

@@ -5,7 +5,7 @@ import { Option, Schema } from "effect";
 import { LedgerJson } from "../../src/ledger/entry.ts";
 import { migrateSealText } from "../../src/records/migrate.ts";
 import { SealJson } from "../../src/seal/record.ts";
-import { SettingsJson } from "../../src/settings/file.ts";
+import { profileSettings, SettingsJson } from "../../src/settings/file.ts";
 import { migrateSettingsText } from "../../src/settings/migrate.ts";
 import * as Scratch from "../scratch.ts";
 import { archiveEntries } from "./archive.ts";
@@ -58,6 +58,36 @@ export const verifyOneWayMigration = () => {
     assert.deepEqual(migrateSettingsText(migrated), Option.none(), name);
     Schema.decodeSync(SettingsJson)(migrated, STRICT);
   }
+
+  const upgraded = profileSettings(
+    Schema.decodeSync(SettingsJson)(
+      fixture("directorate.expected.json"),
+      STRICT
+    )
+  );
+
+  assert.equal(upgraded.default_profile, "standard");
+  assert.deepEqual(upgraded.profiles?.["standard"], {
+    description:
+      "Routine pull requests and pre-merge reviews. Check for regressions, missing tests and design issues.",
+    policy: "standard",
+    default_scope: "local",
+    scopes: {},
+    budget_minutes: 25,
+    panel: {
+      enabled: true,
+      models: [
+        { model: "openai/gpt-6.2-sol", variant: "high" },
+        { model: "claude-agent/opus" },
+      ],
+      budget_minutes: 25,
+    },
+    recheck_budget_minutes: 10,
+    lenses: { disabled: ["ux", "docs"] },
+  });
+  assert.equal(upgraded.profiles?.["deep-audit"]?.budget_minutes, 90);
+  assert.equal(upgraded.profiles?.["iterate"]?.budget_minutes, 10);
+  assert.deepEqual(profileSettings(upgraded), upgraded);
 
   assert.deepEqual(
     migrateSettingsText(fixture("directorate.empty-sections.json")),

@@ -66,7 +66,7 @@ if (mode === "plain") {
 } else {
   const commands = [];
   const location = { directory: import.meta.dirname };
-  const choices = ["Global Charter", "Default mode", "deep-audit", "Save"];
+  const choices = ["Global Charter", "Default profile", "deep-audit", "Save"];
   const notices = [];
   let writes = 0;
 
@@ -90,11 +90,14 @@ if (mode === "plain") {
           },
           write: async (input, at) => {
             assert.deepEqual(at, { location });
-            assert.deepEqual(input, {
-              previous: {},
-              scope: "global",
-              settings: { mode: "deep-audit" },
-            });
+            assert.deepEqual(input.previous, {});
+            assert.equal(input.scope, "global");
+            assert.equal(input.settings.default_profile, "deep-audit");
+            assert.deepEqual(Object.keys(input.settings.profiles).toSorted(), [
+              "deep-audit",
+              "iterate",
+              "standard",
+            ]);
             writes += 1;
 
             return await Promise.resolve({

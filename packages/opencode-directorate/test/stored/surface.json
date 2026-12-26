@@ -73,10 +73,10 @@
         }
       ],
       "color": "#2f8f5b",
-      "description": "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,\nadversarially verified review (single-model or multi-model panel) and returns\na Directive. Modes: iterate, standard, deep-audit. Read-only; reports in the\nconversation. Give it the target and focus (plus mode or panel if asked), wait\nfor its result, and relay the Directive verbatim, starting with its verdict\nand status lines; never call a partial or stale Directive clean. To re-check\nafter fixes, send a follow-up with its sessionID (or pass the Directive's seal\nid to a new Liaison). Do not use for editing code or non-review tasks.\n",
+      "description": "Use for code review requests, including \"check this diff for regressions\",\n\"review my PR\" and \"is this safe to merge?\", even when The Directorate\nisn't named. Also consider an independent review before handing off risky\nchanges such as migrations or permission changes. Skip routine edits and\nexplanations unless review is requested. Respect opt-outs.\nThe Liaison reviews a read-only Git snapshot and verifies findings. Pass the\nuser's request, target and focus. For your uncommitted edits, specify local changes\nand the relevant paths. Pass any explicit profile or panel choice. Otherwise\nlet the Liaison match the request to the configured profile descriptions.\nKeep files unchanged while waiting.\nRelay the Directive verbatim, starting with its verdict and status lines.\nNever call a partial or stale Directive clean. Send answers and re-checks\nafter fixes to the same sessionID, or give a new Liaison the prior seal ID\nfor a re-check.\n",
       "system": {
-        "length": 22096,
-        "sha256": "0e3dcf32789a6ffb902fa518fca0012cd223800300b0b8d443340697b00d573b"
+        "length": 22795,
+        "sha256": "07afcdda92b0361b91eeed62600f5c8661bae425ad9d3390dca88e56c98714b7"
       }
     },
     {
@@ -351,7 +351,7 @@
       "name": "directorate-export"
     },
     {
-      "description": "Start a Directorate review [request, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]",
+      "description": "Start a Directorate review [request, --profile name, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]",
       "name": "directorate-review"
     }
   ],
@@ -978,7 +978,7 @@
       }
     },
     {
-      "description": "Show or write Directorate settings (directorate.jsonc): default review scope and mode, panel on/off and its models (Directorate Seats) with thinking levels, time budgets, and disabled lenses. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.jsonc; project: <repo>/.opencode/directorate.jsonc) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
+      "description": "Show or write Directorate settings (directorate.jsonc): default_profile and profiles keyed by name. Each profile defines description (when agents should choose it), policy, default_scope, scopes, panel with models and budget_minutes, budget_minutes, recheck_budget_minutes and lenses.disabled. Built-ins iterate, standard and deep-audit are supplied on save. Flat fields are for legacy files only. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.jsonc; project: <repo>/.opencode/directorate.jsonc) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1006,6 +1006,173 @@
             "settings": {
               "type": "object",
               "properties": {
+                "default_profile": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                },
+                "profiles": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "description": {
+                        "type": "string",
+                        "maxLength": 400
+                      },
+                      "policy": {
+                        "type": "string",
+                        "enum": [
+                          "iterate",
+                          "standard",
+                          "deep-audit"
+                        ]
+                      },
+                      "default_scope": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "branch",
+                              "local",
+                              "repository",
+                              "staged",
+                              "unstaged",
+                              "committed"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                          }
+                        ]
+                      },
+                      "scopes": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "scope": {
+                              "type": "string",
+                              "enum": [
+                                "branch",
+                                "local",
+                                "repository",
+                                "staged",
+                                "unstaged",
+                                "committed"
+                              ]
+                            },
+                            "paths": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "exclude": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "includeUntracked": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "scope"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
+                      "budget_minutes": {
+                        "type": "number",
+                        "minimum": 2,
+                        "maximum": 240
+                      },
+                      "recheck_budget_minutes": {
+                        "type": "number",
+                        "minimum": 2,
+                        "maximum": 240
+                      },
+                      "panel": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "models": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "type": "string"
+                                },
+                                "variant": {
+                                  "type": "string",
+                                  "description": "Thinking level: one of the model's variant ids, such as high or xhigh."
+                                }
+                              },
+                              "required": [
+                                "model"
+                              ],
+                              "additionalProperties": true
+                            },
+                            "minItems": 1
+                          },
+                          "budget_minutes": {
+                            "type": "number",
+                            "minimum": 2,
+                            "maximum": 240
+                          }
+                        },
+                        "required": [
+                          "enabled",
+                          "models",
+                          "budget_minutes"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "lenses": {
+                        "type": "object",
+                        "properties": {
+                          "disabled": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "correctness",
+                                "security",
+                                "performance",
+                                "impact",
+                                "tests",
+                                "quality",
+                                "architecture",
+                                "ops",
+                                "docs",
+                                "ux"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "disabled"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "required": [
+                      "policy",
+                      "default_scope",
+                      "scopes",
+                      "budget_minutes",
+                      "recheck_budget_minutes",
+                      "panel",
+                      "lenses"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
                 "budget_minutes": {
                   "type": "object",
                   "properties": {
@@ -1211,7 +1378,7 @@
       }
     },
     {
-      "description": "Start a Directorate review: pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). Scopes: staged (HEAD to index), unstaged (index to tracked working tree), local (all uncommitted), committed (branch commits only), branch (committed plus local), repository (whole files), or configured name. Apply paths/exclude to any scope or target. Targets: auto (branch), local, staged, unstaged, commit, range (merge base; base may be @default), compare (exact base to head), pr, paths (whole files at head or working tree), since (earlier seal to working tree, fresh review). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
+      "description": "Start a Directorate review: freeze the selected profile, pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). Scopes: staged (HEAD to index), unstaged (index to tracked working tree), local (all uncommitted), committed (branch commits only), branch (committed plus local), repository (whole files), or configured name. Apply paths/exclude to any scope or target. Targets: auto (branch), local, staged, unstaged, commit, range (merge base; base may be @default), compare (exact base to head), pr, paths (whole files at head or working tree), since (earlier seal to working tree, fresh review). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1270,6 +1437,10 @@
               "additionalProperties": true,
               "description": "Only what the requester stated about their intent; omit what they did not say. Frozen into the intent brief every Auditor, Seat, and Compliance assignment receives."
             },
+            "profile": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            },
             "mode": {
               "type": "string",
               "enum": [
@@ -1277,7 +1448,7 @@
                 "standard",
                 "deep-audit"
               ],
-              "description": "Omit to use the configured default (directorate.jsonc), else standard."
+              "description": "Legacy alias for a built-in profile. Prefer profile."
             },
             "panel": {
               "type": "boolean",
@@ -1296,7 +1467,7 @@
             },
             "recheck": {
               "type": "string",
-              "description": "Seal id of a reported review to re-check after fixes: seals its target as it is now (or the target you pass, which must seal the same kind of image in the same repository), keeps what was read in unchanged regions as inherited receipts, and carries its findings for re-decision. A review pinned to a literal commit refuses to re-check unchanged once HEAD has moved: pass target to advance it. Takes no scope, mode, or panel."
+              "description": "Seal id of a reported review to re-check after fixes: seals its target as it is now (or the target you pass, which must seal the same kind of image in the same repository), keeps what was read in unchanged regions as inherited receipts, and carries its findings for re-decision. A review pinned to a literal commit refuses to re-check unchanged once HEAD has moved: pass target to advance it. Reuses the frozen profile. Takes no profile, scope, mode, or panel."
             },
             "repo": {
               "type": "string",

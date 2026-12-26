@@ -38,7 +38,6 @@ import {
   ReviewConflict,
 } from "#review/lifecycle/recheck.ts";
 import {
-  DEFAULT_REVIEW_SCOPE,
   REVIEW_SCOPE_TARGET,
   InvalidRequest,
   isReviewScope,
@@ -47,8 +46,8 @@ import { SessionMarkers } from "#review/session-ports.ts";
 import type { Seal } from "#seal/record.ts";
 import { DistillLines, SessionRouting, withBudgetFooter } from "#seal/seal.ts";
 import { Target } from "#seal/target.ts";
-import type { Settings } from "#settings/file.ts";
-import { resolve } from "#settings/file.ts";
+import type { Profile } from "#settings/file.ts";
+import { resolve, selectProfile } from "#settings/file.ts";
 import { SettingsStore } from "#settings/settings.ts";
 
 export type Abandon = Effect.Success<
@@ -230,19 +229,19 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
 
 const presetTarget = Effect.fnUntraced(function* presetTarget(
   request: SealInput,
-  settings: Settings
+  settings: Profile
 ) {
   if (request.target) {
     return Target.make(request.target);
   }
 
-  const name = request.scope ?? settings.default_scope ?? DEFAULT_REVIEW_SCOPE;
+  const name = request.scope ?? settings.default_scope;
 
   if (isReviewScope(name)) {
     return Target.make(REVIEW_SCOPE_TARGET[name]);
   }
 
-  const scopes = settings.scopes ?? {};
+  const { scopes } = settings;
   const named = Object.hasOwn(scopes, name) ? scopes[name] : undefined;
 
   if (!named) {
@@ -258,7 +257,7 @@ const presetTarget = Effect.fnUntraced(function* presetTarget(
 
 const requestedTarget = Effect.fnUntraced(function* requestedTarget(
   request: SealInput,
-  settings: Settings
+  settings: Profile
 ) {
   const target = yield* presetTarget(request, settings);
 
@@ -311,9 +310,17 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
   yield* desk.checkCancelled(input.requestId);
   const configured = (yield* settings.load(repo)).effective;
 
-  const { mode, panel, budgetMinutes, lensesOff } = resolve(configured, {
+  const name = request.profile ?? request.mode;
+  const profile = selectProfile(configured, name);
+
+  if (!profile) {
+    return yield* new InvalidRequest({
+      message: `Unknown review profile "${name}". Check directorate.jsonc.`,
+    });
+  }
+
+  const { panel, budgetMinutes, lensesOff } = resolve(profile, {
     budgetMinutes: request.budget_minutes,
-    mode: request.mode,
     panel: request.panel,
     panelModels: request.panel_models,
   });
@@ -323,17 +330,17 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
   const { attempt, id } = yield* prepareFreshCapture({
     budgetMinutes,
     intent: {
-      explicitBar: request.mode !== undefined,
+      explicitBar: name !== undefined,
       focus,
       stated: request.intent,
     },
     lensesOff,
-    mode,
     owner: a,
+    profile,
     panel,
     question: focus,
     repo,
-    target: yield* requestedTarget(request, configured),
+    target: yield* requestedTarget(request, profile),
   });
 
   const seal = yield* capture.capture(id, attempt, latch);

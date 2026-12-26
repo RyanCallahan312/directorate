@@ -173,9 +173,11 @@ def exercise(terminal, url):
     terminal.send(b"\r")
     terminal.wait_for(b"Global Charter")
     terminal.send(b"\r")
-    terminal.wait_for(b"Directorate Seats (panel models)")
+    terminal.wait_for(b"Default profile")
+    terminal.send(b"Default review scope")
+    terminal.wait_for(b"Default review scope")
     terminal.send(b"\r")
-    terminal.wait_for(b"unset: branch")
+    terminal.wait_for(b"branch commits beyond")
     terminal.send(b"repository")
     terminal.wait_for(b"whole repository, including")
     terminal.send(b"\r")
@@ -184,7 +186,13 @@ def exercise(terminal, url):
     terminal.wait_for(b"Save")
     terminal.send(b"\r")
     terminal.wait_for(b"<Filed/Saved>")
-    if read_settings(url, terminal.deadline) != {"default_scope": "repository"}:
+    saved = read_settings(url, terminal.deadline)
+    profiles = saved["profiles"]
+    if (saved["default_profile"] != "standard"
+            or set(profiles) != {"iterate", "standard", "deep-audit"}
+            or profiles["standard"]["default_scope"] != "repository"
+            or profiles["iterate"]["default_scope"] != "branch"
+            or profiles["deep-audit"]["default_scope"] != "branch"):
         raise RuntimeError("OpenCode server RPC did not read back the exact TUI edit")
 
     # The palette only opens again after the wizard releases its modal input.

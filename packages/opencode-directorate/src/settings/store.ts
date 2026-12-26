@@ -22,6 +22,7 @@ import {
   isUnset,
   merge,
   normalizeSettings,
+  profileSettings,
   sameSettings,
   SettingsJson,
   SettingsSchema,
@@ -382,8 +383,8 @@ const planReplacement = (
         message: `No project settings here: ${globalFile} is the global file. Write the global scope, or configure from a project.`,
       }));
 
-    const settings = normalizeSettings(input);
-    const removed = isUnset(settings);
+    const normalized = normalizeSettings(input);
+    const removed = isUnset(normalized);
 
     const other = isGlobalScope(scope)
       ? yield* file("project", directory, globalFile)
@@ -391,6 +392,10 @@ const planReplacement = (
 
     const unchanged =
       other !== undefined && other !== "" ? yield* read(other) : {};
+
+    const settings = removed
+      ? {}
+      : profileSettings(normalized, isGlobalScope(scope) ? {} : unchanged);
 
     const effective = isGlobalScope(scope)
       ? merge(settings, unchanged)

@@ -17,6 +17,11 @@ import type { ToolCatalog } from "#platform/platform.ts";
 import { SettingsLine } from "#review/settings-line.ts";
 import type { Seal } from "#seal/record.ts";
 import { HookSessionRouting } from "#seal/seal.ts";
+import {
+  describeProfile,
+  profileGuide,
+  selectProfile,
+} from "#settings/file.ts";
 import { describe, SettingsStore } from "#settings/settings.ts";
 
 const liaisonSettings = (
@@ -50,7 +55,20 @@ const liaisonSettings = (
     const directory = directoryWithinDeadline.value ?? host.location.directory;
 
     return yield* settings.load(directory).pipe(
-      Effect.map((loaded) => describe(loaded.effective)),
+      Effect.map(({ effective }) => {
+        if (seal) {
+          return describe(effective);
+        }
+
+        const profile = selectProfile(effective);
+
+        return [
+          profile && `${describeProfile(profile)} (configured default)`,
+          profileGuide(effective),
+        ]
+          .filter(Boolean)
+          .join("\n");
+      }),
       Effect.catch((error) => Effect.succeed(`unreadable: ${error.message}`)),
       beforeHookDeadline(`the settings of ${directory}`),
       pastHookDeadline(undefined, "the request goes without a settings line")
@@ -63,6 +81,15 @@ const liaisonSettings = (
       seal: Seal | undefined
     ) {
       if (agentNamed(event.agent) !== Liaison) {
+        return;
+      }
+
+      if (seal?.profile) {
+        event.system.push({
+          text: `[directorate settings] ${describeProfile(seal.profile)}. Sealed run: ${seal.panel ? "panel on" : "panel off"}, budget ${seal.budgetMinutes} min.`,
+          type: "text",
+        });
+
         return;
       }
 

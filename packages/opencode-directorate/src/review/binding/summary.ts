@@ -76,6 +76,8 @@ export const sealSummary = (seal: Seal, distillLines: number) => {
   return [
     `Containment sealed \`${seal.id}\`: ${seal.description}.`,
     `${endsLine(seal)} · ${seal.files.length} files · ${seal.regions.length} regions · budget ${seal.budgetMinutes} min.`,
+    seal.profile &&
+      `Profile: ${seal.profile.name} · review policy: ${seal.mode}.`,
     lensesOffLine(seal),
     routingLine(
       seal,
@@ -128,6 +130,8 @@ export const recheckSummary = (
     earlier.panel
       ? "The earlier review had a panel; a re-check runs without Directorate Seats."
       : undefined,
+    r.seal.profile &&
+      `Profile: ${r.seal.profile.name} · review policy: ${r.seal.mode}.`,
     lensesOffLine(r.seal),
     routingLine(r.seal, r.files),
     briefLines(r.seal),

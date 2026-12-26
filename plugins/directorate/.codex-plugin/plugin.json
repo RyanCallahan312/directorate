@@ -10,6 +10,7 @@
   "repository": "https://github.com/RyanCallahan312/directorate",
   "license": "MIT",
   "keywords": ["code-review", "opencode", "directorate"],
+  "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "The Directorate",
@@ -20,7 +21,7 @@
     "websiteURL": "https://github.com/RyanCallahan312/directorate",
     "defaultPrompt": [
       "Run a Directorate review of my local changes.",
-      "Run a Directorate review of this branch in iterate mode.",
+      "Run a Directorate review of this branch with the iterate profile.",
       "Re-check the last Directive after my fixes."
     ]
   }

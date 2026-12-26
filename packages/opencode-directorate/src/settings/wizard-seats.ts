@@ -1,11 +1,9 @@
 import { Effect, Match, Schema } from "effect";
 
-import { seatRef } from "#dispatch/seat.ts";
+import { seatRef, DEFAULT_SEATS } from "#dispatch/seat.ts";
 import type { SeatSpec } from "#dispatch/seat.ts";
-import { normalizeSettings } from "#settings/file.ts";
-import type { Settings } from "#settings/file.ts";
+import type { Profile } from "#settings/file.ts";
 import type { SettingsView } from "#settings/rpc.ts";
-import { seatsFallback, unset } from "#settings/wizard-draft.ts";
 import type { FlowContext } from "#settings/wizard-draft.ts";
 import type { Dialogs } from "#settings/wizard-ports.ts";
 
@@ -131,9 +129,9 @@ const editSeatAt = Effect.fnUntraced(function* editSeatAt(
 
 export const editSeats = Effect.fnUntraced(function* editSeats(
   ctx: FlowContext,
-  draft: Settings
+  draft: Profile
 ) {
-  let seats = draft.panel?.models ?? [];
+  let seats = draft.panel.models;
   let at: number | SeatsCommand | undefined;
 
   while (true) {
@@ -151,7 +149,7 @@ export const editSeats = Effect.fnUntraced(function* editSeats(
         })),
         { group: "Change", title: "Add a Seat…", value: "add" as const },
         {
-          description: unset(seatsFallback(ctx.base)),
+          description: "Restore the built-in seats if none are added",
           disabled: !seats.length,
           group: "Change",
           title: "Remove all",
@@ -162,10 +160,10 @@ export const editSeats = Effect.fnUntraced(function* editSeats(
     });
 
     if (pick === undefined) {
-      return normalizeSettings({
+      return {
         ...draft,
-        panel: { ...draft.panel, models: seats },
-      });
+        panel: { ...draft.panel, models: seats.length ? seats : DEFAULT_SEATS },
+      };
     }
 
     at = pick;

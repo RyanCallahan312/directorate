@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 
-import { Option } from "effect";
+import { Option, Schema } from "effect";
 
 import { migrateSealText } from "../../src/records/migrate.ts";
+import { SettingsJson, profileSettings } from "../../src/settings/file.ts";
 import { migrateSettingsText } from "../../src/settings/migrate.ts";
 import type { WireCase, WireFormat } from "./protocol.ts";
 
@@ -52,13 +53,22 @@ const canonicalOutput: Record<
   >
 > = {
   downgrade: {},
-  // The candidate migrates released records at boot and released settings on load (V2 modes).
+  // Released modes migrate on read. The settings writer then expands the full profile set.
   upgrade: {
     seal: {
       reader: (text) => Option.getOrElse(migrateSealText(text), () => text),
     },
     settings: {
-      reader: (text) => Option.getOrElse(migrateSettingsText(text), () => text),
+      reader: (text) => {
+        const migrated = Option.getOrElse(
+          migrateSettingsText(text),
+          () => text
+        );
+
+        const settings = Schema.decodeSync(SettingsJson)(migrated);
+
+        return Schema.encodeSync(SettingsJson)(profileSettings(settings));
+      },
     },
   },
 };

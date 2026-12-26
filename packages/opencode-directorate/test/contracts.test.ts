@@ -100,9 +100,42 @@ const ledgerWithRisk = JSON.stringify({
     }),
 });
 
+const profile = {
+  policy: "deep-audit",
+  ...Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(
+    read("directorate.scopes.json")
+  ),
+  budget_minutes: 30,
+  recheck_budget_minutes: 12,
+  panel: {
+    enabled: false,
+    models: [{ model: "test/model", variant: "high" }],
+    budget_minutes: 50,
+  },
+  lenses: { disabled: ["ux"] },
+};
+
 const contracts = [
   {
-    current: [fixture("seal.v2.json"), fixture("seal.since.json")],
+    current: [
+      fixture("seal.v2.json"),
+      fixture("seal.since.json"),
+      ...["draft", "local"].map((scope) => ({
+        name: `seal with frozen profile and ${scope} scope`,
+        text: JSON.stringify({
+          ...Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(
+            read("seal.since.json")
+          ),
+          profile: {
+            name: "release",
+            ...profile,
+            default_scope: scope,
+            description: scope === "draft" ? "Release readiness" : undefined,
+          },
+          lensesOff: ["ux"],
+        }),
+      })),
+    ],
     name: "seal.json",
     normalized: [{ expected: migratedSeal, name: "seal.json" }],
     roundTrip: sealRoundTrip,
@@ -122,6 +155,20 @@ const contracts = [
     current: [
       fixture("directorate.v2.json"),
       fixture("directorate.scopes.json"),
+      {
+        name: "profile config",
+        text: JSON.stringify({
+          default_profile: "release",
+          profiles: {
+            release: profile,
+            quick: {
+              ...profile,
+              description: "Small bug fixes",
+              default_scope: "local",
+            },
+          },
+        }),
+      },
     ],
     name: "directorate.json",
     normalized: [

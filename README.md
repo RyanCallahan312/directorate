@@ -4,6 +4,12 @@ The Directorate is an evidence-gated code review plugin for [OpenCode](https://o
 
 See the [changelog](packages/opencode-directorate/CHANGELOG.md) for release notes.
 
+## When agents use The Directorate
+
+Try “Check this diff for regressions” or “Is this PR safe to merge?” Agents can select The Directorate without a slash command or a mention by name. The guidance also asks them to consider an independent review before handing off risky changes, such as a database migration or a permissions change. It leaves routine edits and explanations alone and respects requests to skip review.
+
+The agent decides when to start a review. To request one explicitly, use the commands below or ask for a Directorate review. After fixing reported findings, ask the agent to re-check them in the same session.
+
 ## Install
 
 ### OpenCode (supported)
@@ -70,7 +76,7 @@ See [`AGENTS.md`](AGENTS.md) and [`packages/opencode-directorate/test/README.md`
 
 Run `bun run build`, then add `<repo>/packages/opencode-directorate` to `plugins` and set `experimental.subagent_depth` to at least `2` (`3` recommended) in `~/.config/opencode/opencode.jsonc` (or a local `opencode.jsonc`). Launch `opencode` from any Git repository (or run `/reload` after edits; re-run `bun run build` first after TUI or Desktop settings UI edits, and restart OpenCode when switching plugin versions).
 
-Try `/directorate-review --scope local` or “Use The Directorate to review my local changes in standard mode with one model.” Use `/directorate-configure` to change global or project settings (this repository's project overrides live in `.opencode/directorate.jsonc`).
+Try `/directorate-review --profile standard --scope local` or “Use The Directorate to review my local changes with one model.” Use `/directorate-configure` to change global or project settings (this repository's project overrides live in `.opencode/directorate.jsonc`).
 
 ## Dogfood in Codex
 

@@ -3,17 +3,80 @@ import { test } from "bun:test";
 // line, and when two settings are the same or none at all.
 import assert from "node:assert/strict";
 
+import { Schema } from "effect";
+
 import { DEFAULT_PANEL } from "../../src/dispatch/seat.ts";
 import { DEFAULT_MODE } from "../../src/review/request.ts";
 import {
+  builtInProfile,
+  ProfileSchema,
+  SettingsSchema,
   describe,
   isUnset,
   merge,
   normalizeSettings,
   resolve,
+  selectProfile,
   sameSettings,
 } from "../../src/settings/file.ts";
 import type { Settings } from "../../src/settings/file.ts";
+
+test("project profiles replace whole definitions and leave other names available", () => {
+  const original = ProfileSchema.make({
+    ...builtInProfile("standard"),
+    default_scope: "backend",
+    scopes: { backend: { scope: "local" } },
+  });
+
+  const global = SettingsSchema.make({
+    default_profile: "release",
+    profiles: { release: original, backup: original },
+  });
+
+  const replacement = {
+    ...builtInProfile("iterate"),
+    description: "Quick release check",
+  };
+
+  const effective = merge(global, { profiles: { release: replacement } });
+
+  assert.deepEqual(selectProfile(effective), {
+    name: "release",
+    ...replacement,
+  });
+  assert.deepEqual(selectProfile(effective, "backup"), {
+    name: "backup",
+    ...original,
+  });
+  assert.equal(selectProfile(effective, "unknown"), undefined);
+  const { description: _, ...legacy } = replacement;
+  assert.match(
+    selectProfile({ profiles: { old: legacy } }, "old")?.description ?? "",
+    /Quick feedback/u
+  );
+});
+
+test("profile files require complete, self-contained settings", () => {
+  const valid = Schema.is(SettingsSchema);
+  const p = builtInProfile("standard");
+
+  assert.equal(valid({ profiles: { quick: { policy: "iterate" } } }), false);
+  assert.equal(valid({ profiles: { "bad name": p } }), false);
+
+  for (const description of ["  ", "line\nbreak", "x".repeat(401)]) {
+    assert.equal(valid({ profiles: { quick: { ...p, description } } }), false);
+  }
+
+  assert.equal(
+    valid({ profiles: { quick: p }, default_profile: "missing" }),
+    false
+  );
+  assert.equal(valid({ profiles: { quick: p }, mode: "iterate" }), false);
+  assert.equal(
+    valid({ profiles: { quick: { ...p, default_scope: "missing" } } }),
+    false
+  );
+});
 
 test("normalization removes empty model drafts but retains explicit panel-off and lens-clear overrides in canonical order", () => {
   const draft = normalizeSettings({
@@ -35,10 +98,10 @@ test("omitted project preferences inherit the global file before review defaults
 
   assert.equal(JSON.stringify(project), "{}");
   assert.equal(
-    resolve(merge({ mode: "deep-audit" }, project), {}).mode,
+    selectProfile(merge({ mode: "deep-audit" }, project))?.policy,
     "deep-audit"
   );
-  assert.equal(resolve(merge({}, project), {}).mode, DEFAULT_MODE);
+  assert.equal(selectProfile(merge({}, project))?.policy, DEFAULT_MODE);
 });
 
 test("merge: the project's keys override the global ones, key by key within each section", () => {
@@ -95,7 +158,7 @@ test("resolve: the request over the project over the global file over Directorat
   const cases: [
     string,
     Settings,
-    Parameters<typeof resolve>[1],
+    Parameters<typeof resolve>[1] & Pick<Settings, "mode">,
     ReturnType<typeof resolve>,
   ][] = [
     [
@@ -103,7 +166,7 @@ test("resolve: the request over the project over the global file over Directorat
       {},
       {},
       {
-        budgetMinutes: undefined,
+        budgetMinutes: 20,
         lensesOff: undefined,
         mode: DEFAULT_MODE,
         panel: undefined,
@@ -125,7 +188,7 @@ test("resolve: the request over the project over the global file over Directorat
       merge(global, project),
       {},
       {
-        budgetMinutes: undefined,
+        budgetMinutes: 15,
         lensesOff: ["docs"],
         mode: "iterate",
         panel: ["p/a#high"],
@@ -162,7 +225,7 @@ test("resolve: the request over the project over the global file over Directorat
       merge(global, project),
       { panel: false, panelModels: ["p/z"] },
       {
-        budgetMinutes: undefined,
+        budgetMinutes: 15,
         lensesOff: ["docs"],
         mode: "iterate",
         panel: ["p/z"],
@@ -173,7 +236,7 @@ test("resolve: the request over the project over the global file over Directorat
       { lenses: { disabled: [] } },
       {},
       {
-        budgetMinutes: undefined,
+        budgetMinutes: 20,
         lensesOff: undefined,
         mode: DEFAULT_MODE,
         panel: undefined,
@@ -182,7 +245,9 @@ test("resolve: the request over the project over the global file over Directorat
   ];
 
   for (const [name, settings, input, resolved] of cases) {
-    assert.deepEqual(resolve(settings, input), resolved, name);
+    const selected = selectProfile(settings, input.mode);
+    assert.ok(selected);
+    assert.deepEqual(resolve(selected, input), resolved, name);
   }
 });
 

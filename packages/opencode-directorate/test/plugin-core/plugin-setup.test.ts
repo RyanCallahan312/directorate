@@ -904,11 +904,11 @@ test("/directorate-review forwards free-form requests and only offers setup ques
   );
   assert.match(
     submitted.text,
-    /Use configured defaults for details the user didn't specify\. Ask only if a missing or conflicting detail/u
+    /Let the Liaison choose a profile from its descriptions unless the user selected one/u
   );
   assert.doesNotMatch(
     submitted.text,
-    /use the question tool to offer the mode/u
+    /use the question tool to offer the profile/u
   );
   assert.match(
     submitted.text,
@@ -930,7 +930,7 @@ test("/directorate-review forwards free-form requests and only offers setup ques
     assert.match(prompts.at(-1)?.text ?? "", /omit both target and scope/u);
     assert.match(
       prompts.at(-1)?.text ?? "",
-      /use the question tool to offer the mode/u
+      /use the question tool to offer the profile/u
     );
   });
 
@@ -959,7 +959,10 @@ test("/directorate-review forwards free-form requests and only offers setup ques
   const scopedBare = prompts.at(-1)?.text ?? "";
   assert.match(scopedBare, /^Start a Directorate code review\./u);
   assert.doesNotMatch(scopedBare, /<user_request>/u);
-  assert.doesNotMatch(scopedBare, /use the question tool to offer the mode/u);
+  assert.doesNotMatch(
+    scopedBare,
+    /use the question tool to offer the profile/u
+  );
   assert.match(scopedBare, /pass scope: "local"/u);
 
   const count = prompts.length;

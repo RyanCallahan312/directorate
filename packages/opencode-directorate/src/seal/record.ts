@@ -18,6 +18,7 @@ import {
   PostImageSchema,
   Target,
 } from "#seal/target.ts";
+import { FrozenProfileSchema } from "#settings/file.ts";
 
 const list = Schema.Array;
 const opt = Schema.optional;
@@ -30,6 +31,7 @@ const Pins = Schema.Struct({
   id: SealIdSchema,
   lensesOff: opt(list(Schema.String)),
   mode: ModeSchema,
+  profile: opt(FrozenProfileSchema),
   panel: opt(list(Schema.String)),
   postImage: PostImageSchema,
   question: opt(Schema.String),

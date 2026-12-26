@@ -128,9 +128,11 @@ describe("directorate_review", () => {
                 required: undefined,
               },
             ]);
-            expect(tools[0]?.description ?? "").toMatch(
-              /\/directorate-review/u
-            );
+            const description = tools[0]?.description ?? "";
+            expect(description).toMatch(/\/directorate-review/u);
+            expect(description).toMatch(/code review requests/iu);
+            expect(description).toMatch(/regressions/iu);
+            expect(description).toContain("--recheck");
           }).pipe(Effect.provide(fakeOpenCode({})))
       );
     }
