@@ -6,7 +6,7 @@ import path from "node:path";
 import { DateTime, Effect, Schema } from "effect";
 
 import { LedgerJson } from "../../src/ledger/entry.ts";
-import { runScoped } from "../effect-test.ts";
+import { runScoped, writeTree } from "../effect-test.ts";
 import { fixtureGit } from "../git-fixture.ts";
 import {
   harness,
@@ -919,7 +919,7 @@ test("directorate_wait: the Liaison waits in its turn until a run finishes, and 
   await launch(
     "c2",
     "directorate_compliance",
-    "seal: x\nentries: [F1]",
+    "seal: x\nquestion: pending",
     "b",
     "running"
   );
@@ -948,7 +948,12 @@ test("directorate_wait: the Liaison waits in its turn until a run finishes, and 
     waiting.then((content) => assert.fail(content)),
   ]);
   assert.equal(returned, false, "nothing finished: still waiting");
-  await call("directorate_ledger_add", add(seal), "directorate_auditor", "a");
+  await call(
+    "directorate_ledger_add",
+    add(seal, { severity: "minor" }),
+    "directorate_auditor",
+    "a"
+  );
   await bus.emit({ data: { sessionID: S("a") }, type: "session.idle" });
   const out = await waiting;
   assert.match(
@@ -1075,9 +1080,11 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     "b",
     "running"
   );
+  await settled();
   await call(
     "directorate_ledger_verdict",
     {
+      call: "c1",
       evidence: ["src/a.ts:2"],
       id: "F1",
       rationale: "retraced",
@@ -1102,6 +1109,15 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     ["c2", S("b"), "launching"],
   ]);
   await f2.enqueue();
+  await assert.rejects(
+    call(
+      "directorate_ledger_return",
+      { seal, call: "c2", unreached: ["F2"] },
+      "directorate_compliance",
+      "b"
+    ),
+    /active assignment/u
+  );
   await f2.deliver();
   await settled(undefined, testSignal());
   // The child working again belongs to the follow-up, not the earlier run.
@@ -1112,6 +1128,15 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
     sessionID: S("b"),
     tool: "directorate_read",
   });
+  await assert.rejects(
+    call(
+      "directorate_ledger_return",
+      { seal, call: "c1", unreached: ["F2"] },
+      "directorate_compliance",
+      "b"
+    ),
+    /active assignment/u
+  );
   const [firstRun] = await runs();
   assert.equal(firstRun?.[2], "completed");
 
@@ -1133,6 +1158,7 @@ test("follow-ups to a subagent are new runs of its session: earlier runs keep th
   await call(
     "directorate_ledger_verdict",
     {
+      call: "c2",
       evidence: ["src/b.ts:1"],
       id: "F2",
       rationale: "guarded",
@@ -1244,17 +1270,20 @@ test("a queued terminal event from a background run cannot finish an undelivered
   assert.equal(present(completed.children[1]).status, "completed");
 });
 
-test("directorate_wait: a budget that locks while it waits says to report, not to wait again", async () => {
+test("directorate_wait: after plan confirmation, lock wakes the waiter at the execution deadline", async () => {
   await onVirtualTime(async ({ adjust, entered, load }) => {
     const { call, launch } = await load(repo());
 
     const contentResult38 = await call("directorate_seal", {
+      plan: true,
       budget_minutes: 10,
       mode: "standard",
       target: { kind: "local" },
     });
 
     const seal = sealOf(contentResult38.content);
+    await adjust("5 minutes");
+    await call("directorate_intent", { seal });
 
     await launch(
       "c1",
@@ -1298,4 +1327,366 @@ test("directorate_wait: a budget that locks while it waits says to report, not t
     assert.match(out, /^The budget is locked: call directorate_report now/mu);
     assert.doesNotMatch(out, /directorate_wait again/u);
   });
+});
+
+test("Compliance returns missing evidence to the owner, not a decision; a recheck remembers the search", async () => {
+  const { call, launch, bus, S } = await harness(repo());
+
+  const opened = await call("directorate_seal", { scope: "local" });
+  const seal = sealOf(opened.content);
+
+  await call("directorate_diff", { seal });
+  await call("directorate_ledger_add", add(seal));
+
+  const ready = async () => {
+    const { content } = await call("directorate_ledger_list", {
+      seal,
+      readiness: true,
+    });
+
+    return content;
+  };
+
+  assert.match(await ready(), /F1 .*unassigned/u);
+  await launch(
+    "verify1",
+    "directorate_compliance",
+    "entries: [F1]",
+    "examiner",
+    "running"
+  );
+  await settled();
+  assert.match(await ready(), /F1 .*in progress/u);
+
+  const batch = {
+    seal,
+    call: "verify1",
+    needs: [
+      {
+        id: "F1",
+        checked: "Traced the exported divisor",
+        evidence: ["src/a.ts:2"],
+        missing: "Can consumers pass zero?",
+        next: "Supply the caller contract",
+        source: "requester",
+      },
+    ],
+  };
+
+  const submit = async (args: typeof batch, session = "examiner") => {
+    await call(
+      "directorate_ledger_return",
+      args,
+      "directorate_compliance",
+      session
+    );
+  };
+
+  await assert.rejects(submit(batch, "stranger"), /active assignment/u);
+  await assert.rejects(submit({ ...batch, call: "old" }), /active assignment/u);
+  await assert.rejects(
+    submit({
+      ...batch,
+      needs: [...batch.needs, { ...present(batch.needs[0]), id: "F2" }],
+    }),
+    /assigned/u
+  );
+  await assert.rejects(
+    submit({
+      ...batch,
+      needs: [{ ...present(batch.needs[0]), evidence: ["src/a.ts:999"] }],
+    }),
+    /Rejected evidence/u
+  );
+  assert.doesNotMatch(await ready(), /Supply the caller contract/u);
+  await submit(batch);
+  await assert.rejects(submit(batch), /already returned/u);
+  await bus.emit({ data: { sessionID: S("examiner") }, type: "session.idle" });
+  await settled();
+  assert.match(
+    await ready(),
+    /F1 .*needs evidence.*Supply the caller contract/u
+  );
+  const waited = await call("directorate_wait", { seal });
+  assert.match(waited.content, /Can consumers pass zero/u);
+  await assert.rejects(
+    call("directorate_report", { seal }),
+    /Unverified Dossier/u
+  );
+  const filed = await call("directorate_report", { seal });
+  assert.match(filed.content, /status: \*\*partial/u);
+  assert.match(filed.content, /Supply the caller contract/u);
+  const next = await call("directorate_seal", { recheck: seal });
+  assert.match(next.content, /Can consumers pass zero/u);
+  const current = sealOf(next.content);
+
+  const view = await call("directorate_ledger_list", {
+    seal: current,
+    readiness: true,
+  });
+
+  assert.match(view.content, /F1 .*unassigned/u);
+  assert.match(view.content, /Traced the exported divisor/u);
+  await assert.rejects(
+    submit({ ...batch, seal: current }),
+    /active assignment/u
+  );
+});
+
+test("a proposed scope reserves the whole execution window until confirmed", async () => {
+  await onVirtualTime(async ({ adjust, load }) => {
+    const { call } = await load(repo());
+
+    const proposed = await call("directorate_seal", {
+      plan: true,
+      scope: "local",
+      paths: ["src"],
+      budget_minutes: 2,
+    });
+
+    const seal = sealOf(proposed.content);
+    assert.match(proposed.content, /Execution budget reserved/u);
+    await assert.rejects(call("directorate_diff", { seal }), /confirm/u);
+    await adjust("5 minutes");
+    const confirmed = await call("directorate_intent", { seal });
+    assert.match(confirmed.content, /2 min left of 2/u);
+    const part = await call("directorate_diff", { seal, partition: 1 });
+    assert.match(part.content, /src\/a.ts/u);
+    await assert.rejects(
+      call("directorate_diff", { seal, partition: 999 }),
+      /partition/u
+    );
+  });
+});
+
+test("a returned batch cannot authorize a late verdict, or overwrite an intervening withdrawal", async () => {
+  const { call, launch, bus, S } = await harness(repo());
+  const opened = await call("directorate_seal", { scope: "local" });
+  const seal = sealOf(opened.content);
+
+  await call("directorate_ledger_add", add(seal));
+  await call(
+    "directorate_ledger_add",
+    add(seal, { title: "Independently disputed" })
+  );
+  await launch(
+    "first",
+    "directorate_compliance",
+    "entries: [F1, F2]",
+    "verifier",
+    "running"
+  );
+  await settled();
+
+  const verdict = {
+    seal,
+    id: "F1",
+    verdict: "confirmed",
+    rationale: "traced",
+    evidence: ["src/a.ts:2"],
+  };
+
+  const verify = async (args: typeof verdict & { call?: string }) => {
+    await call(
+      "directorate_ledger_verdict",
+      args,
+      "directorate_compliance",
+      "verifier"
+    );
+  };
+
+  await assert.rejects(
+    launch(
+      "second",
+      "directorate_compliance",
+      "entries: [F2]",
+      "other",
+      "running"
+    ),
+    /active assignment/u
+  );
+  await assert.rejects(verify(verdict), /verification call/u);
+  await assert.rejects(
+    call(
+      "directorate_ledger_list",
+      { seal, readiness: true },
+      "directorate_compliance",
+      "verifier"
+    ),
+    /Only the session/u
+  );
+  await call(
+    "directorate_ledger_return",
+    { seal, call: "first", unreached: ["F1"] },
+    "directorate_compliance",
+    "verifier"
+  );
+  await assert.rejects(
+    verify({ ...verdict, call: "first" }),
+    /active assignment/u
+  );
+
+  await call("directorate_ledger_verdict", {
+    ...verdict,
+    id: "F2",
+    verdict: "refuted",
+    rationale: "withdrawn",
+  });
+  await assert.rejects(
+    verify({ ...verdict, id: "F2", call: "first" }),
+    /revision/u
+  );
+  await bus.emit({ data: { sessionID: S("verifier") }, type: "session.idle" });
+  await settled();
+
+  const preview = await call("directorate_ledger_list", {
+    seal,
+    readiness: true,
+    brief: true,
+  });
+
+  assert.match(preview.content, /F1 .*not reached/u);
+  assert.match(preview.content, /F2 \[refuted\]/u);
+  await launch(
+    "retry",
+    "directorate_compliance",
+    "entries: [F1]",
+    "another",
+    "running"
+  );
+  await settled();
+  await assert.rejects(
+    verify({ ...verdict, call: "first" }),
+    /active assignment/u
+  );
+  await call(
+    "directorate_ledger_verdict",
+    { ...verdict, call: "retry" },
+    "directorate_compliance",
+    "another"
+  );
+  await assert.rejects(
+    call(
+      "directorate_ledger_verdict",
+      { ...verdict, verdict: "refuted" },
+      "directorate_compliance",
+      "stranger"
+    ),
+    /verification call/u
+  );
+  const result = await call("directorate_ledger_list", { seal, brief: true });
+  assert.match(result.content, /F1 \[confirmed\]/u);
+});
+
+test("a plan re-checking a branch keeps the original comparison after the fixes are committed", async () => {
+  const dir = repo();
+  const { call } = await harness(dir);
+
+  const original = await call("directorate_seal", { scope: "branch" });
+  const parent = sealOf(original.content);
+
+  await call("directorate_diff", { seal: parent });
+  await call("directorate_report", { seal: parent });
+
+  fixtureGit(dir, ["commit", "-qam", "commit fixes"]);
+  const plan = await call("directorate_seal", { recheck: parent, plan: true });
+  const seal = sealOf(plan.content);
+  await call("directorate_intent", { seal });
+  const current = await runScoped(readSealJson(seal));
+  assert.equal(current.recheckOf, parent);
+  const reported = await runScoped(readSealJson(parent));
+  assert.equal(current.baseSha, reported.baseSha);
+  assert.ok(current.regions.length > 0);
+  assert.ok(!current.awaitsIntent);
+  await assert.rejects(call("directorate_intent", { seal }), /frozen/u);
+});
+
+test("a commit plan checks the requested revision again even after capture pinned it", async () => {
+  const dir = repo();
+  const { call } = await harness(dir);
+
+  fixtureGit(dir, ["commit", "-qam", "first change"]);
+
+  const proposed = await call("directorate_seal", {
+    plan: true,
+    target: { kind: "commit", commit: "HEAD" },
+  });
+
+  const seal = sealOf(proposed.content);
+  await runScoped(writeTree(dir, { "src/a.ts": "export const a = 3\n" }));
+  fixtureGit(dir, ["commit", "-qam", "second change"]);
+  await assert.rejects(call("directorate_intent", { seal }), /target moved/u);
+});
+
+test("a proposal cannot authorize work on a changed target or after its confirmation deadline", async () => {
+  await onVirtualTime(async ({ adjust, load }) => {
+    const dir = repo();
+    const { call } = await load(dir);
+    const request = { scope: "local", plan: true };
+    const proposed = await call("directorate_seal", request);
+    const seal = sealOf(proposed.content);
+
+    await assert.rejects(
+      call("directorate_read", { seal, path: "src/a.ts" }),
+      /confirm/u
+    );
+    await assert.rejects(call("directorate_report", { seal }), /confirm/u);
+    await runScoped(writeTree(dir, { "src/b.ts": "export const b = 3\n" }));
+    await assert.rejects(call("directorate_intent", { seal }), /target moved/u);
+    await assert.rejects(call("directorate_diff", { seal }), /confirm/u);
+    const next = await call("directorate_seal", { ...request, abandon: true });
+    const replaced = sealOf(next.content);
+    await adjust("31 minutes");
+    await assert.rejects(
+      call("directorate_intent", { seal: replaced }),
+      /expired|locked/u
+    );
+    const stored = await runScoped(readSealJson(replaced));
+    assert.ok(stored.awaitsIntent);
+    assert.ok(stored.regions.every((region) => !region.isRead));
+  });
+});
+
+test("partition reads can run out of order without narrowing the agreed scope or spending coverage twice", async () => {
+  const dir = repo();
+  await runScoped(
+    writeTree(
+      dir,
+      Object.fromEntries(
+        Array.from({ length: 41 }, (_, i) => [
+          `src/p${String(i).padStart(2, "0")}.ts`,
+          `export const x = ${i}\n`,
+        ])
+      )
+    )
+  );
+  const { call } = await harness(dir);
+
+  const opened = await call("directorate_seal", {
+    scope: "local",
+    paths: ["src"],
+    exclude: ["src/a.ts", "src/b.ts"],
+    mode: "standard",
+  });
+
+  const seal = sealOf(opened.content);
+  assert.match(opened.content, /2 partitions · one inventory of 41 regions/u);
+  assert.match(opened.content, /paths: src · excludes: src\/a.ts, src\/b.ts/u);
+  await assert.rejects(
+    call("directorate_diff", { seal, partition: 1, file: "src/p40.ts" }),
+    /partition/u
+  );
+  const last = await call("directorate_diff", { seal, partition: 2 });
+  assert.match(last.content, /coverage 1\/41/u);
+  const empty = await call("directorate_diff", { seal, partition: 2 });
+  assert.match(empty.content, /No unread regions left in partition 2/u);
+  await assert.rejects(
+    call("directorate_report", { seal }),
+    /Protocol hold \(Coverage\)/u
+  );
+  const first = await call("directorate_diff", { seal, partition: 1 });
+  assert.match(first.content, /coverage 41\/41/u);
+  assert.doesNotMatch(first.content, /src\/[ab]\.ts/u);
+  const filed = await call("directorate_report", { seal });
+  assert.match(filed.content, /status: \*\*complete/u);
 });

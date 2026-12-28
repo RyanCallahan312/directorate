@@ -35,7 +35,8 @@ export const carriedEntries = (
   }: typeof CarryEvidenceSchema.Type
 ) => {
   const open = new Set(unresolved(ledger));
-  const changed = new Set(changes.files);
+  const movedEvidence = changes.movedEvidence ?? [];
+  const changed = new Set([...changes.files, ...movedEvidence]);
   const callerStale = new Set(cache.callerStale);
   const live = new Set(liveDependencies);
 
@@ -79,6 +80,14 @@ export const carriedEntries = (
 
     if (hit.length || (isBaseSide(anchor.side) && changes.baseMoved)) {
       return `code it rests on changed since ${prior.id} (${hit.join(", ") || "base moved"}); decide whether it is still present (re-anchor) or resolved`;
+    }
+
+    const outside = captured.pinsCommit
+      ? []
+      : deps.filter((d) => !captured.target.includes(d) && !live.has(d));
+
+    if (outside.length) {
+      return `the selected snapshot cannot verify supporting files outside scope (${outside.join(", ")}); re-check the premise before relying on it`;
     }
 
     const staleCallers = deps.filter((d) => callerStale.has(d));

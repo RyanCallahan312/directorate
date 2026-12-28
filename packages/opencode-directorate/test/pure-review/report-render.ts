@@ -220,13 +220,13 @@ test("render: carried findings previously unverified, recorded assumptions, and 
 
   assert.match(
     md,
-    /^- title F2 — was `src\/a\.ts:2` \(minor, F8, previously unverified\); resolved by directorate_compliance: because `src\/a\.ts:1`$/mu
+    /^- title F2 — was `src\/a\.ts:2` \(minor, F8 → F2, previously unverified\); resolved by directorate_compliance: because `src\/a\.ts:1`$/mu
   );
 
   // No evidence: the line ends at the rationale, with no trailing space.
   assert.match(
     md,
-    /^- title F3 — was `src\/a\.ts:2` \(minor, F9\); resolved by directorate_compliance: because$/mu
+    /^- title F3 — was `src\/a\.ts:2` \(minor, F9 → F3\); resolved by directorate_compliance: because$/mu
   );
 
   assert.match(
@@ -685,6 +685,41 @@ test("re-check Directive: names the earlier seal, marks findings still present o
   const md = render([still, fresh, fixed]);
   assert.match(md, new RegExp(`re-check of \`${earlier}\``, "u"));
   assert.match(md, /2 verified, 1 resolved, 0 refuted/u);
+  assert.match(md, /New findings: 1 · Carried findings: 1 .*1 resolved/u);
+  assert.match(md, /verification pass unknown/u);
+
+  const retained = still.decided(
+    Verdict.make(
+      Struct.assign(confirmedBy(compliance, ["src/math.ts:2"]), {
+        seal: earlier,
+      })
+    )
+  );
+
+  const unchanged = render([retained, fresh, fixed]);
+  assert.match(unchanged, /0 verified this pass, 1 retained, 0 unknown/u);
+  assert.match(unchanged, /F1 · retained from earlier evidence/u);
+  assert.match(unchanged, /First fix \(important · F1\)/u);
+  assert.match(render([fixed], "partial"), /No clearance/u);
+
+  const updated = still.decided(
+    Verdict.make(
+      Struct.assign(confirmedBy(compliance, ["src/math.ts:2"]), {
+        seal: seal.id,
+        severity: "minor",
+        rationale: "Only diagnostics depend on the result.",
+      } as const)
+    )
+  );
+
+  const revised = render([updated, fresh, fixed]);
+
+  assert.match(revised, /1 verified this pass/u);
+  assert.match(
+    revised,
+    /important → minor · verified this pass\): Only diagnostics depend/u
+  );
+
   assert.match(
     md,
     new RegExp(
@@ -696,7 +731,7 @@ test("re-check Directive: names the earlier seal, marks findings still present o
   assert.match(
     md,
     new RegExp(
-      `### Resolved Since \`${earlier}\`\\n- was broken — was \`src/math\\.ts:2\` \\(minor, F5\\); resolved by directorate_compliance: guarded now \`src/math\\.ts:1\``,
+      `### Resolved Since \`${earlier}\`\\n- was broken — was \`src/math\\.ts:2\` \\(minor, F5 → F3\\); resolved by directorate_compliance: guarded now \`src/math\\.ts:1\``,
       "u"
     )
   );

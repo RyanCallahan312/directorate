@@ -5,11 +5,14 @@ import { Struct, Effect } from "effect";
 import { Liaison } from "#agents/agent.ts";
 import { submitHostPrompt } from "#platform/platform.ts";
 import {
+  commandOptions,
   hasSelectionFlag,
   InvalidRequest,
+  planInstructions,
   recheckFlag,
   reviewRequest,
 } from "#review/request.ts";
+import { isSealId } from "#seal/seal-id.ts";
 import { profilesOf, selectProfile } from "#settings/file.ts";
 import type { SettingsStore } from "#settings/settings.ts";
 
@@ -19,26 +22,28 @@ export const reviewCommand = (
 ) =>
   ({
     description:
-      "Start a Directorate review [request, --profile name, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]",
+      "Start a Directorate review [request, --plan, --profile name, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]",
     execute: ({ delivery, prompt, sessionID }) => {
       const recheck = recheckFlag(prompt.text);
 
       if (recheck) {
         const { rest, seal } = recheck;
 
-        if (rest.startsWith("=") || hasSelectionFlag(rest)) {
+        if (
+          (seal !== undefined && !isSealId(seal)) ||
+          rest.startsWith("=") ||
+          hasSelectionFlag(rest)
+        ) {
           return Effect.fail(
             new InvalidRequest({
               message:
-                "Use --recheck alone for the latest Directive, or --recheck <seal id> (directorate-…).",
+                "Use --recheck alone for the latest Directive, or --recheck <seal id> (directorate-…). Only --plan may accompany it.",
             })
           );
         }
 
         const directive =
-          seal !== undefined && seal !== ""
-            ? `\`${seal}\``
-            : "the latest Directive";
+          seal === undefined ? "the latest Directive" : `\`${seal}\``;
 
         return submitHostPrompt(
           host,
@@ -47,7 +52,12 @@ export const reviewCommand = (
             sessionID,
             text: [
               rest ? `<user_request>\n${rest}\n</user_request>` : "",
-              `Re-check ${directive} after fixes${rest ? `, with the <user_request> above as its focus` : ""}. If you dispatched the ${Liaison.id} that issued it in this conversation, send that session a follow-up asking for the re-check. Otherwise dispatch ${Liaison.id} to re-check it: ${seal !== undefined && seal !== "" ? `tell it to pass recheck: "${seal}" to directorate_seal` : "it finds the latest reported seal with directorate_ledger_list and passes it as recheck to directorate_seal"}. Wait for the Liaison and relay its final Directive verbatim. Do not run the review yourself.`,
+              `Re-check ${directive} after fixes${rest ? `, with the <user_request> above as its focus` : ""}. If you dispatched the ${Liaison.id} that issued it in this conversation, send that session a follow-up asking for the re-check. Otherwise dispatch ${Liaison.id} to re-check it. Wait for the Liaison and relay its final Directive verbatim. Do not run the review yourself.`,
+              seal === undefined
+                ? `Have the Liaison find the latest reported seal with directorate_ledger_list and pass its ID as recheck to directorate_seal${recheck.plan === true ? ", with plan: true" : ""}.`
+                : commandOptions({ recheck: seal, plan: recheck.plan }),
+              "Use only recheck with any requested legal overrides (target, budget_minutes, question, intent, plan or abandon); omit profile, mode, scope and panel.",
+              recheck.plan === true && planInstructions,
             ]
               .filter(Boolean)
               .join("\n\n"),

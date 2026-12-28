@@ -111,6 +111,10 @@ const duplicateError = (
     return `${target.id} is ${target.status}; mark duplicates only of open or confirmed entries.`;
   }
 
+  if (target.isAdvisory && !entry.isAdvisory) {
+    return `${target.id} is advisory; decide the defect independently.`;
+  }
+
   if (agent === Liaison && hidesHigherClaim(target, entry)) {
     return `${target.id} is ${currentSeverity(target)} and ${entry.id} claims ${currentSeverity(entry)}; merging would hide the higher claim. Route both to ${Compliance.id}.`;
   }

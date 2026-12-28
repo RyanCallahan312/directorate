@@ -80,6 +80,11 @@ const guarded = new Map(
       severity: "minor",
       trigger: "t",
     },
+    directorate_ledger_return: {
+      seal: SEAL,
+      call: "worker",
+      unreached: ["F1"],
+    },
     directorate_ledger_verdict: {
       evidence: ["a.ts:1"],
       id: "e1",

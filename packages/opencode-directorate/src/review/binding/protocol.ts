@@ -44,6 +44,12 @@ export const SealInputSchema = Schema.Struct({
     })
   ),
   budget_minutes: optional(BudgetMinutesSchema),
+  plan: optional(
+    Schema.Boolean.annotate({
+      description:
+        "Preview the exact inventory and reserve the execution budget until the requester confirms with directorate_intent. Expires in 30 minutes.",
+    })
+  ),
   intent: optional(
     StatedIntentSchema.annotate({
       description:

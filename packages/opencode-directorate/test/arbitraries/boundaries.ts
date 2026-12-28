@@ -266,7 +266,7 @@ const classified = [
   "json:encodeReturnedContent",
   "json:SettingsSummaryJson",
   "json:encodeProfileChoices",
-  "json:encodeFilterPaths",
+  "json:encodeOptions",
   "json:encodeDocumentValue",
   "json:encodeMigratedSettings",
   "json:encodeLegacyMode",

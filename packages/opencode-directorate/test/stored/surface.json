@@ -75,8 +75,8 @@
       "color": "#2f8f5b",
       "description": "Use for code review requests, including \"check this diff for regressions\",\n\"review my PR\" and \"is this safe to merge?\", even when The Directorate\nisn't named. Also consider an independent review before handing off risky\nchanges such as migrations or permission changes. Skip routine edits and\nexplanations unless review is requested. Respect opt-outs.\nThe Liaison reviews a read-only Git snapshot and verifies findings. Pass the\nuser's request, target and focus. For your uncommitted edits, specify local changes\nand the relevant paths. Pass any explicit profile or panel choice. Otherwise\nlet the Liaison match the request to the configured profile descriptions.\nKeep files unchanged while waiting.\nRelay the Directive verbatim, starting with its verdict and status lines.\nNever call a partial or stale Directive clean. Send answers and re-checks\nafter fixes to the same sessionID, or give a new Liaison the prior seal ID\nfor a re-check.\n",
       "system": {
-        "length": 22795,
-        "sha256": "07afcdda92b0361b91eeed62600f5c8661bae425ad9d3390dca88e56c98714b7"
+        "length": 23798,
+        "sha256": "1b4c06bbc20025a6d62895a252c35f92c041aee9f04acbc8cca45c0f518e781e"
       }
     },
     {
@@ -331,6 +331,11 @@
           "effect": "allow"
         },
         {
+          "action": "directorate_ledger_return",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
           "action": "directorate_ledger_verdict",
           "resource": "*",
           "effect": "allow"
@@ -340,8 +345,8 @@
       "description": "Adversarial code-review verifier for The Directorate (Compliance).\nGiven a seal and dossier entry ids, tries to disprove each candidate finding\nagainst the sealed code and records a confirmed, refuted, duplicate, or (in a\nre-check) resolved verdict with the deciding evidence. Dispatched by directorate_liaison.\nRead-only. Do not use for initial diff discovery or creating new dossier\nentries.\n",
       "steps": 80,
       "system": {
-        "length": 5013,
-        "sha256": "b35006010fdf26523d4a4e5b10119ba3d5204d92eed6ca131620b2e916d2ac6d"
+        "length": 5825,
+        "sha256": "c1f4093a9ce31a4ebb3f14f69bbdc5a3a59866a1b058613f8ad02d9fc43d5a27"
       }
     }
   ],
@@ -351,7 +356,7 @@
       "name": "directorate-export"
     },
     {
-      "description": "Start a Directorate review [request, --profile name, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]",
+      "description": "Start a Directorate review [request, --plan, --profile name, --scope branch|local|repository|staged|unstaged|committed|name, --path, --exclude, --include-untracked, --since-last-review, or --recheck <seal>]",
       "name": "directorate-review"
     }
   ],
@@ -437,7 +442,7 @@
       }
     },
     {
-      "description": "Read sealed diff regions with old and new line numbers (or whole-file regions for paths targets). With only the seal, returns your next unread chunk; or pass region ids or a file. Long regions continue on the next call; the sealing session's complete reads count toward the coverage gate. A reported seal records nothing: to page a long region of one, pass that region alone with from, the body line its continuation names.",
+      "description": "Read sealed diff regions with old and new line numbers (or whole-file regions for paths targets). With only the seal, returns your next unread chunk; or pass region ids, a file, or a partition number for its next unread chunk. Long regions continue on the next call; the sealing session's complete reads count toward the coverage gate. A reported seal records nothing: to page a long region of one, pass that region alone with from, the body line its continuation names.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -447,6 +452,11 @@
               "type": "string"
             },
             "from": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "partition": {
               "type": "integer",
               "minimum": 1,
               "maximum": 9007199254740991
@@ -828,6 +838,10 @@
         "schema": {
           "type": "object",
           "properties": {
+            "call": {
+              "type": "string",
+              "description": "Verification call from your assigned batch (Compliance only)."
+            },
             "evidence": {
               "type": "array",
               "items": {
@@ -902,7 +916,150 @@
       }
     },
     {
-      "description": "Show dossier (ledger) entries (optionally by status or ids; brief = one line each), with the seal's SHAs, coverage, and budget. Without a seal, lists recent seals for this repository and their status (reported, abandoned, open, expired, or interrupted), so you can inspect evidence or start a re-check.",
+      "description": "Compliance only. Return undecided entries from your verification call in one batch. For each needs item name the search or check, evidence refs (empty for a bounded negative search), missing fact, who can supply it and the next decisive check. Use unreached for IDs not examined. Entries stay open.",
+      "input": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string"
+            },
+            "needs": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^F[1-9]\\d*$"
+                    },
+                    "checked": {
+                      "type": "string",
+                      "pattern": "\\S",
+                      "maxLength": 600
+                    },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 12
+                    },
+                    "missing": {
+                      "type": "string",
+                      "pattern": "\\S",
+                      "maxLength": 600
+                    },
+                    "next": {
+                      "type": "string",
+                      "pattern": "\\S",
+                      "maxLength": 600
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "reviewer",
+                        "requester",
+                        "external"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "checked",
+                    "evidence",
+                    "missing",
+                    "next",
+                    "source"
+                  ],
+                  "additionalProperties": true
+                }
+              ],
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^F[1-9]\\d*$"
+                  },
+                  "checked": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 600
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 12
+                  },
+                  "missing": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 600
+                  },
+                  "next": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 600
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "reviewer",
+                      "requester",
+                      "external"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "checked",
+                  "evidence",
+                  "missing",
+                  "next",
+                  "source"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "seal": {
+              "type": "string"
+            },
+            "unreached": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "string",
+                  "pattern": "^F[1-9]\\d*$"
+                }
+              ],
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^F[1-9]\\d*$"
+              }
+            }
+          },
+          "required": [
+            "call",
+            "seal"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
+      "name": "directorate_ledger_return",
+      "options": {
+        "codemode": false
+      }
+    },
+    {
+      "description": "Show dossier (ledger) entries (optionally by status or ids; brief = one line each), with the seal's SHAs, coverage, and budget. The Liaison can pass readiness:true with a seal to preview all known filing gaps without spending a hold. Without a seal, lists recent seals for this repository and their status (reported, abandoned, open, expired, or interrupted), so you can inspect evidence or start a re-check.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -916,6 +1073,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "readiness": {
+              "type": "boolean"
             },
             "seal": {
               "type": "string"
@@ -1378,7 +1538,7 @@
       }
     },
     {
-      "description": "Start a Directorate review: freeze the selected profile, pin the target in containment and start the time budget. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). Scopes: staged (HEAD to index), unstaged (index to tracked working tree), local (all uncommitted), committed (branch commits only), branch (committed plus local), repository (whole files), or configured name. Apply paths/exclude to any scope or target. Targets: auto (branch), local, staged, unstaged, commit, range (merge base; base may be @default), compare (exact base to head), pr, paths (whole files at head or working tree), since (earlier seal to working tree, fresh review). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
+      "description": "Start a Directorate review: freeze the selected profile, pin the target and return the scope plan. plan:true or a scope conflict reserves the execution budget until confirmation. Pass scope or a specific target, not both. Omit both to use the configured default scope (branch if unset). Scopes: staged (HEAD to index), unstaged (index to tracked working tree), local (all uncommitted), committed (branch commits only), branch (committed plus local), repository (whole files), or configured name. Apply paths/exclude to any scope or target. Targets: auto (branch), local, staged, unstaged, commit, range (merge base; base may be @default), compare (exact base to head), pr, paths (whole files at head or working tree), since (earlier seal to working tree, fresh review). Returns the seal id every other directorate_* tool needs. panel convenes independent whole-change reviews by several models (Directorate Seats), combined in one Directive.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1392,6 +1552,10 @@
               "type": "number",
               "minimum": 2,
               "maximum": 240
+            },
+            "plan": {
+              "type": "boolean",
+              "description": "Preview the exact inventory and reserve the execution budget until the requester confirms with directorate_intent. Expires in 30 minutes."
             },
             "intent": {
               "type": "object",
@@ -1580,7 +1744,7 @@
       }
     },
     {
-      "description": "Confirm the intent brief after the intent check paused the review: pass the requester's answer to the conflicts it listed. Allowed once, only while paused; Auditor, Seat, and Compliance dispatches open once it is confirmed.",
+      "description": "Confirm the plan before expiry. Rechecks the target and starts the execution budget: pass the requester's answer to the conflicts it listed. Allowed once, only while paused; Auditor, Seat, and Compliance dispatches open once it is confirmed.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1667,7 +1831,7 @@
       }
     },
     {
-      "description": "Wait, without ending your turn, until one of this review's Auditor, Seat, or Compliance runs finishes, the budget phase changes, or (in iterate) a broken-today lead is streamed for verification. Returns who finished, the leads ready for Compliance now, the entries and verdicts each recorded, and who is still running; their handoffs follow as subagent messages. Call it whenever you would otherwise end your turn while they run.",
+      "description": "Wait, without ending your turn, until one of this review's Auditor, Seat, or Compliance runs finishes, the budget phase changes, or a high-impact lead is streamed for verification. Returns who finished, the leads ready for Compliance now, the entries and verdicts each recorded, and who is still running; their handoffs follow as subagent messages. Call it whenever you would otherwise end your turn while they run.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {

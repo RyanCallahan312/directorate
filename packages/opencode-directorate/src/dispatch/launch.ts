@@ -13,6 +13,9 @@ import {
 import { dispatchableNamed } from "#agents/agent.ts";
 import {
   assignedLens,
+  bindVerification,
+  InvalidAssignment,
+  verificationIds,
   decodeAssignment,
   registeredRun,
   unassignedRun,
@@ -37,6 +40,8 @@ import { Records } from "#records/records.ts";
 import { withBrief } from "#review/brief.ts";
 import type { SealId } from "#seal/seal-id.ts";
 import { HookSessionRouting, ReviewDoor } from "#seal/seal.ts";
+
+const invalidAssignment = Schema.is(InvalidAssignment);
 
 const RegistrationRaceSchema = Schema.Literals([
   "seatSelectionStarted",
@@ -140,12 +145,27 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
     return yield* Effect.undefined;
   }
 
+  const ids = verificationIds(assignment);
+
   const seal = yield* ports.routing
     .hinted(ev.sessionID)
     .pipe(pastHookDeadline(undefined, "the launch goes as the host sent it"));
 
   if (!seal) {
+    if (ids) {
+      return yield* new HookRefused({
+        message:
+          "Cannot confirm an active review for this verification batch. Check readiness first.",
+      });
+    }
+
     return yield* Effect.undefined;
+  }
+
+  if (seal.awaitsIntent) {
+    return yield* new HookRefused({
+      message: "Confirm the review plan before dispatch.",
+    });
   }
 
   const bound = assignedLens(assignment, seal);
@@ -162,7 +182,7 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
     ports,
     seal.id,
     `could not register ${assignment.agent} in ${seal.id}`,
-    ({ seal: s }) =>
+    ({ seal: s, ledger }) =>
       Effect.gen(function* register() {
         const waited = yield* Deferred.succeed(
           decided,
@@ -178,10 +198,28 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
           lens
         );
 
-        return { out: run, seal: launched(s, run) };
+        if (ids && !waited) {
+          return {
+            out: new InvalidAssignment({
+              message: "The hook left before verification could be assigned.",
+            }),
+          };
+        }
+
+        const boundRun = ids
+          ? bindVerification(run, ids, s, yield* ledger)
+          : run;
+
+        if (invalidAssignment(boundRun)) {
+          return { out: boundRun };
+        }
+
+        return { out: boundRun, seal: launched(s, boundRun) };
       }),
     (saved) =>
-      saved ? ports.origins.launch(ev.id, seal.id, ev.sessionID) : Effect.void
+      saved && !invalidAssignment(saved)
+        ? ports.origins.launch(ev.id, seal.id, ev.sessionID)
+        : Effect.void
   );
 
   const first = yield* awaitPostedWrite(write);
@@ -199,6 +237,43 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
   }
 
   const launch = Option.getOrUndefined(answer);
+
+  if (invalidAssignment(launch)) {
+    return yield* new HookRefused({ message: launch.message });
+  }
+
+  if (ids && !launch?.verification) {
+    const endedAt = yield* DateTime.now;
+
+    // Invariant: a posted registration can commit after the hook loses its reply. Withdraw that exact launch in writer order.
+    yield* hookWrite(
+      ports,
+      seal.id,
+      `could not withdraw ${ev.id} in ${seal.id}`,
+      ({ seal: current }) =>
+        Effect.sync(() => {
+          const own = current.children.find(
+            (run) =>
+              run.call === ev.id &&
+              isLaunching(run) &&
+              DateTime.Equivalence(run.startedAt, startedAt)
+          );
+
+          return {
+            out: undefined,
+            seal: own
+              ? returned(current, ev.id, undefined, "failed", endedAt, true)
+                  .seal
+              : undefined,
+          };
+        }),
+      () => Effect.asVoid(ports.origins.takeOrigin(ev.id))
+    );
+
+    return yield* new HookRefused({
+      message: `Could not confirm verification call ${ev.id}. Inspect readiness before assigning this work again.`,
+    });
+  }
 
   const seeded =
     launch && !launch.followUp && ports.prep.seeds(launch.agent)
@@ -231,8 +306,11 @@ const recordLaunch = Effect.fnUntraced(function* recordLaunch(
           description: launchTitle(launch),
           ...modelFields,
           ...Option.match(seeded, {
-            onNone: () =>
-              seal.brief && { prompt: withBrief(launch.prompt, seal.brief) },
+            onNone: () => ({
+              prompt: seal.brief
+                ? withBrief(launch.prompt, seal.brief)
+                : launch.prompt,
+            }),
             onSome: (sessionID) => ({ sessionID }),
           }),
         };

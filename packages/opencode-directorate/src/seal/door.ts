@@ -43,6 +43,17 @@ export class Lockdown extends Schema.TaggedError<
   }
 }
 
+export class PlanPending extends Schema.TaggedError<
+  PlanPending,
+  { readonly brand: unique symbol }
+>()("PlanPending", { seal: SealIdSchema }) {
+  override get message() {
+    return `Review plan ${this.seal} is pending. Ask the requester to confirm it, then call directorate_intent before reviewing.`;
+  }
+}
+
+const permittedDuringPlanning = Schema.is(Schema.Literal("directorate_intent"));
+
 export class ProtocolHold extends Schema.TaggedError<
   ProtocolHold,
   { readonly brand: unique symbol }
@@ -188,6 +199,10 @@ const decideToolAdmission = (
     return Result.fail(new NotOwner({ seal: seal.id, tool: call.tool }));
   }
 
+  if (seal.planning && !permittedDuringPlanning(call.tool)) {
+    return Result.fail(new PlanPending({ seal: seal.id }));
+  }
+
   if (call.catalogChecked && !facts.keeps && isLocked(facts.phase)) {
     return Result.fail(
       new Lockdown({
@@ -207,7 +222,7 @@ export const admit = (
   facts: typeof AdmissionFactsSchema.Type
 ): Result.Result<
   typeof AdmissionDecisionSchema.Type,
-  SealReported | NotOwner | Lockdown
+  SealReported | NotOwner | Lockdown | PlanPending
 > =>
   WriterSchema.match(writer, {
     BackgroundWrite: () =>

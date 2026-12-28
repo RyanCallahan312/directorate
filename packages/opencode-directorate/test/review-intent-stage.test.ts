@@ -2,7 +2,7 @@ import { describe, test } from "bun:test";
 // Stage 0: formalizing the intent brief from what was stated and gathered, and the Adaptive Confidence Gate's rules.
 import assert from "node:assert/strict";
 
-import { Struct, Effect, Fiber, Layer, Schema } from "effect";
+import { Struct, DateTime, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { GitCommands, GitFailed } from "../src/platform/git/command.ts";
@@ -12,6 +12,7 @@ import {
   IntentClaim,
   IntentConflict,
   IntentGate,
+  ReviewProposal,
 } from "../src/review/brief.ts";
 import {
   adaptiveGate,
@@ -562,7 +563,7 @@ const stageWith = async (layer: Layer.Layer<GitCommands>, sha: string) =>
   await Effect.runPromise(
     intentStage(sealed, naming(sha)).pipe(
       Effect.map((s) => ({ brief: s.brief, intentGate: s.intentGate })),
-      Effect.provide(layer)
+      Effect.provide(Layer.merge(layer, TestClock.layer()))
     )
   );
 
@@ -608,6 +609,11 @@ describe("intentStage through the Git port", () => {
         unverifiableExternal: [],
       }),
       intentGate: IntentGate.make({
+        proposal: ReviewProposal.make({
+          proposedAt: DateTime.makeUnsafe(0),
+          inheritedBase: false,
+          requestedRef: undefined,
+        }),
         conflicts: [
           IntentConflict.make({
             detail: `The request names commit ${OUTSIDE}, which is neither the sealed head (aaaaaaaaaaaa) nor among the 200 commits in the sealed range.`,

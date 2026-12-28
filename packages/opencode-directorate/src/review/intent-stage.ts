@@ -1,4 +1,4 @@
-import { Struct, Duration, Effect, Option, Schema } from "effect";
+import { Struct, DateTime, Duration, Effect, Option, Schema } from "effect";
 
 import { GitCommands } from "#platform/platform.ts";
 import {
@@ -7,12 +7,15 @@ import {
   IntentClaim,
   IntentConflict,
   IntentGate,
+  ReviewProposal,
   StatedIntentSchema,
   statedBrief,
   withFocus,
 } from "#review/brief.ts";
+import { Window } from "#review/window.ts";
 import type { Seal } from "#seal/record.ts";
 import { pathArea } from "#seal/repo-path.ts";
+import type { Target } from "#seal/target.ts";
 
 /** Stage 0 reads history under this deadline; past it, the gate decides from the sealed files alone. */
 export const STAGE0_TIMEOUT = Duration.seconds(5);
@@ -69,6 +72,7 @@ export class Stage0Context extends Schema.Class<
 export const Stage0RequestSchema = Schema.Struct({
   carried: Schema.optional(IntentBrief),
   explicitBar: Schema.Boolean,
+  plan: Schema.optional(Schema.Boolean),
   focus: Schema.optional(Schema.String),
   stated: Schema.optional(StatedIntentSchema),
 });
@@ -424,25 +428,70 @@ export const adaptiveGate = (
       ]
     : [];
 
+  const requested =
+    request.plan === true
+      ? [
+          IntentConflict.make({
+            kind: "scope-confirmation",
+            detail:
+              "Confirm the target, filters, profile and time budget, or select a different scope.",
+          }),
+        ]
+      : [];
+
   const [first, ...rest] = [
     ...shaConflicts(checked, ctx, said),
     ...checkedItems,
     ...missingBar(brief, ctx, request.explicitBar),
+    ...requested,
   ];
 
   return first ? IntentGate.make({ conflicts: [first, ...rest] }) : undefined;
 };
 
+const requestedRef = (seal: Seal, requested?: typeof Target.Encoded) => {
+  if (requested && seal.target.isCommit) {
+    return requested.commit ?? requested.head ?? "HEAD";
+  }
+
+  return requested?.base === "@default" ? requested.base : undefined;
+};
+
 /** Stage 0: gather, formalize, and gate, returning the seal with its frozen brief before its first commit. */
 export const intentStage = Effect.fnUntraced(function* intentStage(
   seal: Seal,
-  request: Stage0Request
+  request: Stage0Request,
+  requested?: typeof Target.Encoded
 ) {
   const ctx = yield* gatherStage0(seal);
   const brief = formalize(request, ctx);
 
-  return seal.withIntent({
-    brief,
-    intentGate: adaptiveGate(brief, ctx, request),
-  });
+  const gate = adaptiveGate(brief, ctx, request);
+  const now = yield* DateTime.now;
+
+  const intentGate = gate
+    ? IntentGate.make(
+        Struct.assign(gate, {
+          proposal: ReviewProposal.make({
+            proposedAt: now,
+            inheritedBase:
+              seal.recheckOf !== undefined &&
+              requested === undefined &&
+              !seal.pinsCommit &&
+              !seal.target.usesIndex,
+            requestedRef: requestedRef(seal, requested),
+          }),
+        })
+      )
+    : undefined;
+
+  const window = intentGate
+    ? Window.make({
+        createdAt: now,
+        budgetMinutes: seal.budgetMinutes,
+        deadline: DateTime.add(now, { minutes: 30 }),
+      })
+    : Window.open(now, seal.budgetMinutes);
+
+  return seal.withWindow(window).withIntent({ brief, intentGate });
 });

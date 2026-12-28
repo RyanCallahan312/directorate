@@ -3,7 +3,8 @@ import { DateTime, Schema } from "effect";
 import { actorName } from "#dispatch/run.ts";
 import { currentSeverity } from "#ledger/decide.ts";
 import { Entry } from "#ledger/entry.ts";
-import type { Ledger } from "#ledger/entry.ts";
+import type { Ledger, Verdict } from "#ledger/entry.ts";
+import { describeSearch } from "#ledger/investigation.ts";
 import { isLocked } from "#review/window.ts";
 import { coverageSummary } from "#seal/coverage.ts";
 import type { Seal } from "#seal/record.ts";
@@ -23,7 +24,9 @@ const sealStatus = (seal: Seal, now: DateTime.Utc) => {
     return "interrupted";
   }
 
-  return isLocked(seal.window.phaseAt(now)) ? "expired" : "open";
+  const active = seal.planning ? "awaiting confirmation" : "open";
+
+  return isLocked(seal.window.phaseAt(now)) ? "expired" : active;
 };
 
 export const sealIndex = (seals: readonly Seal[], now: DateTime.Utc) => {
@@ -34,7 +37,7 @@ export const sealIndex = (seals: readonly Seal[], now: DateTime.Utc) => {
   }
 
   const [latest] = seals
-    .filter((s) => s.reportedAt)
+    .filter((s) => s.reportedAt !== undefined && !s.planning)
     .toSorted(
       (a, b) =>
         (b.reportedAt?.epochMilliseconds ?? 0) -
@@ -58,6 +61,17 @@ const carried = (seal: Seal, e: Entry) =>
     ? ` · carried: ${e.carried.status} as ${e.carried.id} in ${seal.recheckOf}`
     : "";
 
+const earlierVerdict = (v: Verdict) => {
+  const details = [
+    v.rationale.trim(),
+    v.evidence.length ? `[${v.evidence.join(", ")}]` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return `${v.verdict} by ${v.by.agent}${details ? `: ${details}` : ""}`;
+};
+
 export const entryRow = (seal: Seal, e: Entry, brief: boolean) =>
   brief
     ? `- ${e.id} [${e.status}] ${currentSeverity(e)} · ${e.title} — ${e.anchor.path}:${e.anchor.line} · by ${actorName(seal, e.raisedBy)}${carried(seal, e)}`
@@ -73,11 +87,15 @@ export const entryRow = (seal: Seal, e: Entry, brief: boolean) =>
         `evidence: ${e.evidence.join(", ")}`,
         e.fix !== undefined && e.fix !== "" ? `fix: ${e.fix}` : "",
         e.brief !== undefined && e.brief !== "" ? `brief: ${e.brief}` : "",
+        ...(e.investigations ?? []).map(
+          (record) =>
+            `Investigation (${record.seal === seal.id ? "this review" : `history from ${record.seal}`}, ${record.id}, call ${record.call}): ${describeSearch(record)}`
+        ),
         e.verdicts.length
           ? `verdicts:\n${e.verdicts.map((v) => `- ${v.verdict}${v.severity ? ` (${v.severity})` : ""}${v.of ? ` of ${v.of}` : ""} by ${v.by.agent}: ${v.rationale} [${v.evidence.join(", ")}]`).join("\n")}`
           : "",
         e.history !== undefined && e.history.length > 0
-          ? `earlier verdicts (before the code changed): ${e.history.map((v) => `${v.verdict} by ${v.by.agent}`).join(", ")}`
+          ? `earlier verdicts (before the code changed): ${e.history.map(earlierVerdict).join(", ")}`
           : "",
       ]
         .filter(Boolean)

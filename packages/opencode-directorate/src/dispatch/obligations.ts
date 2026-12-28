@@ -14,6 +14,14 @@ const dispatchKey = (c: Dispatch) =>
   `${c.agent}\0${c.model ?? ""}\0${dispatchQuestion(c)}`;
 
 const decided = (c: Dispatch, ledger: Ledger) => {
+  if (c.verification) {
+    return c.verification.every(({ id, revision }) => {
+      const entry = ledger.entryById(id);
+
+      return entry !== undefined && !entry.isOpen && entry.revision > revision;
+    });
+  }
+
   if (!Compliance.is(c.agent) || !/^entries:/imu.test(c.prompt)) {
     return false;
   }

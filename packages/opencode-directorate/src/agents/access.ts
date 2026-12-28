@@ -76,6 +76,17 @@ export const lockdown = Effect.fnUntraced(function* lockdown(
 ) {
   const b = yield* budget(seal.window);
 
+  if (seal.planning) {
+    event.system.push({
+      text: isLocked(b.phase)
+        ? `[DIRECTORATE // PLAN] Proposal expired. Replace it with directorate_seal and abandon:true before reviewing.`
+        : `[DIRECTORATE // PLAN] Await requester confirmation, then use directorate_intent. The execution budget is reserved.`,
+      type: "text",
+    });
+
+    return;
+  }
+
   if (!isLocked(b.phase)) {
     return;
   }

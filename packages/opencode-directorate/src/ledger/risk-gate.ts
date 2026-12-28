@@ -7,7 +7,7 @@ import {
   isMaintainability,
   Verdict,
 } from "#ledger/entry.ts";
-import type { Entry, Ledger, RiskCard } from "#ledger/entry.ts";
+import type { Entry, EntryId, Ledger, RiskCard } from "#ledger/entry.ts";
 import { isIterate, ModeSchema } from "#review/request.ts";
 import type { Mode } from "#review/request.ts";
 import { isBaseSide } from "#seal/region.ts";
@@ -38,7 +38,7 @@ const isVerify = GateDecisionSchema.isAnyOf(["Verify"]);
 
 /**
  * Whether the gate streams a candidate to Compliance the moment it is filed: a broken-today risk card bound for
- * verification, in iterate, the only mode that streams.
+ * verification in iterate. Other modes stream high-impact leads during discovery.
  */
 export const streamsToCompliance = (
   mode: Mode,
@@ -102,10 +102,13 @@ export const riskGate = (
 
   const key = card.rootCauseKey;
 
-  const twin =
-    key !== undefined && key !== ""
-      ? ledger.entries.find(sameRoot(candidate, key))
-      : undefined;
+  const matches = key === undefined ? undefined : sameRoot(candidate, key);
+
+  const twin = matches
+    ? ledger.entries.find(
+        (e) => matches(e) && (!e.isAdvisory || candidate.isAdvisory)
+      )
+    : undefined;
 
   if (twin) {
     return GateDecisionSchema.cases.Merge.make({ of: twin.id });
@@ -114,6 +117,37 @@ export const riskGate = (
   return card.isAdvisory
     ? belowBar(mode, card)
     : GateDecisionSchema.cases.Verify.make({});
+};
+
+const mergedInto = (entry: Entry, of: EntryId, at: Entry["createdAt"]) =>
+  entry.decided(
+    Verdict.make({
+      at,
+      by: entry.raisedBy,
+      evidence: entry.evidence,
+      of,
+      rationale: `Risk-budget gate: same file, anchor, and root cause as ${of}.`,
+      verdict: "duplicate",
+    })
+  );
+
+const fileForVerification = (ledger: Ledger, candidate: Entry) => {
+  const key = candidate.risk?.rootCauseKey;
+
+  if (key === undefined || candidate.isAdvisory) {
+    return ledger.filed(candidate);
+  }
+
+  // Invariant: a later defect becomes the root; it inherits neither the advisory disposition nor a verdict.
+  const matches = sameRoot(candidate, key);
+
+  const entries = ledger.entries.map((e) =>
+    e.isOpen && e.isGateAdvised && matches(e)
+      ? mergedInto(e, candidate.id, candidate.createdAt)
+      : e
+  );
+
+  return ledger.withEntries([...entries, candidate]);
 };
 
 /** The ledger after the gate admits a candidate; a dropped candidate leaves it unchanged. */
@@ -126,17 +160,6 @@ export const admitCandidate = (
     Advise: () => ledger.filed(candidate),
     Drop: () => ledger,
     Merge: ({ of }) =>
-      ledger.filed(
-        candidate.decided(
-          Verdict.make({
-            at: candidate.createdAt,
-            by: candidate.raisedBy,
-            evidence: candidate.evidence,
-            of,
-            rationale: `Risk-budget gate: same file, anchor, and root cause as ${of}.`,
-            verdict: "duplicate",
-          })
-        )
-      ),
-    Verify: () => ledger.filed(candidate),
+      ledger.filed(mergedInto(candidate, of, candidate.createdAt)),
+    Verify: () => fileForVerification(ledger, candidate),
   });

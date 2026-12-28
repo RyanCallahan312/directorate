@@ -210,6 +210,7 @@ const captureRecheck = Effect.fnUntraced(function* captureRecheck(
       // Why: a re-check keeps the earlier review's mode, which already set its bar.
       explicitBar: true,
       focus,
+      plan: request.plan,
       stated: request.intent,
     },
     ledger: yield* store.loadLedger(earlier.id),
@@ -332,6 +333,7 @@ const captureFresh = Effect.fnUntraced(function* captureFresh(
     intent: {
       explicitBar: name !== undefined,
       focus,
+      plan: request.plan,
       stated: request.intent,
     },
     lensesOff,

@@ -83,6 +83,7 @@ test("[case:prep-fork-plugin] a seeding host runs each fresh Auditor in a seeded
     `seal: ${seal}\nmode: standard\nentries: F1`
   );
 
+  assert.match(compliance.seen, /Verification call: c3/u);
   const { created } = testWorld().seeding;
 
   assert.deepEqual(

@@ -2,12 +2,14 @@ import type { Tool } from "@opencode/schema/tool";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 
 import { Auditor, SeatAgent } from "#agents/agent.ts";
+import { outstandingDispatches } from "#dispatch/run.ts";
 import { nearby } from "#ledger/decide.ts";
 import {
   BlastRadiusSchema,
   Entry,
   ImpactClassSchema,
   KindSchema,
+  isMinor,
   LensSchema,
   RiskCard,
   SeveritySchema,
@@ -29,6 +31,7 @@ import {
   strArr,
 } from "#platform/platform.ts";
 import { sealIdOf } from "#records/records.ts";
+import { isIterate } from "#review/request.ts";
 import type { Seal } from "#seal/record.ts";
 import { SideSchema } from "#seal/region.ts";
 import {
@@ -200,7 +203,12 @@ export const admission = (
             receipt: `Recorded ${entry.id} (open). Streamed to Compliance as a broken-today lead: it is verified while you keep investigating.`,
           }
         : {
-            leads: Option.none<ReturnType<typeof streamedLead>>(),
+            leads:
+              !isIterate(seal.mode) &&
+              !isMinor(entry.activeSeverity) &&
+              outstandingDispatches(seal).length
+                ? Option.some(streamedLead(seal, entry.id))
+                : Option.none<ReturnType<typeof streamedLead>>(),
             receipt: `Recorded ${entry.id} (open).`,
           },
   });

@@ -150,6 +150,10 @@ export class Seal extends Schema.Class<Seal, { readonly brand: unique symbol }>(
     return this.intentGate?.awaiting ?? false;
   }
 
+  get planning() {
+    return this.awaitsIntent && this.intentGate?.proposal !== undefined;
+  }
+
   get window() {
     return Window.make({
       budgetMinutes: this.budgetMinutes,

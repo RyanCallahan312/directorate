@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { DispatchableIdSchema, SeatAgent } from "#agents/agent.ts";
 import type { Actor } from "#agents/agent.ts";
-import { LensSchema } from "#ledger/entry.ts";
+import { LensSchema, VerificationTargetSchema } from "#ledger/entry.ts";
 import {
   CallIdSchema,
   MessageIdSchema,
@@ -54,6 +54,7 @@ export class Dispatch extends Schema.Class<
   session: opt(SessionIdSchema),
   startedAt: Time,
   status: DispatchStatusSchema,
+  verification: opt(Schema.NonEmptyArray(VerificationTargetSchema)),
 }) {}
 
 const isLaunchingStatus = Schema.is(DispatchStatusSchema.pick(["launching"]));
@@ -86,12 +87,16 @@ export const perSession = (runs: readonly Dispatch[]) => [
   ...new Map(runs.map((x) => [x.session ?? x.call, x])).values(),
 ];
 
-export const dispatchQuestion = (c: Pick<Dispatch, "prompt">) =>
-  c.prompt
-    .split("\n")
-    .find((l) => /^(?:question|entries):/iu.test(l.trim()))
-    ?.trim()
-    .replace(/^(?:question|entries):\s*/iu, "") ?? c.prompt.slice(0, 160);
+export const dispatchQuestion = (
+  c: Pick<Dispatch, "prompt" | "verification">
+) =>
+  c.verification
+    ? `[${c.verification.map((t) => t.id).join(", ")}]`
+    : (c.prompt
+        .split("\n")
+        .find((l) => /^(?:question|entries):/iu.test(l.trim()))
+        ?.trim()
+        .replace(/^(?:question|entries):\s*/iu, "") ?? c.prompt.slice(0, 160));
 
 export const seatName = (model: string) => model.slice(model.indexOf("/") + 1);
 

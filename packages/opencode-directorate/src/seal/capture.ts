@@ -437,7 +437,8 @@ const mutableChanges = (
 export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
   function* changesSinceSeal(
     seal: Seal,
-    cur: Pick<Current, "baseSha" | "headSha" | "unfetched">
+    cur: Pick<Current, "baseSha" | "headSha" | "unfetched">,
+    cited?: ReadonlySet<string>
   ) {
     if (cur.unfetched !== undefined && cur.unfetched !== "") {
       return Changes.make({
@@ -491,19 +492,24 @@ export const changesSinceSeal = Effect.fn("Directorate.changesSinceSeal")(
       { concurrency: 2 }
     );
 
+    const moved = new Set([...heads, ...bases]);
+
     return Changes.make({
       baseMoved: cur.baseSha !== seal.baseSha,
-      files: [...new Set([...heads, ...bases])]
-        .filter((p) => seal.target.includes(p))
-        .toSorted(),
+      files: [...moved].filter((p) => seal.target.includes(p)).toSorted(),
+      movedEvidence: cited ? [...cited].filter((p) => moved.has(p)) : undefined,
     });
   }
 );
 
 export const changedBetween = Effect.fn("Directorate.changedBetween")(
-  function* changedBetween(seal: Seal, captured: Seal) {
+  function* changedBetween(
+    seal: Seal,
+    captured: Seal,
+    cited: ReadonlySet<string>
+  ) {
     if (seal.pinsCommit) {
-      return yield* changesSinceSeal(seal, captured);
+      return yield* changesSinceSeal(seal, captured, cited);
     }
 
     const changes = mutableChanges(

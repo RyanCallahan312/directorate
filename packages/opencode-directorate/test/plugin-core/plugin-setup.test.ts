@@ -20,6 +20,7 @@ import { Yaml, Zip } from "effect/encoding";
 import { Dispatch } from "../../src/dispatch/run.ts";
 import { CallIdSchema, SessionIdSchema } from "../../src/platform/host-id.ts";
 import { PAGE_SIZE as EXPORT_PAGE_SIZE } from "../../src/records/export-list.ts";
+import { SealInputSchema } from "../../src/review/binding/protocol.ts";
 import { Seal, SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { fakeCommandLayer } from "../cached-git-spawner.ts";
@@ -114,6 +115,7 @@ test("registers review, export, and settings tools, four hooks, and the settings
     "directorate_history",
     "directorate_ledger_add",
     "directorate_ledger_list",
+    "directorate_ledger_return",
     "directorate_ledger_verdict",
     "directorate_ls",
     "directorate_map",
@@ -233,6 +235,15 @@ test(
   })
 );
 
+const decodeOptions = Schema.decodeUnknownSync(
+  Schema.fromJsonString(SealInputSchema)
+);
+
+const commandOptions = (text: string) =>
+  decodeOptions(
+    /^directorate_seal: (?<options>.+)$/mu.exec(text)?.groups?.["options"]
+  );
+
 test(
   "registered review command, named scopes and explicit filters select the same staging boundary",
   scopedTest(function* namedStaging() {
@@ -270,15 +281,19 @@ test(
     yield* hostResult(review.execute.bind(review), {
       delivery: "queue",
       prompt: {
-        text: '--scope draft --path "src/a.ts" --exclude tmp --include-untracked check callers',
+        text: '--plan --scope draft --path "src/a.ts" --exclude tmp --include-untracked check callers',
       },
       sessionID: Session.ID.make(S("scope")),
     });
     const { text } = present(prompts.at(-1));
-    assert.match(
-      text,
-      /pass scope: "draft" and paths: \["src\/a.ts"\], exclude: \["tmp"\], includeUntracked: true/u
-    );
+    const selection = commandOptions(text);
+    assert.deepEqual(selection, {
+      scope: "draft",
+      paths: ["src/a.ts"],
+      exclude: ["tmp"],
+      includeUntracked: true,
+      plan: true,
+    });
     assert.match(text, /<user_request>\ncheck callers\n/u);
 
     const open = Effect.fnUntraced(function* open(
@@ -319,6 +334,15 @@ test(
       });
     }
 
+    const planned = yield* open("planned", selection);
+    assert.ok(planned.planning);
+    assert.ok(planned.target.fromIndex);
+    assert.deepEqual(planned.target.paths, ["src/a.ts"]);
+    assert.deepEqual(planned.target.exclude, ["src/b.ts", "tmp"]);
+    assert.deepEqual(
+      planned.files.map((f) => f.path),
+      ["src/a.ts"]
+    );
     const staged = yield* open("default");
     assert.equal(staged.postImage, "index");
     assert.deepEqual(
@@ -947,7 +971,7 @@ test("/directorate-review forwards free-form requests and only offers setup ques
       "<user_request>\nfocus on tests\n</user_request>\n\nStart a Directorate code review using the <user_request> above."
     )
   );
-  assert.match(scopedWithFocus, /pass scope: "local"/u);
+  assert.deepEqual(commandOptions(scopedWithFocus), { scope: "local" });
 
   await runPromise(
     hostResult(review.execute.bind(review), {
@@ -963,7 +987,7 @@ test("/directorate-review forwards free-form requests and only offers setup ques
     scopedBare,
     /use the question tool to offer the profile/u
   );
-  assert.match(scopedBare, /pass scope: "local"/u);
+  assert.deepEqual(commandOptions(scopedBare), { scope: "local" });
 
   const count = prompts.length;
   await assert.rejects(
@@ -994,7 +1018,60 @@ test("/directorate-review forwards free-form requests and only offers setup ques
     )
   );
   assert.match(recheck, /send that session a follow-up/u);
-  assert.match(recheck, /pass recheck: "directorate-20260101000000-abcdef"/u);
+  assert.deepEqual(commandOptions(recheck), {
+    recheck: "directorate-20260101000000-abcdef",
+  });
+
+  await runEach(
+    [
+      "--plan --recheck directorate-20260101000000-abcdef",
+      "--recheck=directorate-20260101000000-abcdef --plan",
+    ],
+    async (flags) => {
+      await runPromise(
+        hostResult(review.execute.bind(review), {
+          delivery: "queue",
+          prompt: { text: `${flags} inspect retries` },
+          sessionID,
+        })
+      );
+      const planned = present(prompts.at(-1)).text;
+      assert.deepEqual(commandOptions(planned), {
+        recheck: "directorate-20260101000000-abcdef",
+        plan: true,
+      });
+      assert.match(planned, /<user_request>\ninspect retries\n/u);
+      assert.match(planned, /same Liaison session/u);
+    }
+  );
+
+  const submittedCount = prompts.length;
+
+  await runEach(
+    [
+      "--plan --recheck=oops",
+      "--recheck directorate-invalid --plan",
+      "--recheck --plan --scope local",
+      "--plan --recheck --profile standard",
+      "--recheck --plan=false",
+      "--plan --recheck --plan",
+    ],
+    async (invalid) => {
+      await assert.rejects(
+        runPromise(
+          hostResult(review.execute.bind(review), {
+            delivery: "queue",
+            prompt: { text: invalid },
+            sessionID,
+          })
+        ),
+        /Use --recheck alone/u
+      );
+    }
+  );
+
+  assert.equal(prompts.length, submittedCount);
+
   await runPromise(
     hostResult(review.execute.bind(review), {
       delivery: "queue",
@@ -1098,7 +1175,11 @@ test("registered agents receive their role-specific tool permissions", async () 
   );
   assert.deepEqual(
     allowed("directorate_compliance"),
-    [...read, "directorate_ledger_verdict"].toSorted()
+    [
+      ...read,
+      "directorate_ledger_return",
+      "directorate_ledger_verdict",
+    ].toSorted()
   );
   // Seats review independently: they file, but never list the other seats' entries.
   assert.deepEqual(

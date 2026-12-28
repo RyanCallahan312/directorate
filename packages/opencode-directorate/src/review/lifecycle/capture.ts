@@ -103,7 +103,7 @@ export const prepareFreshCapture = Effect.fn("Directorate.sealing")(
 
         const { seal: captured } = yield* withDeltaNode(sealed);
 
-        const seal = yield* intentStage(captured, input.intent);
+        const seal = yield* intentStage(captured, input.intent, input.target);
 
         return { ledger: emptyLedger, out: seal, seal };
       }).pipe(

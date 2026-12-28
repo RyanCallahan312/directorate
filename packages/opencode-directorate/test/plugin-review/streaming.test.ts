@@ -107,11 +107,13 @@ test("[case:streaming-compliance] iterate streams a broken-today card to Complia
     "running"
   );
 
+  await settled();
   await call(
     "directorate_ledger_verdict",
     {
       evidence: ["src/a.ts:2"],
       id: "F1",
+      call: "c3",
       rationale: "y=0 reaches the division from the exported caller",
       seal,
       verdict: "confirmed",
@@ -166,4 +168,61 @@ test("[case:iterate-snapshot-drift] an edit after an iterate seal is the next de
   const filed = await storedSeal(seal);
 
   assert.deepEqual(filed.staleFiles, ["src/a.ts"]);
+});
+
+test("standard discovery wakes the owner before the Auditor exits; completion alone does not settle a batch", async () => {
+  const { call, launch } = await harness(repo());
+  const seal = await sealLocal(call, "standard");
+
+  const audit = await launch(
+    "discovery",
+    "directorate_auditor",
+    "lens: correctness\nquestion: Who passes zero?",
+    "scout",
+    "completed"
+  );
+
+  await settled();
+  const follow = following(testSignal());
+
+  const waiting = call(
+    "directorate_wait",
+    { seal },
+    undefined,
+    undefined,
+    follow.run
+  );
+
+  await Promise.race([
+    follow.started,
+    waiting.then(({ content }) => assert.fail(content)),
+  ]);
+
+  await call(
+    "directorate_ledger_add",
+    add(seal),
+    "directorate_auditor",
+    "scout"
+  );
+  const prompted = await waiting;
+
+  assert.match(prompted.content, /Ready for directorate_compliance now .*F1/u);
+  assert.ok(await stillGoing(seal, "discovery"));
+
+  const done = await launch(
+    "batch",
+    "directorate_compliance",
+    "entries: [F1]",
+    "challenger",
+    "completed"
+  );
+
+  await done();
+  await audit();
+  await settled();
+  const review = await call("directorate_wait", { seal });
+  assert.match(
+    review.content,
+    /F1 .*unaccounted for \(completed without a decision or return\)/u
+  );
 });

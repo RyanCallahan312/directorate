@@ -65,13 +65,25 @@ Narrow any comparison or snapshot with `--path` and `--exclude`. Repeat either f
 
 A partially staged file has two different diffs. If HEAD contains `10`, the index contains `30`, and the file now contains `60`, `staged` reviews `10 → 30`, `unstaged` reviews `30 → 60`, and `local` reviews `10 → 60`. The seal preserves both sides even if you stage another edit.
 
+### Preview scope and follow up on evidence
+
+```text
+/directorate-review --plan --scope local --path src --exclude src/generated
+```
+
+Ask for a plan to see the comparison, path filters, profile, budget and partitions before review. Concrete intent conflicts also pause the review. Confirm within 30 minutes. The Directorate checks the target again and starts the full review budget on confirmation. If the code moved or the plan expired, request a fresh plan. Partitions split the reading work; the Directive still accounts for every region in one inventory.
+
+The Liaison can preview coverage, active assignments and missing evidence before filing. An undecided lead can say what Compliance checked, which fact is missing and what would settle it. A partial or stale Directive gives no clearance. On a re-check the earlier search is history, not proof: supply the missing fact with your request. The Directive distinguishes retained findings, new verification, fixes, refutations and new defects.
+
+### Re-checks
+
 `--since-last-review` starts a fresh review of changes from the last reported seal in this working tree to the current files. It inherits the earlier path boundaries. You can also ask for changes since a specific reported seal ID. To revisit findings and reuse prior reads instead, run a re-check:
 
 ```text
 /directorate-review --recheck
 ```
 
-Pass a specific seal ID (`--recheck <seal-id>`, shown at the top of a Directive) to target an earlier review, optionally followed by a focus note. A re-check uses the original target and sealed profile, even if the file has changed. It uses one model and the profile's re-check budget. Omit `--profile` when re-checking.
+Pass a specific seal ID (`--recheck <seal-id>`, shown at the top of a Directive) to target an earlier review, optionally followed by a focus note. A re-check uses the original target and sealed profile, even if the file has changed. It uses one model and the profile's re-check budget. Omit `--profile` when re-checking. Use `--plan --recheck <seal-id>` to confirm the new inventory first.
 
 ### `/directorate-configure` — Configure profiles
 

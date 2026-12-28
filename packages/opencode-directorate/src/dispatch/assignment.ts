@@ -1,11 +1,20 @@
-import { flow, Option, Result, Schema } from "effect";
+import { flow, Option, Result, Schema, Struct } from "effect";
 import type { DateTime } from "effect";
 
-import { Auditor, DispatchableIdSchema, SeatAgent } from "#agents/agent.ts";
+import {
+  Auditor,
+  Compliance,
+  DispatchableIdSchema,
+  SeatAgent,
+} from "#agents/agent.ts";
 import { openSeat } from "#dispatch/panel.ts";
-import { Dispatch, seatName } from "#dispatch/run.ts";
-import { LensSchema } from "#ledger/entry.ts";
-import type { Lens } from "#ledger/entry.ts";
+import { Dispatch, isOutstanding, seatName } from "#dispatch/run.ts";
+import {
+  asEntryId,
+  LensSchema,
+  VerificationTargetSchema,
+} from "#ledger/entry.ts";
+import type { Ledger, Lens } from "#ledger/entry.ts";
 import { SessionIdSchema } from "#platform/host-id.ts";
 import type { CallId } from "#platform/host-id.ts";
 import { modePermits, permittedLenses } from "#review/routing.ts";
@@ -189,4 +198,87 @@ export const unassignedRun = (
     startedAt,
     status: "launching",
   });
+};
+
+const entriesLine = /^[\t ]*entries[\t ]*:[\t ]*(?<entries>[^\n]*)$/gimu;
+const bracketed = /^\[(?<ids>[^\]\n]*)\]$/u;
+
+export const verificationIds = (assignment: Assignment) => {
+  const lines = [...(assignment.prompt ?? "").matchAll(entriesLine)];
+  const text = lines[0]?.groups?.["entries"]?.trim() ?? "";
+
+  const body = text.startsWith("[")
+    ? bracketed.exec(text)?.groups?.["ids"]
+    : text;
+
+  const parsed =
+    lines.length === 1 && body !== undefined
+      ? body.split(",").map((id) => id.trim())
+      : [];
+
+  return Compliance.is(assignment.agent) && lines.length > 0
+    ? parsed
+    : undefined;
+};
+
+/** Parse only the explicit assignment, never references to other findings in free text. */
+export const bindVerification = (
+  run: Dispatch,
+  ids: readonly string[],
+  seal: Seal,
+  ledger: Ledger
+) => {
+  if (seal.children.some((child) => child.call === run.call)) {
+    return new InvalidAssignment({
+      message:
+        "This verification call was already registered. Check readiness before dispatching.",
+    });
+  }
+
+  const targets: (typeof VerificationTargetSchema.Type)[] = [];
+
+  for (const raw of ids) {
+    const entry = ledger.entryById(Option.getOrUndefined(asEntryId(raw)));
+
+    if (!entry || entry.isGateAdvised || entry.isDuplicate) {
+      return new InvalidAssignment({
+        message: `Invalid verification entry "${raw}". Check the current dossier before dispatching.`,
+      });
+    }
+
+    const target = VerificationTargetSchema.make({
+      id: entry.id,
+      revision: entry.revision,
+    });
+
+    if (
+      targets.some((t) => t.id === entry.id) ||
+      seal.children.some(
+        (child) =>
+          isOutstanding(child) &&
+          child.verification?.some(
+            (t) => t.id === entry.id && t.revision === entry.revision
+          ) === true
+      )
+    ) {
+      return new InvalidAssignment({
+        message: `${entry.id} already has an active assignment. Wait for its return.`,
+      });
+    }
+
+    targets.push(target);
+  }
+
+  const [first, ...others] = targets;
+
+  if (!first) {
+    return new InvalidAssignment({ message: "Name the entries to verify." });
+  }
+
+  return new Dispatch(
+    Struct.assign(run, {
+      prompt: `${run.prompt}\nVerification call: ${run.call} (pass as call with each verdict or return).`,
+      verification: [first, ...others] as const,
+    })
+  );
 };

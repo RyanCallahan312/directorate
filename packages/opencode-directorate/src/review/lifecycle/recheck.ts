@@ -53,11 +53,13 @@ class TargetUnresolved extends Schema.TaggedError<
 >()("TargetUnresolved", { message: Schema.String }) {}
 
 export const recheckable = (prior: Seal) =>
-  prior.reportedAt
+  prior.reportedAt && !prior.planning
     ? Effect.void
     : Effect.fail(
         new ReviewConflict({
-          message: `${prior.id} has not been reported. File its Directive before re-checking it.`,
+          message: prior.planning
+            ? `${prior.id} was never confirmed. Start a fresh review or re-check the original reported seal.`
+            : `${prior.id} has not been reported. File its Directive before re-checking it.`,
         })
       );
 
@@ -182,13 +184,12 @@ const resolveRecheckEnds = Effect.fnUntraced(function* resolveRecheckEnds(
   };
 });
 
-const installedDependenciesNeedingRecheck = (seal: Seal, ledger: Ledger) =>
+const installedDependenciesNeedingRecheck = (
+  seal: Seal,
+  cited: ReadonlySet<string>
+) =>
   Effect.filter(
-    new Set(
-      ledger.entries
-        .filter((entry) => entry.isConfirmed)
-        .flatMap((entry) => [...depsOf(entry)].filter(inDependencyDir))
-    ),
+    [...cited].filter(inDependencyDir),
     (dependency) =>
       readable(seal, dependency).pipe(
         Effect.match({
@@ -278,7 +279,14 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
 
   const { node, seal: captured } = yield* withDeltaNode(sealed, prior);
   const cache = yield* fileDelta(node, prior);
-  const listed = yield* changedBetween(prior, captured);
+
+  const cited = new Set(
+    input.ledger.entries
+      .filter((entry) => entry.isConfirmed)
+      .flatMap((entry) => [...depsOf(entry)])
+  );
+
+  const listed = yield* changedBetween(prior, captured, cited);
 
   const marked = carryMarks(
     captured,
@@ -286,7 +294,12 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
     (region) => region.isRead && !cache.callerStale.includes(region.file)
   );
 
-  const seal = yield* intentStage(marked, input.intent);
+  const liveDependencies = yield* installedDependenciesNeedingRecheck(
+    marked,
+    cited
+  );
+
+  const seal = yield* intentStage(marked, input.intent, input.target);
 
   const changes = Changes.make(
     Struct.assign(listed, {
@@ -300,10 +313,7 @@ const attemptRecheck = Effect.fnUntraced(function* attemptRecheck(
     cache,
     captured,
     changes,
-    liveDependencies: yield* installedDependenciesNeedingRecheck(
-      seal,
-      input.ledger
-    ),
+    liveDependencies,
     parity,
     seal,
   });

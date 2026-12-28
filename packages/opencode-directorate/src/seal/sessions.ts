@@ -1,4 +1,4 @@
-import { Context, Effect, Predicate, Schema } from "effect";
+import { Context, DateTime, Effect, Predicate, Schema } from "effect";
 import type { Exit } from "effect";
 
 import { budgetLine, Liaison } from "#agents/agent.ts";
@@ -335,6 +335,12 @@ export const withBudgetFooter = Effect.fnUntraced(function* withBudgetFooter(
   text: string,
   by?: Actor
 ) {
+  if (seal.planning && !seal.reportedAt) {
+    return {
+      content: `${text}\n\n[DIRECTORATE // PLAN] Execution budget reserved: ${seal.budgetMinutes} min. Confirm by ${DateTime.formatIso(seal.deadline)} or replace this plan.`,
+    };
+  }
+
   return {
     content: seal.reportedAt
       ? text

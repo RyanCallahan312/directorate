@@ -67,10 +67,20 @@
     {
       "agent": "directorate_compliance",
       "call": "call_3",
-      "prompt": "Refute E1",
+      "prompt": "entries: [F1, F3]",
       "session": "ses_child3",
       "startedAt": "2026-03-01T10:00:00.000Z",
-      "status": "running"
+      "status": "running",
+      "verification": [
+        {
+          "id": "F1",
+          "revision": 2
+        },
+        {
+          "id": "F3",
+          "revision": 0
+        }
+      ]
     },
     {
       "agent": "directorate_auditor",
@@ -186,6 +196,11 @@
   "id": "directorate-20260101000000-c0c0c0",
   "intentGate": {
     "confirmedAt": "2026-01-01T00:01:00.000Z",
+    "proposal": {
+      "proposedAt": "2026-01-01T00:00:00.000Z",
+      "inheritedBase": false,
+      "requestedRef": "@default"
+    },
     "conflicts": [
       {
         "detail": "The request names commit 38f6517, which is neither the sealed head nor among the commits in the sealed range.",

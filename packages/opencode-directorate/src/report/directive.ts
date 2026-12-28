@@ -105,6 +105,7 @@ export class Directive extends Schema.Class<
     const seatless = missingSeats(seal);
 
     const found = [
+      [seal.awaitsIntent, "scope not confirmed", true],
       [cov.unread.length > 0, `${cov.unread.length} regions unread`, true],
       [cov.skipped.length > 0, `${cov.skipped.length} regions skipped`, true],
       [

@@ -1,8 +1,10 @@
 import { Option, Struct, Schema } from "effect";
 
 import { Actor } from "#agents/agent.ts";
-import { Time } from "#platform/stored.ts";
+import { CallIdSchema } from "#platform/host-id.ts";
+import { Count, Time } from "#platform/stored.ts";
 import { Anchor } from "#seal/region.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
 
 const list = Schema.Array;
 const opt = Schema.optional;
@@ -181,12 +183,46 @@ export const isUnverifiedCarry = Schema.is(
   CarriedStatusSchema.pick(["unverified"])
 );
 
+export const VerificationTargetSchema = Schema.Struct({
+  id: EntryIdSchema,
+  revision: Count,
+});
+
+const DetailSchema = Schema.String.check(
+  Schema.isPattern(/\S/u),
+  Schema.isMaxLength(600)
+);
+
+export const MissingEvidenceSchema = Schema.Struct({
+  checked: DetailSchema,
+  evidence: Schema.Array(Schema.String).check(Schema.isMaxLength(12)),
+  missing: DetailSchema,
+  next: DetailSchema,
+  source: Schema.Literals(["reviewer", "requester", "external"]),
+});
+
+/** An explicit return without a verdict. An absent search means the worker did not reach the entry. */
+export class Investigation extends Schema.Class<
+  Investigation,
+  { readonly brand: unique symbol }
+>("directorate/Investigation")({
+  ...VerificationTargetSchema.fields,
+  at: Time,
+  by: Actor,
+  call: CallIdSchema,
+  seal: SealIdSchema,
+  search: Schema.optionalKey(MissingEvidenceSchema),
+  version: Schema.Literal(1),
+}) {}
+
 export class Verdict extends Schema.Class<
   Verdict,
   { readonly brand: unique symbol }
 >("directorate/Verdict")({
   at: Time,
   by: Actor,
+  call: opt(CallIdSchema),
+  seal: opt(SealIdSchema),
   evidence: list(Schema.String),
   of: opt(EntryIdSchema),
   rationale: Schema.String,
@@ -218,6 +254,7 @@ export class Entry extends Schema.Class<
   evidence: list(Schema.String),
   fix: opt(Schema.String),
   history: opt(list(Verdict)),
+  investigations: opt(list(Investigation)),
   id: EntryIdSchema,
   kind: KindSchema,
   lens: LensSchema,
@@ -231,6 +268,21 @@ export class Entry extends Schema.Class<
   trigger: Schema.String,
   verdicts: list(Verdict),
 }) {
+  /** Each decision appends a verdict; reopening moves the verdicts to history. */
+  get revision() {
+    return 2 * (this.history?.length ?? 0) + this.verdicts.length;
+  }
+
+  investigated(this: Entry, record: Investigation) {
+    const previous = this.investigations ?? [];
+
+    return new Entry(
+      Struct.assign(this, {
+        investigations: [...previous, record],
+      })
+    );
+  }
+
   get isOpen() {
     return isOpenStatus(this.status);
   }

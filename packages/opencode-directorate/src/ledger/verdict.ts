@@ -11,7 +11,9 @@ import {
   VerdictKindSchema,
 } from "#ledger/entry.ts";
 import type { Entry, Ledger } from "#ledger/entry.ts";
+import { checkAssignment } from "#ledger/investigation.ts";
 import type { DefineLedgerTool } from "#ledger/tools.ts";
+import { CallIdSchema } from "#platform/host-id.ts";
 import {
   actorFromToolContext,
   optional,
@@ -49,6 +51,12 @@ const lookupVerdictEntry = (ledger: Ledger, id: string) =>
   );
 
 const VerdictInput = Schema.Struct({
+  call: optional(
+    CallIdSchema.annotate({
+      description:
+        "Verification call from your assigned batch (Compliance only).",
+    })
+  ),
   evidence: strArr.annotate({
     description:
       'The deciding lines (or counterevidence). Each item is only a bare ref: path:line, path:start-end, or a URL. No side marker such as (old) (both sides are checked), and no prose or "none: searched …" (put those in rationale).',
@@ -118,6 +126,12 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
         const { seal } = review;
         const ledger = yield* review.ledger;
         const entry = yield* lookupVerdictEntry(ledger, input.id);
+        const refusal = checkAssignment(seal, by, entry, input.call);
+
+        if (refusal) {
+          return yield* refusal;
+        }
+
         const of = Option.getOrUndefined(asEntryId(input.of));
 
         yield* Effect.fromResult(
@@ -141,6 +155,8 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
         const verdict = Verdict.make({
           at: yield* DateTime.now,
           by,
+          call: input.call,
+          seal: seal.id,
           evidence,
           of,
           rationale: input.rationale,
@@ -154,8 +170,13 @@ const executeLedgerVerdict = function* executeLedgerVerdict(
           entry.decided(verdict, anchored)
         );
 
+        const leads = seal.leads ?? [];
+
         return {
           ledger: next,
+          seal: reopened.length
+            ? seal.withLeads({ leads: [...leads, ...reopened] })
+            : undefined,
           out: yield* withBudgetFooter(
             seal,
             `${entry.id} → ${input.verdict}.${reopened.length ? ` Reopened its duplicates: ${reopened.join(" ")}.` : ""} ${next.unresolvedEntries().length} entries still unresolved.`,

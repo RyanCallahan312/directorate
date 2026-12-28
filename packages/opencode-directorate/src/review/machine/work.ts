@@ -85,8 +85,16 @@ export const workRegion = (setup: ReviewSetup) =>
             id: context.id,
             requestId: input.requestId,
           }),
-          onDone: ({ context, event }) => {
+          onDone: ({ context, event }, enq) => {
             const next = applyCommitted(context, event.output);
+
+            if (
+              context.holding.seal.planning &&
+              !next.holding.seal.planning &&
+              !reported(next)
+            ) {
+              enq.raise({ type: "WINDOW_CHANGED" });
+            }
 
             return {
               context: next,

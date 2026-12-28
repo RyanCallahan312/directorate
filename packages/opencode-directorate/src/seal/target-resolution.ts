@@ -163,14 +163,19 @@ const sinceEnds = Effect.fnUntraced(function* sinceEnds(
     target.since !== undefined && target.since !== ""
       ? yield* (yield* Records).load(yield* sealIdOf(target.since, "lookup"))
       : (yield* (yield* RecordDiscovery).list({ repo }))
-          .filter((s) => s.reportedAt)
+          .filter((s) => s.reportedAt !== undefined && !s.planning)
           .toSorted(
             (a, b) =>
               DateTime.toEpochMillis(b.reportedAt ?? b.createdAt) -
               DateTime.toEpochMillis(a.reportedAt ?? a.createdAt)
           )[0];
 
-  if (!earlier || earlier.repo !== repo || !earlier.reportedAt) {
+  if (
+    !earlier ||
+    earlier.repo !== repo ||
+    !earlier.reportedAt ||
+    earlier.planning
+  ) {
     return yield* new InvalidTarget({
       message: "Select a retained, reported seal from this working tree.",
     });

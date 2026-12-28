@@ -3,11 +3,13 @@ import type { Effect } from "effect";
 import { Compliance, SeatAgent } from "#agents/agent.ts";
 import { seatName } from "#dispatch/run.ts";
 import { currentSeverity } from "#ledger/decide.ts";
-import type { EntryId } from "#ledger/entry.ts";
+import type { Entry, EntryId } from "#ledger/entry.ts";
+import { describeSearch } from "#ledger/investigation.ts";
 import { briefBlock, gateNotice } from "#review/brief.ts";
 import type { prepareRecheckCapture } from "#review/lifecycle/recheck.ts";
 import { lensRoutingLine, routeLenses } from "#review/routing.ts";
 import { coverageSummary } from "#seal/coverage.ts";
+import { inventory } from "#seal/partitions.ts";
 import type { Seal } from "#seal/record.ts";
 import { mappedFiles } from "#seal/seal.ts";
 
@@ -73,11 +75,16 @@ export const sealSummary = (seal: Seal, distillLines: number) => {
 
   const unchanged = seal.files.length - changedFiles.length;
 
+  const instruction = seal.regions.length
+    ? nextRead(seal, distillLines)
+    : "Nothing to review in this target. Inform the requester, or seal a different target.";
+
   return [
     `Containment sealed \`${seal.id}\`: ${seal.description}.`,
     `${endsLine(seal)} · ${seal.files.length} files · ${seal.regions.length} regions · budget ${seal.budgetMinutes} min.`,
     seal.profile &&
       `Profile: ${seal.profile.name} · review policy: ${seal.mode}.`,
+    inventory(seal),
     lensesOffLine(seal),
     routingLine(
       seal,
@@ -96,12 +103,28 @@ export const sealSummary = (seal: Seal, distillLines: number) => {
       ? `\n${unchanged} unchanged files in scope (whole-file regions; directorate_ls lists them).`
       : undefined,
     "",
-    seal.regions.length
-      ? nextRead(seal, distillLines)
-      : "Nothing to review in this target. Inform the requester, or seal a different target.",
+    seal.awaitsIntent
+      ? "Next: confirm or replace this plan before reading."
+      : instruction,
   ]
     .filter((line) => line !== undefined)
     .join("\n");
+};
+
+const priorInvestigation = (entry: Entry) => {
+  const last = entry.investigations?.at(-1);
+  const checked = entry.investigations?.findLast((i) => i.search !== undefined);
+
+  if (!last) {
+    return "";
+  }
+
+  const earlier =
+    checked && checked !== last
+      ? ` Last completed search: ${describeSearch(checked)}`
+      : "";
+
+  return ` · Prior investigation (history only): ${describeSearch(last)}${earlier}`;
 };
 
 export const recheckSummary = (
@@ -117,7 +140,7 @@ export const recheckSummary = (
       .filter((e) => ids.includes(e.id))
       .map(
         (e) =>
-          `- ${e.id} (${currentSeverity(e)}, ${e.carried?.id} in the earlier review) ${e.title}`
+          `- ${e.id} (${currentSeverity(e)}, ${e.carried?.id} in the earlier review) ${e.title}${priorInvestigation(e)}`
       )
       .join("\n");
 
@@ -132,6 +155,7 @@ export const recheckSummary = (
       : undefined,
     r.seal.profile &&
       `Profile: ${r.seal.profile.name} · review policy: ${r.seal.mode}.`,
+    inventory(r.seal),
     lensesOffLine(r.seal),
     routingLine(r.seal, r.files),
     briefLines(r.seal),
@@ -142,7 +166,7 @@ export const recheckSummary = (
       : undefined,
     r.files.length
       ? `Changed since the earlier review: ${r.files.join(", ")}`
-      : "Nothing changed since the earlier review: its findings stand unless a change elsewhere fixes one.",
+      : "No changes detected in the selected files. Revisit any reopened claims and their supporting evidence.",
     r.reopened.length
       ? `\nReopened for re-decision (route to ${Compliance.id}):\n${carried(r.reopened)}`
       : undefined,
@@ -153,7 +177,9 @@ export const recheckSummary = (
       ? `\nUnanswered in the earlier review (answer them if the change touched them, else note them again):\n${r.unanswered.map((t) => `- ${t}`).join("\n")}`
       : undefined,
     "",
-    `Next: read the unread regions with directorate_diff, look for new defects only in code changed since the earlier review, and route the reopened findings to ${Compliance.id}: confirmed (re-anchored) if still present, resolved with the fixing lines if fixed, refuted if it never held.`,
+    r.seal.awaitsIntent
+      ? "Next: confirm or replace this plan before reading."
+      : `Next: read the unread regions with directorate_diff, look for new defects only in code changed since the earlier review, and route the reopened findings to ${Compliance.id}: confirmed (re-anchored) if still present, resolved with the fixing lines if fixed, refuted if it never held.`,
   ]
     .filter((line) => line !== undefined)
     .join("\n");

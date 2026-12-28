@@ -13,6 +13,9 @@ import type { Dispatch } from "#dispatch/run.ts";
 import { currentSeverity } from "#ledger/decide.ts";
 import { entryIdsIn } from "#ledger/entry.ts";
 import type { Entry, Ledger } from "#ledger/entry.ts";
+import { assigned } from "#ledger/investigation.ts";
+import { pendingWork } from "#review/readiness.ts";
+import { isIterate } from "#review/request.ts";
 import { isLocked } from "#review/window.ts";
 import type { Phase } from "#review/window.ts";
 import type { Seal } from "#seal/record.ts";
@@ -28,24 +31,27 @@ export const finishedSince = (waiting: readonly Dispatch[], seal: Seal) => {
   );
 };
 
-/** Entries a Compliance run that has not failed was given: going, or verified. */
-const routedToCompliance = (seal: Seal) =>
-  new Set(
-    seal.children.flatMap((c) =>
-      Compliance.is(c.agent) && !isDispatchFailed(c) ? entryIdsIn(c.prompt) : []
-    )
+const routedToCompliance = (seal: Seal, entry: Entry) =>
+  seal.children.some(
+    (c) =>
+      Compliance.is(c.agent) &&
+      !isDispatchFailed(c) &&
+      (c.verification
+        ? assigned(c, entry)
+        : entryIdsIn(c.prompt).some((id) => id === entry.id))
   );
 
 /** Streamed leads still open and named in no Compliance run but a failed one: ready for verification now. */
-export const unroutedLeads = (seal: Seal, ledger: Ledger) => {
-  const routed = routedToCompliance(seal);
-
-  return (seal.leads ?? []).flatMap((id) => {
+export const unroutedLeads = (seal: Seal, ledger: Ledger) =>
+  [...new Set(seal.leads)].flatMap((id) => {
     const entry = ledger.entries.find((e) => e.id === id);
 
-    return entry?.isOpen === true && !routed.has(id) ? [entry] : [];
+    return entry?.isOpen === true &&
+      !entry.isGateAdvised &&
+      !routedToCompliance(seal, entry)
+      ? [entry]
+      : [];
   });
-};
 
 const streamedSince = (start: Seal, seal: Seal) =>
   (seal.leads?.length ?? 0) > (start.leads?.length ?? 0);
@@ -59,11 +65,16 @@ export const isWaitReady = (
   seen.seal.reportedAt !== undefined ||
   seen.phase !== phase ||
   streamedSince(start, seen.seal) ||
+  waiting.some(
+    (run) =>
+      run.verification !== undefined &&
+      !seen.seal.children.some((child) => child.call === run.call)
+  ) ||
   finishedSince(waiting, seen.seal).length > 0;
 
 /** Tells the Liaison to verify streamed leads now, while discovery runs continue. */
-const readyLeadsLine = (leads: readonly Entry[]) =>
-  `Ready for ${Compliance.id} now (broken-today leads the risk-budget gate streamed): ${leads
+const readyLeadsLine = (leads: readonly Entry[], seal: Seal) =>
+  `Ready for ${Compliance.id} now (${isIterate(seal.mode) ? "broken-today leads the risk-budget gate streamed" : "important or blocking leads"}): ${leads
     .map(
       (e) =>
         `${e.id} "${e.title}" (${currentSeverity(e)}, by ${e.raisedBy.agent})`
@@ -72,7 +83,7 @@ const readyLeadsLine = (leads: readonly Entry[]) =>
       "; "
     )}. Dispatch ${Compliance.id} with entries: [${leads.map((e) => e.id).join(", ")}] in the background now; do not wait for the discovery runs.`;
 
-const recordedInRound = (ledger: Ledger, run: Dispatch) => {
+const recordedInRound = (seal: Seal, ledger: Ledger, run: Dispatch) => {
   const since = (at: DateTime.Utc) =>
     DateTime.toEpochMillis(at) >= DateTime.toEpochMillis(run.startedAt);
 
@@ -84,15 +95,32 @@ const recordedInRound = (ledger: Ledger, run: Dispatch) => {
     const previousHistory = e.history ?? [];
 
     return [...previousHistory, ...e.verdicts]
-
       .values()
-      .filter((v) => v.by.session === run.session && since(v.at))
+      .filter(
+        (v) =>
+          v.by.session === run.session &&
+          (v.seal === undefined || v.seal === seal.id) &&
+          (v.call === undefined ? since(v.at) : v.call === run.call)
+      )
       .map((v) => `${e.id} ${v.verdict}`)
       .toArray();
   });
 
+  const returned = ledger.entries
+    .filter(
+      (e) =>
+        e.investigations?.some(
+          (r) =>
+            r.seal === seal.id &&
+            r.call === run.call &&
+            r.by.session === run.session
+        ) === true
+    )
+    .map((e) => e.id);
+
   return (
     [
+      returned.length ? `returned open ${returned.join(", ")}` : "",
       raised.length ? `raised ${raised.join(", ")}` : "",
       decided.length ? `decided ${[...new Set(decided)].join(", ")}` : "",
     ]
@@ -113,7 +141,7 @@ export const waitSummary = (
 
   const lines = perSession(finished).map(
     (x) =>
-      `- ${dispatchName(x)} ${x.status}${x.session ? ` (${x.session})` : ""}: ${recordedInRound(ledger, x)}`
+      `- ${dispatchName(x)} ${x.status}${x.session ? ` (${x.session})` : ""}: ${recordedInRound(seal, ledger, x)}`
   );
 
   if (isLocked(phaseNow)) {
@@ -126,7 +154,7 @@ export const waitSummary = (
     }
 
     if (ready.length) {
-      lines.push(readyLeadsLine(ready));
+      lines.push(readyLeadsLine(ready, seal));
     }
 
     lines.push(
@@ -134,6 +162,10 @@ export const waitSummary = (
         ? `Still running (${still.length}): ${still.map((x) => `${dispatchName(x)}${x.session ? ` (${x.session})` : ""}`).join(", ")}. Decide or route what finished, then call directorate_wait again; do not end your turn while any run.`
         : "Nothing else is running. Decide or route the new entries, then call directorate_report."
     );
+  }
+
+  if (!ready.length && !isLocked(phaseNow)) {
+    lines.push(...pendingWork(seal, ledger));
   }
 
   return lines.join("\n");

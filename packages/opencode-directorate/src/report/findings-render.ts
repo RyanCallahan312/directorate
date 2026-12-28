@@ -17,6 +17,7 @@ import {
   SeveritySchema,
 } from "#ledger/entry.ts";
 import type { Entry, EntryId, Ledger, Verdict } from "#ledger/entry.ts";
+import { currentRun, verificationState } from "#ledger/investigation.ts";
 import { ModeSchema } from "#review/request.ts";
 import type { Mode } from "#review/request.ts";
 import type { Seal } from "#seal/record.ts";
@@ -102,6 +103,32 @@ type Who = (actor: Actor) => string;
 const decision = (who: Who, v: Verdict | undefined) =>
   `${v ? who(v.by) : "?"}: ${v?.rationale ?? ""} ${v?.evidence.map((x) => `\`${x}\``).join(", ") ?? ""}`.trimEnd();
 
+const decisionLine = (
+  seal: Seal,
+  e: Entry,
+  v: Verdict | undefined,
+  indent: string
+) => {
+  if (!v || (e.activeSeverity === e.severity && !e.carried)) {
+    return [];
+  }
+
+  const change =
+    e.activeSeverity === e.severity
+      ? ""
+      : `${e.severity} → ${e.activeSeverity} · `;
+
+  const recorded = v.seal
+    ? "retained from earlier evidence"
+    : "verification pass unknown";
+
+  const pass = v.seal === seal.id ? "verified this pass" : recorded;
+
+  return [
+    `${indent}- Decision (${e.id} · ${change}${pass}): ${v.rationale || "rationale not recorded"}`,
+  ];
+};
+
 const renderFinding = (
   seal: Seal,
   who: Who,
@@ -135,8 +162,10 @@ const renderFinding = (
   const ev = [...new Set([...verdictEvidence, ...e.evidence])].slice(0, 6);
 
   out.push(
-    `${indent}- Evidence: ${ev.map((x) => `\`${x}\``).join(", ")} · raised by ${who(e.raisedBy)}, ${e.isOpen ? "routed past Compliance by its risk card" : `confirmed by ${v ? who(v.by) : "?"}`}${dupes.length ? ` · also raised by ${[...new Set(dupes.map((d) => who(d.raisedBy)))].join(", ")}` : ""}${higher.length ? ` · merged claims of higher severity (unverified): ${higher.map((d) => `${d.id} ${currentSeverity(d)}`).join(", ")}` : ""}`
+    `${indent}- Evidence: ${ev.map((x) => `\`${x}\``).join(", ")} · raised by ${who(e.raisedBy)}, ${e.isOpen ? "routed past Compliance by its risk card" : `confirmed by ${v ? who(v.by) : "?"}`}${dupes.length ? ` · also raised by ${[...new Set(dupes.map((d) => who(d.raisedBy)))].join(", ")}` : ""}${higher.length ? ` · merged claims of higher severity (unverified): ${higher.map((d) => `${d.id} ${currentSeverity(d)}`).join(", ")}` : ""}`,
+    ...decisionLine(seal, e, v, indent)
   );
+
   const brief = e.brief?.trim();
 
   if (brief !== undefined && brief !== "") {
@@ -252,19 +281,25 @@ export const renderAdvisory = (
 
 export const renderRefuted = (who: Who, refuted: readonly Entry[]) => {
   const out: string[] = [];
-  const notable = refuted.filter((e) => !isMinor(currentSeverity(e)));
+
+  const notable = refuted.filter(
+    (e) => e.carried !== undefined || !isMinor(currentSeverity(e))
+  );
 
   if (notable.length) {
     out.push(
       "",
-      "### Refuted blocking/important candidates (cleared by Compliance)",
+      notable.some((e) => e.carried !== undefined)
+        ? "### Refuted prior claims and significant candidates"
+        : "### Refuted blocking/important candidates (cleared by Compliance)",
       ""
     );
 
     for (const e of notable) {
       const v = e.verdicts.findLast((x) => isRefuting(x.verdict));
+      const prior = e.carried ? ` · ${e.carried.id} → ${e.id}` : "";
       out.push(
-        `- ${e.title} — \`${e.anchor.path}:${e.anchor.line}\` (${currentSeverity(e)}, raised by ${who(e.raisedBy)}; refuted by ${decision(who, v)})`
+        `- ${e.title} — \`${e.anchor.path}:${e.anchor.line}\` (${currentSeverity(e)}, raised by ${who(e.raisedBy)}; refuted by ${decision(who, v)})${prior}`
       );
     }
   }
@@ -286,7 +321,7 @@ export const renderCandidates = (
     for (const e of resolved) {
       const v = e.verdicts.findLast((x) => isResolving(x.verdict));
       out.push(
-        `- ${e.title} — was \`${e.anchor.path}:${e.anchor.line}\` (${currentSeverity(e)}, ${e.carried?.id}${e.carried && !e.carried.wasVerified ? ", previously unverified" : ""}); resolved by ${decision(who, v)}`
+        `- ${e.title} — was \`${e.anchor.path}:${e.anchor.line}\` (${currentSeverity(e)}, ${e.carried?.id} → ${e.id}${e.carried && !e.carried.wasVerified ? ", previously unverified" : ""}); resolved by ${decision(who, v)}`
       );
     }
   }
@@ -304,16 +339,18 @@ export const renderCandidates = (
           ? `; ${e.staleReason}`
           : "";
 
+      const run = currentRun(seal, e);
+
       const prior = e.carried
-        ? `; ${e.carried.wasVerified ? "verified" : "unverified"} as ${e.carried.id} in \`${seal.recheckOf}\`, not re-checked`
-        : stale;
+        ? `; ${e.carried.wasVerified ? "verified" : "unverified"} as ${e.carried.id} in \`${seal.recheckOf}\`${run ? "" : ", not re-checked by a recorded batch"}`
+        : "";
 
       const duplicate = e.isDuplicate
         ? "; duplicate of an unconfirmed entry"
         : "";
 
       out.push(
-        `- ${e.title} — \`${e.anchor.path}:${e.anchor.line}\` (${currentSeverity(e)}, ${who(e.raisedBy)}${prior}${duplicate})`
+        `- ${e.title} — \`${e.anchor.path}:${e.anchor.line}\` (${currentSeverity(e)}, ${who(e.raisedBy)}${prior}${stale}${duplicate}) · ${e.id}: ${verificationState(seal, e)}`
       );
     }
   }

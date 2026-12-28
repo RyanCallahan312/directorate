@@ -23,7 +23,7 @@ import { currentFingerprint } from "../../src/seal/freshness.ts";
 import { Seal } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { history } from "../../src/seal/views.ts";
-import { recheckSeal } from "../capture-fixtures.ts";
+import { createSeal, recheckSeal } from "../capture-fixtures.ts";
 import { coldReviewLayer } from "../cold-prep.ts";
 import { bareSeal, emptyLedger } from "../fixtures.ts";
 import { recordFixture } from "../record-fixture.ts";
@@ -288,6 +288,47 @@ test("re-check: keeps the base and unchanged reads, carries verified findings an
   assert.equal(entriesResult.entries.length, 3);
   const reportedAtResult = await run(loadSeal(sealed.id));
   assert.ok(reportedAtResult.reportedAt, "the earlier seal stays reported");
+});
+
+test("a filtered re-check revisits a changed guard without expanding the reviewed paths", async () => {
+  const dir = repo({
+    "src/math.ts": MATH,
+    "client.ts": "export const divisor = 0\n",
+  });
+
+  const sealed = await run(
+    createSeal({
+      repo: dir,
+      mode: "standard",
+      target: { kind: "paths", head: "HEAD", paths: ["src"] },
+    })
+  );
+
+  const prior = Seal.make(Struct.assign(sealed, { reportedAt: T0 }));
+
+  const ledger = Ledger.make({
+    entries: ["client.ts:1", "src/math.ts:2"].map((ref, i) =>
+      entry(`F${i + 1}`, {
+        status: "confirmed",
+        verdicts: [confirmedBy(refuter, [ref])],
+      })
+    ),
+    notes: [],
+  });
+
+  write(dir, "client.ts", "export const divisor = 1\n");
+  g(dir, "add", "client.ts");
+  g(dir, "commit", "-qm", "guard callers");
+  const next = await run(recheckSeal({ ledger, owner: lead, prior }));
+
+  assert.deepEqual(next.reopened, ["F1"]);
+  assert.deepEqual(next.kept, ["F2"]);
+  assert.match(
+    present(next.ledger.entries[0]).staleReason ?? "",
+    /client\.ts/u
+  );
+  assert.ok(next.seal.regions.every((r) => r.file === "src/math.ts"));
+  assert.ok(!next.files.includes("client.ts"));
 });
 
 test("re-check: reopens a confirmed finding whose verdict cites an installed dependency", async () => {

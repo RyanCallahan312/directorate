@@ -534,3 +534,44 @@ const decision = ({ reasons, status }: ReturnType<typeof assess>) => ({
   reasons,
   status,
 });
+
+test("a maintainability note cannot absorb a concrete defect at the same anchor", () => {
+  const advice = card("maintainability", "proven-caller", "tenant filter");
+  const defect = card("broken-today", "proven-caller", "tenant filter");
+
+  for (const [first, second] of [
+    [advice, defect],
+    [defect, advice],
+  ] as const) {
+    const root = candidate("F1", first);
+    const other = candidate("F2", second);
+
+    const ledger = admitCandidate(
+      empty,
+      root,
+      riskGate("standard", empty, root)
+    );
+
+    const result = admitCandidate(
+      ledger,
+      other,
+      riskGate("standard", ledger, other)
+    );
+
+    assert.equal(result.gateAdvised.length, 0);
+    const [rootEntry, otherEntry] = result.entries;
+
+    assert.ok(rootEntry && otherEntry);
+    assert.equal(
+      result.duplicateRoot(rootEntry),
+      result.duplicateRoot(otherEntry)
+    );
+    assert.deepEqual(
+      result
+        .unresolvedEntries()
+        .filter((e) => e.isOpen)
+        .map((e) => e.risk?.impact),
+      ["broken-today"]
+    );
+  }
+});

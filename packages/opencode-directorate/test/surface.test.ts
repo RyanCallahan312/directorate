@@ -163,6 +163,7 @@ test("the registered seal input accepts scoped diffs and rejects null or escapin
   assert.deepEqual(decode({}), {});
 
   const scope = {
+    plan: true,
     scope: "unstaged",
     paths: ["src"],
     exclude: ["src/lib"],
@@ -185,6 +186,7 @@ test("the registered seal input accepts scoped diffs and rejects null or escapin
     Schema.toJsonSchemaDocument(input).schema["properties"]
   );
 
+  assert.equal(jsonObject(properties["plan"])["type"], "boolean");
   assert.equal(jsonObject(properties["includeUntracked"])["type"], "boolean");
   assert.equal(jsonObject(properties["exclude"])["type"], "array");
 });
@@ -212,6 +214,45 @@ test("directorate_export_list accepts an omitted before cursor and rejects null"
   assert.ok(
     !(Array.isArray(required) && required.includes("before")),
     "the wire cursor can be omitted"
+  );
+});
+
+test("the registered partition and return schemas reject invalid selectors and empty searches", async () => {
+  const diff = await captureToolInput("directorate_diff");
+  const handoff = await captureToolInput("directorate_ledger_return");
+  assert.ok(diff && handoff);
+  const page = Schema.decodeUnknownSync(diff);
+  const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject);
+
+  const fields = jsonObject(
+    Schema.toJsonSchemaDocument(diff).schema["properties"]
+  );
+
+  assert.equal(jsonObject(fields["partition"])["minimum"], 1);
+  assert.deepEqual(page({ seal: "s" }), { seal: "s" });
+
+  for (const partition of [null, 0, -1, 1.25]) {
+    assert.throws(() => page({ seal: "s", partition }));
+  }
+
+  const decode = Schema.decodeUnknownSync(handoff);
+  const batch = { call: "round", seal: "s", unreached: ["F1"] };
+  assert.deepEqual(decode(batch), batch);
+  assert.throws(() => decode({ ...batch, needs: null }));
+  assert.throws(() =>
+    decode({
+      ...batch,
+      needs: [
+        {
+          id: "F2",
+          checked: "  ",
+          evidence: [],
+          missing: "x",
+          source: "external",
+          next: "y",
+        },
+      ],
+    })
   );
 });
 

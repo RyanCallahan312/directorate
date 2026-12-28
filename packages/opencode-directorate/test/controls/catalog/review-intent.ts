@@ -21,8 +21,8 @@ export const reviewIntent = [
     edits: [
       {
         file: "src/dispatch/launch.ts",
-        find: "              seal.brief && { prompt: withBrief(launch.prompt, seal.brief) },",
-        replace: "              undefined,",
+        find: "withBrief(launch.prompt, seal.brief)",
+        replace: "launch.prompt",
       },
     ],
     guards: [broadcastGuard("brief-reaches-worker")],
@@ -96,7 +96,7 @@ export const reviewIntent = [
     edits: [
       {
         file: "src/review/lifecycle/capture.ts",
-        find: "const seal = yield* intentStage(captured, input.intent);",
+        find: "const seal = yield* intentStage(captured, input.intent, input.target);",
         replace: "const seal = captured;",
       },
     ],

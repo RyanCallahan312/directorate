@@ -215,6 +215,7 @@ export class Changes extends Schema.Class<
 >("directorate/Changes")({
   baseMoved: Schema.Boolean,
   files: list(Schema.String),
+  movedEvidence: opt(list(Schema.String)),
   unfetched: opt(Schema.String),
 }) {
   get listed() {

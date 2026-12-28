@@ -3,6 +3,7 @@ import type { FileSystem, Path } from "effect";
 import { registerLedgerAdd } from "#ledger/add.ts";
 import { registerLedgerList } from "#ledger/list.ts";
 import { registerLedgerNote } from "#ledger/note.ts";
+import { registerLedgerReturn } from "#ledger/return.ts";
 import { registerLedgerVerdict } from "#ledger/verdict.ts";
 import type { DefineTool, GitCommands, Host } from "#platform/platform.ts";
 import type {
@@ -27,6 +28,7 @@ export type DefineLedgerTool = DefineTool<
 export const ledgerTools = (tool: DefineLedgerTool) => {
   registerLedgerAdd(tool);
   registerLedgerVerdict(tool);
+  registerLedgerReturn(tool);
   registerLedgerList(tool);
   registerLedgerNote(tool);
 };

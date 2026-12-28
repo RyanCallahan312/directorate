@@ -2,8 +2,8 @@ import { Schema } from "effect";
 
 import { Count } from "#platform/stored.ts";
 import type { Seal } from "#seal/record.ts";
-import { DispositionSchema, isReviewed } from "#seal/region.ts";
-import type { Disposition, Reader, Region } from "#seal/region.ts";
+import { DispositionSchema, isReviewed, Region } from "#seal/region.ts";
+import type { Disposition, Reader } from "#seal/region.ts";
 import type { SealId } from "#seal/seal-id.ts";
 
 const CHUNK_MAX_LINES = 600;
@@ -58,6 +58,7 @@ export const coverageSummary = (seal: Seal) => {
 const RegionRequestSchema = Schema.Struct({
   file: Schema.optional(Schema.String),
   ids: Schema.optional(Schema.Array(Schema.String)),
+  partition: Schema.optional(Schema.Array(Region)),
 });
 
 const requestedRegionPool = (
@@ -98,7 +99,13 @@ export const nextRegions = (
   request: typeof RegionRequestSchema.Type
 ) => {
   const explicit = Boolean((request.ids?.length ?? 0) > 0 || request.file);
-  const pool = requestedRegionPool(seal.regions, reader, request);
+
+  const pool = requestedRegionPool(
+    request.partition ?? seal.regions,
+    reader,
+    request
+  );
+
   const picked = firstRegionChunk(pool);
 
   return {

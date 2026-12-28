@@ -22,6 +22,10 @@ import { runPromise } from "../logs.ts";
 const SEAL = "directorate-20261126120000-abc123";
 
 test("recheckFlag reads a leading --recheck, with or without a seal", () => {
+  for (const name of [`--plan --recheck ${SEAL}`, `--recheck ${SEAL} --plan`]) {
+    assert.deepEqual(recheckFlag(name), { plan: true, rest: "", seal: SEAL });
+  }
+
   assert.deepEqual(recheckFlag("--recheck"), { rest: "", seal: undefined });
   assert.deepEqual(recheckFlag(`--recheck ${SEAL}`), { rest: "", seal: SEAL });
   assert.deepEqual(recheckFlag(`--recheck=${SEAL}`), { rest: "", seal: SEAL });
@@ -65,7 +69,7 @@ test("Review asks for profile and panel on a bare request and honors a leading s
   );
 
   assert.match(scoped, /<user_request>\naudit auth\n<\/user_request>/u);
-  assert.match(scoped, /pass scope: "local"/u);
+  assert.match(scoped, /"scope":"local"/u);
   assert.doesNotMatch(scoped, /use the question tool/u);
 
   const exit = await runPromise(Effect.exit(reviewRequest("--scope unknown")));
@@ -90,14 +94,14 @@ test("Review asks for profile and panel on a bare request and honors a leading s
 test("review selection flags compose, stay ahead of prose, and fail closed on malformed or conflicting constraints", async () => {
   const prompt = await runPromise(
     reviewRequest(
-      '--path "client app" --since-last-review --path=lib --exclude generated --exclude "client app/dist" check migration'
+      '--plan --path "client app" --since-last-review --path=lib --exclude generated --exclude "client app/dist" check migration'
     )
   );
 
-  assert.match(
-    prompt,
-    /target: \{ kind: "since" \} and paths: \["client app","lib"\], exclude: \["generated","client app\/dist"\]/u
-  );
+  assert.match(prompt, /"target":\{"kind":"since"\}/u);
+  assert.match(prompt, /"paths":\["client app","lib"\]/u);
+  assert.match(prompt, /"exclude":\["generated","client app\/dist"\]/u);
+  assert.match(prompt, /"plan":true/u);
   assert.match(prompt, /<user_request>\ncheck migration\n/u);
   assert.doesNotMatch(prompt, /use the question tool/u);
 
@@ -107,10 +111,13 @@ test("review selection flags compose, stay ahead of prose, and fail closed on ma
     )
   );
 
-  assert.match(selected, /pass profile: "hotfix"/u);
-  assert.match(selected, /pass scope: "api"/u);
+  assert.match(selected, /"profile":"hotfix"/u);
+  assert.match(selected, /"scope":"api"/u);
 
   const invalid = [
+    "--plan=true",
+    "--plan --plan",
+    "--plan --scope local --recheck",
     "--profile",
     "--profile one --profile two",
     "--profile missing",

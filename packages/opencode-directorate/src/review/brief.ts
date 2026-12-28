@@ -2,6 +2,7 @@ import { Struct, Schema } from "effect";
 import type { DateTime } from "effect";
 
 import { Time } from "#platform/stored.ts";
+import { Target } from "#seal/target.ts";
 
 export const ProvenanceSchema = Schema.Literals(["user-stated", "inferred"]);
 
@@ -64,6 +65,7 @@ export const IntentConflictKindSchema = Schema.Literals([
   "untouched-scope",
   "unmentioned-subsystem",
   "missing-bar",
+  "scope-confirmation",
 ]);
 
 /** A concrete contradiction between the stated intent and the sealed change. */
@@ -75,12 +77,35 @@ export class IntentConflict extends Schema.Class<
   kind: IntentConflictKindSchema,
 }) {}
 
+/** Only selectors lost during resolution need storing alongside the sealed target. */
+export class ReviewProposal extends Schema.Class<
+  ReviewProposal,
+  { readonly brand: unique symbol }
+>("directorate/ReviewProposal")({
+  proposedAt: Time,
+  inheritedBase: Schema.Boolean,
+  requestedRef: Schema.optional(Schema.String),
+}) {
+  selection(target: Target) {
+    if (this.requestedRef === undefined) {
+      return target;
+    }
+
+    const ref = target.isCommit
+      ? { commit: this.requestedRef }
+      : { base: this.requestedRef };
+
+    return Target.make(Struct.assign(target, ref));
+  }
+}
+
 /** The Adaptive Confidence Gate's pause: the conflicts it found and when the requester confirmed the brief. */
 export class IntentGate extends Schema.Class<
   IntentGate,
   { readonly brand: unique symbol }
 >("directorate/IntentGate")({
   confirmedAt: Schema.optional(Time),
+  proposal: Schema.optionalKey(ReviewProposal),
   conflicts: Schema.NonEmptyArray(IntentConflict),
 }) {
   get awaiting() {
@@ -279,7 +304,7 @@ const conflictLine = (c: IntentConflict) => `- ${c.kind}: ${c.detail}`;
 /** What the seal result tells the Liaison when the gate paused the review. */
 export const gateNotice = (gate: IntentGate) =>
   [
-    "Intent check (Stage 0) paused this review before any dispatch. The stated intent conflicts with the sealed change:",
+    "Intent check (Stage 0) paused this review before any dispatch. Confirm this scope before work begins:",
     ...gate.conflicts.map(conflictLine),
     "Auditor, Seat, and Compliance dispatches are refused until the requester confirms. Ask them once, quoting these conflicts: with the question tool, or, as a subagent, by ending your turn with the conflicts so whoever dispatched you can ask and send the answer as a follow-up. Then call directorate_intent with the seal and their answer (only the fields they corrected) to confirm the brief, or, if they want a different target, seal it again with abandon: true.",
   ].join("\n");

@@ -144,6 +144,7 @@ const contracts = [
   {
     current: [
       fixture("ledger.json"),
+      fixture("ledger.investigation.json"),
       { name: "ledger.json with risk cards", text: ledgerWithRisk },
     ],
     name: "ledger.json",

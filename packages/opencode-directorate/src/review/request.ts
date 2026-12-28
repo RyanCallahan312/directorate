@@ -2,6 +2,7 @@ import { Effect, Option, Result, Schema } from "effect";
 
 import { Liaison } from "#agents/agent.ts";
 import { RepoPath, RepoScope } from "#seal/repo-path.ts";
+import { SealIdSchema } from "#seal/seal-id.ts";
 import { TargetKindSchema, Target, isWorktreeImage } from "#seal/target.ts";
 
 /** Review modes by decision risk: a fast inner loop, the standard pre-merge review, and a full audit. */
@@ -113,10 +114,11 @@ const decodePath = Schema.decodeUnknownOption(RepoScope);
 const decodeExclude = Schema.decodeUnknownOption(RepoPath);
 
 export const hasSelectionFlag = (text: string) =>
-  /^\s*--(?:profile|scope|path|exclude|include-untracked|since-last-review|recheck)(?=\s|=|$)/u.test(
+  /^\s*--(?:profile|scope|path|exclude|include-untracked|since-last-review|plan|recheck)(?=\s|=|$)/u.test(
     text
   );
 
+const PLAN = /^\s*--plan(?=\s|$)/u;
 const INCLUDE_NEW = /^\s*--include-untracked(?=\s|$)/u;
 const SINCE_LAST = /^\s*--since-last-review(?=\s|$)/u;
 const isPathFlag = Schema.is(Schema.Literal("path"));
@@ -125,11 +127,18 @@ const RECHECK_FLAG =
   /^\s*--recheck(?=\s|=|$)(?:(?:=|\s+)(?<seal>directorate-\S+))?/u;
 
 export const recheckFlag = (text: string) => {
-  const flag = RECHECK_FLAG.exec(text);
+  const start = PLAN.exec(text);
+  const body = start ? text.slice(start[0].length) : text;
+  const flag = RECHECK_FLAG.exec(body);
+
+  const rest = body.slice(flag?.[0].length ?? 0).trim();
+  const after = start ? null : PLAN.exec(rest);
+  const plan = start || after ? { plan: true } : {};
 
   return flag
     ? {
-        rest: text.slice(flag[0].length).trim(),
+        ...plan,
+        rest: after ? rest.slice(after[0].length).trim() : rest,
         seal: flag.groups?.["seal"],
       }
     : undefined;
@@ -140,15 +149,30 @@ export class InvalidRequest extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("InvalidRequest", { message: Schema.String }) {}
 
-const encodeFilterPaths = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Array(Schema.String))
+const CommandOptionsSchema = Schema.Struct({
+  scope: Schema.optional(ScopeSelectorSchema),
+  profile: Schema.optional(ProfileNameSchema),
+  paths: Schema.optional(Schema.Array(RepoScope)),
+  exclude: Schema.optional(Schema.Array(RepoPath)),
+  includeUntracked: Schema.optional(Schema.Boolean),
+  target: Schema.optional(Schema.Struct({ kind: Schema.Literal("since") })),
+  recheck: Schema.optional(SealIdSchema),
+  plan: Schema.optional(Schema.Boolean),
+});
+
+const encodeOptions = Schema.encodeSync(
+  Schema.fromJsonString(CommandOptionsSchema)
 );
+
+export const commandOptions = (options: typeof CommandOptionsSchema.Type) =>
+  `Forward these exact directorate_seal arguments to the Liaison. Preserve every field when adding the user's other options.\ndirectorate_seal: ${encodeOptions(options)}`;
 
 class ReviewRequest extends Schema.Class<
   ReviewRequest,
   { readonly brand: unique symbol }
 >("directorate/ReviewRequest")({
   body: Schema.String,
+  plan: Schema.Boolean,
   profile: Schema.optional(ProfileNameSchema),
   scope: Schema.optional(ScopeSelectorSchema),
   paths: Schema.Array(Schema.String),
@@ -156,16 +180,16 @@ class ReviewRequest extends Schema.Class<
   untracked: Schema.Boolean,
   since: Schema.Boolean,
 }) {
-  get filters() {
-    return [
-      this.paths.length ? `paths: ${encodeFilterPaths(this.paths)}` : undefined,
-      this.exclude.length
-        ? `exclude: ${encodeFilterPaths(this.exclude)}`
-        : undefined,
-      this.untracked ? "includeUntracked: true" : undefined,
-    ]
-      .filter(Boolean)
-      .join(", ");
+  get options() {
+    return {
+      scope: this.scope,
+      profile: this.profile,
+      paths: this.paths.length ? this.paths : undefined,
+      exclude: this.exclude.length ? this.exclude : undefined,
+      includeUntracked: this.untracked ? true : undefined,
+      target: this.since ? { kind: "since" as const } : undefined,
+      plan: this.plan ? true : undefined,
+    };
   }
 }
 
@@ -173,6 +197,7 @@ const pathArg = ({ groups }: RegExpExecArray) =>
   groups?.["double"] ?? groups?.["single"] ?? groups?.["bare"];
 
 const leadingFlags = (body: string) => {
+  const plan = PLAN.exec(body);
   const choice = PROFILE_FLAG.exec(body);
   const preset = SCOPE_FLAG.exec(body);
   const previous = SINCE_LAST.exec(body);
@@ -185,7 +210,8 @@ const leadingFlags = (body: string) => {
     include,
     selection,
     choice,
-    flag: choice ?? preset ?? previous ?? include ?? selection,
+    plan,
+    flag: plan ?? choice ?? preset ?? previous ?? include ?? selection,
   };
 };
 
@@ -208,10 +234,14 @@ const conflictingScope = (
 ) =>
   (flags.preset ?? flags.previous) !== null && (scope !== undefined || since);
 
+const incompatibleSelection = (untracked: boolean, scope?: string) =>
+  untracked && isReviewScope(scope) && !supportsUntracked(scope);
+
 const parseRequest = (text: string) => {
   const paths: string[] = [];
   const exclude: string[] = [];
   let body = text;
+  let plan = false;
   let since = false;
   let untracked = false;
   let profile: string | undefined;
@@ -224,7 +254,7 @@ const parseRequest = (text: string) => {
     if (!flag) {
       if (hasSelectionFlag(body)) {
         return Result.fail(
-          "Use --path <file or directory>, --exclude <path>, --include-untracked or --since-last-review."
+          "Use --plan, --path <file or directory>, --exclude <path>, --include-untracked or --since-last-review. Use --recheck separately with an optional --plan."
         );
       }
 
@@ -253,6 +283,14 @@ const parseRequest = (text: string) => {
       scope = value;
     }
 
+    if (flags.plan) {
+      if (plan) {
+        return Result.fail("Pass --plan only once.");
+      }
+
+      plan = true;
+    }
+
     if (previous) {
       since = true;
     }
@@ -279,7 +317,7 @@ const parseRequest = (text: string) => {
     body = body.slice(flag[0].length).trim();
   }
 
-  if (untracked && isReviewScope(scope) && !supportsUntracked(scope)) {
+  if (incompatibleSelection(untracked, scope)) {
     return Result.fail(
       "--include-untracked requires a working-tree destination."
     );
@@ -288,6 +326,7 @@ const parseRequest = (text: string) => {
   return Result.succeed(
     ReviewRequest.make({
       body,
+      plan,
       profile,
       scope,
       paths,
@@ -304,42 +343,35 @@ const carryRequest = (hasBody: boolean) =>
   `Start a Directorate code review${hasBody ? " using the <user_request> above" : ""}. Interpret it as natural language and carry through the requested target, scope, profile, model preferences, time limit, and any focus or constraints. Let the Liaison choose a profile from its descriptions unless the user selected one. Use configured defaults for other unspecified details. Ask only if a missing or conflicting detail prevents you from honoring the request. Do not silently drop a constraint or widen the target.`;
 
 const targetInstructions = (request: ReviewRequest) => {
-  const { scope, filters } = request;
-
   if (request.since) {
-    return `Tell the Liaison to pass target: { kind: "since" }${filters ? ` and ${filters}` : ""} to directorate_seal, without a scope or recheck.`;
+    return "Use the previous seal as the baseline for a fresh review. Omit scope and recheck.";
   }
 
-  if (scope !== undefined && scope !== "") {
-    return `The --scope flag selects ${scope}. Tell the Liaison to pass scope: "${scope}"${filters ? ` and ${filters}` : ""} to directorate_seal, without a target. If the request also names a conflicting target, ask which to use.`;
+  if (request.scope !== undefined) {
+    return "Use the selected scope without a target. If the request also names a conflicting target, ask which to use.";
   }
 
-  const instructions =
-    "If no target or scope was requested, do not ask what to review: omit both target and scope so directorate_seal uses the configured default.";
-
-  return filters
-    ? `${instructions} Pass these additional restrictions to directorate_seal: ${filters}.`
-    : instructions;
+  return "If no target or scope was requested, do not ask what to review: omit both target and scope so directorate_seal uses the configured default.";
 };
 
+export const planInstructions =
+  "Show the proposed scope and partitions to the requester, wait for confirmation and send their answer to the same Liaison session.";
+
 const requestText = (request: ReviewRequest, names: readonly string[]) => {
-  const { body, scope } = request;
+  const { body, options } = request;
   const hasBody = body.trim().length > 0;
+  const selected = Object.values(options).some((value) => value !== undefined);
 
   return [
     hasBody ? `<user_request>\n${body}\n</user_request>` : "",
-    (scope !== undefined && scope !== "") ||
-    hasBody ||
-    request.profile !== undefined ||
-    request.since ||
-    request.filters
+    hasBody || selected
       ? carryRequest(hasBody)
       : `Start a Directorate code review. Before dispatching, use the question tool to offer the profile (automatic selection, configured default, ${names.join(", ")}) and panel preference (configured default, single model, or Directorate Seats). If the user cancels, do not start a review.`,
-    request.profile !== undefined &&
-      `Tell the Liaison to pass profile: "${request.profile}" to directorate_seal.`,
+    selected && commandOptions(options),
     `Dispatch ${Liaison.id} with the user's request and any clarified options. Forward any explicit choice, including a request for the configured default. Otherwise leave the profile to the Liaison. Wait for the Liaison and relay its final Directive verbatim. Do not run the review yourself.`,
     "Reviewing everything in named files or directories uses a whole-file target (kind: paths, with repository-relative paths), including unchanged files. A request for changes only is a diff review, not a whole-file review.",
     targetInstructions(request),
+    request.plan && planInstructions,
   ]
     .filter(Boolean)
     .join("\n\n");

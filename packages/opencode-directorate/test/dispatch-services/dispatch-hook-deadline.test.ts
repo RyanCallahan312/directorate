@@ -12,6 +12,7 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Result,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -131,6 +132,14 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
         .hook("execute.before", launch)
         .pipe(Effect.forkChild);
 
+      const verification = yield* host
+        .hook("execute.before", {
+          ...launch,
+          id: "verification",
+          input: { agent: "directorate_compliance", prompt: "entries: [F1]" },
+        })
+        .pipe(Effect.result, Effect.forkChild);
+
       yield* flush;
       assert.equal(hooked.pollUnsafe(), undefined, "still waiting at 0 s");
 
@@ -150,6 +159,12 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
         "the hook returned at its 10-second deadline of the test clock"
       );
       yield* Fiber.join(hooked);
+      const verificationResult = yield* Fiber.join(verification);
+      assert.ok(Result.isFailure(verificationResult));
+      assert.match(
+        String(verificationResult.failure),
+        /Could not confirm verification call verification/u
+      );
 
       // Titled as the registration still queued will record it, so the child links to it; no seat model was assigned.
       assert.equal(launch.input.description, "probe · c1");
@@ -197,6 +212,11 @@ test("a launch hook returns within 10 seconds while the review is busy, and the 
       const seal = yield* plugin.load(SEAL);
       const run = seal.children.find((r) => r.call === "c1");
 
+      assert.deepEqual(
+        seal.children.map((child) => child.call),
+        ["c1"],
+        "the timed-out verification leaves no orphan launch"
+      );
       assert.equal(run?.status, "running");
       assert.equal(run?.session, CHILD);
       assert.equal(seal.description, "after the long command");
