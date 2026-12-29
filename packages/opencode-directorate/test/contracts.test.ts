@@ -17,7 +17,11 @@ import {
 } from "../src/report/relay-marker.ts";
 import { SealJson } from "../src/seal/record.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
-import { normalizeSettings, SettingsJson } from "../src/settings/file.ts";
+import {
+  normalizeSettings,
+  SETTINGS_VERSION,
+  SettingsJson,
+} from "../src/settings/file.ts";
 import { migrateSettingsText } from "../src/settings/migrate.ts";
 
 // ---------- end stored codecs ----------
@@ -159,6 +163,7 @@ const contracts = [
       {
         name: "profile config",
         text: JSON.stringify({
+          version: SETTINGS_VERSION,
           default_profile: "release",
           profiles: {
             release: profile,
@@ -176,6 +181,8 @@ const contracts = [
       golden("directorate.json"),
       golden("directorate.sparse.json"),
       golden("directorate.empty-sections.json"),
+      // 0.6 wrote profiles without a version.
+      golden("directorate.profiles.json"),
     ],
     roundTrip: settingsRoundTrip,
     stored: SettingsJson.to.ast,

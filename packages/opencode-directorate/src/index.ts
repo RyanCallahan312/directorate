@@ -15,6 +15,7 @@ import {
 } from "#dispatch/dispatch.ts";
 import type { LaunchOrigins, ReviewObservation } from "#dispatch/dispatch.ts";
 import { ledgerTools } from "#ledger/ledger.ts";
+import { ignore } from "#platform/error.ts";
 import {
   bindHostAdapter,
   Host,
@@ -44,6 +45,7 @@ import {
 import type { SessionMarkers } from "#review/review.ts";
 import { ChangeMaps, readTools } from "#seal/seal.ts";
 import type { ReviewDoor, SessionRouting } from "#seal/seal.ts";
+import { SettingsScopeSchema } from "#settings/file.ts";
 import {
   configureRpc,
   configureTool,
@@ -92,6 +94,7 @@ const register = Effect.fn("Directorate.register")(function* register() {
   const lease = yield* ServerLease;
   const station = yield* Station;
   const store = yield* RecordDiscovery;
+  const settings = yield* SettingsStore;
   yield* registerHost(host);
   const { acquire, holder, lost } = stationLease(lease);
 
@@ -101,7 +104,25 @@ const register = Effect.fn("Directorate.register")(function* register() {
       stationDuties(
         acquire,
         lost,
-        migrateRecords().pipe(provide, Effect.andThen(gcAtBoot(store))),
+        migrateRecords().pipe(
+          provide,
+          Effect.andThen(
+            Effect.forEach(
+              SettingsScopeSchema.literals,
+              (scope) =>
+                settings
+                  .upgrade(scope, host.location.directory)
+                  .pipe(
+                    ignore(
+                      `the ${scope} settings were not upgraded to profiles`,
+                      "Warn"
+                    )
+                  ),
+              { concurrency: 1, discard: true }
+            )
+          ),
+          Effect.andThen(gcAtBoot(store))
+        ),
         subscribeStationEvents(host),
         onSessionEvent((event) => applySessionEvent(event).pipe(provide)),
         holder

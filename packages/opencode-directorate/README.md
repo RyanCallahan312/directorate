@@ -103,6 +103,7 @@ Each entry in `profiles` must be complete. The policy controls review depth inde
 
 ```json
 {
+  "version": 1,
   "default_profile": "release",
   "profiles": {
     "release": {
@@ -133,7 +134,9 @@ Names start with a lowercase letter and contain up to 64 lowercase letters, digi
 
 Global settings live in your OpenCode config directory (usually `~/.config/opencode/directorate.jsonc`). Set `DIRECTORATE_SETTINGS` to choose another global file. A project file at `<repo>/.opencode/directorate.jsonc` replaces entire profiles by name and can select its own default. Other profiles remain available. JSONC supports comments and trailing commas. An existing `directorate.json` is updated in place. Keep one filename per location.
 
-Earlier flat settings still load. Saving a change converts them to complete profiles. Keep flat settings and profiles in separate files during migration. See the [full example](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/directorate.example.json).
+Flat settings from earlier versions become complete profiles after an update: the global file when OpenCode starts, and a project file when you open that project. Each file is rewritten in place with its comments, and your effective settings stay the same. A converted project file holds the profiles its settings affect and inherits the rest from your global file. If the project file is tracked by Git, commit the change once everyone on the project uses a version that reads it.
+
+`version` is the settings schema version, currently `1`. Conversions and saves write it. Files without it still load. The Directorate asks you to update if a file uses a newer version. Keep flat settings and profiles in separate files during migration. See the [full example](https://github.com/RyanCallahan312/directorate/blob/main/packages/opencode-directorate/directorate.example.json).
 
 ### `/directorate-export` — Export a review
 

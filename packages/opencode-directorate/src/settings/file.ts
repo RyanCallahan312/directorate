@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, SchemaTransformation } from "effect";
 
 import { DEFAULT_SEATS, SeatSpecSchema, seatRef } from "#dispatch/seat.ts";
 import { LensSchema } from "#ledger/entry.ts";
@@ -290,7 +290,40 @@ const settingsEquivalent = Schema.toEquivalence(SettingsSchema);
 export const sameSettings = (a: Settings, b: Settings) =>
   settingsEquivalent(normalizeSettings(a), normalizeSettings(b));
 
-export const SettingsJson = Schema.fromJsonString(SettingsSchema, { space: 2 });
+/** The format of a settings file that holds profiles. Files without a version predate it. */
+export const SETTINGS_VERSION = 1;
+
+export const SettingsVersionSchema = Schema.Int.check(
+  Schema.isGreaterThan(0)
+).annotate({ description: "The settings file's schema version." });
+
+export const isNewerSettingsVersion = (
+  version: typeof SettingsVersionSchema.Type
+) => version > SETTINGS_VERSION;
+
+const SettingsFileSchema = Schema.Struct({
+  version: Schema.optionalKey(SettingsVersionSchema),
+  ...SettingsSchema.fields,
+}).pipe(
+  Schema.decodeTo(
+    Schema.toType(SettingsSchema),
+    SchemaTransformation.transform({
+      decode: ({ version: _, ...settings }) => settings,
+      encode: (settings) =>
+        hasProfiles(settings)
+          ? { version: SETTINGS_VERSION, ...settings }
+          : settings,
+    })
+  )
+);
+
+/**
+ * A settings file's text. Only files holding profiles carry the version: a pre-V2 file migrated on
+ * load stays flat and unversioned.
+ */
+export const SettingsJson = Schema.fromJsonString(SettingsFileSchema, {
+  space: 2,
+});
 
 export const merge = (global: Settings, project: Settings): Settings => {
   if (hasProfiles(global) || hasProfiles(project)) {
@@ -415,6 +448,26 @@ export const profileSettings = (s: Settings, base: Settings = {}): Settings => {
   );
 
   return { default_profile: name, profiles };
+};
+
+/**
+ * A flat project file as profiles that keep every effective setting. It holds each profile its settings
+ * reach, including custom global ones; the rest stay inherited from the global file.
+ */
+export const expandProject = (project: Settings, global: Settings) => {
+  const { budget_minutes, mode, ...everyProfile } = normalizeSettings(project);
+  const reachesAll = Object.keys(everyProfile).length > 0;
+
+  const profiles = Object.fromEntries(
+    Object.entries(profilesOf(merge(global, project))).filter(
+      ([, { policy }]) => reachesAll || budget_minutes?.[policy] !== undefined
+    )
+  );
+
+  const defaultFields = mode === undefined ? {} : { default_profile: mode };
+  const reached = Object.keys(profiles).length ? { profiles } : {};
+
+  return SettingsSchema.make({ ...defaultFields, ...reached });
 };
 
 export const selectProfile = (s: Settings, name = defaultProfile(s)) => {
