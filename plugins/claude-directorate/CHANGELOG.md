@@ -1,5 +1,12 @@
 # @rc312/claude-directorate
 
+## 0.1.1
+
+### Patch Changes
+
+- de67269: Configure named review profiles with independent scopes, budgets, panel seats and lenses. Generated settings include iterate, standard and deep-audit. Agents use configurable descriptions to choose a profile when the request has a clear match. Select a profile explicitly with `--profile`. Each review seals its complete profile for later use, including re-checks.
+- de67269: Guide agents to use The Directorate for code reviews, merge readiness checks and re-checks after fixes, even when the user does not name the plugin. Agents can also consider an independent review of risky changes before handoff.
+
 ## 0.1.0
 
 ### Minor Changes
