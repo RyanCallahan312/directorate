@@ -1,5 +1,16 @@
 # @rc312/opencode-directorate
 
+## 0.7.0
+
+### Minor Changes
+
+- 6c43ef0: Record a schema `version` in settings files. Files without one still load, and a file from a newer version is refused instead of overwritten. Directorate 0.6.1 and earlier cannot read a file with a `version`, so update everyone who shares a project's settings before committing it.
+- 6c43ef0: Convert flat settings to review profiles automatically after an update: the global file when OpenCode starts, and a project file when you open that project. Files are rewritten in place, keeping comments and effective settings. If Git tracks a project's settings file, the conversion appears as an uncommitted change.
+
+### Patch Changes
+
+- 6c43ef0: Save settings through a symlink by updating the linked file instead of replacing the link.
+
 ## 0.6.1
 
 ### Patch Changes
