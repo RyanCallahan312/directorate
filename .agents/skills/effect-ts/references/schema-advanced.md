@@ -3,7 +3,7 @@
 Contents: [Model Domain Concepts as Schema Classes](#model-domain-concepts-as-schema-classes) · [Decode Aggregates Once](#decode-aggregates-once) · [Codecs and Recursion](#codecs-and-recursion) · [Variants and Errors](#variants-and-errors) · [Evolution and Derivation](#evolution-and-derivation)
 
 Use this for codecs, recursion, variants, serialized contracts, or derivation.
-Target installed Effect 4.2.2. Verify unfamiliar APIs in
+Target installed Effect 4.1.0. Verify unfamiliar APIs in
 `node_modules/effect/src/Schema.ts` and
 `node_modules/effect/src/SchemaTransformation.ts`.
 

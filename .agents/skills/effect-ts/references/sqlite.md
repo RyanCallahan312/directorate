@@ -253,7 +253,7 @@ can issue the write handles. Keep remote fetches outside the lock; publish
 durable follow-up work by inserting an outbox row within the transaction.
 
 ```ts
-import { Context, Effect, Layer, Option, Schema } from "effect"
+import { Context, Effect, Layer, Option, Ref, Schema } from "effect"
 import { SqlClient, SqlSchema } from "effect/sql"
 
 class Escaped extends Schema.TaggedError<Escaped, {
@@ -272,17 +272,18 @@ const makeUnit = Effect.gen(function* makeUnit() {
       return yield* new Escaped()
     }
 
+    const open = yield* Ref.make(true)
+
     const guard = Effect.gen(function* guard() {
       const current = yield* Effect.serviceOption(sql.transactionService)
+      const active = yield* Ref.get(open)
 
-      if (Option.isNone(current) || current.value !== owner.value) {
-        return yield* new Escaped()
-      }
+      const usable = active && Option.isSome(current) && current.value === owner.value
 
-      return yield* SqlClient.activeTransactionConnection(current.value).pipe(Effect.asVoid)
+      return yield* usable ? Effect.void : new Escaped()
     })
 
-    return {
+    const writes = {
       ledger: {
         append: Effect.fn("Ledger.append")((entry: typeof Entry.Type) =>
           guard.pipe(Effect.andThen(sql`INSERT INTO entries (id, text) VALUES (${entry.id}, ${entry.text})`))
@@ -294,6 +295,8 @@ const makeUnit = Effect.gen(function* makeUnit() {
         )
       }
     }
+
+    return { close: Ref.set(open, false), writes }
   })
 
   const find = SqlSchema.findOneOption({
@@ -305,9 +308,11 @@ const makeUnit = Effect.gen(function* makeUnit() {
   return {
     read: Effect.fn("UnitOfWork.read")((id: string) => find(id)),
     transaction: Effect.fn("UnitOfWork.transaction")(function* transaction<A, E>(
-      use: (writes: Effect.Success<typeof makeWrites>) => Effect.Effect<A, E>
+      use: (writes: Effect.Success<typeof makeWrites>["writes"]) => Effect.Effect<A, E>
     ) {
-      return yield* sql.withTransaction(makeWrites.pipe(Effect.flatMap(use)))
+      return yield* sql.withTransaction(makeWrites.pipe(
+        Effect.flatMap(({ close, writes }) => use(writes).pipe(Effect.ensuring(close)))
+      ))
     })
   }
 })
@@ -332,7 +337,8 @@ export const appendWithAudit = Effect.fn("Entries.appendWithAudit")(function* ap
 ### Transaction-escape guard
 
 There are two escape paths. A fork can inherit an **ended** transaction;
-Effect SQL checks its lifetime. A saved closure called later can instead
+Effect 4.1.0 does not check its lifetime, so `transaction` closes the handles
+when its callback exits. A saved closure called later can instead
 have **no** transaction or a different one, silently using autocommit or the
 wrong unit of work. Check the originating client's transaction tuple **at
 execution**, before each write. This strict identity check also rejects a

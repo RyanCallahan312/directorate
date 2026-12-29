@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import nodePath from "node:path";
 
 import {
-  Data,
   Cause,
   Deferred,
   Duration,
@@ -18,7 +17,6 @@ import {
   Stream,
 } from "effect";
 import { ChildProcess } from "effect/process";
-import type { ExitStatus } from "effect/process/ChildProcessSpawner";
 import {
   ChildProcessSpawner,
   ExitCode,
@@ -200,9 +198,6 @@ test("child stdout and stderr drain together with independent caps", async () =>
               makeHandle({
                 ...handle,
                 exitCode: Effect.succeed(ExitCode(0)),
-                exitStatus: Effect.succeed(
-                  Data.taggedEnum<ExitStatus>().Exited({ code: ExitCode(0) })
-                ),
                 stderr,
                 stdout,
               })

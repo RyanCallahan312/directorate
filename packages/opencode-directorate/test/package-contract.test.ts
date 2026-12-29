@@ -1237,6 +1237,22 @@ const REQUIRED_EXPORTS = {
   "@rc312/opencode-directorate/tui": "default",
 };
 
+test("the installed Effect is the version OpenCode runs plugins on", async () => {
+  const effect = Schema.decodeUnknownSync(
+    Schema.Struct({ version: Schema.String })
+  )(await Bun.file(Bun.resolveSync("effect/package.json", packageRoot)).json());
+
+  const host = Schema.decodeUnknownSync(
+    Schema.Struct({ dependencies: DependencyMapSchema })
+  )(
+    await Bun.file(
+      Bun.resolveSync("@opencode/plugin/package.json", packageRoot)
+    ).json()
+  );
+
+  assert.equal(effect.version, host.dependencies["effect"]);
+});
+
 test("the workspace and its adapters resolve one physical Effect installation", async () => {
   await Effect.runPromise(
     Effect.gen(function* singleEffectInstallation() {

@@ -8,12 +8,14 @@ Contents: [Server](#choose-a-server) · [Client](#choose-a-client) · [Rules](#r
   routes or `HttpApi` from `effect/http-api` for schema-defined endpoints,
   typed clients and OpenAPI. Compose routes with `HttpRouter.serve`, provide
   `BunHttpServer.layer({ port })` from `@effect/platform-bun`, and launch
-  the server layer at the app entrypoint. (`@effect/platform-bun@4.2.2` defaults
+  the server layer at the app entrypoint. (`@effect/platform-bun@4.1.0` defaults
   to `idleTimeout: 0`, disabling the idle timeout. For public servers, set an
   explicit `idleTimeout` or use a proxy that enforces one.)
 - **Cloudflare Workers:** build the handler once, then export its `handler`
   as `fetch`. The web adapter is
-  `HttpRouter.toWebHandler(HttpRouter.addAll(routes), { disableLogger: true, routerConfig: FindMyWay.strictConfig, middleware })`.
+  `HttpRouter.toWebHandler(HttpRouter.addAll(routes), { disableLogger: true, routerConfig, middleware })`.
+  Match paths strictly with a `routerConfig` of
+  `{ caseSensitive: true, ignoreDuplicateSlashes: false, ignoreTrailingSlash: false }`.
   Use that outer middleware for observation. For response policy, merge a
   global `HttpRouter.middleware` layer with the routes before conversion.
   Reject unsupported methods with 405 and an `Allow` header before dispatch
@@ -78,7 +80,7 @@ Contents: [Server](#choose-a-server) · [Client](#choose-a-client) · [Rules](#r
   Origin against an exact scheme/host/port allowlist before dispatch. Reject
   malformed, `null` or unlisted values. Require Origin on browser upgrades;
   same-origin GETs can omit it, so check fetch metadata on the browser
-  [identity route](./ui.md#session-and-time). Reject violations with `403`
+  identity route. Reject violations with `403`
   and `Cache-Control: no-store`. Forwarding
   headers are not trust evidence unless installed by trusted proxy middleware.
   CORS does not protect WebSocket upgrades.

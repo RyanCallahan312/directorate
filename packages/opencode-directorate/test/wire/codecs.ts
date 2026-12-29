@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import path from "node:path";
 
 import {
-  Data,
   ConfigProvider,
   Effect,
   FileSystem,
@@ -39,11 +38,6 @@ const notAGitRepoLayer = Layer.succeed(
         ChildProcessSpawner.makeHandle({
           all: stderr,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(128)),
-          exitStatus: Effect.succeed(
-            Data.taggedEnum<ChildProcessSpawner.ExitStatus>().Exited({
-              code: ChildProcessSpawner.ExitCode(128),
-            })
-          ),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),

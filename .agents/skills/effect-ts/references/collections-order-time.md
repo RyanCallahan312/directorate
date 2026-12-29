@@ -140,7 +140,7 @@ thrown lookup failure.
 
 ## Bounded randomness
 
-The installed Effect 4.2.2 API is `Random.nextIntBetween` (there is no
+The installed Effect 4.1.0 API is `Random.nextIntBetween` (there is no
 `intBetween` export in this version). Integer bounds are
 rounded inward (`Math.ceil` for the lower bound, `Math.floor` for the upper
 bound), the range is inclusive by default, and `{ halfOpen: true }` excludes the

@@ -26,7 +26,7 @@ Contents: [Choose](#choose) · [Rules](#rules) · [Do not](#do-not)
 
 ```ts test
 import { expect, it } from "@effect/vitest"
-import { Context, Data, Effect, Layer, Redacted, Schema, Sink, Stream } from "effect"
+import { Context, Effect, Layer, Redacted, Schema, Sink, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 export class GitError extends Schema.TaggedError<
@@ -75,13 +75,10 @@ it.effect("rejects HEAD printed by an unborn repository", () =>
   Effect.gen(function* testHeadSha() {
     const code = ChildProcessSpawner.ExitCode(128)
 
-    const { Exited } = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
-
     const spawner = ChildProcessSpawner.make(() => Effect.succeed(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(code),
-        exitStatus: Effect.succeed(Exited({ code })),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         stdin: Sink.drain,

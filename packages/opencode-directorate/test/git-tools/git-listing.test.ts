@@ -2,7 +2,6 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import {
-  Data,
   Deferred,
   Effect,
   Fiber,
@@ -13,7 +12,6 @@ import {
   Stream,
 } from "effect";
 import { ChildProcess } from "effect/process";
-import type { ExitStatus } from "effect/process/ChildProcessSpawner";
 import {
   ChildProcessSpawner,
   ExitCode,
@@ -208,9 +206,6 @@ test(
             makeHandle({
               ...handle,
               exitCode: Effect.succeed(ExitCode(0)),
-              exitStatus: Effect.succeed(
-                Data.taggedEnum<ExitStatus>().Exited({ code: ExitCode(0) })
-              ),
               stderr: Stream.empty,
               stdout: listing ? overflow : Stream.empty,
             })

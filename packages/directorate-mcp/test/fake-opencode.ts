@@ -1,5 +1,4 @@
 import {
-  Data,
   Array as Arr,
   Chunk,
   Clock,
@@ -116,12 +115,6 @@ const handle = (
   ChildProcessSpawner.makeHandle({
     all: bytes(stdout + stderr),
     exitCode: Effect.as(exited, ChildProcessSpawner.ExitCode(exitCode)),
-    exitStatus: Effect.as(
-      exited,
-      Data.taggedEnum<ChildProcessSpawner.ExitStatus>().Exited({
-        code: ChildProcessSpawner.ExitCode(exitCode),
-      })
-    ),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),

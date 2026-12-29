@@ -4,7 +4,6 @@ import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcess
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
-  Data,
   Effect,
   FileSystem,
   Layer,
@@ -64,11 +63,6 @@ const fakeOpencodeHandle = (args: readonly string[]) => {
   return ChildProcessSpawner.makeHandle({
     all: stream,
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
-    exitStatus: Effect.succeed(
-      Data.taggedEnum<ChildProcessSpawner.ExitStatus>().Exited({
-        code: ChildProcessSpawner.ExitCode(code),
-      })
-    ),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),

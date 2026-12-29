@@ -1,6 +1,6 @@
 # AI and RPC design patterns
 
-The examples target Effect 4.2.2. Its AI and RPC modules mark these APIs unstable. Check their signatures when upgrading. Provider and browser integrations belong in the package that runs them.
+The examples target Effect 4.1.0. Its AI and RPC modules mark these APIs unstable. Check their signatures when upgrading. Provider and browser integrations belong in the package that runs them.
 
 For [HTTP and WebSocket RPC](./rpc-http.md), export `Payload` and `Success`
 from the contract package alongside the group. Select from `RpcGroup.Rpcs`

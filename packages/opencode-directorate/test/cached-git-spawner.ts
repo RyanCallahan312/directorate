@@ -19,7 +19,6 @@ import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcess
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
-  Data,
   Bytes,
   Deferred,
   Effect,
@@ -387,11 +386,6 @@ const makeCachedHandle = (
         ? Stream.empty
         : Stream.make(Bytes.concat([stdout, stderr])),
     exitCode: Effect.succeed(exitCode),
-    exitStatus: Effect.succeed(
-      Data.taggedEnum<ChildProcessSpawner.ExitStatus>().Exited({
-        code: exitCode,
-      })
-    ),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),

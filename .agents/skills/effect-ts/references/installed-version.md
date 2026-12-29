@@ -3,7 +3,7 @@
 Read this before version-sensitive work or adapting beta examples. Resolve paths
 below from the repository root, not from this reference directory.
 
-## Effect 4.2.2 Export-Path Map
+## Effect 4.1.0 Export-Path Map
 
 | Need | Public import |
 | --- | --- |
@@ -14,19 +14,16 @@ below from the repository root, not from this reference directory.
 | HTTP request, client and server adapters | `HttpClient`, `HttpRouter`, `HttpServer` from `effect/http` |
 | CLI parsing and dispatch | `Command`, `Flag` from `effect/cli` |
 | AI tools and MCP | `Tool`, `Toolkit`, `McpProtocol`, `McpServer` from `effect/ai` |
-| UI logic | `Component`, `Command`, `Subscription`, `UiSchema` from `effect/ui` |
-| HTML host and subscriptions | `Html`, `BrowserHost`, `HtmlSubscription` from `effect/ui/html` |
-| Headless controls | `Button`, `Dialog`, `ToggleGroup` from `effect/ui/kit` |
 
 ## Verify the Target
 
-- Installed and locked: `effect@4.2.2`, `@effect/vitest@4.2.2`, `@effect/platform-bun@4.2.2`.
+- Installed and locked: `effect@4.1.0`, `@effect/vitest@4.1.0`, `@effect/platform-bun@4.1.0`.
 - The root installs `@effect/platform-bun` for Bun apps and scripts. Declare it
   in apps that import it; keep pure libraries dependent on `effect` alone.
 - Runtime and test runner: `bun@1.5.0` and `vitest@5.1.2`.
 - Lint, parse, and format: `oxlint@1.99.0` (type-aware via `tsrs-lint` from `tsrs@7.1.0`),
   `@rc312/oxlint-rules@0.4.0`, `oxc-parser@0.164.0`, `ultracite@8.4.1`, and `oxfmt@0.84.0`.
-- OpenCode and its schema packages pin Effect 4.1.0. The root override keeps the workspace on one physical Effect 4.2.2 installation. Verify consumer resolution independently before release.
+- OpenCode runs plugins on its own Effect, so the catalog and root override pin the version `@opencode/plugin` depends on: 4.1.0. Upgrade Effect only with an OpenCode release that ships it. Effect 4.2 additions such as the UI modules are not available.
 - Source root: `node_modules/effect/src/`.
 - Documentation index: installed `effect/AGENTS.md`; examples: `effect/ai-docs/src/`.
 - Public exports: installed `effect/package.json`; declarations: `effect/dist/`.
@@ -42,7 +39,7 @@ Follow the [source priority](../SKILL.md#source-rule): package guidance can be s
 
 ## Replace Beta-Era Names
 
-| Earlier API names | Installed 4.2.2 equivalents |
+| Earlier API names | Installed 4.1.0 equivalents |
 | --- | --- |
 | Schema.TaggedErrorClass | `Schema.TaggedError<Self, { readonly brand: unique symbol }>()("Tag", fields)` |
 | SchemaTransformation.transformOrFail | `SchemaTransformation.transformEffect` |

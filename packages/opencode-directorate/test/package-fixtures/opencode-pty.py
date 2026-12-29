@@ -1,6 +1,7 @@
 """Qualify the installed plugin with a dedicated OpenCode server and attached TUI."""
 
 import base64
+import codecs
 import errno
 import fcntl
 import json
@@ -14,9 +15,12 @@ import subprocess
 import sys
 import termios
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
+
+ROWS, COLUMNS = 44, 132
 
 
 def setup_terminal():
@@ -64,7 +68,7 @@ def open_terminal(executable, *arguments):
     previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
     try:
         try:
-            fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 44, 132, 0, 0))
+            fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLUMNS, 0, 0))
             child = subprocess.Popen(
                 [executable, *arguments], stdin=terminal, stdout=terminal, stderr=terminal,
                 start_new_session=True, preexec_fn=setup_terminal,
@@ -84,32 +88,119 @@ def open_terminal(executable, *arguments):
             signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
-class Terminal:
-    escape_sequence = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
+class Screen:
+    """The cells on display. The TUI repaints only changed cells, so its output is not its text."""
 
+    token = re.compile(
+        r"\x1b\[(?P<args>[0-?]*)[ -/]*(?P<final>[@-~])"
+        r"|\x1b[\]P_^X].*?(?:\x07|\x1b\\)"
+        r"|\x1b[ -/]*[0-OQ-WYZ\\`-~]"
+        r"|(?P<char>[^\x1b])",
+        re.DOTALL,
+    )
+
+    def __init__(self, rows, columns):
+        self.rows = rows
+        self.columns = columns
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.pending = ""
+        self.row = self.column = 0
+        self.cells = [[" "] * columns for _ in range(rows)]
+
+    def feed(self, data):
+        self.pending += self.decoder.decode(data)
+        position = 0
+        while match := self.token.match(self.pending, position):
+            position = match.end()
+            if match["char"]:
+                self.put(match["char"])
+            elif match["final"]:
+                self.control(match["args"], match["final"])
+        # Keep a sequence split across reads until its remainder arrives.
+        self.pending = self.pending[position:]
+
+    def put(self, char):
+        if char == "\r":
+            self.column = 0
+        elif char == "\n":
+            self.newline()
+        elif char == "\b":
+            self.column = max(0, self.column - 1)
+        elif char >= " " and not unicodedata.combining(char):
+            if self.column >= self.columns:
+                self.column = 0
+                self.newline()
+            self.cells[self.row][self.column] = char
+            self.column += 1
+            if unicodedata.east_asian_width(char) in "WF" and self.column < self.columns:
+                self.cells[self.row][self.column] = ""
+                self.column += 1
+
+    def newline(self):
+        if self.row + 1 < self.rows:
+            self.row += 1
+        else:
+            self.cells = [*self.cells[1:], [" "] * self.columns]
+
+    def control(self, args, final):
+        if args[:1] in ("?", ">", "<", "="):
+            if args == "?1049":
+                self.erase(0, self.rows * self.columns)
+            return
+        numbers = [int(value) if value.isdigit() else 0 for value in args.split(";")]
+        count = max(1, numbers[0])
+        cursor = self.row * self.columns + min(self.column, self.columns - 1)
+        if final in "Hf":
+            self.row = min(count, self.rows) - 1
+            self.column = min(max(1, numbers[1] if len(numbers) > 1 else 1), self.columns) - 1
+        elif final == "G":
+            self.column = min(count, self.columns) - 1
+        elif final == "d":
+            self.row = min(count, self.rows) - 1
+        elif final == "A":
+            self.row = max(0, self.row - count)
+        elif final == "B":
+            self.row = min(self.rows - 1, self.row + count)
+        elif final == "C":
+            self.column = min(self.columns - 1, self.column + count)
+        elif final == "D":
+            self.column = max(0, self.column - count)
+        elif final == "X":
+            self.erase(cursor, min(cursor + count, (self.row + 1) * self.columns))
+        elif final in "JK":
+            line = self.row * self.columns
+            first, last = (0, self.rows * self.columns) if final == "J" else (line, line + self.columns)
+            self.erase(first if numbers[0] else cursor, cursor + 1 if numbers[0] == 1 else last)
+
+    def erase(self, first, last):
+        for cell in range(first, last):
+            self.cells[cell // self.columns][cell % self.columns] = " "
+
+    def text(self):
+        return "\n".join("".join(row).rstrip() for row in self.cells)
+
+
+class Terminal:
     def __init__(self, fd, deadline):
         self.fd = fd
         self.deadline = deadline
-        self.transcript = b""
+        self.screen = Screen(ROWS, COLUMNS)
 
-    def wait_for(self, expected):
-        pattern = re.compile(re.escape(expected)) if isinstance(expected, bytes) else expected
+    def wait_for(self, pattern):
         while True:
-            plain = self.escape_sequence.sub(b"", self.transcript)
-            match = pattern.search(plain)
+            text = self.screen.text()
+            match = re.search(pattern, text)
             if match:
-                self.transcript = plain[match.end():]
                 return match
             remaining = self.deadline - time.monotonic()
             if remaining <= 0 or not select.select([self.fd], [], [], remaining)[0]:
-                raise RuntimeError(f"PTY never showed {pattern.pattern!r}: {self.transcript[-5000:]!r}")
+                raise RuntimeError(f"PTY never showed {pattern!r}:\n{text}")
             data = read_pty(self.fd)
             if not data:
-                raise RuntimeError(f"PTY closed before showing {pattern.pattern!r}: {self.transcript[-5000:]!r}")
-            self.transcript = (self.transcript + data)[-65536:]
+                raise RuntimeError(f"PTY closed before showing {pattern!r}:\n{text}")
+            self.screen.feed(data)
 
     def send(self, keys):
-        self.transcript = b""
         os.write(self.fd, keys)
 
 
@@ -165,27 +256,28 @@ def read_settings(url, deadline):
 def exercise(terminal, url):
     if read_settings(url, terminal.deadline) != {}:
         raise RuntimeError("Expected a clean Global Charter before the TUI starts")
-    terminal.wait_for(b"ctrl+p commands")
+    # "┃" marks the focused row, so Enter acts on the row each wait names.
+    terminal.wait_for(r"ctrl\+p commands")
     terminal.send(b"\x10")
-    terminal.wait_for(b"Search")
+    terminal.wait_for(r"Search commands")
     terminal.send(b"directorate")
-    terminal.wait_for(b"Configure The Directorate")
+    terminal.wait_for(r"┃ +Configure The Directorate")
     terminal.send(b"\r")
-    terminal.wait_for(b"Global Charter")
+    terminal.wait_for(r"┃ +Global Charter")
     terminal.send(b"\r")
-    terminal.wait_for(b"Default profile")
+    terminal.wait_for(r"┃ +Default profile")
     terminal.send(b"Default review scope")
-    terminal.wait_for(b"Default review scope")
+    terminal.wait_for(r"┃ +Default review scope")
     terminal.send(b"\r")
-    terminal.wait_for(b"branch commits beyond")
+    terminal.wait_for(r"┃ +▪ branch branch commits beyond")
     terminal.send(b"repository")
-    terminal.wait_for(b"whole repository, including")
+    terminal.wait_for(r"┃ +repository whole repository, including")
     terminal.send(b"\r")
-    terminal.wait_for(b"(unsaved)")
+    terminal.wait_for(r"\(unsaved\)")
     terminal.send(b"save")
-    terminal.wait_for(b"Save")
+    terminal.wait_for(r"┃ +Save /")
     terminal.send(b"\r")
-    terminal.wait_for(b"<Filed/Saved>")
+    terminal.wait_for(r"<Filed/Saved>")
     saved = read_settings(url, terminal.deadline)
     profiles = saved["profiles"]
     if (saved["default_profile"] != "standard"
@@ -198,17 +290,17 @@ def exercise(terminal, url):
     # The palette only opens again after the wizard releases its modal input.
     # Perform a second action and require the TUI to exit of its own accord.
     terminal.send(b"\x10")
-    terminal.wait_for(b"Search")
+    terminal.wait_for(r"Search commands")
     terminal.send(b"exit the app")
-    terminal.wait_for(b"Exit the app")
+    terminal.wait_for(r"┃ +Exit the app")
     terminal.send(b"\r")
 
 
 def run(executable, package):
     deadline = time.monotonic() + 50
-    listening = re.compile(rb"server listening on (http://127\.0\.0\.1:\d+)")
+    listening = r"server listening on (http://127\.0\.0\.1:\d+)"
     with open_terminal(executable, "serve", "--hostname", "127.0.0.1", "--port", "0") as (server, server_fd):
-        url = Terminal(server_fd, deadline).wait_for(listening)[1].decode()
+        url = Terminal(server_fd, deadline).wait_for(listening)[1]
         wait_for_plugin(url, deadline, package)
         discover(url, deadline)
         with open_terminal(executable, "--server", url, os.getcwd()) as (tui, tui_fd):

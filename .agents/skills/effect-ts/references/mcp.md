@@ -5,8 +5,8 @@ Contents: [Registration](#register-capabilities-explicitly) · [Wire proof](#wir
 Use a dedicated process. Stdout belongs exclusively to protocol frames.
 Route logs, diagnostics and startup notices to stderr; configure the runtime
 logger as well as application code. Pick protocol adapters supported by both
-ends. For a parent-owned worker, `onStdinEnd: "interrupt"` cancels outstanding
-requests on EOF instead of waiting for them to drain.
+ends. On EOF, Effect 4.1.0 lets outstanding requests drain before it interrupts
+the server, so bound handlers that can block with a timeout.
 
 ## Register capabilities explicitly
 
@@ -70,7 +70,6 @@ export const server = (allowWrites = false) => McpServer.layerStdio({
   name: "catalog",
   version: "1.0.0",
   protocols: [McpProtocol.v2025_11_25],
-  onStdinEnd: "interrupt",
   registrations: registrations(allowWrites)
 }).pipe(Layer.provide(BunServices.layer))
 
@@ -106,5 +105,5 @@ Spawn the real process, negotiate `initialize` with `2025-11-25`, then send
 read the resource and call `read_title`. Reject `set_title` by default; in a
 second opted-in process verify the change through a subsequent read. Parse
 every stdout line as protocol data. Close stdin with a request blocked on a
-gate and assert cancellation, finalization and prompt exit. Keep a single
+gate, release the gate, and assert its reply, finalization and a clean exit. Keep a single
 [stdout reader](./subprocess-protocols.md) throughout.

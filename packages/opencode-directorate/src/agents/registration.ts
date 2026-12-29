@@ -47,9 +47,10 @@ export const parseMarkdown = Effect.fnUntraced(function* parseMarkdown(
     return yield* invalid(path)("missing YAML frontmatter");
   }
 
-  const data = yield* Effect.fromResult(Yaml.parse(yaml)).pipe(
-    Effect.mapError(invalid(path))
-  );
+  const data = yield* Effect.try({
+    catch: invalid(path),
+    try: () => Yaml.parse(yaml),
+  });
 
   return { content: text.slice(match[0].length).trim(), data, path };
 });

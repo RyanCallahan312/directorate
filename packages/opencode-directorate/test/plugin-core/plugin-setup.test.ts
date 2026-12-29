@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { Agent, Skill } from "@opencode/plugin/effect";
 import { Session } from "@opencode/schema/session";
 import {
-  Result,
   Struct,
   DateTime,
   Effect,
@@ -442,7 +441,7 @@ test(
     });
 
     const fm = Schema.decodeUnknownSync(PortableFrontmatter)(
-      Result.getOrThrow(Yaml.parse(present(fmMatch?.groups?.["yaml"]))),
+      Yaml.parse(present(fmMatch?.groups?.["yaml"])),
       { onExcessProperty: "error" }
     );
 

@@ -1,6 +1,6 @@
 ---
 name: effect-ts
-description: Write, refactor, and review Effect 4 (4.2.2) TypeScript code—schemas, services, layers, domain modeling, module layout, streams, fibers, schedules, caching, config, platform I/O, HTTP, SQL, workflows, clusters, AI, MCP, RPC, CLI, Effect UI and tests—avoiding stale v3/beta APIs. Do not use for Effect v3 codebases, non-Effect TypeScript, or unrelated UI/build/linter configuration.
+description: Write, refactor, and review Effect 4 (4.1.0) TypeScript code—schemas, services, layers, domain modeling, module layout, streams, fibers, schedules, caching, config, platform I/O, HTTP, SQL, workflows, clusters, AI, MCP, RPC, CLI and tests—avoiding stale v3/beta APIs. Do not use for Effect v3 codebases, non-Effect TypeScript, or unrelated UI/build/linter configuration.
 license: MIT
 ---
 
@@ -19,7 +19,7 @@ Before guessing about an unfamiliar or unstable API, read in this order:
    `ai-docs/src/` examples.
 4. Source and declarations in that installed package (`src/` and `dist/`).
 
-The root Bun catalog pins `effect@4.2.2`. Check [migration names and optional integrations](./references/installed-version.md#replace-beta-era-names) before adapting v3 or beta examples (including catchAll, either, Layer.scoped and Context.Tag).
+The root Bun catalog pins `effect@4.1.0`. Check [migration names and optional integrations](./references/installed-version.md#replace-beta-era-names) before adapting v3 or beta examples (including catchAll, either, Layer.scoped and Context.Tag).
 
 ## Implementation Order
 
@@ -40,7 +40,7 @@ change crosses concerns.
 
 | Task | Reference |
 |---|---|
-| Version checks, beta-to-stable API names, package exports | [Effect 4.2.2 export-path map](./references/installed-version.md#effect-422-export-path-map) |
+| Version checks, beta-to-stable API names, package exports | [Effect 4.1.0 export-path map](./references/installed-version.md#effect-410-export-path-map) |
 | Sorting, instant cutoffs, uniqueness, indexes and random selection | [Collections, order and time](./references/collections-order-time.md) |
 | Schemas, brands, variants, errors, codecs, recursion, evolution | [Schema](./references/schema-advanced.md) |
 | Services, `make` factories, Layers, colocation, `Effect.fn`, scoped workers | [Services and Layers](./references/services-layers.md) |
@@ -60,7 +60,6 @@ change crosses concerns.
 | Shared RPC contracts, HTTP and WebSocket clients and servers | [RPC over HTTP](./references/rpc-http.md) |
 | Contract-derived commands, flags and structured output | [CLI](./references/cli.md) |
 | MCP stdio transport and tool permissions | [MCP](./references/mcp.md) |
-| Browser components, kit controls, persistence and responsive layout | [Effect UI](./references/ui.md) |
 | HTTP clients, Bun servers, Workers, and provider adapters | [HTTP](./references/http.md) |
 | Bun entrypoints, `ManagedRuntime`, shutdown, telemetry | [Runtime and Observability](./references/runtime-observability.md) |
 | Durable workflows and activities | [Workflows](./references/workflows.md) |

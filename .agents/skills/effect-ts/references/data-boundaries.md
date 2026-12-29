@@ -233,7 +233,7 @@ password hash present at runtime. Check the serialized keys, including absence
 of private fields. A public schema that is never used by the response writer
 cannot protect that response. A new private field needs an explicit set of
 allowed variants. For an insert contract that rejects server-generated IDs,
-set `onExcessProperty` to `"error"` when decoding the input. Effect 4.2.2
+set `onExcessProperty` to `"error"` when decoding the input. Effect 4.1.0
 marks `VariantSchema` unstable. Verify its API on upgrades.
 
 ## Share validated configuration
@@ -315,7 +315,7 @@ Use this when a typed failure has one stable HTTP meaning across routes.
 For a raw router, implement the response protocol on an HTTP-facing error.
 For a schema-declared API, specify the endpoint error and its status so
 typed clients and the generated API specification use the same contract. The
-HTTP API and response protocol shown here are marked unstable in Effect 4.2.2.
+HTTP API and response protocol shown here are marked unstable in Effect 4.1.0.
 
 ```ts test
 import { it } from "@effect/vitest"
