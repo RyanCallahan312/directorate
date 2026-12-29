@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { Schema, Effect, FileSystem } from "effect";
 
+import { SettingsJson } from "../../src/settings/file.ts";
 import { runScoped } from "../effect-test.ts";
 import { globalSettings, harness, present, repo, state } from "../harness.ts";
 
@@ -29,8 +30,8 @@ test("the root installs one Review context callback that uses the activation's s
   assert.match(guide, /"deep-audit".*High-risk/u);
 });
 
-// Records migrate at boot, settings on their first load: the store tests own the migrated bytes of each.
-test("[case:station-boot-migration] the Station's boot migrates a released review before any tool is served, and that tool's settings load migrates released settings", async () => {
+// Records and global settings migrate at boot: the store tests own the migrated bytes of each.
+test("[case:station-boot-migration] the Station's boot migrates a released review and expands released settings into profiles before any tool is served", async () => {
   const legacy = await Bun.file(
     new URL("../stored/seal.json", import.meta.url)
   ).text();
@@ -53,7 +54,13 @@ test("[case:station-boot-migration] the Station's boot migrates a released revie
   await Bun.write(path.join(review, "ledger.json"), ledger);
   await Bun.write(globalSettings, '{"mode":"full"}\n', { createPath: true });
 
-  const h = await harness(repo());
+  const dir = repo();
+  const project = path.join(dir, ".opencode", "directorate.jsonc");
+  await Bun.write(project, '{"budget_minutes":{"deep-audit":33}}\n', {
+    createPath: true,
+  });
+
+  const h = await harness(dir);
 
   const { content } = await h.call(
     "directorate_configure",
@@ -62,7 +69,19 @@ test("[case:station-boot-migration] the Station's boot migrates a released revie
     "cfg"
   );
 
-  assert.match(content, /^Effective: mode deep-audit\.$/mu);
+  assert.match(content, /^Effective: profile deep-audit · /mu);
+  assert.match(
+    await Bun.file(globalSettings).text(),
+    /"version": 1,\s+"default_profile": "deep-audit"/u
+  );
+
+  const upgraded = await Bun.file(project).text();
+  assert.match(upgraded, /"version": 1,/u);
+  assert.equal(
+    Schema.decodeSync(SettingsJson)(upgraded).profiles?.["deep-audit"]
+      ?.budget_minutes,
+    33
+  );
   assert.equal(
     await Bun.file(path.join(review, "seal.json")).text(),
     JSON.stringify(

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "default_profile": "release",
+  "profiles": {
+    "release": {
+      "description": "Release readiness.",
+      "policy": "deep-audit",
+      "default_scope": "backend",
+      "scopes": {
+        "backend": {
+          "scope": "branch",
+          "paths": [
+            "src"
+          ],
+          "exclude": [
+            "src/generated"
+          ]
+        }
+      },
+      "budget_minutes": 45,
+      "recheck_budget_minutes": 15,
+      "panel": {
+        "enabled": true,
+        "models": [
+          {
+            "model": "openai/gpt-6.2-sol",
+            "variant": "high"
+          },
+          {
+            "model": "claude-agent/opus"
+          }
+        ],
+        "budget_minutes": 75
+      },
+      "lenses": {
+        "disabled": [
+          "ux"
+        ]
+      }
+    }
+  }
+}

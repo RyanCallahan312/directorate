@@ -389,6 +389,11 @@ test(
     const path = yield* Path.Path;
     const dir = repo();
     const { call } = yield* Effect.promise(async () => await harness(dir));
+    // Tools are served once boot is over: a flat file written from here on is not upgraded.
+    yield* Effect.promise(
+      async () =>
+        await call("directorate_configure", { action: "show" }, "build", "cfg")
+    );
     yield* writeText(path.join(dir, ".opencode/directorate.jsonc"), "{invalid");
     yield* writeText(globalSettings, '{"mode":"deep-audit"}\n');
 
@@ -931,6 +936,11 @@ test(
     const path = yield* Path.Path;
     const dir = repo();
     const { call } = yield* Effect.promise(async () => await harness(dir));
+    // Tools are served once boot is over: boot does not read the file written from here on.
+    yield* Effect.promise(
+      async () =>
+        await call("directorate_configure", { action: "show" }, "build", "cfg")
+    );
     const project = path.join(dir, ".opencode/directorate.jsonc");
     yield* writeText(project, "{invalid");
 

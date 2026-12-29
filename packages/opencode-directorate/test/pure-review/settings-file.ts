@@ -11,10 +11,15 @@ import {
   builtInProfile,
   ProfileSchema,
   SettingsSchema,
+  defaultProfile,
   describe,
+  expandProject,
+  hasProfiles,
   isUnset,
   merge,
   normalizeSettings,
+  profileSettings,
+  profilesOf,
   resolve,
   selectProfile,
   sameSettings,
@@ -248,6 +253,47 @@ test("resolve: the request over the project over the global file over Directorat
     const selected = selectProfile(settings, input.mode);
     assert.ok(selected);
     assert.deepEqual(resolve(selected, input), resolved, name);
+  }
+});
+
+test("expanding flat files into profiles changes no effective profile, including custom global ones a project reaches", () => {
+  const files = [
+    {},
+    { mode: "iterate" },
+    { default_scope: "local", lenses: { disabled: ["ux"] } },
+    { lenses: { disabled: [] }, panel: { enabled: true } },
+    { panel: { enabled: false, models: [{ model: "p/a", variant: "high" }] } },
+    {
+      budget_minutes: { "deep-audit": 10, iterate: 3, standard: 5 },
+      mode: "deep-audit",
+    },
+    { budget_minutes: { standard: 45 }, panel: { models: [{ model: "p/b" }] } },
+    {
+      default_scope: "backend",
+      scopes: { backend: { scope: "local", paths: ["src"] } },
+    },
+    {
+      default_profile: "release",
+      profiles: { release: builtInProfile("iterate") },
+    },
+  ] satisfies Settings[];
+
+  for (const global of files) {
+    for (const project of files) {
+      const before = merge(global, project);
+      const base = profileSettings(global);
+
+      const expanded = hasProfiles(project)
+        ? project
+        : expandProject(project, base);
+
+      const label = `${JSON.stringify(global)} under ${JSON.stringify(project)}`;
+
+      for (const after of [merge(base, project), merge(base, expanded)]) {
+        assert.equal(defaultProfile(after), defaultProfile(before), label);
+        assert.deepEqual(profilesOf(after), profilesOf(before), label);
+      }
+    }
   }
 });
 

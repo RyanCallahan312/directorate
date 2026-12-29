@@ -16,10 +16,11 @@ import {
   Result,
   Scheduler,
 } from "effect";
+import { systemError } from "effect/PlatformError";
 
 import { platformLayer } from "../../src/composition.ts";
 import { GitCommands } from "../../src/platform/platform.ts";
-import { SettingsJson } from "../../src/settings/file.ts";
+import { profilesOf, SettingsJson } from "../../src/settings/file.ts";
 import type { Settings } from "../../src/settings/file.ts";
 import { SettingsStore } from "../../src/settings/settings.ts";
 import { SettingsChanged } from "../../src/settings/store.ts";
@@ -738,5 +739,234 @@ test(
         })
       )
     );
+  })
+);
+
+test(
+  "the boot upgrade rewrites flat settings as versioned profiles once, keeping comments and a symlinked file's link",
+  scopedTest(function* upgradesFlatSettings() {
+    const { join } = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+
+    const { dir, withPlatform } = yield* fresh((d) => ({
+      OPENCODE_CONFIG_DIR: join(d, "config"),
+    }));
+
+    const linked = join(dir, "config", "directorate.json");
+    const real = join(dir, "dotfiles", "settings.json");
+    const project = join(dir, ".opencode", "directorate.jsonc");
+    yield* writeText(
+      real,
+      '{ /* my budget */ "budget_minutes": { "default": 15 }, "mode": "full" }'
+    );
+    yield* writeText(
+      project,
+      '{\n  // Fast here\n  "mode": "iterate",\n  "budget_minutes": { "iterate": 4 }\n}\n'
+    );
+    yield* fs.makeDirectory(join(dir, "config"));
+    yield* fs.symlink(real, linked);
+
+    yield* withPlatform(
+      SettingsStore.use((store) =>
+        Effect.gen(function* upgradeTwice() {
+          const before = (yield* store.load(dir)).effective;
+          yield* store.upgrade("global", dir);
+          yield* store.upgrade("project", dir);
+
+          const upgraded = [yield* readText(real), yield* readText(project)];
+          assert.match(upgraded[0] ?? "", /\/\* my budget \*\//u);
+          assert.match(upgraded[1] ?? "", /\/\/ Fast here/u);
+
+          for (const text of upgraded) {
+            assert.match(text, /"version": 1\b/u);
+          }
+
+          assert.equal(yield* fs.readLink(linked), real);
+          yield* store.write("global", dir, (yield* store.load(dir)).global);
+          assert.equal(yield* fs.readLink(linked), real, "a save keeps it too");
+
+          const after = yield* store.load(dir);
+          assert.equal(after.global.default_profile, "deep-audit");
+          assert.equal(after.global.profiles?.["standard"]?.budget_minutes, 15);
+          assert.equal(after.project.default_profile, "iterate");
+          assert.deepEqual(
+            Object.keys(after.project.profiles ?? {}),
+            ["iterate"],
+            "untouched profiles stay inherited"
+          );
+          assert.deepEqual(profilesOf(after.effective), profilesOf(before));
+
+          yield* store.upgrade("global", dir);
+          yield* store.upgrade("project", dir);
+          assert.deepEqual(
+            [yield* readText(real), yield* readText(project)],
+            upgraded
+          );
+        })
+      )
+    );
+  })
+);
+
+test(
+  "the boot upgrade of pre-V2 global and project files does not wait on its own permit",
+  scopedTest(function* upgradesPreV2Files() {
+    const { join } = yield* Path.Path;
+
+    const { dir, withPlatform } = yield* fresh((d) => ({
+      DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+    }));
+
+    yield* writeText(join(dir, "directorate.json"), '{"mode":"full"}\n');
+    yield* writeText(
+      join(dir, ".opencode", "directorate.json"),
+      '{"mode":"code-quality","budget_minutes":{"default":12}}\n'
+    );
+
+    const { global, project } = yield* withPlatform(
+      SettingsStore.use((store) =>
+        store
+          .upgrade("project", dir)
+          .pipe(
+            Effect.andThen(store.upgrade("global", dir)),
+            Effect.andThen(store.load(dir))
+          )
+      )
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: "10 seconds",
+        orElse: () =>
+          Effect.sync(() => {
+            throw new Error("the upgrade waited on its own permit");
+          }),
+      })
+    );
+
+    assert.equal(global.default_profile, "deep-audit");
+    assert.equal(project.default_profile, "standard");
+    assert.equal(project.profiles?.["standard"]?.budget_minutes, 12);
+  })
+);
+
+test(
+  "saves write the settings version, 0.6 profile files without one still load, and a newer version is refused untouched",
+  scopedTest(function* versionsSettings() {
+    const { join } = yield* Path.Path;
+
+    const { dir, withPlatform } = yield* fresh((d) => ({
+      DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+    }));
+
+    const at = join(dir, "directorate.json");
+    const unversioned = '{"default_profile":"iterate"}\n';
+    const newer = '{"version":2,"reviews":[]}\n';
+
+    yield* withPlatform(
+      SettingsStore.use((store) =>
+        Effect.gen(function* versions() {
+          yield* store.write("global", dir, { mode: "deep-audit" });
+          assert.match(yield* readText(at), /^\{\n {2}"version": 1,\n/u);
+
+          yield* writeText(at, unversioned);
+          yield* store.upgrade("global", dir);
+          assert.equal(
+            (yield* store.load(dir)).global.default_profile,
+            "iterate"
+          );
+          assert.equal(yield* readText(at), unversioned);
+
+          yield* writeText(at, newer);
+
+          for (const attempt of [
+            store.load(dir),
+            store.upgrade("global", dir),
+            store.write("global", dir, { mode: "standard" }),
+          ]) {
+            const error = yield* Effect.flip(attempt);
+            assert.match(
+              error.message,
+              /uses settings version 2, but this Directorate supports up to 1\. Update The Directorate/u
+            );
+            assert.equal(yield* readText(at), newer);
+          }
+
+          yield* writeText(at, '{"version":"one"}\n');
+          assert.match(
+            (yield* Effect.flip(store.load(dir))).message,
+            /is not valid Directorate settings/u
+          );
+        })
+      )
+    );
+  })
+);
+
+test(
+  "the boot upgrade creates no file and leaves an empty one alone",
+  scopedTest(function* skipsUnsetSettings() {
+    const { join } = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+
+    const { dir, withPlatform } = yield* fresh((d) => ({
+      OPENCODE_CONFIG_DIR: join(d, "config"),
+    }));
+
+    const at = join(dir, "config", "directorate.jsonc");
+    yield* withPlatform(
+      SettingsStore.use((store) => store.upgrade("global", dir))
+    );
+    assert.equal(yield* fs.exists(join(dir, "config")), false);
+
+    yield* writeText(at, "{}\n");
+    yield* withPlatform(
+      SettingsStore.use((store) => store.upgrade("global", dir))
+    );
+    assert.equal(yield* readText(at), "{}\n");
+  })
+);
+
+const RenameDenied = Schema.TaggedStruct("PermissionDenied", {
+  method: Schema.String,
+  module: Schema.String,
+});
+
+test(
+  "flat settings that cannot be upgraded still load",
+  scopedTest(function* loadsAfterFailedUpgrade() {
+    const { join } = yield* Path.Path;
+
+    const { config, dir, withPlatform } = yield* fresh((d) => ({
+      DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+    }));
+
+    const at = join(dir, "directorate.json");
+    const flat = '{"mode":"deep-audit"}\n';
+    yield* writeText(at, flat);
+
+    yield* withPlatform(
+      Effect.gen(function* readOnly() {
+        const files = yield* FileSystem.FileSystem;
+
+        const store = yield* activation(
+          config,
+          FileSystem.FileSystem.of({
+            ...files,
+            rename: () =>
+              Effect.fail(
+                systemError(
+                  RenameDenied.make({ method: "rename", module: "FileSystem" })
+                )
+              ),
+          })
+        );
+
+        const error = yield* Effect.flip(store.upgrade("global", dir));
+        assert.match(error.message, /^Cannot upgrade .+directorate\.json/u);
+        assert.deepEqual((yield* store.load(dir)).global, {
+          mode: "deep-audit",
+        });
+      })
+    );
+    assert.equal(yield* readText(at), flat);
   })
 );

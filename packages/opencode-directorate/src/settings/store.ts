@@ -18,14 +18,19 @@ import {
   updateSettingsDocument,
 } from "#settings/document.ts";
 import {
+  expandProject,
+  hasProfiles,
   isGlobalScope,
+  isNewerSettingsVersion,
   isUnset,
   merge,
   normalizeSettings,
   profileSettings,
   sameSettings,
+  SETTINGS_VERSION,
   SettingsJson,
   SettingsSchema,
+  SettingsVersionSchema,
 } from "#settings/file.ts";
 import type { Settings, SettingsScope as Scope } from "#settings/file.ts";
 import { migrateSettingsJson } from "#settings/migrate.ts";
@@ -60,6 +65,8 @@ export class SettingsChanged extends Schema.TaggedError<
 const decodeSettings = Schema.decodeUnknownEffect(SettingsSchema, {
   onExcessProperty: "error",
 });
+
+const decodeVersion = Schema.decodeUnknownEffect(SettingsVersionSchema);
 
 const encodeSettings = Schema.encodeEffect(SettingsJson);
 
@@ -178,6 +185,41 @@ const scopeSettingsFile = (
     return sharesGlobal ? undefined : yield* inDirectory(configDir);
   });
 
+const invalidFile = (at: string) => (cause: Error) =>
+  settingsUnavailable(
+    `${at} is not valid Directorate settings`,
+    cause,
+    "Fix it, or delete it and run /directorate-configure."
+  );
+
+/** The settings fields of a file this Directorate can read: valid JSONC without a newer version. */
+const readFields = Effect.fnUntraced(function* readFields(
+  at: string,
+  text: string
+) {
+  const { version, ...fields } = yield* Effect.try({
+    try: () => parseSettingsDocument(text),
+    catch: (cause) =>
+      invalidFile(at)(
+        Predicate.isError(cause) ? cause : new Error(String(cause))
+      ),
+  });
+
+  if (version !== undefined) {
+    const written = yield* decodeVersion(version).pipe(
+      Effect.mapError(invalidFile(at))
+    );
+
+    if (isNewerSettingsVersion(written)) {
+      return yield* new SettingsUnavailable({
+        message: `${at} uses settings version ${written}, but this Directorate supports up to ${SETTINGS_VERSION}. Update The Directorate to use it.`,
+      });
+    }
+  }
+
+  return fields;
+});
+
 const decodeFile = Effect.fnUntraced(function* decodeFile(
   at: string,
   text: string | undefined
@@ -186,24 +228,12 @@ const decodeFile = Effect.fnUntraced(function* decodeFile(
     return { settings: SettingsSchema.make({}), legacy: false };
   }
 
-  const invalid = (cause: Error) =>
-    settingsUnavailable(
-      `${at} is not valid Directorate settings`,
-      cause,
-      "Fix it, or delete it and run /directorate-configure."
-    );
-
-  const value = yield* Effect.try({
-    try: () => parseSettingsDocument(text),
-    catch: (cause) =>
-      invalid(Predicate.isError(cause) ? cause : new Error(String(cause))),
-  });
-
-  const migrated = migrateSettingsJson(value);
+  const fields = yield* readFields(at, text);
+  const migrated = migrateSettingsJson(fields);
 
   const settings = yield* decodeSettings(
-    Option.getOrElse(migrated, () => value)
-  ).pipe(Effect.mapError(invalid));
+    Option.getOrElse(migrated, () => fields)
+  ).pipe(Effect.mapError(invalidFile(at)));
 
   return { settings, legacy: Option.isSome(migrated) };
 });
@@ -246,12 +276,17 @@ const settingsFile = (
       )
     );
 
+  /** Writes `settings` over `current`. A symlinked file is written where it lives, so the link survives. */
   const replaced = Effect.fnUntraced(function* replaced(
     at: string,
     settings: Settings,
     current: string | undefined,
     fail: Fail
   ) {
+    if (current !== undefined) {
+      yield* readFields(at, current);
+    }
+
     const encoded = `${yield* encodeSettings(settings).pipe(Effect.orDie)}\n`;
 
     const next =
@@ -266,7 +301,12 @@ const settingsFile = (
               ),
           });
 
-    yield* replace(at, next, { prefix: ".directorate-settings-" }).pipe(
+    const target =
+      current === undefined
+        ? at
+        : yield* fs.realPath(at).pipe(Effect.catch(fail));
+
+    yield* replace(target, next, { prefix: ".directorate-settings-" }).pipe(
       Effect.catch(fail)
     );
 
@@ -317,7 +357,46 @@ const settingsFile = (
     );
   });
 
-  return { exclusive, read, readHeld, replaced, text };
+  /**
+   * Rewrites a flat file as profiles; an absent, empty or already expanded file is left alone.
+   */
+  const expand = Effect.fn("Settings.expand")(function* expand(
+    at: string,
+    expansion: Effect.Effect<(flat: Settings) => Settings, SettingsUnavailable>
+  ) {
+    const fail = (e: PlatformError) =>
+      Effect.fail(settingsUnavailable(`Cannot upgrade ${at}`, e));
+
+    const flat = Effect.gen(function* readFlat() {
+      const current = yield* text(at, fail);
+      const { settings } = yield* decodeFile(at, current);
+
+      return current === undefined || hasProfiles(settings) || isUnset(settings)
+        ? undefined
+        : { current, settings };
+    });
+
+    if (!(yield* flat)) {
+      return;
+    }
+
+    // Why: the expansion may read and migrate another settings file, which takes a permit of its own.
+    const profiled = yield* expansion;
+
+    yield* exclusive(
+      at,
+      fail,
+      Effect.gen(function* expandHeld() {
+        const held = yield* flat;
+
+        if (held) {
+          yield* replaced(at, profiled(held.settings), held.current, fail);
+        }
+      })
+    );
+  });
+
+  return { exclusive, expand, read, readHeld, replaced, text };
 };
 
 type SettingsFile = ReturnType<typeof settingsFile>;
@@ -487,7 +566,36 @@ const make = Effect.gen(function* make() {
     files
   );
 
-  return { file, load, write };
+  const upgrade = Effect.fn("Settings.upgrade")(function* upgrade(
+    scope: Scope,
+    directory: string
+  ) {
+    const global = yield* globalFile;
+
+    const at = isGlobalScope(scope)
+      ? global
+      : yield* scopedFile(scope, directory, global);
+
+    if (at === undefined || at === "") {
+      return;
+    }
+
+    const inherited =
+      global === undefined || global === ""
+        ? Effect.succeed(SettingsSchema.make({}))
+        : files.read(global);
+
+    yield* files.expand(
+      at,
+      isGlobalScope(scope)
+        ? Effect.succeed((flat) => profileSettings(flat))
+        : inherited.pipe(
+            Effect.map((base) => (flat: Settings) => expandProject(flat, base))
+          )
+    );
+  });
+
+  return { file, load, upgrade, write };
 });
 
 export class SettingsStore extends Context.Service<
