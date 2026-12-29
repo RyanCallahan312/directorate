@@ -1,5 +1,5 @@
 id = "directorate"
 name = "The Directorate"
-version = "0.6.0"
+version = "0.6.1"
 contract = "1.23"
 capabilities = ["server-write"]

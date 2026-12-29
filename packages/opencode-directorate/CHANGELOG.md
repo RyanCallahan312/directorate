@@ -1,5 +1,11 @@
 # @rc312/opencode-directorate
 
+## 0.6.1
+
+### Patch Changes
+
+- Update the required OpenCode host and plugin API to 2.7.0.
+
 ## 0.6.0
 
 ### Minor Changes

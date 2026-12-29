@@ -14,7 +14,7 @@ The agent decides when to start a review. To request one explicitly, use the com
 
 ### OpenCode (supported)
 
-Requires OpenCode 2.6.7 (matching `@opencode/plugin` `2.6.7`).
+Requires OpenCode 2.7.0 (matching `@opencode/plugin` `2.7.0`).
 
 ```sh
 opencode plugin add @rc312/opencode-directorate
