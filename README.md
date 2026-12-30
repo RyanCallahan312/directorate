@@ -8,7 +8,7 @@ See the [changelog](packages/opencode-directorate/CHANGELOG.md) for release note
 
 Try “Check this diff for regressions” or “Is this PR safe to merge?” Agents can select The Directorate without a slash command or a mention by name. The guidance also asks them to consider an independent review before handing off risky changes, such as a database migration or a permissions change. It leaves routine edits and explanations alone and respects requests to skip review.
 
-The agent decides when to start a review. To request one explicitly, use the commands below or ask for a Directorate review. After fixing reported findings, ask the agent to re-check them in the same session.
+The agent decides when to start a review. In OpenCode, you can turn off this automatic guidance globally or per project with **Auto** in `/directorate-configure` or `"auto": false` in `directorate.jsonc`. To request a review explicitly, use the commands below or ask for a Directorate review. After fixing reported findings, ask the agent to re-check them in the same session.
 
 ## Install
 

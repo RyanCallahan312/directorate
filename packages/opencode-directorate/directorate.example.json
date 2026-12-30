@@ -1,6 +1,7 @@
 {
   "version": 1,
   "default_profile": "deep-audit",
+  "auto": true,
   "profiles": {
     "iterate": {
       "description": "Quick feedback on a small change or bug fix during development. Focus on defects in the touched code.",

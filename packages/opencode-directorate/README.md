@@ -32,7 +32,7 @@ Load the plugin's commands, agents, and review lenses in a fresh OpenCode proces
 
 ## Usage
 
-OpenCode agents can dispatch the Liaison for requests like “Check this diff for regressions” or “Is this PR safe to merge?” The Liaison's description also suggests an independent review before handing off risky changes. The agent decides when to use it. You can always request or skip a review explicitly.
+OpenCode agents can dispatch the Liaison for requests like “Check this diff for regressions” or “Is this PR safe to merge?” The Liaison's description also suggests an independent review before handing off risky changes. The agent decides when to use it. You can always request or skip a review explicitly, or disable automatic review guidance with `"auto": false` (or **Auto** in `/directorate-configure`).
 
 ### `/directorate-review` — Run a review
 
@@ -95,7 +95,7 @@ In the TUI or OpenCode Desktop, run `/directorate-configure`, choose global or p
 | `standard` | Defects, test gaps and design notes | 20 | 30 | 10 |
 | `deep-audit` | Broader coverage including operations, documentation and UX | 60 | 90 | 30 |
 
-Choose **Edit profile** to select one, then **New profile…** to copy it under a new name. Set its review policy, default scope, panel preferences, seat models and thinking levels, budgets and disabled lenses independently. **Default profile** sets the fallback for ambiguous requests. To delete a custom profile, first choose a different default. **Clear this file** removes the selected file on save. Agents can inspect and save settings with `directorate_configure`.
+Choose **Edit profile** to select one, then **New profile…** to copy it under a new name. Set its review policy, default scope, panel preferences, seat models and thinking levels, budgets and disabled lenses independently. **Default profile** sets the fallback for ambiguous requests. **Auto** (`auto`, default `true`) controls whether the Liaison's description encourages agents to dispatch The Directorate automatically for code reviews and risky changes or only when explicitly requested. To delete a custom profile, first choose a different default. **Clear this file** removes the selected file on save. Agents can inspect and save settings with `directorate_configure`.
 
 Use **Profile description** to explain when agents should choose a profile. Give a specific review goal or kind of change in one line of up to 400 characters. Older profiles without a description inherit one from their review policy. The description helps the Liaison choose a profile before sealing. Re-checks keep the original selection.
 
@@ -105,6 +105,7 @@ Each entry in `profiles` must be complete. The policy controls review depth inde
 {
   "version": 1,
   "default_profile": "release",
+  "auto": true,
   "profiles": {
     "release": {
       "description": "Backend release readiness, especially schema migrations and rollback plans.",
@@ -132,7 +133,7 @@ Each entry in `profiles` must be complete. The policy controls review depth inde
 
 Names start with a lowercase letter and contain up to 64 lowercase letters, digits, underscores or hyphens. Profile names reserve `constructor` and `unset`. Define a custom default profile in the same file and a named default scope inside its profile. Named scopes use a built-in scope and cannot replace one.
 
-Global settings live in your OpenCode config directory (usually `~/.config/opencode/directorate.jsonc`). Set `DIRECTORATE_SETTINGS` to choose another global file. A project file at `<repo>/.opencode/directorate.jsonc` replaces entire profiles by name and can select its own default. Other profiles remain available. JSONC supports comments and trailing commas. An existing `directorate.json` is updated in place. Keep one filename per location.
+Global settings live in your OpenCode config directory (usually `~/.config/opencode/directorate.jsonc`). Set `DIRECTORATE_SETTINGS` to choose another global file. A project file at `<repo>/.opencode/directorate.jsonc` replaces entire profiles by name and can select its own default and `auto` setting. Other profiles remain available. JSONC supports comments and trailing commas. An existing `directorate.json` is updated in place. Keep one filename per location.
 
 Flat settings from earlier versions become complete profiles after an update: the global file when OpenCode starts, and a project file when you open that project. Each file is rewritten in place with its comments, and your effective settings stay the same. A converted project file holds the profiles its settings affect and inherits the rest from your global file. If the project file is tracked by Git, commit the change once everyone on the project uses a version that reads it.
 
