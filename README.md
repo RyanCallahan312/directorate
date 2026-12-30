@@ -1,6 +1,6 @@
 # Directorate
 
-The Directorate is an evidence-gated code review plugin for [OpenCode](https://opencode.ai). **OpenCode is the only fully supported client.** The [Claude Code](plugins/claude-directorate/README.md) and [Codex](packages/codex-directorate/README.md) plugins are **previews**—thin MCP wrappers (sharing [`packages/directorate-mcp`](packages/directorate-mcp)) that forward `/directorate-review` to a local OpenCode instance with The Directorate already set up.
+The Directorate is an evidence-gated code review plugin for [OpenCode](https://opencode.ai). **OpenCode is the only fully supported client.** The [Antigravity](packages/antigravity-directorate/README.md), [Claude Code](plugins/claude-directorate/README.md), and [Codex](packages/codex-directorate/README.md) plugins are **previews**—thin MCP wrappers (sharing [`packages/directorate-mcp`](packages/directorate-mcp)) that forward `/directorate-review` to a local OpenCode instance with The Directorate already set up.
 
 See the [changelog](packages/opencode-directorate/CHANGELOG.md) for release notes.
 
@@ -30,9 +30,19 @@ Set `experimental.subagent_depth` to at least `2` (`3` recommended) in your Open
 
 Start a fresh OpenCode process and run `/directorate-review` in any Git repository. See [`@rc312/opencode-directorate`](packages/opencode-directorate/README.md) for full usage and configuration.
 
-### Claude Code & Codex (preview)
+### Antigravity, Claude Code & Codex (preview)
 
-Both integrations are previews—thin wrappers that call your local OpenCode instance rather than running reviews independently. Before installing either one, set up `@rc312/opencode-directorate` in OpenCode above, confirm `/directorate-review` works with OpenCode's background service enabled (the default), and make sure Node.js 22+, `npx`, and `opencode` are on your `PATH`.
+These integrations are previews—thin wrappers that call your local OpenCode instance rather than running reviews independently. Before installing any of them, set up `@rc312/opencode-directorate` in OpenCode above, confirm `/directorate-review` works with OpenCode's background service enabled (the default), and make sure Node.js 22+, `npx`, and `opencode` are on your `PATH`.
+
+#### Antigravity (preview)
+
+Install the Antigravity plugin with the Antigravity CLI (it syncs with the Antigravity App):
+
+```sh
+agy plugin install https://github.com/RyanCallahan312/directorate/tree/main/plugins/antigravity-directorate
+```
+
+Run `/directorate-review` or ask Antigravity to run a Directorate review. See [`packages/antigravity-directorate`](packages/antigravity-directorate/README.md) for manual `~/.gemini/config/mcp_config.json` setup and configuration options.
 
 #### Claude Code (preview)
 
@@ -64,7 +74,7 @@ Install Git and run `mise install` to install the pinned Bun and Node.js version
 ```sh
 bun install --frozen-lockfile
 bun run check       # lint, format check, build, typecheck, fast tests, tools tests, and control checks
-bun run build       # build the Desktop and TUI plugin bundles and both MCP servers
+bun run build       # build the Desktop and TUI plugin bundles and the MCP servers
 bun run typecheck   # TypeScript and Effect language-service diagnostics
 bun run format      # apply formatting and safe lint fixes
 bun run ci          # full local verification gate before merge
@@ -77,6 +87,12 @@ See [`AGENTS.md`](AGENTS.md) and [`packages/opencode-directorate/test/README.md`
 Run `bun run build`, then add `<repo>/packages/opencode-directorate` to `plugins` and set `experimental.subagent_depth` to at least `2` (`3` recommended) in `~/.config/opencode/opencode.jsonc` (or a local `opencode.jsonc`). Launch `opencode` from any Git repository (or run `/reload` after edits; re-run `bun run build` first after TUI or Desktop settings UI edits, and restart OpenCode when switching plugin versions).
 
 Try `/directorate-review --profile standard --scope local` or “Use The Directorate to review my local changes with one model.” Use `/directorate-configure` to change global or project settings (this repository's project overrides live in `.opencode/directorate.jsonc`).
+
+## Dogfood in Antigravity
+
+Run `bun run build`, then register `<repo>/packages/antigravity-directorate/dist/antigravity-directorate.js` as an MCP server in `~/.gemini/config/mcp_config.json` (or `.agents/mcp_config.json`), as the [package's development notes](packages/antigravity-directorate/README.md#development) show. Ask Antigravity to “run a Directorate review of my local changes”; the review appears in OpenCode as a session titled **Directorate review (Antigravity)**.
+
+The Antigravity plugin ([`plugins/antigravity-directorate`](plugins/antigravity-directorate/mcp_config.json)) starts the published npm package, not the local build.
 
 ## Dogfood in Codex
 
@@ -98,7 +114,7 @@ Run `/directorate:review --scope local`. To use the [marketplace plugin](plugins
 
 ## Workspace conventions
 
-Add workspace packages under `packages/` or `plugins/`. The Claude Code and Codex workspaces each own their entry point, session title, and npm bundle. Put shared review behavior in the private `packages/directorate-mcp` workspace. `bun run boundaries` checks Turbo's dependency rules and scans client files for cross-references, including MCP launch commands and documentation. TypeScript packages can extend `tsconfig.base.json`.
+Add workspace packages under `packages/` or `plugins/`. The Antigravity, Claude Code, and Codex workspaces each own their entry point, session title, and npm bundle. Put shared review behavior in the private `packages/directorate-mcp` workspace. `bun run boundaries` checks Turbo's dependency rules and scans client files for cross-references, including MCP launch commands and documentation. TypeScript packages can extend `tsconfig.base.json`.
 
 Use `bun run typecheck` for TypeScript and Effect language-service diagnostics (`effect-tsgo`; suggestions also fail exit code). The root Oxlint config enables Ultracite, Effect, `@xstate/effect`, and Directorate modeling and module-boundary rules (`tools/oxlint/directorate/`), and the [`effect-ts` agent skill](.agents/skills/effect-ts/SKILL.md) documents the installed Effect 4 API and conventions. Shared dependency versions live in the root `package.json` under `catalog`. Use `"catalog:"` in each manifest that needs one, then run `bun install` after changing a catalog version.
 
@@ -120,4 +136,4 @@ The command prints an absolute tarball path and a receipt path under `.cache/`. 
 bun run prepare:release --publish "$RECEIPT"
 ```
 
-Publication rechecks the clean commit, required stages, and archive digest before passing the same tarball to npm. The receipt covers `@rc312/opencode-directorate` only: the `@rc312/codex-directorate` and `@rc312/claude-directorate` bundles share the changesets and full local CI and are published separately. For a local scratch install, use `bun add /absolute/path/to/the-verified.tgz`. The [OpenCode installation instructions](packages/opencode-directorate/README.md#install) are for the published npm package.
+Publication rechecks the clean commit, required stages, and archive digest before passing the same tarball to npm. The receipt covers `@rc312/opencode-directorate` only: the `@rc312/antigravity-directorate`, `@rc312/codex-directorate`, and `@rc312/claude-directorate` bundles share the changesets and full local CI and are published separately. For a local scratch install, use `bun add /absolute/path/to/the-verified.tgz`. The [OpenCode installation instructions](packages/opencode-directorate/README.md#install) are for the published npm package.

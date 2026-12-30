@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "directorate": {
+      "command": "npx",
+      "args": ["-y", "@rc312/antigravity-directorate@latest"],
+      "timeoutSeconds": 300,
+      "tools": {
+        "directorate_review": {
+          "eager": true
+        }
+      }
+    }
+  }
+}

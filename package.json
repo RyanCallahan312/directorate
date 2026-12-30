@@ -21,7 +21,7 @@
     "ci:stress": "bun tools/ci.ts --stress",
     "check:effect-skill": "bun tools/ci-effect-skill.ts && vitest run --testTimeout 60000 .agents/skills/effect-ts/scripts/scripts.test.ts",
     "fix": "ultracite fix",
-    "boundaries": "turbo boundaries --filter=@rc312/claude-directorate --filter=@rc312/codex-directorate --filter=@rc312/directorate-mcp && bun tools/client-boundaries.ts",
+    "boundaries": "turbo boundaries --filter=@rc312/antigravity-directorate --filter=@rc312/claude-directorate --filter=@rc312/codex-directorate --filter=@rc312/directorate-mcp && bun tools/client-boundaries.ts",
     "prepare": "effect-tsgo patch --tsrs --no-typescript"
   },
   "devDependencies": {

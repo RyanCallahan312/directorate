@@ -21,6 +21,7 @@ const sourceExecutables = `${sourceRoot}/**/*.${executableExtensions}`;
 const testExecutables = `${testRoot}/**/*.${executableExtensions}`;
 
 const mcpRoots = [
+  "packages/antigravity-directorate",
   "packages/directorate-mcp",
   "packages/codex-directorate",
   "plugins/claude-directorate",

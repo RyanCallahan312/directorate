@@ -3,9 +3,29 @@ import { readFileSync } from "node:fs";
 // Turbo follows dependency edges and imports. A plugin's npx command, skill or
 // documentation can also point at another client without importing it.
 const clients = [
-  { directory: "plugins/claude-directorate", forbidden: /\bcodex\b/iu },
-  { directory: "packages/codex-directorate", forbidden: /\bclaude\b/iu },
-  { directory: "plugins/directorate", forbidden: /\bclaude\b/iu },
+  {
+    directory: "packages/antigravity-directorate",
+    forbidden:
+      /\b(?:claude|codex)\b|(?:^|[\s(["'`</\\])(?:\.\.|plugins)[/\\]directorate(?=$|[/\\"'`)>\s#?])/iu,
+  },
+  {
+    directory: "plugins/antigravity-directorate",
+    forbidden:
+      /\b(?:claude|codex)\b|(?:^|[\s(["'`</\\])(?:\.\.|plugins)[/\\]directorate(?=$|[/\\"'`)>\s#?])/iu,
+  },
+  {
+    directory: "plugins/claude-directorate",
+    forbidden:
+      /\b(?:antigravity|codex)\b|(?:^|[\s(["'`</\\])(?:\.\.|plugins)[/\\]directorate(?=$|[/\\"'`)>\s#?])/iu,
+  },
+  {
+    directory: "packages/codex-directorate",
+    forbidden: /\b(?:antigravity|claude)\b/iu,
+  },
+  {
+    directory: "plugins/directorate",
+    forbidden: /\b(?:antigravity|claude)\b/iu,
+  },
 ];
 
 const files = new Bun.Glob(

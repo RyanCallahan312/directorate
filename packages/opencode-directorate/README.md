@@ -145,9 +145,9 @@ Run `/directorate-export` (optionally with a seal ID or filter like `everything 
 
 Retained reviews expire after 31 days; exported ZIPs are kept separately. **Exports are unredacted** (they include raw code snapshots, prompts, and transcripts)—inspect before sharing.
 
-### From Codex or Claude Code
+### From Antigravity, Codex, or Claude Code
 
-The [Claude Code plugin](https://github.com/RyanCallahan312/directorate/tree/main/plugins/claude-directorate) and [Codex integration](https://github.com/RyanCallahan312/directorate/tree/main/packages/codex-directorate) each provide a `directorate_review` MCP tool. It sends `/directorate-review` to this OpenCode install and returns the Directive.
+The [Antigravity integration](https://github.com/RyanCallahan312/directorate/tree/main/packages/antigravity-directorate), [Claude Code plugin](https://github.com/RyanCallahan312/directorate/tree/main/plugins/claude-directorate), and [Codex integration](https://github.com/RyanCallahan312/directorate/tree/main/packages/codex-directorate) each provide a `directorate_review` MCP tool. It sends `/directorate-review` to this OpenCode install and returns the Directive.
 
 ## How a review works
 

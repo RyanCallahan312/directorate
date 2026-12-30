@@ -26,6 +26,7 @@ const pkg = path.resolve(import.meta.dirname, "../..");
 const root = path.resolve(pkg, "../..");
 
 const mcpWorkspaces = [
+  "packages/antigravity-directorate",
   "packages/directorate-mcp",
   "packages/codex-directorate",
   "plugins/claude-directorate",

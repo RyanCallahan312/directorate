@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "directorate",
+  "displayName": "The Directorate",
+  "version": "0.1.0",
+  "description": "Evidence-gated code review by The Directorate, run in OpenCode.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Run a Directorate review of my local changes.",
+    "Run a Directorate review of this branch with the iterate profile.",
+    "Re-check the last Directive after my fixes."
+  ],
+  "author": {
+    "name": "Ryan Callahan",
+    "url": "https://github.com/RyanCallahan312"
+  },
+  "homepage": "https://github.com/RyanCallahan312/directorate/tree/main/packages/antigravity-directorate",
+  "repository": "https://github.com/RyanCallahan312/directorate",
+  "license": "MIT",
+  "keywords": ["code-review", "opencode", "directorate"]
+}

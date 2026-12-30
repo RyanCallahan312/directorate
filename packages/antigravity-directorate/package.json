@@ -1,0 +1,38 @@
+{
+  "name": "@rc312/antigravity-directorate",
+  "version": "0.1.0",
+  "description": "Run The Directorate's evidence-gated code review from Antigravity",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RyanCallahan312/directorate.git",
+    "directory": "packages/antigravity-directorate"
+  },
+  "bin": {
+    "antigravity-directorate": "./dist/antigravity-directorate.js"
+  },
+  "files": [
+    "dist/antigravity-directorate.js",
+    "dist/THIRD-PARTY-NOTICES.md"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vite build",
+    "prepack": "bun run build",
+    "test": "vitest run",
+    "typecheck": "tsrs --noEmit"
+  },
+  "devDependencies": {
+    "@rc312/directorate-mcp": "workspace:*",
+    "@types/node": "catalog:",
+    "tsrs": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

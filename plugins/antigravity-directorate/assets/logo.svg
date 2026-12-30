@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="-512 -512 1024 1024">
+  <title>The Directorate — official seal</title>
+  <desc>Frontal vector drawing from the S49 reception seal. Outlined lettering, concentric brass arcs and continuous rim.</desc>
+  <defs>
+    <g id="quarter">
+      <path d="M435.899 -99 A447 447 0 0 0 34 -445.705 V-433.669 A435 435 0 0 1 423.585 -99 Z"/>
+      <path d="M401.989 -99 A414 414 0 0 0 34 -412.602 V-400.56 A402 402 0 0 1 389.619 -99 Z"/>
+      <path d="M368.431 -99 A381.5 381.5 0 0 0 34 -379.982 V-368.937 A370.5 370.5 0 0 1 357.028 -99 Z"/>
+      <path d="M336.228 -99 A350.5 350.5 0 0 0 34 -348.847 V-303.602 A305.5 305.5 0 0 1 289.014 -99 Z"/>
+      <path d="M268.319 -99 A286 286 0 0 0 0 -286 V-276 A276 276 0 0 1 257.633 -99 Z"/>
+      <path d="M233.912 -99 A254 254 0 0 0 0 -254 V-244 A244 244 0 0 1 223.013 -99 Z"/>
+      <path d="M198.703 -99 A222 222 0 0 0 0 -222 V-212 A212 212 0 0 1 187.465 -99 Z"/>
+    </g>
+  </defs>
+  <g fill="#BE975E">
+    <path fill-rule="evenodd" d="M500 0A500 500 0 1 1 -500 0A500 500 0 1 1 500 0ZM474 0A474 474 0 1 1 -474 0A474 474 0 1 1 474 0Z"/>
+    <use xlink:href="#quarter"/>
+    <use xlink:href="#quarter" transform="scale(-1 1)"/>
+    <use xlink:href="#quarter" transform="scale(1 -1)"/>
+    <use xlink:href="#quarter" transform="scale(-1 -1)"/>
+    <path d="M-5 -447H5V-212H-5ZM-5 212H5V447H-5Z"/>
+    <g aria-label="DIRECTORATE" transform="translate(-420 -45) scale(0.979 1)" fill-rule="evenodd">
+      <path transform="translate(0 0)" d="M0 0H31C60 0 76 16 76 45S60 90 31 90H0ZM18 16V74H31C49 74 57 64 57 45S49 16 31 16Z"/>
+      <path transform="translate(90 0)" d="M0 0H18V90H0Z"/>
+      <path transform="translate(124 0)" d="M0 0H38Q71 0 71 29Q71 49 54 56L75 90H54L35 59H18V90H0ZM18 16V43H37Q53 43 53 29.5T37 16Z"/>
+      <path transform="translate(210 0)" d="M0 0H65V16H18V36H60V52H18V74H66V90H0Z"/>
+      <path transform="translate(286 0)" d="M78 21L63 30Q56 15 42 15C27 15 19 27 19 45S27 75 42 75Q57 75 64 59L79 67Q68 92 42 92C16 92 0 74 0 45S16 -2 42 -2Q67 -2 78 21Z"/>
+      <path transform="translate(371 0)" d="M0 0H74V16H46V90H28V16H0Z"/>
+      <path transform="translate(450 0)" d="M41.5 -2C68 -2 83 17 83 45S68 92 41.5 92S0 73 0 45S15 -2 41.5 -2ZM41.5 15C26 15 19 27 19 45S26 75 41.5 75S64 63 64 45S57 15 41.5 15Z"/>
+      <path transform="translate(546 0)" d="M0 0H38Q71 0 71 29Q71 49 54 56L75 90H54L35 59H18V90H0ZM18 16V43H37Q53 43 53 29.5T37 16Z"/>
+      <path transform="translate(626 0)" d="M0 90L32 0H53L85 90H65L59 71H25L19 90ZM30 55H54L42 17Z"/>
+      <path transform="translate(705 0)" d="M0 0H74V16H46V90H28V16H0Z"/>
+      <path transform="translate(792 0)" d="M0 0H65V16H18V36H60V52H18V74H66V90H0Z"/>
+    </g>
+  </g>
+</svg>

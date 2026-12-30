@@ -27,14 +27,19 @@
   },
   "boundaries": {
     "tags": {
+      "antigravity": {
+        "dependencies": {
+          "deny": ["claude", "codex"]
+        }
+      },
       "codex": {
         "dependencies": {
-          "deny": ["claude"]
+          "deny": ["antigravity", "claude"]
         }
       },
       "claude": {
         "dependencies": {
-          "deny": ["codex"]
+          "deny": ["antigravity", "codex"]
         }
       }
     }
