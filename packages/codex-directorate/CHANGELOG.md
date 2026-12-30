@@ -1,5 +1,11 @@
 # @rc312/codex-directorate
 
+## 0.1.2
+
+### Patch Changes
+
+- e35b793: Include third-party Effect license notices (`dist/THIRD-PARTY-NOTICES.md`) in the published MCP bundles and unwrap Windows npm `.cmd` OpenCode shims safely without a shell.
+
 ## 0.1.1
 
 ### Patch Changes

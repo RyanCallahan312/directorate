@@ -1,5 +1,11 @@
 # @rc312/opencode-directorate
 
+## 0.8.0
+
+### Minor Changes
+
+- Add an `auto` setting (and **Auto** option in `/directorate-configure`) to turn automatic Directorate review guidance on or off globally or per project.
+
 ## 0.7.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@rc312/codex-directorate",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Run The Directorate's evidence-gated code review from Codex",
   "license": "MIT",
   "repository": {
