@@ -6,7 +6,11 @@ import { isCallExpression } from "tsrs/ast/is";
 import { TypeFlags } from "tsrs/async";
 import type { Project, Symbol as CompilerSymbol, Type } from "tsrs/async";
 
-import { semanticFiles } from "./arbitraries/project-sources.ts";
+import {
+  relativePosix,
+  semanticFiles,
+  toPosix,
+} from "./arbitraries/project-sources.ts";
 import {
   exportedSymbol,
   memberType,
@@ -100,7 +104,7 @@ export const resolvedCalls = async (project: Project, root: string) => {
         symbol && {
           api: await unalias(project.checker, symbol),
           call,
-          file: path.relative(root, call.getSourceFile().fileName),
+          file: relativePosix(root, call.getSourceFile().fileName),
         }
       );
     })
@@ -256,8 +260,11 @@ export const portViolations = async (
       const [declaration] = port.symbol.declarations;
 
       if (
-        declaration?.path !==
-        project.program.getCanonicalFileName(path.join(root, port.consumer))
+        declaration === undefined ||
+        toPosix(declaration.path) !==
+          toPosix(
+            project.program.getCanonicalFileName(path.join(root, port.consumer))
+          )
       ) {
         violations.push(`${port.name} must be declared in ${port.consumer}`);
 

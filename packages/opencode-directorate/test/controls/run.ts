@@ -244,6 +244,8 @@ const selected = chosen.toSorted(byRank);
 // ---------- the throwaway copy ----------
 
 /** A copy of the package under `scratch/<name>`, laid out as in the repository so relative paths resolve. */
+const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+
 const copyPackage = (scratch: string, name: string) => {
   const root = path.join(scratch, name);
   const pkg = path.join(root, "packages", "opencode-directorate");
@@ -281,11 +283,13 @@ const copyPackage = (scratch: string, name: string) => {
 
   symlinkSync(
     path.join(packageRoot, "node_modules"),
-    path.join(pkg, "node_modules")
+    path.join(pkg, "node_modules"),
+    dirLinkType
   );
   symlinkSync(
     path.join(repoRoot, "node_modules"),
-    path.join(root, "node_modules")
+    path.join(root, "node_modules"),
+    dirLinkType
   );
 
   return pkg;
@@ -339,11 +343,13 @@ const overlay = (scratch: string, pristine: string, name: string) => {
 
   symlinkSync(
     path.join(packageRoot, "node_modules"),
-    path.join(pkg, "node_modules")
+    path.join(pkg, "node_modules"),
+    dirLinkType
   );
   symlinkSync(
     path.join(repoRoot, "node_modules"),
-    path.join(root, "node_modules")
+    path.join(root, "node_modules"),
+    dirLinkType
   );
 
   return pkg;

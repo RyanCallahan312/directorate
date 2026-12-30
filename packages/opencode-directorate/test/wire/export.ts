@@ -171,7 +171,7 @@ export const exportArchive = async (
             FileSystem.FileSystem.of({
               ...fs,
               sink: (path, options) =>
-                path.endsWith("/archive.zip")
+                /[/\\]archive\.zip$/u.test(path)
                   ? Sink.forEachArray((chunks: readonly Uint8Array[]) =>
                       Effect.sync(() => {
                         assert.ok(chunks.some((chunk) => chunk.length > 0));

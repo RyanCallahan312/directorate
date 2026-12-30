@@ -172,7 +172,14 @@ export const extractRevision = async (
 ) => {
   await git(
     repoRoot,
-    ["archive", "--format=tar", `--output=${archive}`, tree],
+    [
+      "-c",
+      "core.autocrlf=false",
+      "archive",
+      "--format=tar",
+      `--output=${archive}`,
+      tree,
+    ],
     signal
   );
   await command(repoRoot, "tar", ["-xf", archive, "-C", destination], signal);
@@ -187,6 +194,66 @@ const revision = (
   entry: Bun.pathToFileURL(path.join(source, "index.ts")),
   packageRoot,
 });
+
+const listWorktreePaths = async (repoRoot: string): Promise<string[]> => {
+  try {
+    const worktrees = await git(repoRoot, [
+      "worktree",
+      "list",
+      "--porcelain",
+      "-z",
+    ]);
+
+    return worktrees
+      .split("\0")
+      .filter((entry) => entry.startsWith("worktree "))
+      .map((entry) => entry.slice("worktree ".length));
+  } catch (error) {
+    if (
+      !Schema.is(Schema.instanceOf(CommandFailureError))(error) ||
+      !/unknown (?:switch|option)[`'" ]+z/iu.test(error.message)
+    ) {
+      throw error;
+    }
+
+    const worktrees = await git(repoRoot, ["worktree", "list", "--porcelain"]);
+
+    return worktrees
+      .split(/\r?\n/u)
+      .filter((entry) => entry.startsWith("worktree "))
+      .map((entry) => entry.slice("worktree ".length));
+  }
+};
+
+const normalizeWorktreePath = (value: string) => {
+  const resolved = path.resolve(value);
+
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+};
+
+const removeWorktree = async (repoRoot: string, checkout: string) => {
+  const worktrees = await listWorktreePaths(repoRoot);
+  const target = normalizeWorktreePath(checkout);
+
+  if (!worktrees.some((entry) => normalizeWorktreePath(entry) === target)) {
+    return;
+  }
+
+  try {
+    await git(repoRoot, ["worktree", "remove", "--force", checkout]);
+  } catch (error) {
+    if (process.platform !== "win32") {
+      throw error;
+    }
+
+    await Effect.runPromise(
+      FileSystem.FileSystem.use((fs) =>
+        fs.remove(checkout, { force: true, recursive: true })
+      ).pipe(Effect.provide(NodeFileSystem.layer))
+    );
+    await git(repoRoot, ["worktree", "prune"]);
+  }
+};
 
 const withInstalledRevision = async <T>(
   options: Extract<Options, { mode: "installed" }>,
@@ -207,7 +274,15 @@ const withInstalledRevision = async <T>(
   try {
     await git(
       repoRoot,
-      ["worktree", "add", "--detach", checkout, commit],
+      [
+        "-c",
+        "core.autocrlf=false",
+        "worktree",
+        "add",
+        "--detach",
+        checkout,
+        commit,
+      ],
       signal
     );
     await installRevision(
@@ -229,16 +304,7 @@ const withInstalledRevision = async <T>(
     );
   } finally {
     // A killed checkout can register its path before filling the working tree.
-    const worktrees = await git(repoRoot, [
-      "worktree",
-      "list",
-      "--porcelain",
-      "-z",
-    ]);
-
-    if (worktrees.split("\0").includes(`worktree ${checkout}`)) {
-      await git(repoRoot, ["worktree", "remove", "--force", checkout]);
-    }
+    await removeWorktree(repoRoot, checkout);
   }
 };
 

@@ -67,7 +67,7 @@ export const assertionsBeforeTeardown = (stderr: string) => {
   return completed;
 };
 
-const FRAME = /\btest\/(?<file>[\w./-]+\.ts):(?<line>\d+)/u;
+const FRAME = /\btest[/\\](?<file>[\w./\\-]+\.ts):(?<line>\d+)/u;
 
 const XML_ENTITY = /&(?:amp|lt|gt|quot|apos|#x[\da-fA-F]+|#\d+);/gu;
 
@@ -121,7 +121,12 @@ const extractDetail = (message: string, body: string) => {
     "";
 
   const frame = FRAME.exec(body)?.groups;
-  const location = frame ? ` (test/${frame["file"]}:${frame["line"]})` : "";
+  const frameFile = frame?.["file"]?.replaceAll("\\", "/");
+
+  const location =
+    frame && frameFile !== undefined
+      ? ` (test/${frameFile}:${frame["line"]})`
+      : "";
 
   const tokenMatch = REPLAY.exec(`${message}\n${body}`)?.groups?.["token"];
   let replay = tokenMatch;
@@ -196,7 +201,7 @@ const parseTestCase = (
   suites: readonly string[],
   selected: (title: string) => boolean
 ): Reported | undefined => {
-  const file = readAttr(attrs, "file");
+  const file = readAttr(attrs, "file")?.replaceAll("\\", "/");
   // The outermost suite is the file, not a describe block. Bun's -t matches the
   // remaining suite names followed by the test name, separated by spaces.
   const title = [...suites.slice(1), readAttr(attrs, "name") ?? ""].join(" ");

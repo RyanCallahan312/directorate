@@ -16,13 +16,18 @@ const walk = function* walk(node: Node): Generator<Node> {
   }
 };
 
+export const toPosix = (file: string) => file.replaceAll("\\", "/");
+
+export const relativePosix = (root: string, file: string) =>
+  toPosix(path.relative(root, file));
+
 export const locationOf = (root: string, node: Node) => {
   const file = node.getSourceFile();
   const at = file.getLineAndCharacterOfPosition(node.getStart(file));
 
   return {
     column: at.character + 1,
-    file: path.relative(root, file.fileName),
+    file: relativePosix(root, file.fileName),
     line: at.line + 1,
   };
 };
@@ -39,7 +44,7 @@ export const semanticFiles = async (
   const allNames = await project.program.getSourceFileNames();
 
   const names = allNames.filter((name) => {
-    const file = path.relative(root, name);
+    const file = relativePosix(root, name);
 
     return !file.startsWith("../") && /\.(?:[cm]?ts|tsx)$/u.test(file);
   });

@@ -18,7 +18,11 @@ import {
 } from "tsrs/ast/is";
 import type { Project } from "tsrs/async";
 
-import { semanticFiles } from "./arbitraries/project-sources.ts";
+import {
+  relativePosix,
+  semanticFiles,
+  toPosix,
+} from "./arbitraries/project-sources.ts";
 import { unalias } from "./resolved-types.ts";
 
 const moduleUse = (node: Node) => {
@@ -84,12 +88,12 @@ export const resolvedEdges = async (project: Project, sourceRoot: string) => {
               return undefined;
             }
 
-            const to = path.relative(sourceRoot, resolution.resolvedFileName);
+            const to = relativePosix(sourceRoot, resolution.resolvedFileName);
 
             return to.startsWith("../")
               ? undefined
               : {
-                  from: path.relative(sourceRoot, source.fileName),
+                  from: relativePosix(sourceRoot, source.fileName),
                   to,
                   kind: source.isDeclarationFile ? "type" : use.kind,
                 };
@@ -159,7 +163,7 @@ const exportTargets = (entry: Schema.Json): string[] => {
 
 export const externalEntryFiles = (exports: Schema.Json) =>
   new Set([
-    ...exportTargets(exports).map((target) => path.normalize(target)),
+    ...exportTargets(exports).map((target) => toPosix(path.normalize(target))),
     "src/index.ts",
     "src/tui.ts",
     "src/gui.ts",
@@ -179,14 +183,14 @@ export const sliceEntryExports = async (
       files
         .filter(({ source }) =>
           /^src\/(?<slice>[^/]+)\/\k<slice>\.ts$/u.test(
-            path.relative(packageRoot, source.fileName)
+            relativePosix(packageRoot, source.fileName)
           )
         )
         .map(async ({ source }) => {
           const module = await checker.getSymbolOfSourceFile(source.fileName);
           assert.ok(module, `Missing slice entry module ${source.fileName}`);
           const exports = await checker.getExportsOfModule(module);
-          const file = path.relative(packageRoot, source.fileName);
+          const file = relativePosix(packageRoot, source.fileName);
 
           return [
             file,
@@ -199,8 +203,8 @@ export const sliceEntryExports = async (
                   name: exported.name,
                   reExport: !symbol.declarations.some(
                     (declaration) =>
-                      declaration.path ===
-                      program.getCanonicalFileName(source.fileName)
+                      toPosix(declaration.path) ===
+                      toPosix(program.getCanonicalFileName(source.fileName))
                   ),
                   external: externalEntries.has(file),
                   production: new Set<string>(),
@@ -215,7 +219,7 @@ export const sliceEntryExports = async (
 
   await Promise.all(
     files.flatMap(({ nodes, source }) => {
-      const from = path.relative(packageRoot, source.fileName);
+      const from = relativePosix(packageRoot, source.fileName);
 
       if (!/^(?:src|test)\//u.test(from)) {
         return [];
@@ -238,7 +242,7 @@ export const sliceEntryExports = async (
         }
 
         const exports = entries.get(
-          path.relative(packageRoot, resolution.resolvedFileName)
+          relativePosix(packageRoot, resolution.resolvedFileName)
         );
 
         if (!exports) {

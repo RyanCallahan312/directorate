@@ -4,7 +4,11 @@ import path from "node:path";
 import { isStringLiteralLikeNode } from "tsrs/ast/is";
 import type { Project } from "tsrs/async";
 
-import { semanticFiles } from "./arbitraries/project-sources.ts";
+import {
+  relativePosix,
+  semanticFiles,
+  toPosix,
+} from "./arbitraries/project-sources.ts";
 import { resolvedEdges } from "./architecture-graph.ts";
 import { isEffectApi, xstateOrigin } from "./port-policy.ts";
 import type { ResolvedCall } from "./port-policy.ts";
@@ -82,7 +86,7 @@ const serverModules = async (
           isStringLiteralLikeNode(node) && serverSpecifier.test(node.text)
       )
     ) {
-      runtime.add(path.relative(root, source.fileName));
+      runtime.add(relativePosix(root, source.fileName));
     }
   }
 
@@ -126,7 +130,7 @@ export const clientSignatureViolations = async (
   const server = await serverModules(project, root, calls);
 
   const canonical = (file: string) =>
-    project.program.getCanonicalFileName(file);
+    toPosix(project.program.getCanonicalFileName(file));
 
   const entryNames = new Set(entries);
 

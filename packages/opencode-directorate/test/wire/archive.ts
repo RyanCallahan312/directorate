@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Effect, Schema, Stream } from "effect";
 import { Zip } from "effect/encoding";
 
-import { runSync } from "../process.ts";
+import { probeSync, runSync } from "../process.ts";
 
 export const streamedEntries = async (file: string) =>
   await Effect.runPromise(
@@ -39,14 +39,29 @@ export const archiveEntries = async (file: string) => {
   let central: string;
 
   try {
-    central = runSync(["unzip", "-Z1", file]);
+    const unzip = probeSync(["unzip", "-Z1", file]);
+
+    if (unzip.exitCode === 0) {
+      central = unzip.stdout;
+    } else if (process.platform === "win32") {
+      central = runSync([
+        "python",
+        "-I",
+        "-c",
+        "import sys, zipfile; print('\\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))",
+        file,
+      ]);
+    } else {
+      throw new Error(unzip.stderr || `unzip exited with ${unzip.exitCode}`);
+    }
   } catch (error) {
     throw new Error("ZIP central directory could not be opened", {
       cause: error,
     });
   }
 
-  const centralPaths = central.trimEnd().split("\n");
+  const centralPaths = central.replaceAll("\r\n", "\n").trimEnd().split("\n");
+
   unique(centralPaths, "central directory");
   assert.deepEqual(
     centralPaths.toSorted(),

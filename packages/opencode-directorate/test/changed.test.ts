@@ -179,106 +179,118 @@ export type Markers = Marker | NamedMarker;
   })
 );
 
-test("a moved port and renamed fixture fall back, and an updated alias reaches its new target", () => {
-  const root = makeTestDir("directorate-alias-");
-  const at = (file: string) => path.join(root, file);
+test(
+  "a moved port and renamed fixture fall back, and an updated alias reaches its new target",
+  scopedTest(function* movedPortAndRenamedFixture() {
+    const cacheDir = path.join(packageRoot, ".cache");
+    mkdirSync(cacheDir, { recursive: true });
 
-  const write = (file: string, text: string) => {
-    writeFileSync(at(file), text);
-  };
+    const root = yield* makeScratchDir("directorate-alias-", {
+      directory: cacheDir,
+    });
 
-  for (const dir of ["src", "ports", "test", "test/fixtures"]) {
-    mkdirSync(at(dir));
-  }
+    const at = (file: string) => path.join(root, file);
 
-  copyFileSync(new URL("changed.ts", import.meta.url), at("test/changed.ts"));
-  copyFileSync(new URL("process.ts", import.meta.url), at("test/process.ts"));
+    const write = (file: string, text: string) => {
+      writeFileSync(at(file), text);
+    };
 
-  const manifest = (target: string) => {
-    write(
-      "package.json",
-      JSON.stringify({
-        imports: { "#port/*": target, "#*": "./src/*" },
-      })
-    );
-  };
+    for (const dir of ["src", "ports", "test", "test/fixtures"]) {
+      mkdirSync(at(dir));
+    }
 
-  const fixture = "test/fixtures/input.json";
-  const renamedFixture = "test/fixtures/renamed.json";
-  const port = "src/contract.ts";
-  const movedPort = "ports/contract.ts";
-  const suite = "test/consumer.test.ts";
+    copyFileSync(new URL("changed.ts", import.meta.url), at("test/changed.ts"));
+    copyFileSync(new URL("process.ts", import.meta.url), at("test/process.ts"));
 
-  const input = (file: string) => {
-    write(
-      suite,
-      `
+    const manifest = (target: string) => {
+      write(
+        "package.json",
+        JSON.stringify({
+          imports: { "#port/*": target, "#*": "./src/*" },
+        })
+      );
+    };
+
+    const fixture = "test/fixtures/input.json";
+    const renamedFixture = "test/fixtures/renamed.json";
+    const port = "src/contract.ts";
+    const movedPort = "ports/contract.ts";
+    const suite = "test/consumer.test.ts";
+
+    const input = (file: string) => {
+      write(
+        suite,
+        `
     import { port } from "#port/contract.ts";
     export const inputs = [port, new URL("./fixtures/${path.basename(file)}", import.meta.url)];
   `
-    );
-  };
+      );
+    };
 
-  const select = (...files: string[]) => {
-    const result = runSync(
-      [
-        process.execPath,
-        "-e",
-        `import { selectTests } from "./test/changed.ts";
+    const select = (...files: string[]) => {
+      const result = runSync(
+        [
+          process.execPath,
+          "-e",
+          `import { selectTests } from "./test/changed.ts";
       console.log(JSON.stringify(selectTests(new Set(${JSON.stringify(files)}))));`,
-      ],
-      { cwd: root }
+        ],
+        { cwd: root }
+      );
+
+      return Schema.decodeSync(
+        Schema.fromJsonString(
+          Schema.Struct({
+            deferred: Schema.Array(Schema.String),
+            reason: Schema.optional(Schema.String),
+            tests: Schema.Array(Schema.String),
+          })
+        )
+      )(result);
+    };
+
+    manifest("./src/*");
+    write(port, "export const port = 1;");
+    write(fixture, "{}");
+    write("test/unrelated.test.ts", "export {};");
+    input(fixture);
+    assert.deepEqual(select(port).tests, [suite]);
+    assert.deepEqual(select(fixture).tests, [suite]);
+
+    renameSync(at(port), at(movedPort));
+    renameSync(at(fixture), at(renamedFixture));
+    manifest("./ports/*");
+    input(renamedFixture);
+    assert.deepEqual(select(movedPort, renamedFixture).tests, [suite]);
+    assert.deepEqual(
+      select(port, movedPort).reason,
+      `deleted or missing input: ${port}`
+    );
+    assert.deepEqual(
+      select(fixture, renamedFixture).reason,
+      `deleted or missing input: ${fixture}`
+    );
+    assert.deepEqual(
+      select("package.json").reason,
+      "shared input: package.json"
     );
 
-    return Schema.decodeSync(
-      Schema.fromJsonString(
-        Schema.Struct({
-          deferred: Schema.Array(Schema.String),
-          reason: Schema.optional(Schema.String),
-          tests: Schema.Array(Schema.String),
-        })
-      )
-    )(result);
-  };
+    manifest("./missing/*");
+    assert.deepEqual(select(movedPort), {
+      deferred: [],
+      reason: `unresolved local import "#port/contract.ts" in ${suite}`,
+      tests: [suite, "test/unrelated.test.ts"],
+    });
 
-  manifest("./src/*");
-  write(port, "export const port = 1;");
-  write(fixture, "{}");
-  write("test/unrelated.test.ts", "export {};");
-  input(fixture);
-  assert.deepEqual(select(port).tests, [suite]);
-  assert.deepEqual(select(fixture).tests, [suite]);
-
-  renameSync(at(port), at(movedPort));
-  renameSync(at(fixture), at(renamedFixture));
-  manifest("./ports/*");
-  input(renamedFixture);
-  assert.deepEqual(select(movedPort, renamedFixture).tests, [suite]);
-  assert.deepEqual(
-    select(port, movedPort).reason,
-    `deleted or missing input: ${port}`
-  );
-  assert.deepEqual(
-    select(fixture, renamedFixture).reason,
-    `deleted or missing input: ${fixture}`
-  );
-  assert.deepEqual(select("package.json").reason, "shared input: package.json");
-
-  manifest("./missing/*");
-  assert.deepEqual(select(movedPort), {
-    deferred: [],
-    reason: `unresolved local import "#port/contract.ts" in ${suite}`,
-    tests: [suite, "test/unrelated.test.ts"],
-  });
-
-  write("ports/contract.js", "export const port = 2;");
-  write(suite, 'import "../ports/contract";');
-  assert.deepEqual(select(movedPort), {
-    deferred: [],
-    reason: `ambiguous local import "../ports/contract" in ${suite}: ports/contract.js, ports/contract.ts`,
-    tests: [suite, "test/unrelated.test.ts"],
-  });
-});
+    write("ports/contract.js", "export const port = 2;");
+    write(suite, 'import "../ports/contract";');
+    assert.deepEqual(select(movedPort), {
+      deferred: [],
+      reason: `ambiguous local import "../ports/contract" in ${suite}: ports/contract.js, ports/contract.ts`,
+      tests: [suite, "test/unrelated.test.ts"],
+    });
+  })
+);
 
 test("an edit to a bare test leaf selects that leaf instead of its wrapper", () => {
   const leaf = "test/pure-seal/repo-path.ts";
@@ -321,7 +333,7 @@ test("dependency scanning follows TypeScript imports and file URLs, excluding in
   const root = makeTestDir("directorate-reach-");
 
   const relative = (file: string) =>
-    path.relative(packageRoot, path.join(root, file));
+    path.relative(packageRoot, path.join(root, file)).replaceAll("\\", "/");
 
   const dependencies = [
     "value.ts",
@@ -396,7 +408,7 @@ test("only wrappers whose children import runtime test functions can split", () 
 
   for (const { name, source } of cases) {
     const wrapper = `${name}.test.ts`;
-    const leaf = path.join(name, "leaf.test.ts");
+    const leaf = `${name}/leaf.test.ts`;
 
     mkdirSync(path.join(root, name));
     writeFileSync(path.join(root, leaf), source);
@@ -405,9 +417,17 @@ test("only wrappers whose children import runtime test functions can split", () 
       `/* wrapper */ import "./${leaf}"\n`
     );
     assert.deepEqual(
-      splitTestWrapper(path.relative(packageRoot, path.join(root, wrapper))),
+      splitTestWrapper(
+        path
+          .relative(packageRoot, path.join(root, wrapper))
+          .replaceAll("\\", "/")
+      ),
       name === "runtime"
-        ? [path.relative(packageRoot, path.join(root, leaf))]
+        ? [
+            path
+              .relative(packageRoot, path.join(root, leaf))
+              .replaceAll("\\", "/"),
+          ]
         : []
     );
   }
@@ -663,10 +683,14 @@ test("Git changes include committed, staged, unstaged, deleted and nonignored ne
 
   writeFileSync(path.join(pkg, "staged.ts"), "staged");
   git("add", ".");
+
   // The index changed even though the working copy matches the merge base.
+  const untracked =
+    process.platform === "win32" ? "new file.ts" : "new\nfile.ts";
+
   writeFileSync(path.join(pkg, "staged.ts"), "base");
   writeFileSync(path.join(root, "bun.lock"), "updated");
-  writeFileSync(path.join(pkg, "new\nfile.ts"), "");
+  writeFileSync(path.join(pkg, untracked), "");
   rmSync(path.join(pkg, "deleted.ts"));
 
   writeFileSync(path.join(pkg, "dist", "ignored.cjs"), "");
@@ -682,7 +706,7 @@ test("Git changes include committed, staged, unstaged, deleted and nonignored ne
       "commit.ts",
       "deleted.ts",
       "dist/gui/init.js",
-      "new\nfile.ts",
+      untracked,
       "staged.ts",
     ])
   );
@@ -694,8 +718,8 @@ test("Git changes include committed, staged, unstaged, deleted and nonignored ne
 
   // The dependency graph can be reused, but reporting a removed input must
   // still consult the filesystem on each call.
-  const newFile = path.join(pkg, "new\nfile.ts");
-  const relative = path.relative(packageRoot, newFile);
+  const newFile = path.join(pkg, untracked);
+  const relative = path.relative(packageRoot, newFile).replaceAll("\\", "/");
   assert.equal(pick(relative).reason, `shared input: ${relative}`);
   rmSync(newFile);
   assert.equal(pick(relative).reason, `deleted or missing input: ${relative}`);

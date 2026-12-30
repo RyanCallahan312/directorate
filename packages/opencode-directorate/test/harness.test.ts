@@ -2135,7 +2135,7 @@ test.concurrent("cached Git matches native Git for non-repos, failures, symlinks
   );
 
   const alias = path.join(notRepo, "alias");
-  symlinkSync(dir, alias, "dir");
+  symlinkSync(dir, alias, process.platform === "win32" ? "junction" : "dir");
   await assertGitParity(alias, root);
   const other = cleanGitCopy();
 

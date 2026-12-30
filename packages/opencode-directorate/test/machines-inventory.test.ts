@@ -14,6 +14,7 @@ import {
 import { SignatureKind } from "tsrs/async";
 import type { Project, Signature } from "tsrs/async";
 
+import { relativePosix } from "./arbitraries/project-sources.ts";
 import { machineContexts } from "./boundary-types.ts";
 import { machines, pureMachines } from "./machines/fixtures.ts";
 import { resolvedCalls } from "./port-policy.ts";
@@ -226,7 +227,7 @@ const collectMachines = async (project: Project, fixture?: string) => {
         `Unlisted createMachine call without a named binding in ${call.getSourceFile().fileName}`
       );
       definitions.push({
-        file: path.relative(sourceRoot, call.getSourceFile().fileName),
+        file: relativePosix(sourceRoot, call.getSourceFile().fileName),
         name: binding.name.text,
       });
     }

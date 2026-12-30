@@ -72,7 +72,8 @@ const makeFixture = () => {
   mkdirSync(folder, { recursive: true });
   symlinkSync(
     path.resolve(import.meta.dirname, "../../node_modules"),
-    path.join(pkg, "node_modules")
+    path.join(pkg, "node_modules"),
+    process.platform === "win32" ? "junction" : "dir"
   );
 
   writeFileSync(path.join(folder, "run.ts"), runnerSource);
@@ -416,7 +417,7 @@ test.concurrent("a dirty baseline prevents controls from being caught", async ()
   assert.doesNotMatch(adHoc.stdout, /\*\*caught\b/u);
 }, 35_000);
 
-test.concurrent.each([
+(process.platform === "win32" ? test.skip : test.concurrent).each([
   ["SIGINT", 130],
   ["SIGTERM", 143],
 ] as const)(

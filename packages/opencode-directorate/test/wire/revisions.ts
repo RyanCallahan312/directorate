@@ -12,6 +12,9 @@ import {
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import { Effect, FileSystem, Schedule } from "effect";
+
 import { releasePin } from "../release-pin.ts";
 import { historicalWireInputs } from "./cases.ts";
 import { readLines } from "./lines.ts";
@@ -170,6 +173,83 @@ const ensureCachedRevision = async (ref: string, signal?: AbortSignal) => {
   const effectManifest = join(target, "node_modules", "effect", "package.json");
 
   if (existsSync(ready) && existsSync(effectManifest)) {
+    return join(target, packageSubpath);
+  }
+
+  if (process.platform === "win32") {
+    // Bun's Windows installer writes absolute NTFS junctions under node_modules,
+    // which break if the directory is renamed after install. Serialize creation
+    // directly at `target` with an atomic lock directory.
+    const lock = join(cacheRoot, `.lock-${commit}`);
+
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* acquireWinCacheLock() {
+        const fs = yield* FileSystem.FileSystem;
+
+        if ((yield* fs.exists(ready)) && (yield* fs.exists(effectManifest))) {
+          return "ready" as const;
+        }
+
+        return yield* fs.makeDirectory(lock).pipe(
+          Effect.as("locked" as const),
+          Effect.orElseSucceed(() => "busy" as const)
+        );
+      }).pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced("100 millis"),
+          until: (status) => status !== "busy",
+        }),
+        Effect.provide(NodeFileSystem.layer)
+      ),
+      signal === undefined ? undefined : { signal }
+    );
+
+    if (outcome === "ready") {
+      return join(target, packageSubpath);
+    }
+
+    const staging = mkdtempSync(join(cacheRoot, `.staging-${commit}-`));
+    const archive = join(staging, "tree.tar");
+    const home = join(staging, "home");
+    mkdirSync(home);
+
+    try {
+      if (existsSync(ready) && existsSync(effectManifest)) {
+        return join(target, packageSubpath);
+      }
+
+      if (existsSync(target)) {
+        rmSync(target, { force: true, recursive: true });
+      }
+
+      mkdirSync(target, { recursive: true });
+      await extractRevision(repoRoot, commit, archive, target, signal);
+
+      const cache =
+        process.env["BUN_INSTALL_CACHE_DIR"] ?? resolveBunCache(repoRoot);
+
+      await installRevision(
+        target,
+        {
+          BUN_INSTALL_CACHE_DIR: cache,
+          HOME: home,
+          NO_COLOR: "1",
+          PATH: process.env["PATH"],
+          TMPDIR: staging,
+        },
+        false,
+        signal
+      );
+
+      writeFileSync(ready, `${commit}\n`);
+    } catch (error) {
+      rmSync(target, { force: true, recursive: true });
+      throw error;
+    } finally {
+      rmSync(staging, { force: true, recursive: true });
+      rmSync(lock, { force: true, recursive: true });
+    }
+
     return join(target, packageSubpath);
   }
 

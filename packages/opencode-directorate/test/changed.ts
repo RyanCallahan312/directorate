@@ -39,9 +39,11 @@ export const defaultRef = (cwd = packageRoot) => {
   );
 };
 
+const toPosix = (file: string) => file.replaceAll("\\", "/");
+
 /** Package-relative paths (including ../ paths), covering commits, the index, worktree and untracked files. */
 export const changedFiles = (ref: string, cwd = packageRoot) => {
-  const root = git(cwd, "rev-parse", "--show-toplevel").replace(/\n$/u, "");
+  const root = git(cwd, "rev-parse", "--show-toplevel").replace(/\r?\n$/u, "");
   const prefix = git(cwd, "rev-parse", "--show-prefix").trimEnd();
 
   const commit = git(
@@ -67,7 +69,7 @@ export const changedFiles = (ref: string, cwd = packageRoot) => {
     git(root, "ls-files", "--others", "--exclude-standard", "-z"),
   ].flatMap((output) => output.split("\0").filter(Boolean));
 
-  return new Set(names.map((name) => path.relative(prefix, name)));
+  return new Set(names.map((name) => path.posix.relative(prefix, name)));
 };
 
 const SOURCE_FILE = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/u;
@@ -124,7 +126,7 @@ const fileCandidates = (target: string) => {
 
   const stems =
     stat?.isDirectory() === true
-      ? [target, path.join(target, "index")]
+      ? [target, path.posix.join(target, "index")]
       : [target];
 
   return stems
@@ -138,14 +140,16 @@ const resolveImport = (file: string, specifier: string) => {
       // Bun reads the actual package imports/exports map, including exact
       // mappings, wildcard precedence and conditional targets.
       return [
-        path.relative(packageRoot, Bun.resolveSync(specifier, packageRoot)),
+        toPosix(
+          path.relative(packageRoot, Bun.resolveSync(specifier, packageRoot))
+        ),
       ];
     } catch {
       return [];
     }
   }
 
-  return fileCandidates(path.join(path.dirname(file), specifier));
+  return fileCandidates(path.posix.join(path.posix.dirname(file), specifier));
 };
 
 interface Token {
@@ -571,7 +575,7 @@ const sourceOf = memoizeByFile((file) => {
       !path.isAbsolute(specifier) &&
       !specifier.includes(":")
     ) {
-      const target = path.join(path.dirname(file), specifier);
+      const target = path.posix.join(path.posix.dirname(file), specifier);
 
       // A shared helper loads the GUI bundle only for its GUI callers.
       if (!target.startsWith("dist/") && isFile(target)) {
@@ -789,11 +793,13 @@ const entries = () => {
     encoding: "utf-8",
     recursive: true,
   })
+    .map((name) => toPosix(name))
     .filter(
-      (name) => name.endsWith(".test.ts") && isFile(path.join("test", name))
+      (name) =>
+        name.endsWith(".test.ts") && isFile(path.posix.join("test", name))
     )
     .toSorted()
-    .map((name) => path.join("test", name));
+    .map((name) => path.posix.join("test", name));
 
   const topLevel = packageTestFiles().map(testEntry);
 
@@ -804,7 +810,7 @@ const entries = () => {
       .values()
       .filter(
         (file) =>
-          path.dirname(file) !== "test" &&
+          path.posix.dirname(file) !== "test" &&
           !topLevel.some(({ reach }) => reach.has(file))
       )
       .map(testEntry),
