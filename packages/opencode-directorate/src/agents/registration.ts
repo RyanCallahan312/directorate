@@ -1,9 +1,10 @@
 import { Agent, Skill } from "@opencode/plugin/effect";
-import { Predicate, Effect, FileSystem, Path, Schema } from "effect";
+import { Predicate, Effect, FileSystem, Path, Ref, Schema } from "effect";
 import { Yaml } from "effect/encoding";
 
-import { AgentIdSchema } from "#agents/agent.ts";
-import { Host } from "#platform/platform.ts";
+import { AgentIdSchema, Liaison } from "#agents/agent.ts";
+import { ignore } from "#platform/error.ts";
+import { adaptHostCall, Host } from "#platform/platform.ts";
 
 const AgentFrontmatterSchema = Schema.Struct({
   color: Agent.Info.fields.color,
@@ -99,15 +100,44 @@ const loadLenses = Effect.fnUntraced(function* loadLenses() {
   return { description, metadata, name, skill };
 });
 
+const MANUAL_LIAISON_DESCRIPTION = [
+  "Lead code reviewer for The Directorate (Liaison). Runs an evidence-gated,",
+  "adversarially verified review (single-model or multi-model panel) and returns",
+  "a Directive. Use only when the user explicitly asks for a Directorate review",
+  "or runs /directorate-review. Read-only; reports in the conversation.",
+  "Pass the user's request, target and focus (plus any explicit profile or panel",
+  "choice; otherwise the Liaison matches the request to the configured profile",
+  "descriptions). Keep files unchanged while waiting.",
+  "Relay the Directive verbatim, starting with its verdict and status lines.",
+  "Never call a partial or stale Directive clean. Send answers and re-checks",
+  "after fixes to the same sessionID, or give a new Liaison the prior seal ID",
+  "for a re-check. Do not use for editing code or non-review tasks.",
+  "",
+].join("\n");
+
+const descriptionFor = (
+  id: typeof AgentIdSchema.Type,
+  description: Agent.Info["description"],
+  guided: boolean
+) => (!guided && Liaison.is(id) ? MANUAL_LIAISON_DESCRIPTION : description);
+
+const offersAgentReload = Schema.is(
+  Schema.Struct({ reload: Schema.declare(Predicate.isFunction) })
+);
+
 const installAgentsIfMissing = (
   host: Host["Service"],
-  agents: readonly Effect.Success<ReturnType<typeof loadAgent>>[]
+  agents: readonly Effect.Success<ReturnType<typeof loadAgent>>[],
+  guidance: Ref.Ref<boolean>
 ) =>
   host.agent.transform((editor) => {
+    const guided = Ref.getUnsafe(guidance);
+
     for (const { id, fields, system } of agents) {
       if (!editor.get(id)) {
         editor.update(id, (agent) => {
           Object.assign(agent, fields, {
+            description: descriptionFor(id, fields.description, guided),
             permissions: fields.permissions.map((rule) => ({ ...rule })),
             system,
           });
@@ -142,20 +172,41 @@ const installLensesIfMissing = (
   });
 
 export const registerBundled = Effect.fn("Directorate.registerBundled")(
-  function* registerBundled() {
+  function* registerBundled(initialAuto?: boolean) {
     const host = yield* Host;
 
     const agents = yield* Effect.forEach(
       [...AgentIdSchema.literals],
       loadAgent,
       { concurrency: 1 }
-    );
+    ).pipe(Effect.orDie);
 
-    const lenses = yield* loadLenses();
+    const lenses = yield* loadLenses().pipe(Effect.orDie);
     const skillID = Skill.ID.make("directorate-lenses");
+    const auto = yield* Ref.make(initialAuto ?? true);
 
-    yield* installAgentsIfMissing(host, agents);
+    yield* installAgentsIfMissing(host, agents, auto);
     yield* installLensesIfMissing(host, skillID, lenses);
-  },
-  Effect.orDie
+
+    const syncAuto = Effect.fn("Directorate.syncAuto")(function* syncAuto(
+      enabled: boolean
+    ) {
+      const previous = yield* Ref.getAndSet(auto, enabled);
+
+      if (previous === enabled || !offersAgentReload(host.agent)) {
+        return;
+      }
+
+      yield* adaptHostCall("reloading agents")(
+        host.agent.reload.bind(host.agent)
+      ).pipe(
+        ignore(
+          "could not reload agents after changing auto; restart or /reload OpenCode to apply",
+          "Warn"
+        )
+      );
+    });
+
+    return { syncAuto };
+  }
 );

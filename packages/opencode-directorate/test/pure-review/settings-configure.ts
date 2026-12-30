@@ -116,6 +116,7 @@ test("the wizard displays the menu in command order with scope labels and fallba
       "Edit profile",
       "New profile…",
       "Delete profile",
+      "Auto",
       "Profile description",
       "Review policy",
       "Default review scope",
@@ -621,4 +622,102 @@ test("the wizard sends the exact previous object and leaves proposed seat valida
     { model },
   ]);
   assert.deepEqual(alerts, ["Invalid seat"]);
+});
+
+test("toggling Auto persists across profile edits and overrides global off in a project", async () => {
+  const globalWrites: WriteInput[] = [];
+
+  const first = scripted([
+    "Global Charter",
+    "Auto",
+    "Off",
+    "Default profile",
+    "iterate",
+    "Save",
+  ]);
+
+  await runPromise(
+    configure(
+      first.dialogs,
+      backend(Effect.succeed(view({}, { global: GLOBAL })), (input) =>
+        Effect.sync(() => {
+          globalWrites.push(input);
+
+          return { effective: "", path: GLOBAL, removed: false };
+        })
+      )
+    )
+  );
+
+  assert.equal(first.left(), 0);
+  assert.equal(globalWrites[0]?.settings.auto, false);
+  assert.equal(globalWrites[0]?.settings.default_profile, "iterate");
+
+  // Toggling Off then back On in a clean global file returns to unchanged (no unsaved marker).
+  const reverted = scripted([
+    "Global Charter",
+    "Auto",
+    "Off",
+    "Auto",
+    "On",
+    undefined,
+  ]);
+
+  await runPromise(
+    configure(
+      reverted.dialogs,
+      backend(Effect.succeed(view({}, { global: GLOBAL })), () =>
+        Effect.sync(() => {
+          throw new Error("no save expected");
+        })
+      )
+    )
+  );
+
+  assert.equal(reverted.left(), 0);
+  assert.doesNotMatch(reverted.seen.at(-1)?.title ?? "", /\(unsaved\)/u);
+
+  // A project scope inherits global off and writes explicit true to re-enable auto locally.
+  const projectWrites: WriteInput[] = [];
+
+  const local = scripted([
+    "Local Jurisdiction (This project)",
+    "Auto",
+    "On",
+    "Save",
+  ]);
+
+  await runPromise(
+    configure(
+      local.dialogs,
+      backend(
+        Effect.succeed({
+          ...view(
+            { auto: false },
+            {
+              global: GLOBAL,
+              project: "/p/.opencode/directorate.jsonc",
+            }
+          ),
+        }),
+        (input) =>
+          Effect.sync(() => {
+            projectWrites.push(input);
+
+            return {
+              effective: "",
+              path: "/p/.opencode/directorate.jsonc",
+              removed: false,
+            };
+          })
+      )
+    )
+  );
+
+  assert.equal(local.left(), 0);
+  assert.equal(
+    local.seen[1]?.options.find((o) => o.title === "Auto")?.description,
+    "off"
+  );
+  assert.equal(projectWrites[0]?.settings.auto, true);
 });

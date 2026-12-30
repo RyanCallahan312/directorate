@@ -45,7 +45,12 @@ import {
 import type { SessionMarkers } from "#review/review.ts";
 import { ChangeMaps, readTools } from "#seal/seal.ts";
 import type { ReviewDoor, SessionRouting } from "#seal/seal.ts";
-import { SettingsScopeSchema } from "#settings/file.ts";
+import {
+  autoEnabled,
+  DEFAULT_AUTO,
+  SettingsScopeSchema,
+} from "#settings/file.ts";
+import type { Settings } from "#settings/file.ts";
 import {
   configureRpc,
   configureTool,
@@ -54,13 +59,24 @@ import {
 
 const registerHost = function* registerHost(host: Plugin.Context) {
   const { command, tools } = yield* bindHostAdapter<Services>();
+  const settings = yield* SettingsStore;
 
-  yield* registerBundled();
-  yield* configureRpc();
+  const currentAuto = settings.peek(host.location.directory).pipe(
+    Effect.map(({ effective }) => autoEnabled(effective)),
+    Effect.orElseSucceed(() => DEFAULT_AUTO)
+  );
+
+  const { syncAuto } = yield* registerBundled(yield* currentAuto);
+
+  const refreshAuto = (directory: string, effective: Settings) =>
+    (directory === host.location.directory
+      ? Effect.succeed(autoEnabled(effective))
+      : currentAuto
+    ).pipe(Effect.flatMap(syncAuto));
+
+  yield* configureRpc(refreshAuto);
   const report = yield* registerReport();
   const seal = yield* reviewTools(report.abandon);
-
-  const settings = yield* SettingsStore;
 
   yield* host.command.transform((editor) => {
     editor.add(command(exportCommand(host)));
@@ -70,7 +86,7 @@ const registerHost = function* registerHost(host: Plugin.Context) {
   const toolList = yield* tools((tool) => {
     readTools(tool);
     ledgerTools(tool);
-    configureTool(tool);
+    configureTool(tool, refreshAuto);
     exportTools(tool);
     seal.tools(tool);
     report.reportTool(tool, settleBeforeReport);

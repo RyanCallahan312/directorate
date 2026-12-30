@@ -66,27 +66,53 @@ export const hostRegistry = <
 
   const applied = edits === "applied";
 
+  const agentEditor = {
+    default: constVoid,
+    get: (id: string) => agents.get(id),
+    list: () => [...agents.values()],
+    remove: (id: string) => {
+      if (applied) {
+        agents.delete(id);
+      }
+    },
+    update: (
+      id: string,
+      update: (agent: Types.DeepMutable<Agent.Info>) => void
+    ) => {
+      const agent = agents.get(id) ?? Agent.Info.default(Agent.ID.make(id));
+
+      update(agent);
+      agents.set(id, agent);
+    },
+  };
+
+  let baselineAgents: Map<string, Types.DeepMutable<Agent.Info>> | undefined;
+  const agentTransforms: ((editor: typeof agentEditor) => void)[] = [];
+
   return {
     agent: {
-      transform: transform({
-        default: constVoid,
-        get: (id: string) => agents.get(id),
-        list: () => [...agents.values()],
-        remove: (id: string) => {
-          if (applied) {
-            agents.delete(id);
-          }
-        },
-        update: (
-          id: string,
-          update: (agent: Types.DeepMutable<Agent.Info>) => void
-        ) => {
-          const agent = agents.get(id) ?? Agent.Info.default(Agent.ID.make(id));
+      reload: () =>
+        Effect.sync(() => {
+          agents.clear();
 
-          update(agent);
-          agents.set(id, agent);
-        },
-      }),
+          for (const [id, info] of baselineAgents ?? []) {
+            agents.set(id, structuredClone(info));
+          }
+
+          for (const apply of agentTransforms) {
+            apply(agentEditor);
+          }
+        }),
+      transform: (apply: (editor: typeof agentEditor) => void) =>
+        Effect.sync(() => {
+          baselineAgents ??= new Map(
+            [...agents].map(([id, info]) => [id, structuredClone(info)])
+          );
+          agentTransforms.push(apply);
+          apply(agentEditor);
+
+          return registered;
+        }),
     },
     agents,
     command: {

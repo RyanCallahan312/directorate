@@ -8,6 +8,7 @@ import { Schema } from "effect";
 import { DEFAULT_PANEL } from "../../src/dispatch/seat.ts";
 import { DEFAULT_MODE } from "../../src/review/request.ts";
 import {
+  autoEnabled,
   builtInProfile,
   ProfileSchema,
   SettingsSchema,
@@ -77,6 +78,8 @@ test("profile files require complete, self-contained settings", () => {
     false
   );
   assert.equal(valid({ profiles: { quick: p }, mode: "iterate" }), false);
+  assert.equal(valid({ profiles: { quick: p }, auto: false }), true);
+  assert.equal(valid({ auto: false }), true);
   assert.equal(
     valid({ profiles: { quick: { ...p, default_scope: "missing" } } }),
     false
@@ -354,4 +357,59 @@ test("sameSettings and isUnset ignore empty sections but not an explicit empty l
   for (const [settings, expected] of unset) {
     assert.equal(isUnset(settings), expected, JSON.stringify(settings));
   }
+});
+
+test("auto defaults on, merges project over global, and survives normalization and profile expansion", () => {
+  assert.equal(autoEnabled({}), true);
+  assert.equal(autoEnabled({ auto: true }), true);
+  assert.equal(autoEnabled({ auto: false }), false);
+
+  assert.equal(autoEnabled(merge({ auto: false }, {})), false);
+  assert.equal(autoEnabled(merge({ auto: false }, { auto: true })), true);
+  assert.equal(
+    autoEnabled(merge(profileSettings({ auto: true }), { auto: false })),
+    false
+  );
+  assert.equal(
+    autoEnabled(
+      merge(
+        profileSettings({ auto: false }),
+        profileSettings({ mode: "iterate" })
+      )
+    ),
+    false
+  );
+
+  assert.equal(isUnset({ auto: false }), false);
+  assert.equal(isUnset({ auto: true }), false);
+  assert.equal(sameSettings({}, { auto: true }), false);
+  assert.equal(sameSettings({}, { auto: false }), false);
+  assert.deepEqual(normalizeSettings({ auto: false }), { auto: false });
+
+  const profiled = profileSettings({
+    auto: false,
+    mode: "iterate",
+  });
+
+  assert.equal(profiled.auto, false);
+  assert.equal(describe({ auto: false }), "auto off");
+  assert.match(describe(profiled) ?? "", /· auto off$/u);
+  assert.doesNotMatch(
+    describe(profileSettings({ mode: "iterate" })) ?? "",
+    /auto (?:on|off)/u
+  );
+
+  const expanded = expandProject(
+    { auto: false, mode: "iterate" },
+    profileSettings({ auto: true })
+  );
+
+  assert.equal(expanded.auto, false);
+
+  const inherited = expandProject(
+    { mode: "iterate" },
+    profileSettings({ auto: false })
+  );
+
+  assert.equal(inherited.auto, undefined);
 });

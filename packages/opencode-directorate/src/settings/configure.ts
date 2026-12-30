@@ -98,7 +98,16 @@ const availableChatModels = Effect.fn("Directorate.models")(function* models(
     }));
 });
 
-const saveSettings = (host: Host["Service"], store: SettingsStore["Service"]) =>
+type OnSettingsSaved = (
+  directory: string,
+  effective: Settings
+) => Effect.Effect<void>;
+
+const saveSettings = (
+  host: Host["Service"],
+  store: SettingsStore["Service"],
+  onSaved?: OnSettingsSaved
+) =>
   Effect.fn("Directorate.saveSettings")(function* save(
     scope: SettingsScope,
     directory: string,
@@ -153,6 +162,10 @@ const saveSettings = (host: Host["Service"], store: SettingsStore["Service"]) =>
       previous
     );
 
+    if (onSaved) {
+      yield* onSaved(directory, effective);
+    }
+
     return {
       effective: describe(effective) ?? "Directorate defaults",
       path,
@@ -184,7 +197,8 @@ const ConfigureInput = Schema.Struct({
 
 const writeSettingsFromTool = Effect.fnUntraced(function* writeSettingsFromTool(
   input: typeof ConfigureInput.Type,
-  directory: string
+  directory: string,
+  onSaved?: OnSettingsSaved
 ) {
   if (!input.scope || !input.settings) {
     return yield* new SettingsRejected({
@@ -192,7 +206,7 @@ const writeSettingsFromTool = Effect.fnUntraced(function* writeSettingsFromTool(
     });
   }
 
-  const save = saveSettings(yield* Host, yield* SettingsStore);
+  const save = saveSettings(yield* Host, yield* SettingsStore, onSaved);
 
   const out = yield* save(input.scope, directory, input.settings).pipe(
     Effect.catchTag("SettingsRejected", (error) =>
@@ -255,34 +269,34 @@ const showSettingsFromTool = Effect.fnUntraced(function* showSettingsFromTool(
   return { content: lines.join("\n") };
 });
 
-const executeConfigure = function* executeConfigure(
-  input: typeof ConfigureInput.Type,
-  c: Tool.Context
-) {
-  if (actorFromToolContext(c).role) {
-    return yield* new SettingsRejected({
-      message: "Directorate review agents cannot modify Directorate settings.",
-    });
-  }
+const executeConfigure = (onSaved?: OnSettingsSaved) =>
+  function* runConfigure(input: typeof ConfigureInput.Type, c: Tool.Context) {
+    if (actorFromToolContext(c).role) {
+      return yield* new SettingsRejected({
+        message:
+          "Directorate review agents cannot modify Directorate settings.",
+      });
+    }
 
-  const host = yield* Host;
+    const host = yield* Host;
 
-  const directory =
-    (yield* (yield* SessionRouting).directory(c.sessionID)) ??
-    host.location.directory;
+    const directory =
+      (yield* (yield* SessionRouting).directory(c.sessionID)) ??
+      host.location.directory;
 
-  return yield* isWrite(input.action)
-    ? writeSettingsFromTool(input, directory)
-    : showSettingsFromTool(directory, input.find);
-};
+    return yield* isWrite(input.action)
+      ? writeSettingsFromTool(input, directory, onSaved)
+      : showSettingsFromTool(directory, input.find);
+  };
 
 export const configureTool = (
-  tool: DefineTool<SessionRouting | Host | SettingsStore>
+  tool: DefineTool<SessionRouting | Host | SettingsStore>,
+  onSaved?: OnSettingsSaved
 ) => {
   tool({
     description:
-      "Show or write Directorate settings (directorate.jsonc): default_profile and profiles keyed by name. Each profile defines description (when agents should choose it), policy, default_scope, scopes, panel with models and budget_minutes, budget_minutes, recheck_budget_minutes and lenses.disabled. Built-ins iterate, standard and deep-audit are supplied on save. Flat fields are for legacy files only. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.jsonc; project: <repo>/.opencode/directorate.jsonc) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
-    execute: executeConfigure,
+      "Show or write Directorate settings (directorate.jsonc): default_profile, auto (boolean, default true; guides agents to dispatch The Directorate automatically for code reviews and risky changes), and profiles keyed by name. Each profile defines description (when agents should choose it), policy, default_scope, scopes, panel with models and budget_minutes, budget_minutes, recheck_budget_minutes and lenses.disabled. Built-ins iterate, standard and deep-audit are supplied on save. Flat fields are for legacy files only. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.jsonc; project: <repo>/.opencode/directorate.jsonc) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
+    execute: executeConfigure(onSaved),
     harness: false,
     input: ConfigureInput,
     name: "directorate_configure",
@@ -305,11 +319,11 @@ const registerSettingsRpc = (
   );
 
 export const configureRpc = Effect.fn("Directorate.configureRpc")(
-  function* configureRpc() {
+  function* configureRpc(onSaved?: OnSettingsSaved) {
     const host = yield* Host;
     const gate = yield* ActivationAdmission;
     const store = yield* SettingsStore;
-    const save = saveSettings(host, store);
+    const save = saveSettings(host, store, onSaved);
     const { directory } = host.location;
 
     const admitted = <A, E extends Error, F>(

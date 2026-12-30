@@ -2,7 +2,9 @@ import { test } from "bun:test";
 // Settings through the plugin: /directorate-configure in the TUI and OpenCode Desktop, and directorate_configure.
 import assert from "node:assert/strict";
 
+import { Agent, Skill } from "@opencode/plugin/effect";
 import { Effect, FileSystem, Path, Schema } from "effect";
+import type { Types } from "effect";
 
 import { DEFAULT_BUDGET, PANEL_BUDGET_FACTOR } from "../src/review/request.ts";
 import { SealJson } from "../src/seal/record.ts";
@@ -1154,3 +1156,115 @@ test("a named profile freezes before the first prompt and survives a config edit
   assert.equal(checked.budgetMinutes, 7);
   assert.deepEqual(checked.lensesOff, ["performance"]);
 });
+
+test(
+  "auto toggles the Liaison's proactive guidance at startup, per project, and live on save without overwriting user agent overrides",
+  scopedTest(function* togglesAuto() {
+    const path = yield* Path.Path;
+    const dir = repo();
+    const projectFile = path.join(dir, ".opencode", "directorate.jsonc");
+
+    // Startup with auto: false uses the explicit-only Liaison description.
+    yield* writeText(globalSettings, JSON.stringify({ auto: false }));
+    const offAtBoot = yield* Effect.promise(async () => await harness(dir));
+
+    const manualDescription =
+      present(offAtBoot.agents.get("directorate_liaison")).description ?? "";
+
+    assert.doesNotMatch(manualDescription, /even when The Directorate/iu);
+    assert.doesNotMatch(manualDescription, /risky\s+changes/iu);
+    assert.match(
+      manualDescription,
+      /explicitly asks for a Directorate review/u
+    );
+
+    // Project auto: true overrides global false on load.
+    yield* writeText(projectFile, JSON.stringify({ auto: true }));
+    const projectOn = yield* Effect.promise(async () => await harness(dir));
+
+    const proactiveDescription =
+      present(projectOn.agents.get("directorate_liaison")).description ?? "";
+
+    assert.match(proactiveDescription, /even when The Directorate/iu);
+    assert.match(proactiveDescription, /risky\s+changes/iu);
+
+    // Live toggle via TUI /directorate-configure reloads the Liaison description immediately.
+    const t = tui(projectOn.client, dir, [
+      pick("Local Jurisdiction (This project)"),
+      pick("Auto"),
+      pick("Off"),
+      pick("Save"),
+    ]);
+
+    yield* Effect.promise(t.run);
+    assert.equal(t.left(), 0);
+    assert.deepEqual(t.alerts, []);
+    assert.equal(
+      present(projectOn.agents.get("directorate_liaison")).description,
+      manualDescription
+    );
+
+    // Live toggle back on via directorate_configure tool reloads the proactive description.
+    const enabled = yield* Effect.promise(
+      async () =>
+        await projectOn.call(
+          "directorate_configure",
+          {
+            action: "write",
+            scope: "project",
+            settings: { auto: true },
+          },
+          "build",
+          "cfg"
+        )
+    );
+
+    assert.doesNotMatch(enabled.content, /auto off/u);
+    assert.equal(
+      present(projectOn.agents.get("directorate_liaison")).description,
+      proactiveDescription
+    );
+
+    // Clearing global and project restores default proactive guidance, while preserving user agent overrides.
+    const customAgent: Types.DeepMutable<Agent.Info> = {
+      ...Agent.Info.default(Agent.ID.make("directorate_liaison")),
+      description: "Custom Liaison description",
+      system: "Custom review instructions",
+    };
+
+    const customSkill = Skill.Info.make({
+      autoinvoke: false,
+      content: "Custom lenses",
+      id: Skill.ID.make("directorate-lenses"),
+      name: Skill.Name.make("Custom lenses"),
+      path: Skill.Info.fields.path.make(path.join(dir, "SKILL.md")),
+    });
+
+    const overridden = yield* Effect.promise(
+      async () =>
+        await harness(dir, undefined, undefined, undefined, {
+          agent: customAgent,
+          skill: customSkill,
+        })
+    );
+
+    yield* Effect.promise(
+      async () =>
+        await overridden.call(
+          "directorate_configure",
+          {
+            action: "write",
+            scope: "project",
+            settings: { auto: false },
+          },
+          "build",
+          "cfg"
+        )
+    );
+
+    assert.equal(
+      present(overridden.agents.get("directorate_liaison")).description,
+      "Custom Liaison description"
+    );
+  })
+);

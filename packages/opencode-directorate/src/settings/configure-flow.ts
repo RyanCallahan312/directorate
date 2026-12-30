@@ -3,6 +3,7 @@ import { Effect, Match, Result, Schema } from "effect";
 import { seatRef } from "#dispatch/seat.ts";
 import { isProfileName, ModeSchema } from "#review/request.ts";
 import {
+  autoEnabled,
   defaultProfile,
   isSettingsChanged,
   isUnset,
@@ -14,6 +15,7 @@ import type { SettingsView } from "#settings/rpc.ts";
 import { flowContext, isSave, SettingsDraft } from "#settings/wizard-draft.ts";
 import type { FlowContext, MenuItem } from "#settings/wizard-draft.ts";
 import {
+  editAuto,
   editBudgets,
   editDescription,
   editLenses,
@@ -91,6 +93,11 @@ const menuOptions = (ctx: FlowContext, draft: SettingsDraft) => {
       description: removable
         ? draft.editing
         : "Choose a non-default custom profile",
+    },
+    {
+      title: "Auto",
+      value: "auto",
+      description: autoEnabled(draft.settings) ? "on" : "off",
     },
     {
       title: "Profile description",
@@ -174,7 +181,11 @@ const selectProfile = Effect.fnUntraced(function* selectProfile(
   }
 
   return makeDefault
-    ? draft.staged({ profiles, default_profile: name }, "default", name)
+    ? draft.staged(
+        { ...draft.settings, profiles, default_profile: name },
+        "default",
+        name
+      )
     : draft.staged(draft.settings, "select", name);
 });
 
@@ -223,6 +234,13 @@ const menuAction = (
     Match.when("select", () => selectProfile(ctx, draft, false)),
     Match.when("clone", () => cloneProfile(ctx, draft)),
     Match.when("delete", () => Effect.succeed(removeProfile(draft))),
+    Match.when("auto", () =>
+      editAuto(ctx, draft.settings).pipe(
+        Effect.map((enabled) =>
+          enabled === undefined ? draft : draft.withAuto(enabled)
+        )
+      )
+    ),
     Match.when("clear", () =>
       Effect.succeed(draft.staged({}, item, defaultProfile({})))
     ),

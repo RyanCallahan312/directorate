@@ -32,6 +32,7 @@ const MenuItemSchema = Schema.Literals([
   "select",
   "clone",
   "delete",
+  "auto",
   "description",
   "policy",
   "review-scope",
@@ -120,6 +121,23 @@ export class SettingsDraft {
       focus,
       name
     );
+  }
+
+  withAuto(enabled: boolean) {
+    const settings = profileSettings(this.settings);
+    const base = isProjectScope(this.scope) ? this.snapshot.global : {};
+
+    if (!enabled) {
+      return this.staged({ ...settings, auto: false }, "auto");
+    }
+
+    if (base.auto === false || this.snapshot[this.scope].auto === true) {
+      return this.staged({ ...settings, auto: true }, "auto");
+    }
+
+    const { auto: _, ...rest } = settings;
+
+    return this.staged(rest, "auto");
   }
 
   reloaded(snapshot: SettingsView) {

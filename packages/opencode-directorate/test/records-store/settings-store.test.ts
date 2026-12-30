@@ -970,3 +970,34 @@ test(
     assert.equal(yield* readText(at), flat);
   })
 );
+
+test(
+  "peek reads effective settings without rewriting legacy files, and upgrade leaves a standalone auto file untouched",
+  scopedTest(function* peeksWithoutMigrating() {
+    const { join } = yield* Path.Path;
+
+    const { dir, withPlatform } = yield* fresh((d) => ({
+      DIRECTORATE_SETTINGS: join(d, "directorate.json"),
+    }));
+
+    const at = join(dir, "directorate.json");
+    const legacy = '{"mode":"full","auto":false}\n';
+    yield* writeText(at, legacy);
+
+    yield* withPlatform(
+      SettingsStore.use((store) =>
+        Effect.gen(function* inspect() {
+          const seen = yield* store.peek(dir);
+          assert.equal(seen.effective.mode, "deep-audit");
+          assert.equal(seen.effective.auto, false);
+          assert.equal(yield* readText(at), legacy);
+
+          const standalone = '{"auto":false}\n';
+          yield* writeText(at, standalone);
+          yield* store.upgrade("global", dir);
+          assert.equal(yield* readText(at), standalone);
+        })
+      )
+    );
+  })
+);

@@ -1138,7 +1138,7 @@
       }
     },
     {
-      "description": "Show or write Directorate settings (directorate.jsonc): default_profile and profiles keyed by name. Each profile defines description (when agents should choose it), policy, default_scope, scopes, panel with models and budget_minutes, budget_minutes, recheck_budget_minutes and lenses.disabled. Built-ins iterate, standard and deep-audit are supplied on save. Flat fields are for legacy files only. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.jsonc; project: <repo>/.opencode/directorate.jsonc) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
+      "description": "Show or write Directorate settings (directorate.jsonc): default_profile, auto (boolean, default true; guides agents to dispatch The Directorate automatically for code reviews and risky changes), and profiles keyed by name. Each profile defines description (when agents should choose it), policy, default_scope, scopes, panel with models and budget_minutes, budget_minutes, recheck_budget_minutes and lenses.disabled. Built-ins iterate, standard and deep-audit are supplied on save. Flat fields are for legacy files only. show: both files and the effective settings; with find, also the available models and their thinking levels. write: replaces one scope's file (global: OpenCode's config directory, ~/.config/opencode/directorate.jsonc; project: <repo>/.opencode/directorate.jsonc) with settings; {} removes it. Use only when the user asks to configure The Directorate.",
       "input": {
         "dialect": "draft-2020-12",
         "schema": {
@@ -1332,6 +1332,10 @@
                     ],
                     "additionalProperties": true
                   }
+                },
+                "auto": {
+                  "type": "boolean",
+                  "description": "Guide agents to dispatch The Directorate automatically for code reviews and risky changes."
                 },
                 "budget_minutes": {
                   "type": "object",

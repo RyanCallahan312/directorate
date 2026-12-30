@@ -4,8 +4,12 @@ import { LensSchema } from "#ledger/entry.ts";
 import type { Lens } from "#ledger/entry.ts";
 import { ModeSchema, ReviewScopeSchema } from "#review/request.ts";
 import { BUDGET_RANGE, isBudgetMinutes } from "#review/window.ts";
-import { builtInProfile, ProfileDescriptionSchema } from "#settings/file.ts";
-import type { Profile } from "#settings/file.ts";
+import {
+  autoEnabled,
+  builtInProfile,
+  ProfileDescriptionSchema,
+} from "#settings/file.ts";
+import type { Profile, Settings } from "#settings/file.ts";
 import type { FlowContext } from "#settings/wizard-draft.ts";
 
 const MODE_HINT = Schema.Record(ModeSchema, Schema.String).make({
@@ -93,6 +97,30 @@ export const editReviewScope = Effect.fnUntraced(function* editReviewScope(
   });
 
   return scope === undefined ? p : { ...p, default_scope: scope };
+});
+
+export const editAuto = Effect.fnUntraced(function* editAuto(
+  ctx: FlowContext,
+  settings: Settings
+) {
+  return yield* ctx.dialog.select<boolean>({
+    title: "Auto",
+    current: autoEnabled(settings),
+    options: [
+      {
+        title: "On",
+        value: true,
+        description:
+          "Guide agents to use The Directorate for code reviews and risky changes",
+      },
+      {
+        title: "Off",
+        value: false,
+        description:
+          "Use The Directorate only when explicitly requested or via /directorate-review",
+      },
+    ],
+  });
 });
 
 export const editPanel = Effect.fnUntraced(function* editPanel(

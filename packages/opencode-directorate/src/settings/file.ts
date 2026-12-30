@@ -129,9 +129,17 @@ const ProfilesSchema = Schema.Record(Schema.String, ProfileSchema).check(
 
 const isBuiltin = Schema.is(ModeSchema);
 
+export const DEFAULT_AUTO = true;
+
 export const SettingsSchema = Schema.Struct({
   default_profile: Schema.optionalKey(ProfileNameSchema),
   profiles: Schema.optionalKey(ProfilesSchema),
+  auto: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Guide agents to dispatch The Directorate automatically for code reviews and risky changes.",
+    })
+  ),
   budget_minutes: Schema.optionalKey(
     Schema.Struct({
       "deep-audit": Schema.optionalKey(BudgetMinutesSchema),
@@ -178,7 +186,7 @@ export const SettingsSchema = Schema.Struct({
   ),
 }).check(
   Schema.makeFilter(
-    ({ default_profile, profiles, ...legacy }) =>
+    ({ default_profile, profiles, auto: _, ...legacy }) =>
       (default_profile === undefined && profiles === undefined) ||
       (Object.keys(legacy).length === 0 &&
         (default_profile === undefined ||
@@ -237,8 +245,21 @@ const configuredPanel = (panel: Settings["panel"]) => {
   return Object.keys(kept).length ? kept : undefined;
 };
 
+const autoFields = (s: Settings) =>
+  s.auto === undefined ? {} : { auto: s.auto };
+
+export const autoEnabled = (s: Settings) => s.auto ?? DEFAULT_AUTO;
+
 export const hasProfiles = (s: Settings) =>
   s.profiles !== undefined || s.default_profile !== undefined;
+
+export const hasFlatSettings = (s: Settings) =>
+  s.mode !== undefined ||
+  (s.default_scope !== undefined && s.default_scope !== "") ||
+  (s.scopes !== undefined && Object.keys(s.scopes).length > 0) ||
+  configuredBudgets(s.budget_minutes) !== undefined ||
+  configuredPanel(s.panel) !== undefined ||
+  s.lenses?.disabled !== undefined;
 
 export const normalizeSettings = (settings: Settings): Settings => {
   if (hasProfiles(settings)) {
@@ -273,6 +294,7 @@ export const normalizeSettings = (settings: Settings): Settings => {
   const panelFields = panel ? { panel } : {};
 
   return {
+    ...autoFields(settings),
     ...scopesFields,
     ...budgetFields,
     ...defaultScopeFields,
@@ -325,6 +347,12 @@ export const SettingsJson = Schema.fromJsonString(SettingsFileSchema, {
   space: 2,
 });
 
+const mergedAuto = (global: Settings, project: Settings) => {
+  const value = project.auto ?? global.auto;
+
+  return value === undefined ? {} : { auto: value };
+};
+
 export const merge = (global: Settings, project: Settings): Settings => {
   if (hasProfiles(global) || hasProfiles(project)) {
     const profiles = profilesOf(global);
@@ -341,6 +369,7 @@ export const merge = (global: Settings, project: Settings): Settings => {
       default_profile:
         project.default_profile ?? project.mode ?? defaultProfile(global),
       profiles: { ...inherited, ...overrides },
+      ...mergedAuto(global, project),
     };
   }
 
@@ -378,6 +407,7 @@ export const merge = (global: Settings, project: Settings): Settings => {
   return {
     ...global,
     ...project,
+    ...mergedAuto(global, project),
     ...mergedScopes,
     ...mergedBudgets,
     ...mergedLenses,
@@ -447,7 +477,11 @@ export const profileSettings = (s: Settings, base: Settings = {}): Settings => {
     )
   );
 
-  return { default_profile: name, profiles };
+  return {
+    default_profile: name,
+    profiles,
+    ...autoFields(effective),
+  };
 };
 
 /**
@@ -455,7 +489,9 @@ export const profileSettings = (s: Settings, base: Settings = {}): Settings => {
  * reach, including custom global ones; the rest stay inherited from the global file.
  */
 export const expandProject = (project: Settings, global: Settings) => {
-  const { budget_minutes, mode, ...everyProfile } = normalizeSettings(project);
+  const { auto, budget_minutes, mode, ...everyProfile } =
+    normalizeSettings(project);
+
   const reachesAll = Object.keys(everyProfile).length > 0;
 
   const profiles = Object.fromEntries(
@@ -465,9 +501,16 @@ export const expandProject = (project: Settings, global: Settings) => {
   );
 
   const defaultFields = mode === undefined ? {} : { default_profile: mode };
+
+  const autoField = auto === undefined ? {} : { auto };
+
   const reached = Object.keys(profiles).length ? { profiles } : {};
 
-  return SettingsSchema.make({ ...defaultFields, ...reached });
+  return SettingsSchema.make({
+    ...defaultFields,
+    ...autoField,
+    ...reached,
+  });
 };
 
 export const selectProfile = (s: Settings, name = defaultProfile(s)) => {
@@ -545,10 +588,13 @@ export const describe = (settings: Settings) => {
   if (hasProfiles(s)) {
     const selected = selectProfile(s);
 
-    return `${selected ? describeProfile(selected) : ""} · profiles: ${Object.keys(profilesOf(s)).join(", ")}`;
+    const autoNote = s.auto === false ? " · auto off" : "";
+
+    return `${selected ? describeProfile(selected) : ""} · profiles: ${Object.keys(profilesOf(s)).join(", ")}${autoNote}`;
   }
 
   const parts = [
+    s.auto !== undefined && `auto ${s.auto ? "on" : "off"}`,
     s.scopes && `named scopes: ${Object.keys(s.scopes).join(", ")}`,
     s.mode && `mode ${s.mode}`,
     s.default_scope !== undefined &&

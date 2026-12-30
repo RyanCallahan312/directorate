@@ -19,7 +19,7 @@ import {
 } from "#settings/document.ts";
 import {
   expandProject,
-  hasProfiles,
+  hasFlatSettings,
   isGlobalScope,
   isNewerSettingsVersion,
   isUnset,
@@ -342,6 +342,14 @@ const settingsFile = (
     return normalized;
   });
 
+  const readOnly = Effect.fn("Settings.readOnly")(function* readOnly(
+    at: string
+  ) {
+    const { settings } = yield* decodeFile(at, yield* text(at));
+
+    return settings;
+  });
+
   const read = Effect.fn("Settings.read")(function* read(at: string) {
     const { settings, legacy } = yield* decodeFile(at, yield* text(at));
 
@@ -371,7 +379,7 @@ const settingsFile = (
       const current = yield* text(at, fail);
       const { settings } = yield* decodeFile(at, current);
 
-      return current === undefined || hasProfiles(settings) || isUnset(settings)
+      return current === undefined || !hasFlatSettings(settings)
         ? undefined
         : { current, settings };
     });
@@ -396,7 +404,7 @@ const settingsFile = (
     );
   });
 
-  return { exclusive, expand, read, readHeld, replaced, text };
+  return { exclusive, expand, read, readHeld, readOnly, replaced, text };
 };
 
 type SettingsFile = ReturnType<typeof settingsFile>;
@@ -558,6 +566,7 @@ const make = Effect.gen(function* make() {
 
   const files = settingsFile(fs, path, saving, replace);
   const load = loadSettings(scopedFile, files.read, globalFile);
+  const peek = loadSettings(scopedFile, files.readOnly, globalFile);
 
   const write = writeSettings(
     planReplacement(scopedFile, files.read, globalFile, inDirectory, path),
@@ -595,7 +604,7 @@ const make = Effect.gen(function* make() {
     );
   });
 
-  return { file, load, upgrade, write };
+  return { file, load, peek, upgrade, write };
 });
 
 export class SettingsStore extends Context.Service<

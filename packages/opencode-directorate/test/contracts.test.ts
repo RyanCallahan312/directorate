@@ -165,6 +165,7 @@ const contracts = [
         text: JSON.stringify({
           version: SETTINGS_VERSION,
           default_profile: "release",
+          auto: false,
           profiles: {
             release: profile,
             quick: {
@@ -174,6 +175,10 @@ const contracts = [
             },
           },
         }),
+      },
+      {
+        name: "standalone auto override",
+        text: JSON.stringify({ auto: false }),
       },
     ],
     name: "directorate.json",
