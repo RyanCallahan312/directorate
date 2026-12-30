@@ -369,10 +369,20 @@ if (process.platform === "win32" || process.getuid?.() === 0) {
 }
 
 if (process.platform === "win32") {
-  allowedSkips.push({
-    files: ["test/records-lease.test.ts"],
-    name: "a real holder process refuses this one while alive or stopped, and its death frees the lease at once",
-  });
+  allowedSkips.push(
+    {
+      files: ["test/records-lease.test.ts"],
+      name: "a real holder process refuses this one while alive or stopped, and its death frees the lease at once",
+    },
+    {
+      files: ["test/worker-lifecycle.test.ts"],
+      name: "owned children report readiness and drain both pipes through cooperative shutdown",
+    },
+    {
+      files: ["test/worker-lifecycle.test.ts"],
+      name: "owned child teardown escalates when the child ignores its stop request",
+    }
+  );
 }
 
 const suiteNames = ciPackageSuites.map(({ suite }) => suite);

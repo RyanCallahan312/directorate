@@ -607,7 +607,23 @@ test("second worker observes pass seed", () => {
       assert.match(command, /--stress-seed 911 --jobs 1 --shard 1/u);
 
       // Exercise the printed shell quoting while replacing the shell with Bun.
-      const replay = await run(["-c", `exec ${command}`], options, "sh");
+      const replay =
+        Bun.which("sh") === null
+          ? await (async () => {
+              const result = await Bun.$`${{ raw: command }}`
+                .cwd(options.cwd)
+                .env(options.env)
+                .nothrow()
+                .quiet();
+
+              return {
+                status: result.exitCode,
+                stderr: result.stderr.toString(),
+                stdout: result.stdout.toString(),
+              };
+            })()
+          : await run(["-c", `exec ${command}`], options, "sh");
+
       assert.equal(replay.status, 1, replay.stdout + replay.stderr);
       assert.doesNotMatch(replay.stdout + replay.stderr, /✔/u);
       assert.match(replay.stderr, /✖ 1 of 1 Bun test jobs failed/u);

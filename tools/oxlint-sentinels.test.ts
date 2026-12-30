@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { isBuiltin } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import {
   isImportDeclaration,
@@ -309,7 +310,7 @@ const writeMirroredRootConfig = async (dir: string) => {
     [
       'import { createRequire } from "node:module";',
       'import path from "node:path";',
-      `import rootConfig from ${JSON.stringify(oxlintConfig)};`,
+      `import rootConfig from ${JSON.stringify(pathToFileURL(oxlintConfig).href)};`,
       "",
       `const root = ${JSON.stringify(repoRoot)};`,
       'const requireFromRoot = createRequire(path.join(root, "package.json"));',
@@ -792,7 +793,7 @@ test("node-builtins policy has no stale ratchet entries or stale permanent allow
         "utf-8"
       );
 
-      sources.set(relativePath, content);
+      sources.set(relativePath.replaceAll("\\", "/"), content);
     })
   );
 

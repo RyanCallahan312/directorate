@@ -28,6 +28,24 @@ const targets = [
 const ptyFixture =
   "packages/opencode-directorate/test/package-fixtures/opencode-pty.py";
 
+const pythonCandidates =
+  process.platform === "win32" ? ["python", "python3"] : ["python3", "python"];
+
+const findPython3 = (repoRoot: string) => {
+  for (const executable of pythonCandidates) {
+    const check = probeSync(
+      [executable, "-I", "-c", "import sys; print(sys.version_info[0])"],
+      { cwd: repoRoot }
+    );
+
+    if (check.exitCode === 0 && check.stdout.trim() === "3") {
+      return executable;
+    }
+  }
+
+  return "python3";
+};
+
 interface PreflightTargets {
   readonly files?: readonly string[];
   readonly pty?: string;
@@ -120,9 +138,10 @@ export const assertProcessSafety = (
 
   const pty = selection.pty ?? ptyFixture;
 
-  const audit = probeSync(["python3", "-I", "-c", pythonAudit, pty], {
-    cwd: repoRoot,
-  });
+  const audit = probeSync(
+    [findPython3(repoRoot), "-I", "-c", pythonAudit, pty],
+    { cwd: repoRoot }
+  );
 
   if (audit.exitCode !== 0 || audit.stderr !== "") {
     throw new Error(

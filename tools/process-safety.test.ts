@@ -135,7 +135,10 @@ console.log(JSON.stringify(process.env));
       );
     }
 
-    assert.equal(childEnv["GIT_CONFIG_GLOBAL"], "/dev/null");
+    assert.equal(
+      childEnv["GIT_CONFIG_GLOBAL"],
+      process.platform === "win32" ? "NUL" : "/dev/null"
+    );
     assert.equal(childEnv["GIT_CONFIG_NOSYSTEM"], "1");
     assert.equal(childEnv["GIT_TERMINAL_PROMPT"], "0");
     assert.equal(await readFile(settings, "utf-8"), "outer settings");

@@ -6,6 +6,7 @@ import path from "node:path";
 import { Effect } from "effect";
 
 import { testPath } from "../packages/opencode-directorate/test/ci/git-path.ts";
+import type { AllowedSkip } from "../packages/opencode-directorate/test/ci/run.ts";
 import {
   ciPackageSuites,
   platform,
@@ -239,6 +240,24 @@ const runJobs = async (
     TMPDIR: scratch,
   };
 
+  const allowedSkips: AllowedSkip[] =
+    process.platform === "win32"
+      ? [
+          {
+            files: [
+              "packages/opencode-directorate/test/controls/harness.test.ts",
+            ],
+            name: "SIGINT stops the active guard group and removes scratch",
+          },
+          {
+            files: [
+              "packages/opencode-directorate/test/controls/harness.test.ts",
+            ],
+            name: "SIGTERM stops the active guard group and removes scratch",
+          },
+        ]
+      : [];
+
   const runJob = async (job: Job) => {
     if (job.files.length === 0) {
       throw new Error(`${job.label}: no test files selected`);
@@ -248,7 +267,7 @@ const runJobs = async (
     const args = [...job.args, ...job.files.map((file) => `./${file}`)];
 
     if (job.command === "bun") {
-      const result = await runBunTests(args, { cwd, env });
+      const result = await runBunTests(args, { allowedSkips, cwd, env });
 
       return { ...result, label: job.label };
     }
