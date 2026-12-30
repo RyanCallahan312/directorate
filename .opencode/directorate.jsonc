@@ -1,4 +1,5 @@
 {
+  "version": 1,
   "default_profile": "standard",
   "profiles": {
     "iterate": {
@@ -6,27 +7,26 @@
       "policy": "iterate",
       "default_scope": "branch",
       "scopes": {},
-      "budget_minutes": 10,
+      "budget_minutes": 3,
       "recheck_budget_minutes": 10,
       "panel": {
         "enabled": true,
         "models": [
           {
-            "model": "openai/gpt-6.2-sol",
-            "variant": "high"
+            "model": "openai/gpt-6.3-astra",
+            "variant": "medium"
           },
           {
-            "model": "claude-agent/opus",
+            "model": "google-ai-plan/gemini-4-neon",
             "variant": "medium"
           }
         ],
-        "budget_minutes": 15
+        "budget_minutes": 3
       },
       "lenses": {
         "disabled": [
           "security",
           "performance",
-          "ops",
           "docs",
           "ux"
         ]
@@ -37,27 +37,26 @@
       "policy": "standard",
       "default_scope": "branch",
       "scopes": {},
-      "budget_minutes": 20,
+      "budget_minutes": 5,
       "recheck_budget_minutes": 10,
       "panel": {
         "enabled": true,
         "models": [
           {
-            "model": "openai/gpt-6.2-sol",
-            "variant": "high"
+            "model": "openai/gpt-6.3-astra",
+            "variant": "medium"
           },
           {
-            "model": "claude-agent/opus",
+            "model": "google-ai-plan/gemini-4-neon",
             "variant": "medium"
           }
         ],
-        "budget_minutes": 30
+        "budget_minutes": 5
       },
       "lenses": {
         "disabled": [
           "security",
           "performance",
-          "ops",
           "docs",
           "ux"
         ]
@@ -68,27 +67,26 @@
       "policy": "deep-audit",
       "default_scope": "branch",
       "scopes": {},
-      "budget_minutes": 60,
+      "budget_minutes": 10,
       "recheck_budget_minutes": 30,
       "panel": {
         "enabled": true,
         "models": [
           {
-            "model": "openai/gpt-6.2-sol",
-            "variant": "high"
+            "model": "openai/gpt-6.3-astra",
+            "variant": "medium"
           },
           {
-            "model": "claude-agent/opus",
+            "model": "google-ai-plan/gemini-4-neon",
             "variant": "medium"
           }
         ],
-        "budget_minutes": 90
+        "budget_minutes": 10
       },
       "lenses": {
         "disabled": [
           "security",
           "performance",
-          "ops",
           "docs",
           "ux"
         ]
