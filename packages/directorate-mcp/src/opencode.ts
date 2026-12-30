@@ -3,9 +3,12 @@ import {
   Context,
   Duration,
   Effect,
+  FileSystem,
   Layer,
   Option,
+  Path,
   Predicate,
+  Result,
   Schema,
   Stream,
 } from "effect";
@@ -181,11 +184,227 @@ export const messageText = (message: typeof AssistantMessageSchema.Type) =>
 const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
   stream.pipe(Stream.decodeText(), Stream.mkString);
 
+export class ResolvedCommand extends Schema.Class<
+  ResolvedCommand,
+  { readonly brand: unique symbol }
+>("directorate-mcp/ResolvedCommand")({
+  command: Schema.String,
+  prefixArgs: Schema.Array(Schema.String),
+}) {}
+
+const isWindowsPlatform = Schema.is(Schema.Literal("win32"));
+
+const ResolveEnvironmentSchema = Schema.Struct({
+  isWindows: Schema.Boolean,
+  nodeBin: Schema.String,
+  pathEnv: Schema.String,
+});
+
+const WIN_BATCH_EXTENSION = /\.(?:cmd|bat)$/iu;
+const WIN_NATIVE_EXTENSION = /\.(?:exe|com)$/iu;
+
+const WIN_CMD_EXE_SHIM =
+  /"%~?dp0%\\?(?<target>[^"\r\n]+\.(?:exe|com))"\s+%\*/iu;
+
+const WIN_CMD_NODE_SHIM =
+  /(?:"%_prog%"|node(?:\.exe)?)\s+"%~?dp0%\\?(?<target>[^"\r\n]+)"\s+%\*/iu;
+
+const resolveRelativeTo = (
+  baseDir: string,
+  target: string,
+  join: (...segments: readonly string[]) => string
+) => join(baseDir, ...target.split(/[\\/]+/u).filter((part) => part !== ""));
+
+const stripWrappingQuotes = (entry: string) =>
+  entry.startsWith('"') && entry.endsWith('"') ? entry.slice(1, -1) : entry;
+
+const isExplicitPath = (executable: string) =>
+  executable.includes("/") ||
+  executable.includes("\\") ||
+  /^[A-Za-z]:/u.test(executable);
+
+const fileExists = Effect.fn("OpenCode.fileExists")(function* fileExists(
+  candidate: string
+) {
+  const fs = yield* FileSystem.FileSystem;
+
+  return yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false));
+});
+
+const unwrapWindowsShim = Effect.fn("OpenCode.unwrapWindowsShim")(
+  function* unwrapWindowsShim(
+    shimPath: string,
+    nodeBin: string,
+    unavailable: (reason: string) => OpenCodeUnavailable
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+
+    const contents = yield* fs
+      .readFileString(shimPath)
+      .pipe(Effect.catchTag("PlatformError", () => Effect.undefined));
+
+    if (contents === undefined) {
+      return yield* unavailable(
+        `${shimPath} is a Windows batch shim that could not be read; set DIRECTORATE_OPENCODE_BIN to the native opencode.exe path`
+      );
+    }
+
+    const shimDir = path.dirname(shimPath);
+    const exeTarget = WIN_CMD_EXE_SHIM.exec(contents)?.groups?.["target"];
+
+    if (exeTarget !== undefined) {
+      const resolved = resolveRelativeTo(shimDir, exeTarget, path.resolve);
+
+      if (yield* fileExists(resolved)) {
+        return ResolvedCommand.make({ command: resolved, prefixArgs: [] });
+      }
+    }
+
+    const nodeTarget = WIN_CMD_NODE_SHIM.exec(contents)?.groups?.["target"];
+
+    if (nodeTarget !== undefined) {
+      const resolved = resolveRelativeTo(shimDir, nodeTarget, path.resolve);
+
+      if (yield* fileExists(resolved)) {
+        return ResolvedCommand.make({
+          command: nodeBin,
+          prefixArgs: [resolved],
+        });
+      }
+    }
+
+    return yield* unavailable(
+      `${shimPath} is a Windows batch shim that cannot be spawned directly without a shell; point DIRECTORATE_OPENCODE_BIN at the native opencode.exe executable`
+    );
+  }
+);
+
+/**
+ * Resolves the OpenCode command for shell-free argument-vector spawning.
+ * On Windows, unwraps npm `.cmd`/`.bat` shims (whether explicitly configured or found on `PATH`)
+ * to their underlying native executable or Node entrypoint so `shell: false` stays enforced.
+ */
+export const resolveOpenCodeCommand = Effect.fn("OpenCode.resolveCommand")(
+  function* resolveOpenCodeCommand(
+    executable: string,
+    environment: typeof ResolveEnvironmentSchema.Type
+  ) {
+    const path = yield* Path.Path;
+
+    const unavailable = (reason: string) =>
+      new OpenCodeUnavailable({
+        message: `Could not run \`${executable} api\`: ${reason}. Install OpenCode, or set DIRECTORATE_OPENCODE_BIN to its absolute path.`,
+      });
+
+    if (!environment.isWindows) {
+      return ResolvedCommand.make({ command: executable, prefixArgs: [] });
+    }
+
+    if (WIN_BATCH_EXTENSION.test(executable)) {
+      if (yield* fileExists(executable)) {
+        return yield* unwrapWindowsShim(
+          executable,
+          environment.nodeBin,
+          unavailable
+        );
+      }
+
+      return ResolvedCommand.make({ command: executable, prefixArgs: [] });
+    }
+
+    if (WIN_NATIVE_EXTENSION.test(executable)) {
+      return ResolvedCommand.make({ command: executable, prefixArgs: [] });
+    }
+
+    if (isExplicitPath(executable)) {
+      for (const extension of [".exe", ".com"] as const) {
+        const candidate = `${executable}${extension}`;
+
+        if (yield* fileExists(candidate)) {
+          return ResolvedCommand.make({ command: candidate, prefixArgs: [] });
+        }
+      }
+
+      for (const extension of [".cmd", ".bat"] as const) {
+        const candidate = `${executable}${extension}`;
+
+        if (yield* fileExists(candidate)) {
+          return yield* unwrapWindowsShim(
+            candidate,
+            environment.nodeBin,
+            unavailable
+          );
+        }
+      }
+
+      return ResolvedCommand.make({ command: executable, prefixArgs: [] });
+    }
+
+    const searchDirs = environment.pathEnv
+      .split(";")
+      .map((entry) => stripWrappingQuotes(entry.trim()))
+      .filter((entry) => entry !== "");
+
+    let firstShimFailure: Option.Option<OpenCodeUnavailable> = Option.none();
+
+    for (const dir of searchDirs) {
+      for (const extension of [".exe", ".com"] as const) {
+        const candidate = path.join(dir, `${executable}${extension}`);
+
+        if (yield* fileExists(candidate)) {
+          return ResolvedCommand.make({ command: candidate, prefixArgs: [] });
+        }
+      }
+
+      for (const extension of [".cmd", ".bat"] as const) {
+        const candidate = path.join(dir, `${executable}${extension}`);
+
+        if (yield* fileExists(candidate)) {
+          const outcome = yield* Effect.result(
+            unwrapWindowsShim(candidate, environment.nodeBin, unavailable)
+          );
+
+          if (Result.isSuccess(outcome)) {
+            return outcome.success;
+          }
+
+          firstShimFailure = Option.orElse(firstShimFailure, () =>
+            Option.some(outcome.failure)
+          );
+        }
+      }
+    }
+
+    return yield* Option.match(firstShimFailure, {
+      onNone: () =>
+        Effect.succeed(
+          ResolvedCommand.make({ command: executable, prefixArgs: [] })
+        ),
+      onSome: Effect.fail,
+    });
+  }
+);
+
 const make = Effect.gen(function* makeOpenCode() {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const executable = yield* Config.String("DIRECTORATE_OPENCODE_BIN").pipe(
     Config.withDefault("opencode")
+  );
+
+  const pathEnv = yield* Config.String("PATH").pipe(
+    Config.orElse(() => Config.String("Path")),
+    Config.orElse(() => Config.String("path")),
+    Config.withDefault("")
+  );
+
+  const resolvedCommand = yield* Effect.result(
+    resolveOpenCodeCommand(executable, {
+      isWindows: isWindowsPlatform(process.platform),
+      nodeBin: process.execPath,
+      pathEnv,
+    })
   );
 
   const unavailable = (reason: string) =>
@@ -194,13 +413,16 @@ const make = Effect.gen(function* makeOpenCode() {
     });
 
   const run = Effect.fn("OpenCode.spawn")(function* run(request: ApiCall) {
+    const resolved = yield* Effect.fromResult(resolvedCommand);
+
     const requestItems =
       request.body === undefined ? [] : ["--data", request.body];
 
     const child = yield* spawner.spawn(
       ChildProcess.make(
-        executable,
+        resolved.command,
         [
+          ...resolved.prefixArgs,
           "api",
           request.operation,
           ...Object.entries(request.params).flatMap(([name, value]) => [

@@ -6,6 +6,7 @@ import {
   Context,
   Duration,
   Effect,
+  FileSystem,
   HashSet,
   Layer,
   Option,
@@ -347,6 +348,7 @@ export const fakeOpenCode = (
     Layer.provideMerge(serverLayer(script)),
     Layer.provideMerge(
       Layer.mergeAll(
+        FileSystem.layerNoop({ exists: () => Effect.succeed(false) }),
         Path.layer,
         ConfigProvider.layer(ConfigProvider.fromUnknown(settings))
       )

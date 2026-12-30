@@ -12,7 +12,8 @@
     "claude-directorate": "./dist/claude-directorate.js"
   },
   "files": [
-    "dist/claude-directorate.js"
+    "dist/claude-directorate.js",
+    "dist/THIRD-PARTY-NOTICES.md"
   ],
   "type": "module",
   "publishConfig": {

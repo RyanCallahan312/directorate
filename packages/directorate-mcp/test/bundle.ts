@@ -8,6 +8,7 @@ import {
   FileSystem,
   Latch,
   Layer,
+  Option,
   Path,
   Schema,
   Stream,
@@ -15,6 +16,7 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { build } from "vite";
 
+import { THIRD_PARTY_NOTICES } from "../build.ts";
 import { REVIEW_COMMAND } from "../src/review.ts";
 import { TOOL_NAME } from "../src/server.ts";
 
@@ -65,12 +67,28 @@ const ReplySchema = Schema.fromJsonString(
 
 const CallSchema = Schema.fromJsonString(Schema.Array(Schema.String));
 
+const PackageManifestSchema = Schema.fromJsonString(
+  Schema.Struct({
+    bin: Schema.Record(Schema.String, Schema.String),
+    files: Schema.Array(Schema.String),
+    name: Schema.NonEmptyString,
+    scripts: Schema.Struct({
+      prepack: Schema.NonEmptyString,
+    }),
+  })
+);
+
 const encodeMessage = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 class BundleFailed extends Schema.TaggedError<
   BundleFailed,
   { readonly brand: unique symbol }
 >()("BundleFailed", { message: Schema.String }) {}
+
+class PackFailed extends Schema.TaggedError<
+  PackFailed,
+  { readonly brand: unique symbol }
+>()("PackFailed", { message: Schema.String }) {}
 
 class ServerSilent extends Schema.TaggedError<
   ServerSilent,
@@ -83,40 +101,56 @@ const nodeLayer = NodeChildProcessSpawner.layer.pipe(
 
 const decodeReply = Schema.decodeEffect(ReplySchema);
 const decodeCall = Schema.decodeEffect(CallSchema);
+const decodeManifest = Schema.decodeEffect(PackageManifestSchema);
+const isWindowsPlatform = Schema.is(Schema.Literal("win32"));
+const NODE_SHEBANG = "#!/usr/bin/env node";
 
-/** Bundles the server into a scratch directory and holds one tool call with it over stdio. */
-const conversed = Effect.fnUntraced(function* converse(
-  testDirectory: string,
-  filename: string
+const runChecked = Effect.fnUntraced(function* runChecked(
+  command: string,
+  args: readonly string[],
+  cwd: string
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const child = yield* spawner.spawn(
+    ChildProcess.make(command, args, {
+      cwd,
+      extendEnv: true,
+      stdin: "ignore",
+    })
+  );
+
+  const [exitCode, stdout, stderr] = yield* Effect.all(
+    [
+      child.exitCode,
+      Stream.mkString(Stream.decodeText(child.stdout)),
+      Stream.mkString(Stream.decodeText(child.stderr)),
+    ],
+    { concurrency: 3 }
+  );
+
+  if (exitCode !== 0) {
+    return yield* new PackFailed({
+      message: `${command} ${args.join(" ")} exited ${exitCode}: ${stderr || stdout}`,
+    });
+  }
+
+  return { stderr, stdout };
+});
+
+const converseWithCommand = Effect.fnUntraced(function* converseWithCommand(
+  scratch: string,
+  command: string,
+  args: readonly string[]
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const packageRoot = path.dirname(testDirectory);
 
-  const scratch = yield* fs.makeTempDirectoryScoped({
-    prefix: "directorate-mcp-",
-  });
-
-  yield* Effect.tryPromise({
-    catch: (cause) => new BundleFailed({ message: String(cause) }),
-    try: async () =>
-      await build({
-        build: { outDir: path.join(scratch, "dist") },
-        configFile: path.join(packageRoot, "vite.config.ts"),
-        logLevel: "silent",
-        root: packageRoot,
-      }),
-  });
-  yield* fs.copyFile(
-    path.join(packageRoot, "package.json"),
-    path.join(scratch, "package.json")
-  );
   yield* fs.writeFileString(path.join(scratch, "api"), FAKE_OPENCODE);
 
-  // Why: Node is the runtime the bundle ships for, so the test runs it by name.
   const server = yield* spawner.spawn(
-    ChildProcess.make("node", [path.join(scratch, filename)], {
+    ChildProcess.make(command, args, {
       cwd: scratch,
       env: { DIRECTORATE_OPENCODE_BIN: "node" },
       extendEnv: true,
@@ -197,6 +231,126 @@ const conversed = Effect.fnUntraced(function* converse(
   };
 });
 
+/** Bundles the server into a scratch directory and holds one tool call with it over stdio. */
+const conversed = Effect.fnUntraced(function* converse(
+  testDirectory: string,
+  filename: string
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const packageRoot = path.dirname(testDirectory);
+
+  const scratch = yield* fs.makeTempDirectoryScoped({
+    prefix: "directorate-mcp-",
+  });
+
+  yield* Effect.tryPromise({
+    catch: (cause) => new BundleFailed({ message: String(cause) }),
+    try: async () =>
+      await build({
+        build: { outDir: path.join(scratch, "dist") },
+        configFile: path.join(packageRoot, "vite.config.ts"),
+        logLevel: "silent",
+        root: packageRoot,
+      }),
+  });
+  yield* fs.copyFile(
+    path.join(packageRoot, "package.json"),
+    path.join(scratch, "package.json")
+  );
+
+  // Why: Node is the runtime the bundle ships for, so the test runs it by name.
+  return yield* converseWithCommand(scratch, "node", [
+    path.join(scratch, filename),
+  ]);
+});
+
+/** Packs the package via `prepack`, installs the tarball into a fresh consumer, and runs its installed bin under Node. */
+const packedAndInstalled = Effect.fnUntraced(function* packAndInstall(
+  testDirectory: string,
+  filename: string
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const packageRoot = path.dirname(testDirectory);
+
+  const manifest = yield* decodeManifest(
+    yield* fs.readFileString(path.join(packageRoot, "package.json"))
+  );
+
+  const scratch = yield* fs.makeTempDirectoryScoped({
+    prefix: "directorate-pack-",
+  });
+
+  const tarballs = path.join(scratch, "tarballs");
+  const consumer = path.join(scratch, "consumer");
+  const work = path.join(scratch, "work");
+  yield* fs.makeDirectory(tarballs, { recursive: true });
+  yield* fs.makeDirectory(consumer, { recursive: true });
+  yield* fs.makeDirectory(work, { recursive: true });
+
+  const packOutput = yield* runChecked(
+    "bun",
+    ["pm", "pack", "--cwd", packageRoot, "--destination", tarballs],
+    packageRoot
+  );
+
+  const entries = yield* fs.readDirectory(tarballs);
+  const archive = entries.find((entry) => entry.endsWith(".tgz"));
+
+  if (archive === undefined) {
+    return yield* new PackFailed({
+      message: `bun pm pack produced no .tgz archive in ${tarballs}`,
+    });
+  }
+
+  yield* fs.writeFileString(
+    path.join(consumer, "package.json"),
+    encodeMessage({ name: "directorate-consumer", private: true })
+  );
+
+  yield* runChecked(
+    "bun",
+    ["add", "--no-cache", path.join(tarballs, archive)],
+    consumer
+  );
+
+  const installedRoot = path.join(
+    consumer,
+    "node_modules",
+    ...manifest.name.split("/")
+  );
+
+  const notices = yield* fs
+    .stream(path.join(installedRoot, "dist", THIRD_PARTY_NOTICES))
+    .pipe(Stream.decodeText(), Stream.mkString);
+
+  const installedEntry = path.join(installedRoot, filename);
+
+  const shebang = yield* fs
+    .stream(installedEntry)
+    .pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead);
+
+  const binName = Object.keys(manifest.bin)[0] ?? "";
+  const binShimDir = path.join(consumer, "node_modules", ".bin");
+  const binEntries = yield* fs.readDirectory(binShimDir);
+
+  // Why: on POSIX, launch the installed .bin shim directly so the executable bit and shebang are exercised.
+  const conversation = isWindowsPlatform(process.platform)
+    ? yield* converseWithCommand(work, "node", [installedEntry])
+    : yield* converseWithCommand(work, path.join(binShimDir, binName), []);
+
+  return {
+    binEntries,
+    binName,
+    conversation,
+    manifest,
+    notices,
+    packLog: `${packOutput.stdout}\n${packOutput.stderr}`,
+    shebang: Option.getOrUndefined(shebang),
+  };
+});
+
 export const testBundle = (
   testDirectory: string,
   filename: string,
@@ -236,6 +390,44 @@ export const testBundle = (
           ]);
           expect(stderr).toBe("");
           expect(exitCode).toBe(0);
+        }).pipe(Effect.provide(nodeLayer))
+    );
+
+    it.live(
+      "packed tarball: carries third-party Effect notices and installs a runnable bin",
+      () =>
+        Effect.gen(function* packedReview() {
+          const {
+            binEntries,
+            binName,
+            conversation,
+            manifest,
+            notices,
+            packLog,
+            shebang,
+          } = yield* packedAndInstalled(testDirectory, filename);
+
+          expect(manifest.scripts.prepack).toBe("bun run build");
+          expect(packLog).toContain("vite build");
+          expect(manifest.files).toContain(`dist/${THIRD_PARTY_NOTICES}`);
+          expect(shebang).toBe(NODE_SHEBANG);
+          expect(notices).toContain("## effect -");
+          expect(notices).toContain("Copyright");
+          expect(notices).toContain("Permission is hereby granted");
+          expect(
+            binEntries.some(
+              (entry) =>
+                entry === binName ||
+                entry === `${binName}.exe` ||
+                entry === `${binName}.bunx`
+            )
+          ).toBe(true);
+          expect(conversation.result.isError).toBe(false);
+          expect(
+            (conversation.result.content?.[0]?.text ?? "").endsWith(DIRECTIVE)
+          ).toBe(true);
+          expect(conversation.stderr).toBe("");
+          expect(conversation.exitCode).toBe(0);
         }).pipe(Effect.provide(nodeLayer))
     );
   });

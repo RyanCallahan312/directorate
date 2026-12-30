@@ -12,7 +12,8 @@
     "codex-directorate": "./dist/codex-directorate.js"
   },
   "files": [
-    "dist/codex-directorate.js"
+    "dist/codex-directorate.js",
+    "dist/THIRD-PARTY-NOTICES.md"
   ],
   "type": "module",
   "publishConfig": {
