@@ -3,6 +3,7 @@ import { DateTime, Duration, Effect, FileSystem, Option } from "effect";
 import { ignore } from "#platform/error.ts";
 import { IO_CONCURRENCY } from "#platform/platform.ts";
 import { ActiveSeal } from "#records/active-seal.ts";
+import { recordClaims } from "#records/lease/resource.ts";
 import type { SealId } from "#seal/seal-id.ts";
 
 const reviewRetentionAge = Duration.days(31);
@@ -29,6 +30,7 @@ export const retentionOf = Effect.fnUntraced(function* retentionOf(
   writeFiles: readonly string[]
 ) {
   const fs = yield* FileSystem.FileSystem;
+  const claims = yield* recordClaims;
 
   const oldDirectory = (id: SealId, cutoff: DateTime.Utc) =>
     hasMtimeStrictlyBefore(fs, file(id), cutoff).pipe(
@@ -85,7 +87,7 @@ export const retentionOf = Effect.fnUntraced(function* retentionOf(
             );
           }
 
-          yield* removeIfWritesAreOld(id, cutoff);
+          yield* claims.maintain(id, removeIfWritesAreOld(id, cutoff));
 
           return yield* Effect.undefined;
         }).pipe(ignore(`evicting aged seal ${id}`, "Warn"));

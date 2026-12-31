@@ -21,29 +21,26 @@ export const settings = [
     ],
     id: "D5",
     mutation: "the settings RPC runs its methods without passing the Gate",
-    rule: "a standby server's settings RPC is refused: one server writes the shared settings (Directive 5)",
+    rule: "a standby server's settings RPC is refused: a legacy server still holds the root lease (Directive 5)",
   }),
   control({
     edits: [
       {
-        file: "src/platform/permits.ts",
-        find: "const table = permits;",
-        replace:
-          'const table = family === "settings" ? new Map<string, ReturnType<typeof makeEntry>>() : permits;',
+        file: "src/settings/store.ts",
+        find: "disk.wait(key).pipe(",
+        replace: "Effect.void.pipe(",
       },
     ],
     guards: [
       {
-        failure:
-          "the second save is refused: the file changed since it was read",
+        failure: "Save finished before observing the disk claim",
         file: "test/records-store/settings-store.test.ts",
         title:
-          "two activations saving one settings file from the same read take turns: one saves, the other is refused",
+          "a settings save waits for a disk claim and checks the snapshot after release",
       },
     ],
     id: "D6",
-    mutation:
-      "the settings save permit is a per-activation keyed lock, not the process-wide one",
-    rule: "saves to one settings file take turns process-wide (Directive 6)",
+    mutation: "the settings save only takes its in-process permit",
+    rule: "saves to one settings file take turns across processes (Directive 6)",
   }),
 ];

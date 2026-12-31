@@ -1,7 +1,5 @@
 import { afterEach, test } from "bun:test";
-// The Station: one OpenCode server per state root. A second server's activation succeeds on standby, with inert hooks
-// and every tool and command refused with the holder's pid, and takes over within 15 seconds once the holder goes; a
-// server that loses its lease stops every writer at once.
+// New peers serve independent reviews. A legacy root lease still blocks admission.
 import assert from "node:assert/strict";
 
 import { Session } from "@opencode/schema/session";
@@ -20,14 +18,13 @@ import { TestClock } from "effect/testing";
 
 import { reviewClaim } from "../../src/platform/claims.ts";
 import { ProcessIdentity } from "../../src/platform/process-identity.ts";
+import { stationRoot } from "../../src/records/lease.ts";
 import { LEASE_FILE } from "../../src/records/lease/file.ts";
 import { SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { readText, runScoped, scopedTest, writeText } from "../effect-test.ts";
 import type { TestPlatformServices } from "../effect-test.ts";
-import { isolatedEnv } from "../env.ts";
 import {
-  globalSettings,
   harness,
   permissionEvent,
   present,
@@ -41,55 +38,43 @@ import { hostResult } from "../host-failure.ts";
 import { expectWarnings, runPromise } from "../logs.ts";
 import { useProcessClaims, writerCapabilities } from "../process-claims.ts";
 
-/** Every root the server lease covers in this test file: the default root, then the state root. */
-const leaseRoots = Path.Path.pipe(
-  Effect.map((path) => [
-    path.join(
-      isolatedEnv(state, globalSettings).XDG_STATE_HOME,
-      "opencode-directorate"
-    ),
-    state,
-  ])
-);
+const removeHeartbeat = Effect.gen(function* removeHeartbeat() {
+  const paths = yield* Path.Path;
+  const root = stationRoot(paths, state, yield* ProcessIdentity);
+  yield* (yield* FileSystem.FileSystem).remove(paths.join(root, LEASE_FILE));
+});
 
 /** A live server process on this host other than this one: the test runner that started it. */
 const holder = process.ppid;
 
-/** Places another live server's lease in every covered root, freshly heartbeaten. */
+/** Places another live server's lease in the configured root, freshly heartbeaten. */
 const plantForeign = Effect.gen(function* plantForeign() {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { host } = yield* ProcessIdentity;
   const at = yield* TestClock.withLive(Clock.currentTimeMillis);
 
-  for (const root of yield* leaseRoots) {
-    const file = path.join(root, LEASE_FILE);
-
-    yield* fs.makeDirectory(root, { recursive: true });
-    yield* fs.writeFileString(
-      file,
-      JSON.stringify({
-        acquiredAt: at,
-        host,
-        pid: holder,
-        token: `planted-${holder}`,
-      })
-    );
-    yield* fs.utimes(file, new Date(at), new Date(at));
-  }
-});
-
-/** The other server goes: its lease files with it. */
-const removeForeign = Effect.gen(function* removeForeign() {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-
-  for (const root of yield* leaseRoots) {
-    yield* fs.remove(path.join(root, LEASE_FILE), { force: true });
-  }
+  const file = path.join(state, LEASE_FILE);
+  yield* fs.makeDirectory(state, { recursive: true });
+  yield* fs.writeFileString(
+    file,
+    JSON.stringify({
+      acquiredAt: at,
+      host,
+      pid: holder,
+      token: `planted-${holder}`,
+    })
+  );
+  yield* fs.utimes(file, new Date(at), new Date(at));
 });
 
 // A test's foreign server goes with the test.
+const removeForeign = Effect.gen(function* removeForeign() {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.remove(path.join(state, LEASE_FILE), { force: true });
+});
+
 afterEach(async () => {
   await runScoped(removeForeign);
 });
@@ -163,7 +148,7 @@ const decide = async (h: Harness, agent: string, target: string) => {
   return event.effect;
 };
 
-test("a second server's activation stands by: hooks are inert, a tool and a command name the holder, and it takes over within 15 seconds once the holder goes", async () => {
+test("a legacy server's lease puts a new activation on standby: hooks are inert, a tool and a command name the holder, and it takes over within 15 seconds once the holder goes", async () => {
   await onTestClock(async ({ adjust, load, run }) => {
     await run(plantForeign);
 
@@ -239,9 +224,9 @@ test("a server that loses its lease stops every writer at once and stands by, na
     await h.call("directorate_diff", { seal });
     assert.ok(await holderOf(), "the review's writer runs here");
 
-    // Another server took the lease over (this one stalled past the stale bound): the next heartbeat finds it. The
-    // heartbeat reads the lease file in real time, outside any actor, so wait for the fail-stop itself.
+    // A legacy server appeared while this server lost its own heartbeat.
     await run(plantForeign);
+    await run(removeHeartbeat);
     await adjust("15 seconds");
     await eventually(async () => (await holderOf()) === undefined);
     await settled(adjust);
@@ -274,8 +259,8 @@ test("a server whose lease vanished stops every writer and stands by until its n
     await h.call("directorate_diff", { seal });
     assert.ok(await holderOf());
 
-    // Someone removed this server's lease: the next heartbeat finds it gone.
-    await run(removeForeign);
+    // Someone removed this server’s heartbeat.
+    await run(removeHeartbeat);
     await adjust("15 seconds");
     await eventually(async () => (await holderOf()) === undefined);
     await settled(adjust);
@@ -377,6 +362,47 @@ const openReview = async (h: Harness) => {
 
   return seal;
 };
+
+test("two OpenCode servers can seal independent reviews in one state root", async () => {
+  const dir = repo();
+  const first = await harness(dir, "server-a");
+
+  const peer = await runScoped(
+    ProcessIdentity.use((identity) =>
+      Effect.succeed(ProcessIdentity.of({ ...identity, pid: holder }))
+    )
+  );
+
+  const runPeer: typeof runPromise = async (effect, options) =>
+    await runPromise(
+      effect.pipe(Effect.provideService(ProcessIdentity, peer)),
+      options
+    );
+
+  const other = await harness(dir, "server-b", runPeer);
+  const [a, b] = await Promise.all([openReview(first), openReview(other)]);
+  assert.notEqual(a, b);
+
+  await runScoped(
+    Effect.gen(function* independentHeartbeats() {
+      const paths = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+
+      for (const identity of [yield* ProcessIdentity, peer]) {
+        const root = stationRoot(paths, state, identity);
+        assert.ok(yield* fs.exists(paths.join(root, LEASE_FILE)));
+      }
+
+      assert.equal(
+        yield* fs.exists(paths.join(state, LEASE_FILE)),
+        false,
+        "neither server keeps a global lease after boot"
+      );
+    })
+  );
+  assert.ok(await reviewHolder(a));
+  assert.ok(await reviewHolder(b));
+});
 
 const overlap = async (h: Harness) => {
   const { commandsLayer, deny, dir, existing, ids, run } = h.built;

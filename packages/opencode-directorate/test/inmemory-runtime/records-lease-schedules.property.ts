@@ -94,6 +94,7 @@ const run = (schedule: typeof Schedule.Type) =>
               Layer.provide(
                 Layer.succeed(ProcessIdentity, {
                   host: TEST_HOST,
+                  startedAt: 1,
                   isAlive: (other) => Effect.sync(() => alive.has(other)),
                   pid,
                 })

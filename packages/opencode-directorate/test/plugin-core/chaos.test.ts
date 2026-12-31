@@ -25,14 +25,11 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { nodeLayer } from "../../src/platform/platform.ts";
 import { ProcessIdentity } from "../../src/platform/process-identity.ts";
-import { ServerLease } from "../../src/records/lease.ts";
-import { StateRoot } from "../../src/records/state-root.ts";
+import { stationRoot } from "../../src/records/lease.ts";
 import { runScoped } from "../effect-test.ts";
-import { isolatedEnv } from "../env.ts";
+import { isolatedTestEnv } from "../env.ts";
 import {
-  globalSettings,
   harness,
   orTestEnd,
   reload,
@@ -40,18 +37,17 @@ import {
   sealOf,
   settled,
   state,
-  stateConfig,
 } from "../harness.ts";
 import { expectWarnings, runPromise, verifyLogs } from "../logs.ts";
 import { readSealJson } from "../plugin-support.ts";
 import {
-  isLeaseHeldElsewhere,
   leaseFileAt,
   reviewClaimKey,
   reviewHolder,
   useProcessClaims,
   writerCapabilities,
 } from "../process-claims.ts";
+import { runAsync } from "../process.ts";
 
 afterEach(verifyLogs);
 
@@ -160,38 +156,37 @@ test("closing an activation mid receipt commit waits for it, and the next activa
   assert.deepEqual(await runScoped(readSealJson(seal)), stored);
 });
 
-/** Another OpenCode server process on this host, sharing this file's state root: it judges this process alive. */
-const otherServer = ServerLease.layer.pipe(
-  Layer.provide(
-    Layer.merge(
-      StateRoot.layer,
-      Layer.effect(
-        ProcessIdentity,
-        Effect.map(Effect.service(ProcessIdentity), (identity) =>
-          ProcessIdentity.of({
-            ...identity,
-            isAlive: () => Effect.succeed(true),
-            pid: process.pid + 1_000_000,
-          })
-        )
-      )
-    )
-  ),
-  Layer.provide(nodeLayer),
-  Layer.provide(stateConfig)
-);
-
-/** What the other server's attempt to take the lease gets; a grant is given back at once. */
-const otherServerTakes = async () =>
-  await runPromise(
-    Effect.scoped(
-      Effect.flatMap(Effect.service(ServerLease), (lease) => lease.acquire)
-    ).pipe(Effect.provide(otherServer))
+/** A separate process cannot see this test's in-memory claims. */
+const otherServerTakes = async (seal: string, session: string) => {
+  const result = await runAsync(
+    [
+      process.execPath,
+      path.join(import.meta.dirname, "../records-claim-probe.ts"),
+      seal,
+      session,
+    ],
+    {
+      env: isolatedTestEnv(state, {
+        overrides: { DIRECTORATE_STATE_DIR: state },
+      }),
+      timeout: 10_000,
+    }
   );
 
-const leaseFile = leaseFileAt(state);
+  assert.equal(result.stderr, "");
 
-test("closing the last activation mid commit keeps the server lease until the commit lands: another server is refused meanwhile", async () => {
+  return result.stdout.trim().split(/\r?\n/u);
+};
+
+const leaseFile = await runScoped(
+  Effect.gen(function* heartbeat() {
+    return leaseFileAt(
+      stationRoot(yield* Path.Path, state, yield* ProcessIdentity)
+    );
+  })
+);
+
+test("closing the last activation mid commit keeps the server lease until the commit lands: another server is refused that seal meanwhile", async () => {
   const fs = holdingCommits();
   const dir = repo();
 
@@ -210,6 +205,10 @@ test("closing the last activation mid commit keeps the server lease until the co
   });
 
   const seal = sealOf(sealed.content);
+  assert.deepEqual(await otherServerTakes(seal, h.S("lead")), [
+    "contested",
+    "contested",
+  ]);
 
   fs.arm();
   const diffing = reviewDiff(h, seal);
@@ -223,10 +222,8 @@ test("closing the last activation mid commit keeps the server lease until the co
     "the lease stays while a writer commits"
   );
 
-  const taken = await otherServerTakes();
-
-  assert.ok(isLeaseHeldElsewhere(taken), "another server is refused");
-  assert.equal(taken.pid, process.pid);
+  const [taken] = await otherServerTakes(seal, h.S("lead"));
+  assert.equal(taken, "contested", "another server is refused that seal");
 
   await fs.release();
   await closing;
@@ -237,6 +234,10 @@ test("closing the last activation mid commit keeps the server lease until the co
     false,
     "given up once the writer stopped"
   );
+  assert.deepEqual(await otherServerTakes(seal, h.S("lead")), [
+    "granted",
+    "granted",
+  ]);
 });
 
 /** Signal only once the 30-second cap is registered on the virtual clock. */
@@ -384,7 +385,6 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
       const cap = yield* watchCloseCap;
       const { run } = cap;
       const files = yield* FileSystem.FileSystem;
-      const paths = yield* Path.Path;
 
       const adjust = async (duration: Duration.Input) => {
         await run(TestClock.adjust(duration));
@@ -420,21 +420,7 @@ test("a server that loses its lease mid commit stands by within 30 seconds, whil
         assert.ok(writer);
 
         // Someone removed this server's lease: the next heartbeat finds it gone, and the activation stands down.
-        const leaseRoots = [
-          paths.join(
-            isolatedEnv(state, globalSettings).XDG_STATE_HOME,
-            "opencode-directorate"
-          ),
-          state,
-        ];
-
-        await runPromise(
-          Effect.forEach(
-            leaseRoots,
-            (root) => files.remove(leaseFileAt(root), { force: true }),
-            { concurrency: 1, discard: true }
-          )
-        );
+        await runPromise(files.remove(leaseFile));
 
         cap.arm();
         await adjust("15 seconds");

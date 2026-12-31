@@ -709,6 +709,7 @@ const runtimeConsumers = {
   "test/machines/fixtures/": [inventory],
   "test/overlap/restart.ts": [restartUpgrade],
   "test/package-fixtures/": [packageContract],
+  "test/records-claim-probe.ts": ["test/plugin-core/chaos.test.ts"],
   "test/stored/": [contracts, wire],
   "test/stored/ledger.json": [restartUpgrade],
   "test/stored/seal.json": [restartUpgrade],

@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
+import type { Scope } from "effect";
 
 import { ActivationIdSchema } from "#platform/activation-id.ts";
 import type { ActivationId } from "#platform/activation-id.ts";
@@ -12,6 +13,7 @@ import type { ClaimsTable } from "#platform/claims/claims-table.ts";
 import { SessionHints } from "#platform/claims/session-hints.ts";
 import { asSessionId } from "#platform/host-id.ts";
 import type { SessionId } from "#platform/host-id.ts";
+import type { ClaimContested } from "#platform/mailroom.ts";
 import { asSealId } from "#seal/seal-id.ts";
 import type { SealId } from "#seal/seal-id.ts";
 
@@ -137,7 +139,10 @@ const releaseAll = (table: ClaimsTable, epoch: ActivationId) =>
     );
   });
 
-const writerClaimsOf = (table: ClaimsTable) => ({
+type Hold = (key: ClaimKey) => Effect.Effect<void, ClaimContested, Scope.Scope>;
+
+const writerClaimsOf = (table: ClaimsTable, hold: Hold) => ({
+  hold,
   claim: (key: ClaimKey, holder: ActivationId) => claim(table, key, holder),
   claimedSeals: Effect.sync(() => new Set(claimedUnsafe(table, "review"))),
   fence: (epoch: ActivationId) =>
@@ -155,9 +160,21 @@ export class WriterClaims extends Context.Service<
   WriterClaims,
   ReturnType<typeof writerClaimsOf>
 >()("directorate/WriterClaims") {
-  static readonly make = Effect.sync(() => writerClaimsOf(claimsTable()));
-  static readonly layer = Layer.effect(this, this.make);
+  static readonly make = (hold: Hold) =>
+    Effect.sync(() => writerClaimsOf(claimsTable(), hold));
+  static readonly layerWith = (hold: Hold) =>
+    Layer.effect(this, this.make(hold));
+  static readonly layer = this.layerWith(() => Effect.void);
 }
+
+export const writerCapabilitiesWith = <R>(
+  hold: Effect.Effect<Hold, never, R>
+) =>
+  Layer.mergeAll(
+    Layer.unwrap(hold.pipe(Effect.map(WriterClaims.layerWith))),
+    SessionHints.layer,
+    ChangeBulletin.layer
+  );
 
 export const writerCapabilities = Layer.mergeAll(
   WriterClaims.layer,

@@ -28,7 +28,11 @@ This installs the plugin and adds it to your global OpenCode config. Next, set `
 
 Load the plugin's commands, agents, and review lenses in a fresh OpenCode process, then run `/directorate-review` in any Git repository. It uses your existing OpenCode model out of the box—no extra API keys or config required. Use a fresh process when upgrading between Directorate versions.
 
-> **One OpenCode server at a time:** Only one OpenCode server runs The Directorate actively; in additional servers, the plugin stands by (commands point to the active server) until that server exits.
+> **Multiple OpenCode servers:** Servers can run independent reviews at the same time, including in the same repository. Keep each live review and its child sessions on the server that started it. A second server can list reviews, but writes and exports for a busy review must wait until its writer stops.
+>
+> On storage shared across hosts, claims from another host never expire automatically. If that host crashes, retry there to reclaim its abandoned claims, or verify the owner has stopped before removing a leftover claim manually.
+>
+> **Upgrading:** Stop servers running older versions before starting the new version. A detected legacy `server.lease` in the selected state directory puts the new server on standby until the old one exits. All servers sharing storage should run the same version.
 
 ## Usage
 

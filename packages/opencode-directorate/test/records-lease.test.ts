@@ -1,5 +1,5 @@
 import { afterEach, test } from "bun:test";
-// The single-server lease: activations in one process share it, another server process is refused until the holder
+// The heartbeat lease: activations in one process share it, another server process is refused until the holder
 // releases, dies, or stops heartbeating for 90 s, and a holder finds out it lost the lease.
 import assert from "node:assert/strict";
 
@@ -28,6 +28,7 @@ import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 
+import { reviewClaim } from "../src/platform/claims.ts";
 import { ServerElsewhere } from "../src/platform/platform.ts";
 import {
   nodeProcessIdentity,
@@ -41,7 +42,9 @@ import {
   LeaseUnplaced,
 } from "../src/records/lease/protocol.ts";
 import { holdingKey, leaseRegistry } from "../src/records/lease/registry.ts";
+import { recordClaims } from "../src/records/lease/resource.ts";
 import { StateRoot } from "../src/records/state-root.ts";
+import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { isolatedTestEnv } from "./env.ts";
 import { runPromise as runLogged, verifyLogs } from "./logs.ts";
 import { spawnOwned } from "./process.ts";
@@ -75,11 +78,12 @@ const alive = new Set<number>();
 const TEST_HOST = "lease-test.local";
 
 /** A server process with `pid` on this host, judging liveness by `alive`. */
-const fakeProcess = (pid: number, host = TEST_HOST) =>
+const fakeProcess = (pid: number, host = TEST_HOST, startedAt = 1) =>
   Layer.succeed(
     ProcessIdentity,
     ProcessIdentity.of({
       host,
+      startedAt,
       isAlive: (other) => Effect.sync(() => alive.has(other)),
       pid,
     })
@@ -177,7 +181,143 @@ const withTestClock = async <A, E>(
     }).pipe(Effect.provide(TestClock.layer()))
   );
 
-test("the lease covers the default state root before the selected override without duplicate roots", async () => {
+test("boot waits for a live local owner even after 90 seconds, then recovers its claim after process death", async () => {
+  const { state } = fresh();
+  const pid = 2012;
+  const probes: number[] = [];
+
+  await runPromise(
+    Effect.gen(function* contestedBoot() {
+      const fs = yield* FileSystem.FileSystem;
+      const claims = yield* recordClaims;
+      const at = join(state, ".claims");
+      const peer = join(state, "peer");
+      yield* claims.ensure;
+      yield* plant(fs, peer, { pid }, 0);
+      yield* fs.link(join(peer, LEASE_FILE), join(at, "boot.claim-1-2"));
+
+      const lease = yield* ServerLease;
+      assert.ok(isGranted(yield* lease.acquire));
+      yield* claims.boot(
+        Effect.gen(function* admitted() {
+          assert.deepEqual(probes, [pid, pid], "a live holder forces a retry");
+          const [marker, ...others] = yield* fs.readDirectory(at);
+          assert.ok(marker !== undefined);
+          assert.deepEqual(others, []);
+          assert.equal(
+            yield* fs.readFileString(join(at, marker)),
+            yield* fs.readFileString(claims.heartbeat)
+          );
+        })
+      );
+      assert.deepEqual(
+        yield* fs.readDirectory(at),
+        [],
+        "boot releases its claim while the server remains live"
+      );
+      assert.ok(yield* fs.exists(claims.heartbeat));
+    }).pipe(
+      Effect.provide(ServerLease.station),
+      Effect.provideService(StateRoot, state),
+      Effect.provideService(ProcessIdentity, {
+        host: TEST_HOST,
+        pid: 1012,
+        startedAt: 1,
+        isAlive: (other) => Effect.sync(() => probes.push(other) === 1),
+      }),
+      Effect.provide(NodePath.layer),
+      Effect.scoped
+    )
+  );
+});
+
+const stationFor = (state: string, pid: number, startedAt = 1) =>
+  ServerLease.station.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.succeed(StateRoot, state),
+        fakeProcess(pid, TEST_HOST, startedAt),
+        NodePath.layer
+      )
+    )
+  );
+
+test("a restart with the same PID recovers the old boot claim and still respects a current claim", async () => {
+  const { state } = fresh();
+  const pid = 1013;
+  await runPromise(
+    Effect.gen(function* restart() {
+      const fs = yield* FileSystem.FileSystem;
+
+      const previous = yield* recordClaims.pipe(
+        Effect.provide(fakeProcess(pid, TEST_HOST, 1))
+      );
+
+      const station = yield* ServerLease;
+      const claims = yield* recordClaims;
+      yield* claims.ensure;
+      const boot = claims.at("boot");
+      const directory = join(state, ".claims");
+      const peer = join(state, "peer");
+      yield* plant(fs, peer, { pid }, 0);
+
+      // Keep the previous holder's link as a crash would.
+      const abandoned = yield* Scope.fork(yield* Effect.scope);
+      yield* previous.permits
+        .hold(boot, join(peer, LEASE_FILE))
+        .pipe(Scope.provide(abandoned));
+      assert.ok(isGranted(yield* station.acquire));
+      yield* claims.boot(
+        Effect.gen(function* competing() {
+          const collision = yield* claims.permits
+            .hold(boot, claims.heartbeat)
+            .pipe(Effect.scoped, Effect.flip);
+
+          assert.match(collision.message, /Another Directorate operation/u);
+        })
+      );
+      assert.deepEqual(yield* fs.readDirectory(directory), []);
+    }).pipe(Effect.provide(stationFor(state, pid, 2)), Effect.scoped)
+  );
+});
+
+test("a remote writer keeps its seal when its heartbeat stalls beyond 90 seconds", async () => {
+  const { state } = fresh();
+  await runPromise(
+    Effect.gen(function* pausedWriter() {
+      const fs = yield* FileSystem.FileSystem;
+      const claims = yield* recordClaims;
+
+      const other = yield* recordClaims.pipe(
+        Effect.provide(fakeProcess(2014, "peer.example"))
+      );
+
+      const station = yield* ServerLease;
+      assert.ok(isGranted(yield* station.acquire));
+      yield* claims.ensure;
+      const seal = SealIdSchema.make("directorate-20260101000000-abcdef");
+      const key = claims.at(reviewClaim(seal));
+      yield* Effect.gen(function* paused() {
+        yield* claims.permits.hold(key, claims.heartbeat);
+        yield* fs.utimes(claims.heartbeat, new Date(0), new Date(0));
+        assert.equal(
+          yield* other.maintain(seal, Effect.void),
+          false,
+          "maintenance must skip a paused writer"
+        );
+
+        const collision = yield* other.permits
+          .temporary(key)
+          .pipe(Effect.scoped, Effect.flip);
+
+        assert.match(collision.message, /Another Directorate operation/u);
+      }).pipe(Effect.scoped);
+      assert.equal(yield* other.maintain(seal, Effect.void), true);
+    }).pipe(Effect.provide(stationFor(state, 1014)), Effect.scoped)
+  );
+});
+
+test("the lease uses the configured root alone, falling back to the default", async () => {
   const { dir } = fresh();
   const home = join(dir, "home");
   const profile = join(dir, "profile");
@@ -208,7 +348,7 @@ test("the lease covers the default state root before the selected override witho
       HOME: home,
       XDG_STATE_HOME: xdg,
     }),
-    [xdgRoot, override]
+    [override]
   );
   assert.deepEqual(
     await roots({ DIRECTORATE_STATE_DIR: xdgRoot, XDG_STATE_HOME: xdg }),
@@ -715,6 +855,7 @@ test("an existing lease with unreported mtime is fresh, not absent or as old as 
         Effect.provideService(FileSystem.FileSystem, unreported),
         Effect.provideService(ProcessIdentity, {
           host: TEST_HOST,
+          startedAt: 1,
           isAlive: () =>
             Effect.sync(() => {
               throw new Error("foreign host must not probe local PID");
@@ -867,7 +1008,7 @@ test("a holder learns at its next heartbeat that its lease was taken or removed"
   );
 });
 
-test("holder returns the first live foreign lease across covered roots and ignores this process's leftover", async () => {
+test("holder ignores the default root when overridden and this process’s leftover", async () => {
   const { dir, state } = fresh();
   const xdg = join(dir, "xdg");
   const defaultRoot = join(xdg, "opencode-directorate");
@@ -892,8 +1033,8 @@ test("holder returns the first live foreign lease across covered roots and ignor
         0
       );
       const first = Option.getOrUndefined(yield* lease.holder);
-      assert.equal(first?.pid, 3001);
-      assert.equal(first.host, "default.example");
+      assert.equal(first?.pid, 3002);
+      assert.equal(first.host, "custom.example");
 
       yield* plant(disk, defaultRoot, { pid: 1001 }, 0);
       assert.equal(Option.getOrUndefined(yield* lease.holder)?.pid, 3002);
@@ -903,7 +1044,7 @@ test("holder returns the first live foreign lease across covered roots and ignor
   );
 });
 
-test("a custom state root also takes the default root's lease, and a refusal keeps neither", async () => {
+test("custom roots are independent even with a common default root", async () => {
   const { dir, state } = fresh();
   const xdg = join(dir, "xdg");
   const defaultRoot = join(xdg, "opencode-directorate");
@@ -919,15 +1060,15 @@ test("a custom state root also takes the default root's lease, and a refusal kee
         fakeProcess(1001)
       );
 
-      assert.deepEqual(custom.roots, [defaultRoot, state]);
+      assert.deepEqual(custom.roots, [state]);
 
       const a = yield* acquireIn(custom);
 
       assert.ok(isGranted(a.outcome));
-      assert.equal(yield* holderPid(disk, defaultRoot), 1001);
+      assert.equal(yield* disk.exists(defaultRoot), false);
       assert.equal(yield* holderPid(disk, state), 1001);
 
-      // Another server with its own custom root still contends for the default root.
+      // Another server can acquire its own root immediately.
       const other = yield* leaseFor(
         { DIRECTORATE_STATE_DIR: join(dir, "other"), XDG_STATE_HOME: xdg },
         fakeProcess(2002)
@@ -935,7 +1076,7 @@ test("a custom state root also takes the default root's lease, and a refusal kee
 
       const b = yield* acquireIn(other);
 
-      assert.ok(isHeldElsewhere(b.outcome));
+      assert.ok(isGranted(b.outcome));
       yield* b.release;
       yield* a.release;
 

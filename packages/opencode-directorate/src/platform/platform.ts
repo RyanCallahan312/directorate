@@ -6,7 +6,10 @@ import { Effect, FileSystem, Layer, Option } from "effect";
 import type { Context } from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { nodeProcessIdentity } from "#platform/process-identity.ts";
+import {
+  nodeProcessIdentity,
+  ProcessIdentity,
+} from "#platform/process-identity.ts";
 
 export {
   bindingClaim,
@@ -14,8 +17,11 @@ export {
   reviewClaim,
   SessionHints,
   writerCapabilities,
+  writerCapabilitiesWith,
   WriterClaims,
 } from "#platform/claims.ts";
+
+export type { ClaimKey } from "#platform/claims.ts";
 
 export { runChildCommand } from "#platform/command.ts";
 
@@ -92,6 +98,7 @@ export {
 export { processLock } from "#platform/permits.ts";
 
 export {
+  ClaimContested,
   KeyedActorFamily,
   Mailroom,
   WriterStopped,
@@ -141,5 +148,5 @@ const fileSystemLayer = ambientOr(FileSystem.FileSystem, NodeFileSystem.layer);
 export const nodeLayer = Layer.mergeAll(
   processLayer,
   NodeCrypto.layer,
-  nodeProcessIdentity
+  ambientOr(ProcessIdentity, nodeProcessIdentity)
 ).pipe(Layer.provideMerge(Layer.merge(fileSystemLayer, NodePath.layer)));

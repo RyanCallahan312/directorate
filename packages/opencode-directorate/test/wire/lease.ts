@@ -42,6 +42,7 @@ const withLease = async <A, E>(
           ProcessIdentity,
           ProcessIdentity.of({
             host: hostname(),
+            startedAt: 1,
             isAlive: (other) => Effect.succeed(other === 4242),
             pid,
           })

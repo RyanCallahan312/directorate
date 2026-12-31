@@ -155,6 +155,8 @@ const hydrateWriter = <TLogic extends AnyActorLogic, K, HE, HR>(
   const { claims, deadLetterCount, epoch, refusing } = runtime;
 
   return Effect.gen(function* hydrate() {
+    yield* claims.hold(claim).pipe(Scope.provide(handle.resource));
+
     const actor = yield* spec
       .hydrate(handle.key)
       .pipe(Effect.provideService(Scope.Scope, handle.resource), provide);

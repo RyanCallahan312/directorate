@@ -7,6 +7,7 @@ import {
   ToolCatalog,
   Worktree,
   writerCapabilities,
+  writerCapabilitiesWith,
 } from "#platform/platform.ts";
 import type {
   ChangeBulletin,
@@ -17,7 +18,7 @@ import type {
   SessionHints,
   WriterClaims,
 } from "#platform/platform.ts";
-import { Records, StateRoot } from "#records/records.ts";
+import { Records, StateRoot, writerPermit } from "#records/records.ts";
 import { SettingsStore } from "#settings/settings.ts";
 
 type RequiredPlatformServices =
@@ -35,15 +36,26 @@ type RequiredPlatformServices =
   | Worktree
   | WriterClaims;
 
-export const platformLayer = Layer.mergeAll(
-  Records.services,
-  Worktree.layer,
-  SettingsStore.layer,
-  ToolCatalog.layer,
-  Mailroom.services.pipe(Layer.provideMerge(writerCapabilities))
-).pipe(
-  Layer.provideMerge(Layer.merge(gitLayer, StateRoot.layer)),
-  Layer.provideMerge(nodeLayer)
+const platformWith = <R>(
+  claims: Layer.Layer<WriterClaims | SessionHints | ChangeBulletin, never, R>
+) =>
+  Layer.mergeAll(
+    Records.services,
+    Worktree.layer,
+    SettingsStore.layer,
+    ToolCatalog.layer,
+    Mailroom.services.pipe(Layer.provideMerge(claims))
+  ).pipe(
+    Layer.provideMerge(Layer.merge(gitLayer, StateRoot.layer)),
+    Layer.provideMerge(nodeLayer)
+  );
+
+export const platformLayer = platformWith(
+  writerCapabilities
 ) satisfies Layer.Layer<RequiredPlatformServices, unknown>;
+
+export const pluginPlatform = platformWith(
+  writerCapabilitiesWith(writerPermit)
+);
 
 export type Platform = Layer.Success<typeof platformLayer>;

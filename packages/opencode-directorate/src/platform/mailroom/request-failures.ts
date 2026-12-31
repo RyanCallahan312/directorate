@@ -63,10 +63,15 @@ export class ClaimContested extends Schema.TaggedError<
   ClaimContested,
   { readonly brand: unique symbol }
 >()("ClaimContested", {
+  detail: Schema.optionalKey(Schema.String),
   holder: Schema.optionalKey(ActivationIdSchema),
   key: ClaimKeySchema,
 }) {
   override get message() {
+    if (this.detail !== undefined) {
+      return `Cannot claim ${this.key}: ${this.detail}`;
+    }
+
     const holder = this.holder === undefined ? "" : ` (${this.holder})`;
 
     return `${this.key} is already held by a Directorate writer${holder}. Try again after it stops.`;

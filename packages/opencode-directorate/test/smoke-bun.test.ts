@@ -5,28 +5,25 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import { Exit, Scope } from "effect";
+import { Effect, Exit, Path, Scope } from "effect";
 
+import { ProcessIdentity } from "../src/platform/process-identity.ts";
+import { stationRoot } from "../src/records/lease.ts";
 import { LEASE_FILE } from "../src/records/lease/file.ts";
-import { isolatedEnv } from "./env.ts";
-import {
-  globalSettings,
-  harness,
-  repo,
-  sealOf,
-  settled,
-  state,
-} from "./harness.ts";
+import { runScoped } from "./effect-test.ts";
+import { harness, repo, sealOf, settled, state } from "./harness.ts";
 import { runPromise } from "./logs.ts";
 
-const leases = [
-  path.join(
-    isolatedEnv(state, globalSettings).XDG_STATE_HOME,
-    "opencode-directorate",
-    LEASE_FILE
-  ),
-  path.join(state, LEASE_FILE),
-];
+const heartbeat = await runScoped(
+  Effect.gen(function* heartbeat() {
+    const paths = yield* Path.Path;
+
+    return paths.join(
+      stationRoot(paths, state, yield* ProcessIdentity),
+      LEASE_FILE
+    );
+  })
+);
 
 test("the plugin's actors run under Bun: one activation leases, serves a review, and gives the lease up", async () => {
   const h = await harness(
@@ -40,11 +37,11 @@ test("the plugin's actors run under Bun: one activation leases, serves a review,
 
   await settled();
 
-  const acquired = await Promise.all(
-    leases.map(async (lease) => await Bun.file(lease).exists())
+  assert.ok(
+    await Bun.file(heartbeat).exists(),
+    "the Station started its heartbeat"
   );
-
-  assert.ok(acquired.every(Boolean), "the Station took the lease");
+  assert.equal(await Bun.file(path.join(state, LEASE_FILE)).exists(), false);
 
   const sealed = await h.call("directorate_seal", {
     mode: "standard",
@@ -59,12 +56,9 @@ test("the plugin's actors run under Bun: one activation leases, serves a review,
   await runPromise(Scope.close(h.scope, Exit.void));
   await settled();
 
-  const remaining = await Promise.all(
-    leases.map(async (lease) => await Bun.file(lease).exists())
-  );
-
-  assert.ok(
-    !remaining.some(Boolean),
-    "closing the activation gave the lease up"
+  assert.equal(
+    await Bun.file(heartbeat).exists(),
+    false,
+    "the last activation released its heartbeat"
   );
 });

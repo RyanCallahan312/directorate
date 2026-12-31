@@ -14,8 +14,14 @@ import { systemError } from "effect/PlatformError";
 
 import { platformLayer } from "../../src/composition.ts";
 import { LedgerJson } from "../../src/ledger/entry.ts";
+import { reviewClaim } from "../../src/platform/claims.ts";
 import { migrateRecords, migrationStamp } from "../../src/records/migrate.ts";
-import { Records } from "../../src/records/records.ts";
+import {
+  ServerLease,
+  writerPermit,
+  RecordDiscovery,
+  Records,
+} from "../../src/records/records.ts";
 import { SealJson } from "../../src/seal/record.ts";
 import { SealIdSchema } from "../../src/seal/seal-id.ts";
 import { SettingsStore } from "../../src/settings/settings.ts";
@@ -108,6 +114,36 @@ const platformAt = Effect.fnUntraced(function* platformAt() {
       effect.pipe(Effect.provide(layer)),
   };
 });
+
+test(
+  "boot migration and retention leave a claimed seal intact and retry after release",
+  scopedTest(function* contestedMaintenance() {
+    const { at, run } = yield* platformAt();
+    const fs = yield* FileSystem.FileSystem;
+    const seal = at(LEGACY, "seal.json");
+    yield* writeText(seal, legacySeal);
+    const aged = new Date(0);
+    yield* fs.utimes(seal, aged, aged);
+    yield* fs.utimes(at(LEGACY), aged, aged);
+
+    yield* run(
+      Effect.gen(function* claimed() {
+        const lease = yield* ServerLease;
+        yield* lease.acquire;
+        const hold = yield* writerPermit;
+        yield* hold(reviewClaim(LEGACY));
+        yield* migrateRecords();
+        yield* RecordDiscovery.use((store) => store.gc());
+        assert.equal(yield* readText(seal), legacySeal);
+        assert.equal(yield* fs.exists(at(migrationStamp)), false);
+      }).pipe(Effect.scoped, Effect.provide(ServerLease.station))
+    );
+
+    yield* run(migrateRecords());
+    assert.equal(yield* readText(seal), migratedSeal(LEGACY));
+    assert.equal(yield* fs.exists(at(migrationStamp)), true);
+  })
+);
 
 test(
   "[case:records-boot-migration] boot migrates every retained seal and pending journal once, stamps the root, and Records then reads them",

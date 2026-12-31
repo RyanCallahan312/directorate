@@ -19,7 +19,8 @@ import {
 import { systemError } from "effect/PlatformError";
 
 import { platformLayer } from "../../src/composition.ts";
-import { GitCommands } from "../../src/platform/platform.ts";
+import { ProcessIdentity, GitCommands } from "../../src/platform/platform.ts";
+import { resourcePermits } from "../../src/records/records.ts";
 import { profilesOf, SettingsJson } from "../../src/settings/file.ts";
 import type { Settings } from "../../src/settings/file.ts";
 import { SettingsStore } from "../../src/settings/settings.ts";
@@ -31,6 +32,7 @@ import {
   writeText,
 } from "../effect-test.ts";
 import { expectWarnings, verifyLogs } from "../logs.ts";
+import { directoryLink } from "../review-support.ts";
 
 afterEach(verifyLogs);
 
@@ -173,7 +175,7 @@ test(
 
     const real = join(dir, "real");
     yield* fs.makeDirectory(join(real, ".opencode"), { recursive: true });
-    yield* fs.symlink(real, join(dir, "link"));
+    directoryLink(real, join(dir, "link"));
 
     const seen = yield* withPlatform(
       Effect.gen(function* racing() {
@@ -567,6 +569,82 @@ test(
       "the second save is refused: the file changed since it was read"
     );
     assert.match(yield* readText(at), /"standard"/u);
+  })
+);
+
+test(
+  "a settings save waits for a disk claim and checks the snapshot after release",
+  scopedTest(function* settingsDiskClaim() {
+    const { join } = yield* Path.Path;
+
+    const { config, dir, withPlatform } = yield* fresh((d) => ({
+      DIRECTORATE_SETTINGS: join(d, "directorate.jsonc"),
+    }));
+
+    const at = join(dir, "directorate.jsonc");
+    yield* writeText(at, '{"mode":"standard"}');
+    yield* withPlatform(
+      Effect.gen(function* race() {
+        const fs = yield* FileSystem.FileSystem;
+        const reached = yield* Deferred.make<true>();
+        let observations = 0;
+
+        const competing = yield* activation(
+          config,
+          FileSystem.FileSystem.of({
+            ...fs,
+            readDirectory: (directory, options) =>
+              fs.readDirectory(directory, options).pipe(
+                Effect.tap(() => {
+                  // A retry proves the first attempt observed the aged claim.
+                  observations += 1;
+
+                  return observations === 2
+                    ? Deferred.succeed(reached, true)
+                    : Effect.void;
+                })
+              ),
+          })
+        );
+
+        const { global } = yield* competing.load(dir);
+        const identity = yield* ProcessIdentity;
+
+        const permits = yield* resourcePermits.pipe(
+          Effect.provideService(ProcessIdentity, {
+            ...identity,
+            host: "peer.example",
+          })
+        );
+
+        const saving = yield* Effect.gen(function* holding() {
+          yield* permits.wait(join(dir, "directorate.json"));
+
+          for (const name of yield* fs.readDirectory(dir)) {
+            if (name.startsWith("directorate.json.claim-")) {
+              yield* fs.utimes(join(dir, name), new Date(0), new Date(0));
+            }
+          }
+
+          const peer = yield* Effect.forkChild(
+            competing
+              .write("global", dir, { mode: "iterate" }, global)
+              .pipe(Effect.result)
+          );
+
+          yield* reaches("observing the disk claim", reached, peer);
+          yield* fs.writeFileString(at, '{"mode":"deep-audit"}');
+
+          return peer;
+        }).pipe(Effect.scoped);
+
+        const result = yield* Fiber.join(saving);
+        assert.ok(
+          Result.isFailure(result) && Schema.is(SettingsChanged)(result.failure)
+        );
+        assert.equal(yield* readText(at), '{"mode":"deep-audit"}');
+      })
+    );
   })
 );
 

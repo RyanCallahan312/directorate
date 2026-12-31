@@ -8,6 +8,12 @@ export { exportCommand, exportTools } from "#records/export-tools.ts";
 
 export { ServerLease, stationLease } from "#records/lease.ts";
 
+export {
+  recordClaims,
+  resourcePermits,
+  writerPermit,
+} from "#records/lease/resource.ts";
+
 export { migrateRecords } from "#records/migrate.ts";
 
 export { ReportReader } from "#records/publication.ts";

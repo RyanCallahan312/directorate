@@ -33,7 +33,7 @@ export const station = [
         failure: "the lease stays while a writer commits",
         file: "test/plugin-core/chaos.test.ts",
         title:
-          "closing the last activation mid commit keeps the server lease until the commit lands: another server is refused meanwhile",
+          "closing the last activation mid commit keeps the server lease until the commit lands: another server is refused that seal meanwhile",
       },
     ],
     id: "D4",

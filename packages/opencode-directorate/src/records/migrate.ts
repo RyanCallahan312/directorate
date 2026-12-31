@@ -4,6 +4,7 @@ import { IO_CONCURRENCY } from "#platform/platform.ts";
 import { parseJsonObject } from "#platform/stored.ts";
 import { reviewIds } from "#records/discovery.ts";
 import { journalFile, PendingCommit } from "#records/journal.ts";
+import { recordClaims } from "#records/lease/resource.ts";
 import { RecordDamaged } from "#records/record-errors.ts";
 import { openRecordFiles } from "#records/record-files.ts";
 import { migratedMode, ModeSchema } from "#review/request.ts";
@@ -73,7 +74,7 @@ export const migrateSealText = (text: string) =>
 /**
  * Migrates every retained review in the state root to the current stored layout, then stamps the
  * root. Idempotent: a stamped root is skipped, and a migrated record is left as it is. Runs from
- * the Station boot duty, under the server lease and before tools are admitted.
+ * the Station boot duty, under the boot permit and before tools are admitted.
  */
 export const migrateRecords = Effect.fn("Records.migrate")(
   function* migrateRecords() {
@@ -153,10 +154,12 @@ export const migrateRecords = Effect.fn("Records.migrate")(
       return;
     }
 
+    const claims = yield* recordClaims;
+
     const outcomes = yield* Effect.forEach(
       ids.value,
       (id) =>
-        migrateReview(id).pipe(
+        claims.maintain(id, migrateReview(id)).pipe(
           Effect.tapError((error) =>
             Effect.logWarning(
               `[directorate] could not migrate seal ${id}; the next boot retries it: ${error.message}`
@@ -168,7 +171,9 @@ export const migrateRecords = Effect.fn("Records.migrate")(
     );
 
     // Invariant: the root is stamped only once every record migrated.
-    if (!outcomes.every(Result.isSuccess)) {
+    if (
+      !outcomes.every((result) => Result.isSuccess(result) && result.success)
+    ) {
       return;
     }
 

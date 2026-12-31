@@ -25,6 +25,18 @@ import type { PlacementSchema } from "#records/lease/protocol.ts";
 import { LeaseTokenSchema } from "#records/lease/token.ts";
 import type { LeaseToken } from "#records/lease/token.ts";
 
+/** Each process keeps its own heartbeat. Writer claims link to this file. */
+export const stationRoot = (
+  paths: Path.Path,
+  root: string,
+  identity: ProcessIdentity["Service"]
+) =>
+  paths.join(
+    root,
+    ".servers",
+    `${encodeURIComponent(identity.host)}-${identity.pid}`
+  );
+
 export const LEASE_FILE = "server.lease";
 const leaseStaleAge = Duration.seconds(90);
 const placeAttempts = 3;

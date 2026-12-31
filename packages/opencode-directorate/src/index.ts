@@ -2,7 +2,7 @@ import { Plugin } from "@opencode/plugin/effect";
 import { Effect, Layer } from "effect";
 
 import { registerAccess, registerBundled } from "#agents/agents.ts";
-import { platformLayer } from "#composition.ts";
+import { pluginPlatform } from "#composition.ts";
 import type { Platform } from "#composition.ts";
 import {
   applySessionEvent,
@@ -30,6 +30,7 @@ import {
   exportTools,
   gcAtBoot,
   migrateRecords,
+  recordClaims,
   RecordDiscovery,
   ServerLease,
   stationLease,
@@ -108,6 +109,7 @@ const register = Effect.fn("Directorate.register")(function* register() {
 
   const host = yield* Host;
   const lease = yield* ServerLease;
+  const claims = yield* recordClaims;
   const station = yield* Station;
   const store = yield* RecordDiscovery;
   const settings = yield* SettingsStore;
@@ -120,24 +122,26 @@ const register = Effect.fn("Directorate.register")(function* register() {
       stationDuties(
         acquire,
         lost,
-        migrateRecords().pipe(
-          provide,
-          Effect.andThen(
-            Effect.forEach(
-              SettingsScopeSchema.literals,
-              (scope) =>
-                settings
-                  .upgrade(scope, host.location.directory)
-                  .pipe(
-                    ignore(
-                      `the ${scope} settings were not upgraded to profiles`,
-                      "Warn"
-                    )
-                  ),
-              { concurrency: 1, discard: true }
-            )
-          ),
-          Effect.andThen(gcAtBoot(store))
+        claims.boot(
+          migrateRecords().pipe(
+            provide,
+            Effect.andThen(
+              Effect.forEach(
+                SettingsScopeSchema.literals,
+                (scope) =>
+                  settings
+                    .upgrade(scope, host.location.directory)
+                    .pipe(
+                      ignore(
+                        `the ${scope} settings were not upgraded to profiles`,
+                        "Warn"
+                      )
+                    ),
+                { concurrency: 1, discard: true }
+              )
+            ),
+            Effect.andThen(gcAtBoot(store).pipe(provide))
+          )
         ),
         subscribeStationEvents(host),
         onSessionEvent((event) => applySessionEvent(event).pipe(provide)),
@@ -163,12 +167,12 @@ type Services =
 const productionLayer = (ctx: Plugin.Context) =>
   Station.live.pipe(
     Layer.provideMerge(reviewLayer),
-    Layer.provideMerge(ServerLease.layer),
+    Layer.provideMerge(ServerLease.station),
     Layer.provideMerge(PrepSessions.layer),
     Layer.provideMerge(ChangeMaps.layer),
     Layer.provideMerge(Layer.merge(HostGeneration.layer, SessionForks.layer)),
     Layer.provideMerge(Layer.succeed(Host, ctx)),
-    Layer.provideMerge(platformLayer)
+    Layer.provideMerge(pluginPlatform)
   ) satisfies Layer.Layer<
     Services | Station | ServerLease | RecordDiscovery,
     unknown

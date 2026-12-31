@@ -25,6 +25,8 @@ const make = () => ({
       })
     ),
   pid: process.pid,
+  // Why: Stable across activations in this OpenCode server, including plugin reloads.
+  startedAt: Math.trunc(performance.timeOrigin),
 });
 
 export class ProcessIdentity extends Context.Service<

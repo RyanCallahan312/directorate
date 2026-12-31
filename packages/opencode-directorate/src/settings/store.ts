@@ -12,7 +12,7 @@ import {
 import type { PlatformError } from "effect/PlatformError";
 
 import { GitCommands, processLock } from "#platform/platform.ts";
-import { replacer } from "#records/records.ts";
+import { replacer, resourcePermits } from "#records/records.ts";
 import {
   parseSettingsDocument,
   updateSettingsDocument,
@@ -246,35 +246,49 @@ type Fail = (e: PlatformError) => Effect.Effect<never, SettingsUnavailable>;
 
 /**
  * One owner for each settings file: reads, the pre-V2 migration and saves. Every rewrite runs under
- * the process-wide permit for the file's canonical path, and work that already holds the permit reads
+ * the process and disk permits for the file's canonical path, and work that already holds the permit reads
  * through `readHeld`: the permit is not reentrant.
  */
 const settingsFile = (
   fs: FileSystem.FileSystem,
   path: Path.Path,
   permit: Permit,
+  disk: Effect.Success<typeof resourcePermits>,
   replace: Replace
 ) => {
   /** Runs `body` holding the permit for the canonical path of `at`, however `at` is spelled. */
-  const exclusive = <A, E, R>(
+  const exclusive = Effect.fnUntraced(function* lockSettings<A, E>(
     at: string,
     fail: Fail,
-    body: Effect.Effect<A, E, R>
-  ) =>
-    fs.realPath(path.dirname(at)).pipe(
-      Effect.catch(fail),
-      Effect.flatMap((dir) =>
-        permit.withPermit(
-          path.join(
-            dir,
-            isDefaultFilename(path.basename(at))
-              ? "directorate.json"
-              : path.basename(at)
-          ),
-          body
-        )
+    body: Effect.Effect<A, E>
+  ) {
+    const target = yield* fs.realPath(at).pipe(
+      Effect.catchReason("PlatformError", "NotFound", () =>
+        fs
+          .realPath(path.dirname(at))
+          .pipe(Effect.map((dir) => path.join(dir, path.basename(at))))
+      ),
+      Effect.catch(fail)
+    );
+
+    const key = path.join(
+      path.dirname(target),
+      isDefaultFilename(path.basename(target))
+        ? "directorate.json"
+        : path.basename(target)
+    );
+
+    return yield* permit.withPermit(
+      key,
+      disk.wait(key).pipe(
+        Effect.mapError((error) =>
+          settingsUnavailable(`Cannot lock ${at}`, error)
+        ),
+        Effect.andThen(body),
+        Effect.scoped
       )
     );
+  });
 
   /** Writes `settings` over `current`. A symlinked file is written where it lives, so the link survives. */
   const replaced = Effect.fnUntraced(function* replaced(
@@ -564,7 +578,7 @@ const make = Effect.gen(function* make() {
       Effect.flatMap((global) => scopedFile(scope, directory, global))
     );
 
-  const files = settingsFile(fs, path, saving, replace);
+  const files = settingsFile(fs, path, saving, yield* resourcePermits, replace);
   const load = loadSettings(scopedFile, files.read, globalFile);
   const peek = loadSettings(scopedFile, files.readOnly, globalFile);
 

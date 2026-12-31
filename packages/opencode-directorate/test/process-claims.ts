@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { Schema, Effect } from "effect";
+import { Effect } from "effect";
 
 import {
   ChangeBulletin,
@@ -11,8 +11,6 @@ import {
 } from "../src/platform/claims.ts";
 import type { ClaimKey } from "../src/platform/claims.ts";
 import { LEASE_FILE } from "../src/records/lease/file.ts";
-import { HeldElsewhere } from "../src/records/lease/protocol.ts";
-import type { LeaseOutcomeSchema } from "../src/records/lease/protocol.ts";
 import { SealIdSchema } from "../src/seal/seal-id.ts";
 import { runPromise } from "./memory-log.ts";
 
@@ -47,6 +45,3 @@ export const reviewHolder = async (seal: string) =>
   await holderOf(reviewClaimKey(seal));
 
 export const leaseFileAt = (root: string) => path.join(root, LEASE_FILE);
-
-export const isLeaseHeldElsewhere = (outcome: typeof LeaseOutcomeSchema.Type) =>
-  Schema.is(HeldElsewhere)(outcome);

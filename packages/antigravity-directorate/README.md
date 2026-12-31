@@ -98,7 +98,7 @@ Set `DIRECTORATE_OPENCODE_BIN` in the server's `env` when `opencode` is not on i
 
 ## How it works
 
-Every read and write is one `opencode api` call to OpenCode's background service. The tool creates a session in the directory, runs the `directorate-review` command in it, and polls until the session, its subagents, and their queued work are all quiet. While it waits, it declines any question the review or a running subagent asks, with an instruction to put the question in the reply. It then returns what the session said since the prompt. It starts no OpenCode server of its own, so the one server that runs The Directorate keeps its lease.
+Every read and write is one `opencode api` call to OpenCode's background service. The tool creates a session in the directory, runs the `directorate-review` command in it, and polls until the session, its subagents, and their queued work are all quiet. While it waits, it declines any question the review or a running subagent asks, with an instruction to put the question in the reply. It then returns what the session said since the prompt. It uses the same OpenCode service throughout the review.
 
 ## Development
 
